@@ -456,3 +456,23 @@ Decided in Phase 21 (21-CONTEXT D-19 and D-22; 21-PLAN-CHECK iteration 2, F-B8, 
 - **This amendment's reach:** new export parameters and view values in the specification, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)); no export operation is added, so lms's counts do not move for it.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): the access review's exports and the Admin's reference exports
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The Admin role, role holders and the change log are in `docs/contract-gaps/phase-22-admin-role-and-access-review.md` (record 1) and `docs/contract-gaps/phase-22-configuration-and-change-log.md` (record 2). This record's own text above is unchanged except as this section states.
+
+- **Two views** join `export-vocabulary.json` (both copies): `role-holders` (`GET /api/v1/role_holders/export`) and `change-log` (`GET /api/v1/configuration_changes/export`), Admin only, through `runListExport`, CSV and XLSX with the About sheet, logged as `export.completed` (22-12).
+- **The built ids** (G-B5): this record's text gives the reference Functions' numbers as `.api.05` export, `.api.06` template, `.api.07` error report; the built catalogue holds `.api.05` template, `.api.06` error report and `.api.07` export, and Phase 22 uses the built ids.
+- **The reference exports** (`.api.07`) stay on the list Functions, read by the human Security Analyst and the Admin (`requireAdministrationReadScope`), refused to the service identity; they leave `HUMAN_ANALYST_ONLY_OPERATIONS`.
+- **Templates and error reports move with imports** to the Admin's manage Functions (`.api.04` template, `.api.05` error report).
+- **Phase 19's routed export bounds** (ruling 15) are built in 22-12: a per-actor concurrency bound and a byte bound on a built file around `run-export.ts`, and BE1-09's cap checked before a status-filtered export loads its scope.
+- **The Risk Type export** gains the column `Active`, and the asset export `Owner` (record 3).
+- **The Security Analyst Agent** (D-09): the agent's explicit grants this record names are withdrawn by 22-16 (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** two Admin-only export routes (lms's non-SCIM served count rises with 22-12's reads, 212 to 216); the export log's format is unchanged.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

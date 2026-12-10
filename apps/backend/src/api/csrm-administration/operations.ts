@@ -9,6 +9,9 @@ export const CSRM_ADMINISTRATION_OPERATIONS = {
   downloadRiskTypesImportErrorReport: "POST:/api/v1/risk_types/import/error_report",
   // The catalogue URL carries ?format={format}, as the register export's does (19-14; the pilot's ruling).
   exportRiskTypes: "GET:/api/v1/risk_types/export?format={format}",
+  // Phase 22 (22-09; D-18, D-03 group 3): retirement and reinstatement, served by routes/risk-type-retirement.ts.
+  retireRiskType: "POST:/api/v1/risk_types/{riskTypeId}/retire",
+  reinstateRiskType: "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
 
   listControls: "GET:/api/v1/controls",
   createControl: "POST:/api/v1/controls",

@@ -1,7 +1,8 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
-import { assertLmsWireSchema, bootLmsEndpointRuntime } from "./helpers/lms-endpoint-runtime";
+import { assertLmsWireSchema, bootLmsEndpointRuntime, createAdminMatrixActors } from "./helpers/lms-endpoint-runtime";
 import { addDays, centreDay, centreInstant, isoWeekday } from "../src/lms/timetable/centre-time";
 
 const USER = "api::idambox-user.idambox-user";
@@ -82,6 +83,10 @@ test("sessions, roll and own attendance are scoped, bounded and fail closed", { 
       const { body } = await read(`/api/v1/lms/sessions?${week}`, "LmsListSessionsResponse", student);
       assert.deepEqual(ids(body), [open.documentId, future.documentId, cancelled.documentId]);
       const rows = body.data as Json[];
+      assert.ok(rows.every(row => !Object.prototype.hasOwnProperty.call(row, "updatedAt")));
+      const tutorRead = await read(`/api/v1/lms/sessions?${week}`, "LmsListSessionsResponse", tutor);
+      assert.ok((tutorRead.body.data as Json[]).length);
+      assert.ok((tutorRead.body.data as Json[]).every(row => !Object.prototype.hasOwnProperty.call(row, "updatedAt")));
       assert.equal(rows[0].onlineLink, "https://meet.example.test/timetable-private");
       assert.equal(rows[2].status, "CANCELLED");
       assert.equal(rows[2].onlineLink, null);
@@ -93,11 +98,11 @@ test("sessions, roll and own attendance are scoped, bounded and fail closed", { 
     });
 
     await t.test("a person with both roles gets each session once", async () => {
-      await docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [analystRow.documentId] } } });
+      await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [analystRow.documentId] } } }));
       try {
         assert.deepEqual(ids((await read(`/api/v1/lms/sessions?${week}`, "LmsListSessionsResponse", analyst)).body),
           [open.documentId, foreign.documentId, future.documentId, cancelled.documentId]);
-      } finally { await docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [analystRow.documentId] } } }); }
+      } finally { await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [analystRow.documentId] } } })); }
     });
 
     await t.test("list input is bounded and class filters stay inside scope", async () => {
@@ -171,6 +176,33 @@ test("sessions, roll and own attendance are scoped, bounded and fail closed", { 
       assert.deepEqual(two.body.data, []);
       await status(`/api/v1/lms/attendance?classId=${classB.documentId}`, student, 404);
       await read(`/api/v1/lms/attendance?classId=${classA.documentId}`, "LmsListOwnAttendanceResponse", student);
+    });
+    await t.test("Admin sessions has its exact grant, bounded centre days and both-campus filters", async () => {
+      const administrators = await createAdminMatrixActors(runtime);
+      const otherCampus = await docs(CAMPUS).create({ data: { name: "South timetable", code: "TT-SOUTH" } });
+      const south = await session(classB, addDays(today, 4), 10, { campus: otherCampus.documentId });
+      const route = `/api/v1/lms/admin/sessions?from=${addDays(today, -1)}&to=${addDays(today, 5)}`;
+      for (const bearer of [administrators.tokens.administratorOne, administrators.tokens.administratorTwo]) {
+        const { body, text } = await read(route, "LmsAdminPortalListSessionsResponse", bearer);
+        const ids = ((body.data as Json).sessions as Json[]).map(row => row.documentId);
+        assert.ok(ids.includes(future.documentId)); assert.ok(ids.includes(south.documentId));
+        assert.equal(text.includes("provisionedUser"), false); assert.equal(text.includes("pendingContacts"), false);
+        const filtered = await read(`${route}&campusId=${otherCampus.documentId}&classId=${classB.documentId}`, "LmsAdminPortalListSessionsResponse", bearer);
+        assert.deepEqual(((filtered.body.data as Json).sessions as Json[]).map(row => row.documentId), [south.documentId]);
+      }
+      for (const bearer of [student, tutor, administrators.tokens.parentOnly, administrators.tokens.copiedAdmin, administrators.tokens.sourcePrincipal, administrators.tokens.administratorCsrm]) await status(route, bearer, 403);
+      for (const query of ["", `?from=${today}`, `?from=${today}&to=${addDays(today, 43)}`, `?from=${today}&to=${addDays(today, -1)}`, `?from=${today}&to=${today}&populate=*`]) await status(`/api/v1/lms/admin/sessions${query}`, administrators.tokens.administratorOne, 400);
+      await status(`${route}&classId=${"z".repeat(24)}`, administrators.tokens.administratorOne, 404);
+      const granted = await query("api::role.role").findOne({ where: { documentId: administrators.admin.documentId }, populate: { functions: { populate: ["functionApis"] } } }) as Row;
+      const fn = (granted.functions as Row[]).find(fn => (fn.functionApis as Row[]).some(api => api.url === "GET:/api/v1/lms/admin/sessions"));
+      assert.ok(fn);
+      await strapi.documents("api::role.role").update({ documentId: administrators.admin.documentId, data: { functions: { disconnect: [fn.documentId] } } });
+      try { await status(route, administrators.tokens.administratorOne, 403); }
+      finally { await strapi.documents("api::role.role").update({ documentId: administrators.admin.documentId, data: { functions: { connect: [fn.documentId] } } }); }
+      const enabled = process.env.IDAMBOX_APP_LMS_ENABLED;
+      process.env.IDAMBOX_APP_LMS_ENABLED = "false";
+      try { await status(route, administrators.tokens.administratorOne, 403); }
+      finally { process.env.IDAMBOX_APP_LMS_ENABLED = enabled; }
     });
   } finally { await runtime.close(); }
 });

@@ -56,7 +56,7 @@ bothEngines("LMS query indexes", async (dialect, t) => {
       assert.equal(process.env.IDAMBOX_APP_LMS_ENABLED, "false");
       const names = (await lmsIndexes(booted!.strapi)).map((row) => row.indexname);
       for (const entry of served().LMS_QUERY_INDEXES) assert.ok(names.includes(entry.name), entry.name);
-      assert.equal(served().LMS_QUERY_INDEXES.length, 6);
+      assert.equal(served().LMS_QUERY_INDEXES.length, 10);
     });
 
     await t.test("an approved name on other columns refuses with LMS_INDEX_DEFINITION_MISMATCH and stays in place", async () => {

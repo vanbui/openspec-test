@@ -5,21 +5,25 @@ import { Suspense, type ReactNode } from 'react';
 import { ExportButton } from '@/components/csrm/export/export-button';
 import { PermissionDeniedState } from '@/components/states/states';
 import { RetryableErrorState } from '@/components/states/retryable-error-state';
+import { getAlertSummary } from '@/features/alerts/alert-service';
 import { exportReportAction } from '@/features/exports/export-actions';
 import { exportReportScopeSentence } from '@/features/exports/export-scope';
 import { exportReport as reportExportSpec } from '@/features/exports/export-vocabulary';
+import { PrintButton } from '@/features/reports/print-button';
 import { canReadReports, reportSessionCapabilities, reportsMetadataTitle } from '@/features/reports/report-access';
 import { isReportKey, reportCopy, type ReportKey } from '@/features/reports/report-copy';
 import { ReportDetailFrame, ReportDetailLayout, ReportDetailSkeleton } from '@/features/reports/report-detail';
+import { ReportPrintNote } from '@/features/reports/report-index';
 import { ReportFilters } from '@/features/reports/report-filters';
 import { ReportPeriodControl } from '@/features/reports/report-period-control';
-import { asAtLabel, parseReportScopeFilters, reportScopeChips, zeroedReport, type ReportScopeFilters } from '@/features/reports/report-presentation';
+import { asAtLabel, parseReportScopeFilters, reportScopeChips, zeroedReport, type ReportScopeFilters, type ReportTileFigures } from '@/features/reports/report-presentation';
 import { isPeriodReportKey, REPORT_PARAMETERS, reportPeriodOf } from '@/features/reports/report-periods';
 import type { Report, ReportPeriod } from '@/features/reports/report-schema';
 import { getReport } from '@/features/reports/report-service';
 import { ReportsPageHeader } from '@/features/reports/reports-page-header';
 import { can } from '@/lib/capabilities/capability-adapter';
 import { E2eUiStateBoundary, resolveE2eUiState } from '@/lib/testing/e2e-ui-state';
+import { readViewerTimeZone } from '@/lib/time/viewer-time-zone';
 
 type RouteSearchParams = Record<string, string | string[] | undefined>;
 
@@ -48,14 +52,17 @@ function periodOf(reportKey: ReportKey, query: RouteSearchParams): ReportPeriod 
 }
 
 /*
- * The header's actions (19-UI-SPEC §1, UI-D1): the throughput period control, then Export last in the markup. Two
- * actions share the administration header's wrapper, so the phone stack and the keyboard read Export last while the
- * period control keeps the right edge on desktop.
+ * The header's actions (19-UI-SPEC §1, UI-D1): the throughput period control, then Print and Export together, Export last
+ * in the markup (Phase 21 21-17; X-73: `Print` before `Export`). Two groups share the administration header's wrapper, so
+ * the phone stack and the keyboard read Export last while the period control keeps the right edge on desktop.
  */
-function reportHeaderAction(period: ReportPeriod | undefined, exportButton?: ReactNode): ReactNode {
+function reportHeaderAction(period: ReportPeriod | undefined, printButton?: ReactNode, exportButton?: ReactNode): ReactNode {
   const periodControl = period === undefined ? undefined : <ReportPeriodControl period={period} />;
-  if (!periodControl || !exportButton) return periodControl ?? exportButton;
-  return <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row-reverse">{periodControl}{exportButton}</div>;
+  const buttons = printButton && exportButton
+    ? <div className="flex flex-col gap-2 md:flex-row">{printButton}{exportButton}</div>
+    : printButton ?? exportButton;
+  if (!periodControl || !buttons) return periodControl ?? buttons;
+  return <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row-reverse">{periodControl}{buttons}</div>;
 }
 
 /*
@@ -95,10 +102,18 @@ export async function ReportDetailContent({ reportKey, searchParams }: { reportK
   // Phase 20 (20-20; D-22): a report that takes the scope (Phase 21 F-B16) narrows by the URL's closed scope filters.
   const scoped = REPORT_PARAMETERS[reportKey].scope;
   const filters = scoped ? parseReportScopeFilters(query) : {};
-  const result = await getReport(reportKey, { ...(period === undefined ? {} : { period }), ...filters });
+  /*
+   * P21-E10 (D-26): Rated Ineffective is the ineffective-control alerts' own count, the list it opens, read beside the
+   * control-effectiveness report; a failed read leaves that one tile Not available.
+   */
+  const [result, alertSummary] = await Promise.all([
+    getReport(reportKey, { ...(period === undefined ? {} : { period }), ...filters }),
+    reportKey === 'control-effectiveness' ? getAlertSummary() : null,
+  ]);
+  const tileFigures: ReportTileFigures = alertSummary ? { ineffectiveControlAlerts: alertSummary.data?.byKind['ineffective-control'] ?? null } : {};
   const copy = reportCopy(reportKey);
-  const page = (body: ReactNode, exportButton?: ReactNode) => (
-    <ReportDetailLayout action={reportHeaderAction(period, exportButton)} copy={copy}>{body}</ReportDetailLayout>
+  const page = (body: ReactNode, printButton?: ReactNode, exportButton?: ReactNode) => (
+    <ReportDetailLayout action={reportHeaderAction(period, printButton, exportButton)} copy={copy}>{body}</ReportDetailLayout>
   );
   if (result.error?.status === 403) return page(<PermissionDeniedState area="reports" />);
   if (result.error) return page(<RetryableErrorState noun="this report" />);
@@ -107,14 +122,21 @@ export async function ReportDetailContent({ reportKey, searchParams }: { reportK
   if (fixtureState === 'loading') return page(<E2eUiStateBoundary state={fixtureState}><ReportDetailSkeleton reportKey={reportKey} /></E2eUiStateBoundary>);
   if (fixtureState === 'error') return page(<E2eUiStateBoundary state={fixtureState}><RetryableErrorState noun="this report" /></E2eUiStateBoundary>);
   if (fixtureState === 'permission') return page(<E2eUiStateBoundary state={fixtureState}><PermissionDeniedState area="reports" /></E2eUiStateBoundary>);
-  if (fixtureState === 'empty') return page(<E2eUiStateBoundary state={fixtureState}><ReportDetailFrame report={zeroedReport(result.data)} /></E2eUiStateBoundary>);
+  if (fixtureState === 'empty') return page(<E2eUiStateBoundary state={fixtureState}><ReportDetailFrame report={zeroedReport(result.data)} tileFigures={alertSummary ? { ineffectiveControlAlerts: 0 } : {}} /></E2eUiStateBoundary>);
 
   const exportButton = can('reports:export', await reportSessionCapabilities())
     ? <ReportExport filters={filters} period={period} report={result.data} reportKey={reportKey} />
     : undefined;
   const filterRow = scoped ? <ReportFilters filters={filters} /> : undefined;
-  const frame = <ReportDetailFrame filterRow={filterRow} filters={filters} report={result.data} />;
-  return page(fixtureState ? <E2eUiStateBoundary state={fixtureState}>{frame}</E2eUiStateBoundary> : frame, exportButton);
+  const frame = <ReportDetailFrame filterRow={filterRow} filters={filters} report={result.data} tileFigures={tileFigures} />;
+  // Phase 21 (21-17; X-73; pilot amendment 6): Print shows only on the report the read returned, closed by the print-only note.
+  const body = (
+    <>
+      {fixtureState ? <E2eUiStateBoundary state={fixtureState}>{frame}</E2eUiStateBoundary> : frame}
+      <ReportPrintNote printedAt={new Date().toISOString()} timeZone={await readViewerTimeZone()} today={result.data.today} />
+    </>
+  );
+  return page(body, <PrintButton />, exportButton);
 }
 
 export default async function ReportPage({ params, searchParams }: ReportPageProps) {

@@ -441,7 +441,7 @@ test("release and close waits for no open round and every response decided, and 
 
   await opened(await openRound(h, h.identities.analyst, fixture.assessmentId));
   const open = await releaseReadinessOf(h, fixture.assessmentId);
-  assert.deepEqual(rowOf(open, "noResponseRoundOpen"), { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", state: "outstanding", destination: "response-round" });
+  assert.deepEqual(rowOf(open, "noResponseRoundOpen"), { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", follows: null, state: "outstanding", destination: "response-round" });
   assert.equal((await refusal(await submitIt(), 409)).reason, "RESPONSE_ROUND_OPEN");
   assert.equal((await refusal(await releaseIt(), 409)).reason, "RELEASE_NOT_READY");
 
@@ -460,7 +460,7 @@ test("release and close waits for no open round and every response decided, and 
   assert.equal((await closeRound(h, h.identities.analyst, fixture.assessmentId, 1)).status, 200);
   const undecided = await releaseReadinessOf(h, fixture.assessmentId);
   assert.equal(rowOf(undecided, "noResponseRoundOpen")?.state, "met");
-  assert.deepEqual(rowOf(undecided, "responsesDecided"), { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "outstanding", destination: `risk-${fixture.riskIds[1]}-responses` });
+  assert.deepEqual(rowOf(undecided, "responsesDecided"), { scope: "assessment", key: "responsesDecided", label: "Responses decided", follows: null, state: "outstanding", destination: `risk-${fixture.riskIds[1]}-responses` });
   // Phase 17.1 (17.1-10): an undecided response keeps the assessment from submission, so from release and close.
   for (const riskId of fixture.riskIds) await h.updateFixtureDocument(RISK_UID, riskId, { treatmentPlan: "Accept the residual risk within appetite." });
   await h.setReviewFactsFixture(fixture.assessmentId, { reviewedByDocumentId: h.users.analyst, reviewedAt: new Date().toISOString() });

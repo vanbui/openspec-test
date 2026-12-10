@@ -98,6 +98,18 @@ describe('family S1: the export dialog’s refusals (19-UI-SPEC §6)', () => {
     expect(exportRefusal({ status: 422, reason: 'EXPORT_CELL_TOO_LONG' })).toEqual({ tone: 'danger', message: 'We couldn’t create the file.', retry: true });
   });
 
+  /*
+   * 22-12 (ruling 15; Phase 19's routed items): a third concurrent export by one person is a 429 with Retry-After, and a
+   * file over 64 MiB a 422 with no reason. Neither has a served reason or a sentence of its own, so both read as the
+   * failed file with Try again (a dedicated sentence would be a ruling 28 amendment).
+   */
+  it('reads the busy 429 and the reasonless size 422 as the failed file, with Try again', () => {
+    for (const view of ['list', 'report', 'released-assessment'] as const) {
+      expect(exportRefusal({ status: 429, view })).toEqual({ tone: 'danger', message: 'We couldn’t create the file.', retry: true });
+      expect(exportRefusal({ status: 422, view })).toEqual({ tone: 'danger', message: 'We couldn’t create the file.', retry: true });
+    }
+  });
+
   it.each([
     ['a 5xx', { status: 500 }],
     ['a 503', { status: 503 }],

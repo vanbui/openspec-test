@@ -24,6 +24,7 @@
 
 import { INSTRUCTION_MAX_LENGTH } from "../../../csrm/ai/analyst-instruction";
 import { isProposalItemKey, PROPOSAL_ITEMS_MAX } from "../../../csrm/ai/proposal-items";
+import { isManualStartReason } from "../../../csrm/generation/manual-start-reasons";
 
 type RecordValue = Record<string, unknown>;
 
@@ -50,7 +51,26 @@ export const GOVERNANCE_EVENT_KINDS = Object.freeze([
   "ai-proposal",
   /* Phase 15 D-26: the Undo of a confirmed AI removal restored the question. */
   "question-restored",
+  /*
+   * Phase 22 (22-14; D-23; ruling 21; docs/contract-gaps/phase-22-manual-start.md "What It Records"): the request's
+   * assigned analyst started this questionnaire without AI, for the closed reason in `reason` (MANUAL_START_REASONS).
+   * Written once, in the transaction that creates the questionnaire. An internal record: no served projection of the
+   * log carries it (INTERNAL_GOVERNANCE_EVENT_KINDS).
+   */
+  "started-without-ai",
 ] as const);
+
+/*
+ * Phase 22 (22-14; 22-RESEARCH Pitfall 4): the kinds no served projection of the log carries: neither the analyst's
+ * events and revision timeline, nor the Requestor's history, nor the summary's count. The analysts read the fact as the
+ * questionnaire's own generation facts instead.
+ */
+export const INTERNAL_GOVERNANCE_EVENT_KINDS: ReadonlySet<string> = new Set(["started-without-ai"]);
+
+/** Whether a parsed event may appear in a served projection of the log. */
+export function isServedGovernanceEvent(event: { kind: string }): boolean {
+  return !INTERNAL_GOVERNANCE_EVENT_KINDS.has(event.kind);
+}
 
 /*
  * The analyst question changes a replacement discards (D-16): the cleared answers they caused are not counted. A
@@ -142,6 +162,7 @@ const AI_KEYS_BY_KIND: Readonly<Record<GovernanceEventKind, readonly GovernanceA
   regenerated: ["instruction", "instructionSource"],
   "ai-proposal": ["runId", "scope", "instruction", "instructionSource", "providerName", "providerVersion", "itemCount"],
   "question-restored": CONFIRMATION_AI_KEYS,
+  "started-without-ai": [],
 });
 
 const MAX_ACTOR_LENGTH = 255;
@@ -272,6 +293,8 @@ export function parseGovernanceEvent(value: unknown): GovernanceEvent {
   const questionText = optionalBoundedString(value.questionText, MAX_QUESTION_TEXT_LENGTH);
   const explanation = optionalBoundedString(value.explanation, MAX_EXPLANATION_LENGTH);
   const aiKeys = parseAiKeys(value, value.kind, questionKey, questionText);
+  // Phase 22 (22-14): a start without AI names its closed reason and nothing else.
+  if (value.kind === "started-without-ai") ensure(isManualStartReason(reason) && questionKey === undefined && questionText === undefined && explanation === undefined);
   return Object.freeze({
     schemaVersion: GOVERNANCE_LOG_SCHEMA_VERSION as 1,
     kind: value.kind,
@@ -346,7 +369,7 @@ export function projectGovernanceEventsForRequestor(events: readonly GovernanceE
     }
   });
   return events
-    .filter((event, index) => event.kind !== "ai-proposal" && !dropped.has(index))
+    .filter((event, index) => event.kind !== "ai-proposal" && isServedGovernanceEvent(event) && !dropped.has(index))
     .map((event) => {
       const kept: RecordValue = { ...event };
       for (const key of GOVERNANCE_AI_KEYS) delete kept[key];
@@ -366,7 +389,9 @@ export function summariseGovernanceLog(value: unknown): { eventCount: number; la
     if (error instanceof GovernanceLogError) return { eventCount: 0, lastEventAt: null };
     throw error;
   }
-  return { eventCount: events.length, lastEventAt: events.at(-1)?.at ?? null };
+  // Phase 22 (22-14): an internal entry is not narrative; the summary counts the served events only.
+  const served = events.filter(isServedGovernanceEvent);
+  return { eventCount: served.length, lastEventAt: served.at(-1)?.at ?? null };
 }
 
 /**

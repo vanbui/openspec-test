@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { components } from '../../lib/api/generated/schema';
 import { alertItemSchema } from '../alerts/alert-schema';
+import { riskHeatMapSchema } from '../risks/risk-schema';
 import { reportKeys, type ReportKey } from './report-copy';
 import { ageBands, openRequestStages, requestStages } from './metrics-format';
 import { REPORT_PARAMETERS, reportPeriods, type ReportPeriod } from './report-periods';
@@ -102,6 +103,14 @@ const exposedSystemSchema = z.object({
   total: countSchema,
 }).strict();
 
+/** Phase 21 (21-16; D-20, D-26): released open acceptances in each decision review state. */
+const reviewStateCountsSchema = z.object({
+  overdue: countSchema,
+  dueSoon: countSchema,
+  notConfirmed: countSchema,
+  reviewerMissing: countSchema,
+}).strict();
+
 /*
  * D-40 to D-42: every section of the risk-exposure report counts released open Risks; the accepted Risks
  * among them and the open Risks under assessment are their own required counts, so the under-assessment
@@ -137,6 +146,25 @@ export const riskExposureReportSchema = z.object({
     }).strict()).max(4),
     total: countSchema,
   }).strict(),
+  // Phase 21 (21-16; D-15; F-B11): 21-12's heat map of the released open Risks in the report's scope, its one parser.
+  heatMap: riskHeatMapSchema,
+  // Phase 21 (21-16; D-20, D-26): the Information Assets in the systems' anatomy, the Risk Types and the review states.
+  exposedInformationAssets: z.object({
+    rows: z.array(exposedSystemSchema).max(10),
+    total: countSchema,
+    truncated: z.boolean(),
+  }).strict(),
+  riskTypes: z.object({
+    rows: z.array(z.object({
+      riskTypeDocumentId: z.string().min(1).max(255),
+      name: z.string().min(1).max(255),
+      critical: countSchema,
+      high: countSchema,
+      all: countSchema,
+    }).strict()).max(10),
+    total: countSchema,
+  }).strict(),
+  acceptedReviews: z.object({ accepted: reviewStateCountsSchema, exceptions: reviewStateCountsSchema }).strict(),
 }).strict();
 
 export const treatmentPerformanceReportSchema = z.object({
@@ -155,6 +183,16 @@ export const treatmentPerformanceReportSchema = z.object({
     rows: z.array(alertItemSchema).max(5),
     total: countSchema,
     truncated: z.boolean(),
+  }).strict(),
+  // Phase 21 (21-16; D-20, D-26; G-16): released tracked treatments overdue and due soon by owner, the register's user.
+  dueByTreatmentOwner: z.object({
+    rows: z.array(z.object({
+      treatmentOwner: z.object({ documentId: z.string(), displayName: z.string() }).strict(),
+      overdue: countSchema,
+      dueSoon: countSchema,
+      total: countSchema,
+    }).strict()).max(10),
+    total: countSchema,
   }).strict(),
 }).strict();
 
@@ -180,6 +218,8 @@ export const assessmentThroughputReportSchema = z.object({
       medianDaysToRelease: z.number().nonnegative().nullable(),
     }).strict()).max(4),
   }).strict(),
+  // Phase 21 (21-16; D-04, D-11; F-B17): the median's sample's 90th percentile, null under ten releases.
+  p90DaysToRelease: z.object({ value: z.number().nonnegative().nullable(), submissionFallbackCount: countSchema }).strict(),
 }).strict();
 
 export const controlEffectivenessReportSchema = z.object({
@@ -187,6 +227,8 @@ export const controlEffectivenessReportSchema = z.object({
   today: dateSchema,
   implementationStatus: controlStatusCountsSchema,
   effectivenessRating: effectivenessCountsSchema,
+  // Phase 21 (21-16; F-W22): released open Risks above; the open Risks under assessment apart, by implementation status.
+  underAssessment: z.object({ implementationStatus: controlStatusCountsSchema }).strict(),
 }).strict();
 
 /*
@@ -441,7 +483,8 @@ export const aiRunRecordOutcomes = [...aiRunStatusOutcomes, ...aiRunProposalOutc
 export type AiRunRecordOutcome = (typeof aiRunRecordOutcomes)[number];
 /** The runs' window: 7d (the default), the period, or one YYYY-MM month (Strapi decides whether it is in the period). */
 const aiRunWindowSchema = z.string().regex(/^(7d|period|[0-9]{4}-(0[1-9]|1[0-2]))$/);
-const aiRunProviderSchema = z.string().regex(/^[a-z0-9._-]{1,64}$/);
+// Phase 21 code review MD-03: any stored provider name, exactly, 1 to 200 characters (the label is free text).
+const aiRunProviderSchema = z.string().min(1).max(200);
 
 const recordRoundSchema = z.object({ kind: z.enum(['response', 'acceptance']), number: z.number().int().min(1) }).strict().nullable();
 const instantSchema = z.iso.datetime({ offset: true });

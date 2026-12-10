@@ -55,6 +55,9 @@ export type RiskImportStrapi = AssessmentMutationStrapi & { log: SecurityEventLo
 
 const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";
 const RISK_UID = "api::csrm-risk.csrm-risk";
+const RISK_TYPE_UID = "api::csrm-risk-type.csrm-risk-type";
+/* The Administration list's bound on Risk Types (ADMINISTRATION_MAX_RECORDS), so every retired type is read. */
+const RETIRED_RISK_TYPES_READ_LIMIT = 65_536;
 /*
  * 18-REVIEW BI-01: each record kind the risk columns link (the vocabulary's `recordKind`, by its `name`) and the control
  * library (by its control number), read exactly, one constant SELECT of csrm's own table
@@ -166,8 +169,19 @@ async function loadImportContext(strapi: RiskImportStrapi, assessmentDocumentId:
       assessmentNumber: typeof assessment.assessmentNumber === "string" ? assessment.assessmentNumber : String(assessment.documentId),
       riskCount: risks.length,
       risks: risks.map(riskImportStateOf),
+      retiredRiskTypeIds: await loadRetiredRiskTypeIds(strapi),
     },
   };
+}
+
+/*
+ * Phase 22 (22-09; D-18; ruling 12): the retired Risk Types, so a row that newly chooses one is rejected with
+ * RISK_TYPE_RETIRED and never applied. The commit applies only the preview's valid rows, through the bulk core, which
+ * reads the types again under the request lock, so a type retired between the preview and the commit refuses the commit.
+ */
+async function loadRetiredRiskTypeIds(strapi: RiskImportStrapi): Promise<ReadonlySet<string>> {
+  const retired = await documents(strapi, RISK_TYPE_UID).findMany({ filters: { isActive: { $eq: false } }, fields: ["documentId"], limit: RETIRED_RISK_TYPES_READ_LIMIT });
+  return new Set(retired.flatMap((type) => (typeof type.documentId === "string" ? [type.documentId] : [])));
 }
 
 /* The one guard for the actor, with both round facts and the risks' actor facts attached, as every loader of it does. */

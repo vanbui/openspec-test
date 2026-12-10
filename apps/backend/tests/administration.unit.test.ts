@@ -82,6 +82,7 @@ const administrationState = {
 function repositoryFixture(existing: Record<string, unknown>[]) {
   let naturalKeyReads = 0;
   let nextDocument = 1;
+  const changeRows: Record<string, unknown>[] = [];
   const repository: AdministrationRepository = {
     async count() { return existing.length; },
     async selectPage() { return []; },
@@ -90,6 +91,7 @@ function repositoryFixture(existing: Record<string, unknown>[]) {
     async findNaturalKeyRecords() { naturalKeyReads += 1; return [...existing]; },
     async resolveApplicableControls(documentIds) { return [...documentIds]; },
     async resolveActiveUser() { return 1; },
+    async resolveEligiblePerson() { return 1; },
     async create(data) {
       const created = { ...data, documentId: `created-${nextDocument++}`, updatedAt: "2026-09-02T00:00:00.000Z" };
       existing.push(created);
@@ -101,9 +103,18 @@ function repositoryFixture(existing: Record<string, unknown>[]) {
       return existing[index] ?? {};
     },
     async transaction(action) { return action(); },
+    // 22-08 (D-12): the change log's writer, as a transaction-bound fake recording each row it is asked to write.
+    changeLog: {
+      db: {
+        inTransaction: () => true,
+        query: () => ({ findOne: async () => ({ documentId: "analyst-test", displayName: "Analyst" }) }),
+      },
+      documents: () => ({ create: async ({ data }: { data: Record<string, unknown> }) => { changeRows.push(data); return { documentId: `change-${changeRows.length}` }; } }),
+    },
   };
   return {
     repository,
+    changeRows: () => [...changeRows],
     naturalKeyReads: () => naturalKeyReads,
     resetNaturalKeyReads: () => { naturalKeyReads = 0; },
   };
@@ -179,7 +190,7 @@ test("ADMIN-01 ADMIN-02 ADMIN-03 T-06-02 closes collection query, mutation, and 
   assert.throws(() => contract.parseAdministrationMutation("risk-types", { name: "Example", createdAt: "forged" }));
   assert.deepEqual(Object.keys(contract.projectAdministrationRecord("risk-types", {
     documentId: "risk-type-1", name: "Example", description: null, createdAt: "hidden", id: 1,
-  })).sort(), ["description", "documentId", "name"]);
+  })).sort(), ["description", "documentId", "isActive", "name"]); // 22-08 (D-18): a Risk Type read says whether it is active.
 });
 
 test("ADMIN-02 accepts exact frozen Control field caps and rejects cap plus one", () => {

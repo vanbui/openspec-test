@@ -294,3 +294,20 @@ Decided in Phase 21 (21-CONTEXT D-05 to D-07 and its Orchestrator Confirmations;
 - **This amendment's reach:** no attribute, operation or reason of this record changes; the rows are record 1's. lms's counts do not move for it.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): started without AI
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The manual start is in `docs/contract-gaps/phase-22-manual-start.md` (record 4). This record's own text above is unchanged except as this section states.
+
+- **A new governance kind,** `started-without-ai` `{ kind, at, by, reason }`, appended to the questionnaire's governance log by `POST /api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai` in the transaction that creates the empty questionnaire; `reason` is the server's code (`AI_CLASSIFICATION_ABOVE_CEILING`, `AI_POLICY_NOT_CONFIGURED`, `GENERATION_FAILED`, `GENERATION_INTERRUPTED` or `CONTEXT_TOO_LARGE`).
+- **Question origin** stays derived from the log after the latest generation: a manually started questionnaire has no generation, so its questions read as analyst-written.
+- **The stage:** the questionnaire start changes no stage (a manual questionnaire is unreleased) and writes no stage transition (ruling 21).
+- **What does not change:** the log's existing kinds, the release and return acts, and their stage transitions.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** a vocabulary value in code, inside an existing JSON log; no schema change, and no other workstream reads the log.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

@@ -590,6 +590,7 @@ describe('help text, Not sure and the AI disclosure', () => {
       providerVersion: '2',
       runId: 'run-1',
       aiInputsChanged: null,
+      manualStart: null,
     };
     const notSure = [question('single', 'Question single', 'Single select', { choices, aiOrigin: 'generated' })];
     const { rerender } = render(<QuestionnaireDetail definition={notSure} questionnaire={{ ...questionnaire, aiAssisted: true, generation }} state="ready" />);

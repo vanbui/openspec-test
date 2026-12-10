@@ -308,3 +308,36 @@ test("a Risk's per-field fact may carry its runId, fieldRunId falls back to the 
     fields: { riskCause: { state: "accepted", sources: [], by: "bob", at, runId: "rewrite-3" } } });
   assert.deepEqual(parseRiskAiProvenance(fresh), fresh);
 });
+
+/*
+ * Phase 22 (22-14; D-23; C-W5; docs/contract-gaps/phase-22-manual-start.md "What It Records"): a draft started without AI
+ * stores `{ schemaVersion: 2, start }`, read closed as the manual member, with no run, no proposal key and no fields. Its
+ * reason is one of the five a start records; any other shape reads as no envelope. The Risk parser never reads it, and
+ * the analyst's provenance projection has nothing to show for it.
+ */
+test("a draft started without AI reads closed as the manual member: no run, no fields, its start (22-14; D-23; C-W5)", () => {
+  const start = { origin: "manual", by: "bob-document", at: "2026-12-07T01:02:03.000Z", reason: "GENERATION_FAILED" };
+  const stored = { schemaVersion: 2, start };
+  const parsed = parseAssessmentAiProvenance(stored);
+  assert.deepEqual(parsed, { schemaVersion: 2, runId: null, proposalKey: null, fields: {}, start }, "THE_MANUAL_MEMBER");
+  for (const reason of ["AI_CLASSIFICATION_ABOVE_CEILING", "AI_POLICY_NOT_CONFIGURED", "CONTEXT_TOO_LARGE", "GENERATION_FAILED", "GENERATION_INTERRUPTED"]) {
+    assert.deepEqual((parseAssessmentAiProvenance({ schemaVersion: 2, start: { ...start, reason } }) as { start?: unknown } | null)?.start, { ...start, reason }, reason);
+  }
+  for (const bad of [
+    { schemaVersion: 3, start },
+    { schemaVersion: 1, start },
+    { schemaVersion: 2 },
+    { schemaVersion: 2, start, runId: "run-1" },
+    { schemaVersion: 2, start, fields: {} },
+    { schemaVersion: 2, start: { ...start, origin: "ai" } },
+    { schemaVersion: 2, start: { ...start, reason: "BY_CHOICE" } },
+    { schemaVersion: 2, start: { ...start, by: "" } },
+    { schemaVersion: 2, start: { ...start, at: "not an instant" } },
+    { schemaVersion: 2, start: { ...start, extra: true } },
+    { schemaVersion: 2, start: "manual" },
+  ]) assert.equal(parseAssessmentAiProvenance(bad), null, JSON.stringify(bad));
+  assert.equal(parseRiskAiProvenance(stored), null, "THE_RISK_PARSER_READS_IT");
+  assert.deepEqual(proposedFieldsOf(parsed), [], "NOTHING_PROPOSED");
+  const lookups = { sources: new Map(), actors: new Map(), controls: new Map() };
+  assert.equal(projectAssessmentAiProvenance(stored, lookups), null, "THE_ANALYST_PROJECTION_SHOWS_IT_AS_AI");
+});

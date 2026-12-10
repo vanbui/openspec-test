@@ -221,7 +221,7 @@ export type ApproverRisk = {
 /** The approvers a naming is applying, by Risk id, while it waits for the server (§5 Optimistic UI). */
 export type ApproverOverlay = Readonly<Record<string, ReviewPerson | null>>;
 
-/** How the sheet opens: one approver for every High and Critical risk, or for the risks chosen. */
+/** How the sheet opens: one approver for every risk that needs one, or for the risks chosen. */
 export type ApproverMode = 'every' | 'selected';
 
 /** The session store's kind for the approver sheet's choice (13 UI-D31's pattern). */
@@ -236,7 +236,7 @@ export function approverCoverage(risks: readonly ApproverRisk[], overlay: Approv
 
 /** §4's coverage line, shown when any active risk needs one. */
 export function approverCoverageLine(covered: number, total: number): string {
-  return `${formatCount(covered)} of ${formatCount(total)} High and Critical risks have an executive approver`;
+  return `${formatCount(covered)} of ${formatCount(total)} risks that need an executive approver have one`;
 }
 
 /** §4's figure link to the risks without one. */
@@ -245,11 +245,11 @@ export function withoutApproverFigure(count: number): string {
 }
 
 /** §2.6's hint for the approver field and the sheet's picker. */
-export const EXECUTIVE_APPROVER_HINT = 'Approves the risk owner’s decision on a High risk, and decides a Critical risk. Type at least 2 letters of a name.';
+export const EXECUTIVE_APPROVER_HINT = 'Approves the risk owner’s decision or decides the risk, as the risk appetite asks. Type at least 2 letters of a name.';
 
 /** §4's sheet option for every risk that needs one. */
 export function everyApproverRiskOption(total: number): string {
-  return `Every High and Critical risk (${formatCount(total)})`;
+  return `Every risk that needs an executive approver (${formatCount(total)})`;
 }
 
 /** §4's primary action's accessible name. */
@@ -271,12 +271,16 @@ export function alreadyApprovesToast(name: string, risks: number): string {
 }
 
 /** §13's sheet empty state. */
-export const APPROVER_SHEET_EMPTY = { title: 'No risk needs an executive approver', description: 'High and Critical risks need one.' } as const;
+export const APPROVER_SHEET_EMPTY = { title: 'No risk needs an executive approver', description: 'The risk appetite doesn’t ask for one at these risks’ residual ratings.' } as const;
 
-/** §2.6: the line under the rating when a save would clear the approver, because only High and Critical risks need one. */
-export function approverClearingLine(rating: string | null | undefined, approver: ReviewPerson | null): string | null {
-  if (!approver || (rating !== 'Low' && rating !== 'Moderate')) return null;
-  return `Saving with a ${rating} residual rating clears the executive approver, ${approver.displayName}, because only High and Critical risks need one.`;
+/**
+ * §2.6 (22-UI-SPEC pilot amendment 1; 22-26, ruling 11, WD-11): the line under the rating when a save would clear the
+ * approver, because the risk appetite asks for none at the rating chosen. `neededAt` is the served
+ * AnalystAssessmentDetail.executiveApproverRatings, the residual ratings the current appetite gives an executive approver.
+ */
+export function approverClearingLine(rating: string | null | undefined, approver: ReviewPerson | null, neededAt: readonly string[]): string | null {
+  if (!approver || !rating || neededAt.includes(rating)) return null;
+  return `Saving with a ${rating} residual rating clears the executive approver, ${approver.displayName}, because the risk appetite doesn’t ask for one at ${rating}.`;
 }
 
 /** §2.6: what the save confirmation (10 §13.4) adds when the save cleared the approver. */

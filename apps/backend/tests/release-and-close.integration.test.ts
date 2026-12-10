@@ -7,7 +7,7 @@ import { mapDecisionToRiskFields } from "../src/csrm/acceptance/release-mapping"
 import { decisionFingerprint } from "../src/csrm/decision-fingerprint";
 import { assessmentReleasedLead } from "../src/api/csrm-notification/services/notification-projection";
 import { addUtcMonths, utcToday } from "../src/csrm/insights/utc-date";
-import { isRiskRating } from "../src/csrm/risk-scale";
+import { DEFAULT_RISK_APPETITE, isRiskRating } from "../src/csrm/risk-scale";
 import { withAssessmentMovedUnderTheLock, withChangeUnderTheLock } from "./helpers/assessment-move";
 import { releaseThroughAcceptance, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
@@ -169,11 +169,13 @@ async function expectedReleaseFields(h: Harness, fixture: Fixture): Promise<Map<
   const expected = new Map<string, Json>();
   for (const [riskId, risk] of risks) {
     assert.ok(isRiskRating(risk.residualRating), `RATING_${riskId}`);
-    const valid = validDecisionOf({ rating: risk.residualRating, rows: rows.filter((row) => row.riskId === riskId), currentFingerprint: (version) => decisionFingerprint(risk, version) });
+    const valid = validDecisionOf({ rating: risk.residualRating, rows: rows.filter((row) => row.riskId === riskId), currentFingerprint: (version) => decisionFingerprint(risk, version), appetite: DEFAULT_RISK_APPETITE });
     assert.ok(valid, `NO_VALID_DECISION_${riskId}`);
     const row = valid.decision.row;
+    // 22-07: this file's rounds open under the code defaults (no setting is stored here), so the expectation reads them.
     expected.set(riskId, mapDecisionToRiskFields({
       rating: risk.residualRating,
+      appetite: DEFAULT_RISK_APPETITE,
       decision: {
         choice: valid.decision.choice === "Accept" ? "Accept" : "Treat",
         rationale: typeof row.rationale === "string" ? row.rationale : null,

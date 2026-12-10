@@ -28,7 +28,7 @@ import {
   type DecisionReviewSqlDialect,
   type DecisionReviewState,
 } from "../../../csrm/treatment/decision-review";
-import { isRiskRating, publishedRiskScale, type PublishedRiskScale } from "../../../csrm/risk-scale";
+import { isRiskRating, publishedRiskScale, riskAppetite, type PublishedRiskScale } from "../../../csrm/risk-scale";
 import { NO_POST_RELEASE, readAnalystPostRelease, type AnalystPostRelease } from "../../../csrm/treatment/owner-risk-read";
 import { isUtcDate } from "../../../csrm/insights/utc-date";
 import { activeRiskSql, isActiveRisk, withdrawnRiskSql } from "../../../csrm/active-risk";
@@ -401,7 +401,8 @@ function projectControlImplementation(document: RecordValue): RecordValue {
 function projectRegisterDecision(document: RecordValue, rows: readonly RecordValue[]): RecordValue | null {
   if (parentLock(document.assessment) !== "released" || rows.length === 0) return null;
   if (!releasedDecisionOfRisk(rows.map(decisionRowFactsOf))) return null;
-  return { authority: projectRiskAuthority(document.residualRating), decisions: rows.map((row) => projectRiskDecision(row)) };
+  // 22-07 (D-11): a released risk's authority is what its rating needs under the appetite in force, explicitly.
+  return { authority: projectRiskAuthority(document.residualRating, riskAppetite()), decisions: rows.map((row) => projectRiskDecision(row)) };
 }
 
 function projectRiskRegisterDetail(document: RecordValue, implementations: RecordValue[], decisionRows: readonly RecordValue[] = []): RiskDetail {

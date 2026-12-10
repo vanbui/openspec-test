@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
-import { seedAssessmentWorkflow, ASSESSMENT_RISK_TYPE_SEEDS } from "../src/bootstrap/seed-assessment-workflow";
+import { reconcileAssessmentRiskTypes, seedAssessmentWorkflow, ASSESSMENT_RISK_TYPE_SEEDS } from "../src/bootstrap/seed-assessment-workflow";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
 import { seedQuestionnaireWorkflow } from "../src/bootstrap/seed-questionnaire-workflow";
 import { DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
@@ -11,6 +11,7 @@ import { DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES } from "../src/api/csrm-assess
 type Document = { documentId: string; [key: string]: unknown };
 type DocumentService = {
   count: (input?: Record<string, unknown>) => Promise<number>;
+  delete: (input: { documentId: string }) => Promise<unknown>;
   findMany: (input: Record<string, unknown>) => Promise<Document[]>;
   update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
 };
@@ -120,6 +121,32 @@ test("ADMIN-05 the seeded Privacy Principles carry their complete titles and leg
 });
 
 /*
+ * Phase 22 (22-08; D-04, D-06; ruling 8, P22-E1 item 9): csrm's seeds are create-only. A seeded start creates a
+ * missing control or Risk Type and leaves every stored one exactly as stored, so Phase 10's start-time repairs (10-23's
+ * seed-owned-value rule, WR-101 and D-46 fix 3) retire: each repair test below now proves the start leaves the stored
+ * record unchanged, and restores the record it changed so later tests read the seeded values.
+ */
+const CONTROL_STORED_FIELDS = ["name", "description", "controlReference", "framework", "frameworkSource", "frameworkVersion", "sourceData"] as const;
+
+async function restoreControl(control: Document): Promise<void> {
+  await strapi.documents("api::csrm-control.csrm-control").update({
+    documentId: control.documentId,
+    data: Object.fromEntries(CONTROL_STORED_FIELDS.map((field) => [field, control[field] ?? null])),
+  });
+}
+
+async function assertStartLeavesStored(controlNumber: string, stored: Document): Promise<void> {
+  await seedCsrmData(strapi as never);
+  const after = await seededControl(controlNumber);
+  assert.equal(after.documentId, stored.documentId, `${controlNumber} keeps its record`);
+  for (const field of CONTROL_STORED_FIELDS) {
+    assert.deepEqual(after[field] ?? null, stored[field] ?? null, `a seeded start leaves ${controlNumber}'s stored ${field}`);
+  }
+  assert.equal(String(after.updatedAt), String(stored.updatedAt), `a seeded start leaves ${controlNumber} untouched`);
+  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+}
+
+/*
  * An earlier seed stored the catalogue entry it read in sourceData beside the description it derived from
  * it, so a value the seed wrote is recognisable: the stored description is the one the stored sourceData
  * gives. These fixtures store both halves of what that earlier seed wrote.
@@ -133,20 +160,21 @@ async function storeEarlierSeed(control: Document, entry: Record<string, unknown
   });
 }
 
-test("ADMIN-05 a seeded start corrects a Privacy Principle an earlier seed stored truncated", async () => {
+test("ADMIN-05 22-08 a seeded start leaves a Privacy Principle an earlier seed stored truncated as stored (create-only)", async () => {
   const app11 = await seededControl("APP-11");
   const truncated = "information 11.1 If an APP entity holds personal information";
-  await storeEarlierSeed(app11, { title: "security of personal", legalText: truncated }, truncated);
-  await strapi.documents("api::csrm-control.csrm-control").update({
-    documentId: app11.documentId,
-    data: { name: "APP-11 — security of personal" },
-  });
-  await seedCsrmData(strapi as never);
-  const corrected = await seededControl("APP-11");
-  assert.equal(corrected.documentId, app11.documentId);
-  assert.equal(corrected.name, "APP-11 — Security of personal information");
-  assert.ok(String(corrected.description).startsWith("11.1 If an APP entity holds"));
-  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+  try {
+    await storeEarlierSeed(app11, { title: "security of personal", legalText: truncated }, truncated);
+    await strapi.documents("api::csrm-control.csrm-control").update({
+      documentId: app11.documentId,
+      data: { name: "APP-11 — security of personal" },
+    });
+    const stored = await seededControl("APP-11");
+    assert.equal(stored.description, truncated);
+    await assertStartLeavesStored("APP-11", stored);
+  } finally {
+    await restoreControl(app11);
+  }
 });
 
 /*
@@ -165,21 +193,19 @@ function assertCuratedApp13(description: unknown): void {
   assert.ok(text.endsWith(APP_13_END), text.slice(-90));
 }
 
-test("ADMIN-05 a seeded start replaces the over-long APP-13 text an earlier seed stored", async () => {
+test("ADMIN-05 22-08 a seeded start leaves the over-long APP-13 text an earlier seed stored as stored (create-only)", async () => {
   const app13 = await seededControl("APP-13");
   assertCuratedApp13(app13.description);
   const overLong = `${String(app13.description)} Statutory Tort for Serious Invasions of Privacy Schedule 2 ${"Endnotes Endnote 4—Amendment history ".repeat(2_700)}`.trim();
   assert.ok(overLong.length > 100_000);
-  await storeEarlierSeed(app13, { legalText: overLong }, overLong);
-  assert.equal(String((await seededControl("APP-13")).description).length, overLong.length);
-
-  await seedCsrmData(strapi as never);
-  const corrected = await seededControl("APP-13");
-  assert.equal(corrected.documentId, app13.documentId);
-  assertCuratedApp13(corrected.description);
-  assert.equal(corrected.description, app13.description);
-  assert.equal((corrected.sourceData as { control: { legalText: string } }).control.legalText, app13.description);
-  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+  try {
+    await storeEarlierSeed(app13, { legalText: overLong }, overLong);
+    const stored = await seededControl("APP-13");
+    assert.equal(String(stored.description).length, overLong.length);
+    await assertStartLeavesStored("APP-13", stored);
+  } finally {
+    await restoreControl(app13);
+  }
 });
 
 test("ADMIN-05 a seeded start keeps an operator's own description of a seeded control, then changes nothing", async () => {
@@ -196,17 +222,19 @@ test("ADMIN-05 a seeded start keeps an operator's own description of a seeded co
   assert.equal(String(unchanged.updatedAt), String(kept.updatedAt), "a further seeded start leaves APP-13 untouched");
 });
 
-test("ADMIN-05 a seeded start replaces a stored description beyond the bound, whoever stored it", async () => {
+test("ADMIN-05 22-08 a seeded start leaves a stored description beyond the bound as stored, whoever stored it (create-only)", async () => {
+  // The test before this one leaves the operator's description; the seeded record is read back from its catalogue entry.
   const app13 = await seededControl("APP-13");
+  const seeded = { ...app13, description: (app13.sourceData as { control: { legalText: string } }).control.legalText };
+  assertCuratedApp13(seeded.description);
   const beyondBound = "word ".repeat(2_001).trim();
   assert.ok(beyondBound.length > 10_000);
-  await strapi.documents("api::csrm-control.csrm-control").update({ documentId: app13.documentId, data: { description: beyondBound } });
-
-  await seedCsrmData(strapi as never);
-  const replaced = await seededControl("APP-13");
-  assertCuratedApp13(replaced.description);
-  assert.equal(replaced.description, (replaced.sourceData as { control: { legalText: string } }).control.legalText);
-  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+  try {
+    await strapi.documents("api::csrm-control.csrm-control").update({ documentId: app13.documentId, data: { description: beyondBound } });
+    await assertStartLeavesStored("APP-13", await seededControl("APP-13"));
+  } finally {
+    await restoreControl(seeded);
+  }
 });
 
 /*
@@ -269,7 +297,7 @@ test("ADMIN-05 WR-101 a seeded start keeps an operator's reference and framework
   }
 });
 
-test("ADMIN-05 WR-101 a seeded start still replaces a reference and framework version an earlier seed wrote", async () => {
+test("ADMIN-05 WR-101 22-08 a seeded start leaves a reference and framework version an earlier seed wrote as stored (create-only)", async () => {
   const control = await seededControl("APP-5");
   const sourceData = control.sourceData as { control: Record<string, unknown>; catalogue: { framework: Record<string, unknown> } } & Record<string, unknown>;
   assert.ok(sourceData?.control && sourceData.catalogue?.framework, "APP-5 stores its catalogue entry and framework");
@@ -287,11 +315,13 @@ test("ADMIN-05 WR-101 a seeded start still replaces a reference and framework ve
     },
   });
 
-  await seedCsrmData(strapi as never);
-  const replaced = await seededControl("APP-5");
-  assert.equal(replaced.controlReference, control.controlReference, "a seed-written reference follows the catalogue");
-  assert.equal(replaced.frameworkVersion, control.frameworkVersion, "a seed-written framework version follows the catalogue");
-  assert.deepEqual(replaced.sourceData, control.sourceData);
+  try {
+    const stored = await seededControl("APP-5");
+    assert.equal(stored.controlReference, "Schedule 1, APP 5 (earlier)");
+    await assertStartLeavesStored("APP-5", stored);
+  } finally {
+    await restoreControl(control);
+  }
 });
 
 /*
@@ -305,19 +335,16 @@ test("ADMIN-05 D-46 a seeded start names an Annex A control and loads no ISO tex
   assert.ok(control.description === null || control.description === undefined, `5.1 has no description: ${String(control.description)}`);
 });
 
-test("ADMIN-05 D-46 a seeded start titles a control an earlier seed stored by its number, then changes nothing", async () => {
+test("ADMIN-05 D-46 22-08 a seeded start leaves a control an earlier seed stored by its number as stored (create-only)", async () => {
   const control = await seededControl("5.1");
-  await strapi.documents("api::csrm-control.csrm-control").update({ documentId: control.documentId, data: { name: "5.1" } });
-  assert.equal((await seededControl("5.1")).name, "5.1");
-  await seedCsrmData(strapi as never);
-  const restored = await seededControl("5.1");
-  assert.equal(restored.documentId, control.documentId);
-  assert.equal(restored.name, "5.1 — Policies for information security");
-  await seedCsrmData(strapi as never);
-  const unchanged = await seededControl("5.1");
-  assert.equal(unchanged.name, restored.name);
-  assert.equal(String(unchanged.updatedAt), String(restored.updatedAt), "a further seeded start leaves 5.1 untouched");
-  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+  try {
+    await strapi.documents("api::csrm-control.csrm-control").update({ documentId: control.documentId, data: { name: "5.1" } });
+    const stored = await seededControl("5.1");
+    assert.equal(stored.name, "5.1");
+    await assertStartLeavesStored("5.1", stored);
+  } finally {
+    await restoreControl(control);
+  }
 });
 
 /*
@@ -367,23 +394,19 @@ const CPS_230_34_EARLIER = [
 ];
 const CPS_230_34_CORRECTED = "CPS-230-34 — Critical operations: material adverse impact on customers or financial system role";
 
-test("ADMIN-05 D-46 fix 3: a seeded start renames a control stored under any earlier seeded title, then changes nothing", async () => {
+test("ADMIN-05 D-46 fix 3 22-08: a seeded start leaves a control stored under any earlier seeded title as stored (create-only)", async () => {
   const control = await seededControl("CPS-230-34");
-  for (const earlierName of CPS_230_34_EARLIER) {
-    await strapi.documents("api::csrm-control.csrm-control").update({ documentId: control.documentId, data: { name: earlierName } });
-    assert.equal((await seededControl("CPS-230-34")).name, earlierName);
-
-    await seedCsrmData(strapi as never);
-    const renamed = await seededControl("CPS-230-34");
-    assert.equal(renamed.documentId, control.documentId);
-    assert.equal(renamed.name, CPS_230_34_CORRECTED, `the seed replaces the title it wrote earlier: ${earlierName}`);
-    assert.equal(renamed.description, control.description, "the paragraph stays the description");
-    await seedCsrmData(strapi as never);
-    const unchanged = await seededControl("CPS-230-34");
-    assert.equal(unchanged.name, CPS_230_34_CORRECTED);
-    assert.equal(String(unchanged.updatedAt), String(renamed.updatedAt), "a further seeded start leaves CPS-230-34 untouched");
+  assert.equal(control.name, CPS_230_34_CORRECTED, "a fresh seed stores the current title");
+  try {
+    for (const earlierName of CPS_230_34_EARLIER) {
+      await strapi.documents("api::csrm-control.csrm-control").update({ documentId: control.documentId, data: { name: earlierName } });
+      const stored = await seededControl("CPS-230-34");
+      assert.equal(stored.name, earlierName);
+      await assertStartLeavesStored("CPS-230-34", stored);
+    }
+  } finally {
+    await restoreControl(control);
   }
-  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
 });
 
 test("ADMIN-05 D-46 fix 3: a seeded start keeps an operator's own name for a seeded control, then changes nothing", async () => {
@@ -436,17 +459,26 @@ test("assessment workflow seed is idempotent and preserves controls and Phase 3 
   assert.equal((await findBy("api::csrm-questionnaire.csrm-questionnaire", { questionnaireNumber: { $eq: "QUES-DEV-001" } })).length, 1);
 });
 
-test("assessment workflow rerun repairs managed fields and applicable-Control relations", async () => {
+test("assessment workflow 22-08 rerun leaves a stored Risk Type's description and applicable controls as stored (create-only), and demo's reconcile still repairs them", async () => {
   const [riskType] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Internet Exposure" } }, { applicableControls: true });
   assert.ok(riskType);
   await strapi.documents("api::csrm-risk-type.csrm-risk-type").update({
     documentId: riskType.documentId,
     data: { description: "Stale description", applicableControls: [] },
   });
+  const [stale] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Internet Exposure" } }, { applicableControls: true });
   await withSeedEnvironment(
     { nodeEnv: "development", environment: "development", identity: "true", seed: "true" },
     () => seedAssessmentWorkflow(strapi as never),
   );
+  const [kept] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Internet Exposure" } }, { applicableControls: true });
+  assert.equal(kept.documentId, riskType.documentId);
+  assert.equal(kept.description, "Stale description", "a seeded start leaves the stored description");
+  assert.deepEqual(kept.applicableControls ?? [], [], "a seeded start leaves the stored applicable controls");
+  assert.equal(String(kept.updatedAt), String(stale.updatedAt), "a seeded start leaves the Risk Type untouched");
+
+  // demo's reference load (applyDemoReferenceData) calls reconcileAssessmentRiskTypes without the option: it repairs.
+  assert.equal(await reconcileAssessmentRiskTypes(strapi as never), DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES.length);
   const [repaired] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Internet Exposure" } }, { applicableControls: true });
   assert.equal(repaired.description, ASSESSMENT_RISK_TYPE_SEEDS["Internet Exposure"].description);
   assert.deepEqual(
@@ -473,4 +505,76 @@ test("ADMIN-05 a seeded start gives each Risk Type its user-facing description",
     assert.ok(riskType, `${name} is seeded`);
     assert.equal(riskType.description, description, name);
   }
+});
+
+/*
+ * Phase 22 (22-08; D-04, D-06; ruling 8; T-22-20): an Admin's edits to seeded reference data survive every start. The
+ * Admin renames control 5.23 and edits a seeded Risk Type's description; both seeds, run again in-process, keep both
+ * edits; a control removed from the store is created again; and no seed run writes a change row (record 2: only the
+ * Administration operations and 22-11's middleware write them).
+ */
+const CHANGE_LOG_UID = "api::csrm-configuration-change.csrm-configuration-change";
+const ENABLED = { nodeEnv: "development", environment: "development", identity: "true", seed: "true" } as const;
+
+test("22-08 in-process reruns of both seeds keep the Admin's edits to a seeded control and a seeded Risk Type", async () => {
+  await withSeedEnvironment(ENABLED, () => seedAssessmentWorkflow(strapi as never));
+  const control = await seededControl("5.23");
+  const [riskType] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Personal Information Handling" } });
+  assert.ok(riskType, "Personal Information Handling is seeded");
+  const renamed = "5.23 — Our cloud services security standard";
+  const described = "Our own reading: personal information we collect, hold and share.";
+  try {
+    await strapi.documents("api::csrm-control.csrm-control").update({ documentId: control.documentId, data: { name: renamed } });
+    await strapi.documents("api::csrm-risk-type.csrm-risk-type").update({ documentId: riskType.documentId, data: { description: described } });
+    const changeRows = await strapi.documents(CHANGE_LOG_UID).count();
+
+    await seedCsrmData(strapi as never);
+    await withSeedEnvironment(ENABLED, () => seedAssessmentWorkflow(strapi as never));
+    await seedCsrmData(strapi as never);
+    await withSeedEnvironment(ENABLED, () => seedAssessmentWorkflow(strapi as never));
+
+    assert.equal((await seededControl("5.23")).name, renamed, "the seeds keep the Admin's control title");
+    const [kept] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Personal Information Handling" } });
+    assert.equal(kept?.description, described, "the seeds keep the Admin's Risk Type description");
+    assert.equal(await strapi.documents(CHANGE_LOG_UID).count(), changeRows, "NO_SEED_WRITES_A_CHANGE_ROW");
+  } finally {
+    await restoreControl(control);
+    await strapi.documents("api::csrm-risk-type.csrm-risk-type").update({ documentId: riskType.documentId, data: { description: riskType.description ?? null } });
+  }
+});
+
+test("22-08 a seeded start creates a control the store no longer holds, and writes no change row", async () => {
+  const control = await seededControl("5.30");
+  await strapi.documents("api::csrm-control.csrm-control").delete({ documentId: control.documentId });
+  assert.equal((await findBy("api::csrm-control.csrm-control", { controlNumber: { $eq: "5.30" } })).length, 0);
+  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_645);
+  const changeRows = await strapi.documents(CHANGE_LOG_UID).count();
+
+  await seedCsrmData(strapi as never);
+  const recreated = await seededControl("5.30");
+  assert.notEqual(recreated.documentId, control.documentId, "a new record");
+  for (const field of CONTROL_STORED_FIELDS) {
+    assert.deepEqual(recreated[field] ?? null, control[field] ?? null, `the recreated 5.30 carries the seeded ${field}`);
+  }
+  assert.equal(await strapi.documents("api::csrm-control.csrm-control").count(), 2_646);
+  assert.equal(await strapi.documents(CHANGE_LOG_UID).count(), changeRows, "NO_SEED_WRITES_A_CHANGE_ROW");
+});
+
+test("22-08 reconcileAssessmentRiskTypes with createOnly returns the seeded name count and changes nothing stored; without it, it updates (demo)", async () => {
+  await withSeedEnvironment(ENABLED, () => seedAssessmentWorkflow(strapi as never));
+  const [riskType] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Third-Party Dependency" } });
+  assert.ok(riskType, "Third-Party Dependency is seeded");
+  await strapi.documents("api::csrm-risk-type.csrm-risk-type").update({ documentId: riskType.documentId, data: { description: "Edited" } });
+  const [edited] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Third-Party Dependency" } });
+  const changeRows = await strapi.documents(CHANGE_LOG_UID).count();
+
+  assert.equal(await reconcileAssessmentRiskTypes(strapi as never, { createOnly: true }), DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES.length);
+  const [kept] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Third-Party Dependency" } });
+  assert.equal(kept?.description, "Edited", "createOnly changes nothing stored");
+  assert.equal(String(kept?.updatedAt), String(edited?.updatedAt), "createOnly leaves the Risk Type untouched");
+
+  assert.equal(await reconcileAssessmentRiskTypes(strapi as never), DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES.length);
+  const [reconciled] = await findBy("api::csrm-risk-type.csrm-risk-type", { name: { $eq: "Third-Party Dependency" } });
+  assert.equal(reconciled?.description, ASSESSMENT_RISK_TYPE_SEEDS["Third-Party Dependency"].description, "demo's reconcile updates");
+  assert.equal(await strapi.documents(CHANGE_LOG_UID).count(), changeRows, "NO_SEED_WRITES_A_CHANGE_ROW");
 });

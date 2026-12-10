@@ -51,9 +51,9 @@ before(async () => {
 });
 after(async () => (await harnessPromise).close());
 
-async function request(path: string, method = "GET", data?: unknown, wrapped = false) {
+async function request(path: string, method = "GET", data?: unknown, wrapped = false, identity?: string) {
   const h = await harnessPromise;
-  return h.request({ path, identity: h.identities.analyst, init: {
+  return h.request({ path, identity: identity ?? h.identities.analyst, init: {
     method, ...(data === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(wrapped ? { data } : data) }),
   } });
 }
@@ -162,15 +162,15 @@ test("administration system owner creates and updates reject services without ch
   const h = await harnessPromise;
   const data = { name: "Selector system", owner: serviceId };
   const count = await h.countAdministrationRecords("information-systems");
-  assert.equal((await request("/api/v1/information_systems", "POST", data, false)).status, 400);
+  assert.equal((await request("/api/v1/information_systems", "POST", data, false, h.identities.admin)).status, 400);
   assert.equal(await h.countAdministrationRecords("information-systems"), count);
-  const created = await request("/api/v1/information_systems", "POST", { ...data, owner: protectedId }, false);
+  const created = await request("/api/v1/information_systems", "POST", { ...data, owner: protectedId }, false, h.identities.admin);
   assert.equal(created.status, 201, await created.clone().text());
   const id = (await created.json() as { data: { documentId: string } }).data.documentId;
   const before = await h.getAdministrationRecord("information-systems", id);
-  assert.equal((await request(`/api/v1/information_systems/${id}`, "PATCH", data, false)).status, 400);
+  assert.equal((await request(`/api/v1/information_systems/${id}`, "PATCH", data, false, h.identities.admin)).status, 400);
   assert.deepEqual(await h.getAdministrationRecord("information-systems", id), before);
-  assert.equal((await request(`/api/v1/information_systems/${id}`, "PATCH", { ...data, owner: ordinaryId }, false)).status, 200);
+  assert.equal((await request(`/api/v1/information_systems/${id}`, "PATCH", { ...data, owner: ordinaryId }, false, h.identities.admin)).status, 200);
 });
 
 test("binding changes are read freshly, inactive sources remain excluded, and historical people retain safe labels", async () => {

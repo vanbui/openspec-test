@@ -1,5 +1,5 @@
 import { zeroResidualRatingByAssessmentType, zeroReleasedByAssessmentType } from '@/features/reports/report-presentation';
-import { aiAssistanceReportFixture, aiRunRowsFixture as aiRunRows, cycleTimesReportFixture, riskTrendReportFixture } from '@/features/reports/test-fixtures';
+import { aiAssistanceReportFixture, aiRunRowsFixture as aiRunRows, cycleTimesReportFixture, riskTrendReportFixture, riskHeatMapFixture, riskExposureAdditionsFixture } from '@/features/reports/test-fixtures';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -51,6 +51,8 @@ const riskExposure = {
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 0, Low: 0, notRated: 1, total: 2 } },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 const overdueRow = {
   id: 'risk-treatment-overdue:risk-1',
@@ -68,6 +70,7 @@ const treatmentPerformance = {
   dueWindowDays: 30,
   dueState: { overdue: 2, dueWithinWindow: 2, later: 1, noTargetDate: 2, total: 7 },
   treatmentStatus: { notStarted: 3, inProgress: 2, overdue: 1, complete: 1, notProvided: 1, total: 8 },
+  dueByTreatmentOwner: { rows: [], total: 0 },
   mostOverdue: { rows: [overdueRow], total: 2, truncated: false },
 };
 const assessmentThroughput = {
@@ -86,6 +89,7 @@ const assessmentThroughput = {
     ],
     total: 3,
   },
+  p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -95,6 +99,8 @@ const controlEffectiveness = {
   today: '2026-09-24',
   implementationStatus: { existing: 1, planned: 1, implemented: 2, retired: 0, notProvided: 1, total: 5 },
   effectivenessRating: { effective: 1, partiallyEffective: 1, ineffective: 1, notAssessed: 1, notProvided: 1, total: 5 },
+  // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart.
+  underAssessment: { implementationStatus: { existing: 0, planned: 1, implemented: 0, retired: 0, notProvided: 0, total: 1 } },
 };
 const reports = {
   'risk-exposure': riskExposure,
@@ -143,7 +149,7 @@ describe('report copy map', () => {
       ['risk-exposure', 'Released Risks by rating and treatment status, the most exposed Information Systems, and the Risks still under assessment.'],
       ['treatment-performance', 'Risk treatments by due state and treatment status, and the most overdue treatments. Includes Risks under assessment.'],
       ['assessment-throughput', 'Assessment Requests by lifecycle state, Risk Assessments released each month, and time from submission to release.'],
-      ['control-effectiveness', 'Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.'],
+      ['control-effectiveness', 'Mitigation controls on open Risks by implementation status and effectiveness rating. Released Risks only.'],
       ['risk-trend', 'Released open Risks by residual rating at the end of each month, with the Risks behind each point.'],
       ['cycle-times', 'How long requests spend in each stage, the slowest items, rounds and queue ageing.'],
       ['ai-assistance', 'AI runs by outcome, failed runs, and how analysts used what the AI proposed.'],
@@ -215,6 +221,9 @@ describe('report response parsers', () => {
       ['control-effectiveness', { ...controlEffectiveness, extra: 1 }],
       ['control-effectiveness', { ...controlEffectiveness, implementationStatus: { ...controlEffectiveness.implementationStatus, removed: 1 } }],
       ['control-effectiveness', { ...controlEffectiveness, effectivenessRating: { ...controlEffectiveness.effectivenessRating, veryEffective: 1 } }],
+      // Phase 21 (21-16; F-W22): the under-assessment section is closed, and required.
+      ['control-effectiveness', { ...controlEffectiveness, underAssessment: { ...controlEffectiveness.underAssessment, effectivenessRating: controlEffectiveness.effectivenessRating } }],
+      ['control-effectiveness', { ...controlEffectiveness, underAssessment: undefined }],
       // Phase 21 (21-08): the cycle-times report is closed at every level.
       ['cycle-times', { ...cycleTimesReportFixture(6), extra: 1 }],
       ['cycle-times', { ...cycleTimesReportFixture(6), history: { ...cycleTimesReportFixture(6).history, since: '2026-01-01' } }],

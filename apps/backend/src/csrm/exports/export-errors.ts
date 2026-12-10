@@ -1,6 +1,6 @@
 /*
- * The export pipeline's two refusals (19-04; D-16, D-17), in a module of their own so the pipeline, the views and the
- * file response can all name them without importing one another. run-export.ts re-exports both.
+ * The export pipeline's refusals (19-04; D-16, D-17; 22-12, ruling 15), in a module of their own so the pipeline, the
+ * views and the file response can all name them without importing one another. run-export.ts re-exports them.
  */
 
 /** A refused export query: a 400 with a safe message and no reason (the log records `INVALID_QUERY`). */
@@ -54,5 +54,31 @@ export class ExportRefusalError extends Error {
     if (input.rowCap !== undefined) this.rowCap = input.rowCap;
     if (input.column !== undefined) this.column = input.column;
     if (input.cellLimit !== undefined) this.cellLimit = input.cellLimit;
+  }
+}
+
+/**
+ * A third export by the same person while two of theirs are running (22-12; ruling 15): a 429 with a safe message, no
+ * reason and `Retry-After` (the log records `EXPORT_BUSY`). No count, read or file is made.
+ */
+export class ExportBusyError extends Error {
+  readonly status = 429;
+
+  constructor() {
+    super("Two exports by this person are already running. Try again shortly.");
+    this.name = "ExportBusyError";
+  }
+}
+
+/**
+ * A built export file larger than EXPORT_FILE_BYTE_LIMIT (22-12; ruling 15): a 422 with a safe message and no reason
+ * (the log records `EXPORT_FILE_TOO_LARGE`). Nothing is sent.
+ */
+export class ExportFileTooLargeError extends Error {
+  readonly status = 422;
+
+  constructor() {
+    super("This export would be larger than the 64 MiB one file may hold.");
+    this.name = "ExportFileTooLargeError";
   }
 }

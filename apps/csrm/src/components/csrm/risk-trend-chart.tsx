@@ -67,9 +67,12 @@ function risks(count: number): string {
   return `${countFormat.format(count)} ${count === 1 ? 'Risk' : 'Risks'}`;
 }
 
-/** `{n} {Rating} {Risk|Risks} now: released and open`, beginning with the visible `{n} now` (SC 2.5.3). */
+/**
+ * `{n} now: {Rating} {Risk|Risks}, released and open`, beginning with the visible `{n} now`, unbroken (SC 2.5.3 Label in
+ * Name; 21-UI-SPEC §2.1, pilot amendment 12, P21-E10).
+ */
 function nowName(rating: RiskTrendRating, count: number): string {
-  return `${countFormat.format(count)} ${ratingLabel(rating)} ${count === 1 ? 'Risk' : 'Risks'} now: released and open`;
+  return `${countFormat.format(count)} now: ${ratingLabel(rating)} ${count === 1 ? 'Risk' : 'Risks'}, released and open`;
 }
 
 /** A table cell's name: the current month opens the live register, so reads as `now`; a past month names its point. */
@@ -188,7 +191,8 @@ function TrendTable({ caption, panels }: { caption: string; panels: readonly Ris
   const months = panels[0]?.points ?? [];
 
   return (
-    <HorizontalScrollRegion label={caption}>
+    // The region is the table's one scroller (§2.1 phone: the table scrolls inside its named region, never the page).
+    <HorizontalScrollRegion className="overflow-x-auto" label={caption}>
       <Table className="border-separate border-spacing-0 text-[length:var(--text-table-size)]" data-slot="risk-trend-table">
         <caption className="sr-only">{caption}</caption>
         <TableHeader>
@@ -256,7 +260,8 @@ export function RiskTrendChart({ firstMonthLabel, panels, scopeCaption }: RiskTr
       </div>
       <TrendTiles firstMonthLabel={firstMonthLabel} panels={shown} scaleMax={scaleMax} />
       {partial ? (
-        <p className="hidden items-center gap-2 text-xs text-foreground-secondary @md:flex" data-slot="risk-trend-legend">
+        // Once per chart at every width: the phone tiles' sparklines draw the partial mark too (21-UI-REVIEW, Pillar 2).
+        <p className="flex items-center gap-2 text-xs text-foreground-secondary" data-slot="risk-trend-legend">
           <span aria-hidden="true" className={cn('size-3 shrink-0', barChartPartialMarkClassName)} />
           Current month to date
         </p>

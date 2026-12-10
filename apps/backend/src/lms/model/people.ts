@@ -1,5 +1,9 @@
 import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
+import { consumeLifecycleWrite } from "../enrolment/lifecycle";
+import { applicantWrite } from "../enrolment/lead-write";
+import { successorWrite } from "../enrolment/successors";
+import { assertUnmanagedLifecycle, assertDecisionLifecycle } from "./enrolment-lifecycle";
 import { insideLmsEventAppend } from "../audit/event-log";
 import { consumeEnrolmentApprovalWrite, isEnrolmentApprovalWrite } from "../enrolment/approve";
 import { effectiveRelationIds, persistedRelationIds } from "./effective-relations";
@@ -8,6 +12,7 @@ import { LMS_WRITE_ACTIONS, LmsDomainError, type LmsDocumentRule, type LmsRow, t
 export const LMS_LEARNER_PROFILE_UID = "api::lms-learner-profile.lms-learner-profile";
 export const LMS_ENROLMENT_UID = "api::lms-enrolment.lms-enrolment";
 export const LMS_EVENT_LOG_UID = "api::lms-event-log.lms-event-log";
+export const LMS_IMPORT_PREVIEW_UID = "api::lms-import-preview.lms-import-preview";
 const CAMPUS = "api::lms-campus.lms-campus";
 const USER = "api::idambox-user.idambox-user";
 
@@ -48,6 +53,16 @@ export function assertEventLogWrite(action: string, trusted: boolean): void {
   if (action !== "create" || !trusted) throw new LmsDomainError("LMS_EVENT_LOG_APPEND_ONLY", "The LMS event log is append-only.");
 }
 
+export function assertEventSubjectPair(data: Record<string, unknown>): void {
+  if ((data.userId == null) !== (data.userDocumentId == null)) {
+    throw new LmsDomainError("LMS_FIELD_INVALID", "Event subject columns must be null together.");
+  }
+}
+
+export function refuseImportPreviewWrite(): never {
+  throw new LmsDomainError("LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN", "Import preview writes require the import workflow.");
+}
+
 /** A learner profile extends exactly one existing IdamBox User, fixed at create, one profile per user (record; ADR 0010). */
 async function checkLearnerProfile(context: LmsRuleContext, current: LmsRow | null): Promise<void> {
   if (!CONTENT_ACTIONS.has(context.action)) return;
@@ -66,9 +81,14 @@ async function checkLearnerProfile(context: LmsRuleContext, current: LmsRow | nu
 }
 
 async function checkEnrolment(context: LmsRuleContext, current: LmsRow | null): Promise<void> {
+  if (context.action === "delete" || context.action === "clone") throw new LmsDomainError("LMS_ENROLMENT_TRANSITION_FORBIDDEN", "Enrolment history cannot be deleted or cloned.");
   if (!CONTENT_ACTIONS.has(context.action)) return;
   if (await isEnrolmentApprovalWrite(context, current)) return;
   const data = context.params.data ?? {};
+  // A successor is validated by its workflow (assertEnrolmentAssociations) before this single create.
+  if (context.action === "create" && await successorWrite(context.strapi, data)) return;
+  assertUnmanagedLifecycle(data, context.action === "create" && await applicantWrite(context.strapi, data));
+  assertDecisionLifecycle(data.enrolmentStatus ?? current?.enrolmentStatus ?? "PENDING", data.lifecycleStatus ?? current?.lifecycleStatus);
   const provisioned = data.provisionedUser === undefined ? persistedRelationIds(current?.provisionedUser)
     : effectiveRelationIds(persistedRelationIds(current?.provisionedUser), data.provisionedUser);
   assertEnrolmentUnapproved(data, provisioned);
@@ -77,8 +97,10 @@ async function checkEnrolment(context: LmsRuleContext, current: LmsRow | null): 
 /** Guard single database writes as well as the ordinary Document Service boundary. */
 export function registerEnrolmentDatabaseGuard(strapi: Core.Strapi): void {
   const guard = async (event: { action?: string; params: { where?: Record<string, unknown>; data?: Record<string, unknown> } }) => {
-    if (await consumeEnrolmentApprovalWrite(strapi, event)) return;
+    if (await consumeLifecycleWrite(strapi, event) || await consumeEnrolmentApprovalWrite(strapi, event)) return;
     const data = event.params.data ?? {};
+    if (event.action === "beforeCreate" && await successorWrite(strapi, data, true)) return;
+    assertUnmanagedLifecycle(data, event.action === "beforeCreate" && await applicantWrite(strapi, data, true));
     const linked = data.provisionedUser;
     assertEnrolmentUnapproved(data, linked == null ? [] : ["untrusted"]);
     if (event.action === "beforeUpdate" || event.action === "beforeUpdateMany") {
@@ -88,11 +110,14 @@ export function registerEnrolmentDatabaseGuard(strapi: Core.Strapi): void {
   };
   strapi.db.lifecycles.subscribe({ models: [LMS_ENROLMENT_UID],
     beforeCreate: guard, beforeUpdate: guard, beforeCreateMany: guard, beforeUpdateMany: guard,
+    beforeDelete: () => { throw new LmsDomainError("LMS_ENROLMENT_TRANSITION_FORBIDDEN", "Enrolment history cannot be deleted."); },
+    beforeDeleteMany: () => { throw new LmsDomainError("LMS_ENROLMENT_TRANSITION_FORBIDDEN", "Enrolment history cannot be deleted."); },
   });
 }
 
 async function checkEventLog(context: LmsRuleContext): Promise<void> {
   assertEventLogWrite(context.action, insideLmsEventAppend());
+  if (context.action === "create") assertEventSubjectPair(context.params.data ?? {});
 }
 
 /** Campus side: a campus that learner profiles or enrolments reference cannot be deleted (record). */
@@ -142,5 +167,6 @@ export const peopleRules: readonly LmsDocumentRule[] = [
   { uid: LMS_LEARNER_PROFILE_UID, actions: LMS_WRITE_ACTIONS, check: checkLearnerProfile },
   { uid: LMS_ENROLMENT_UID, actions: LMS_WRITE_ACTIONS, check: checkEnrolment },
   { uid: LMS_EVENT_LOG_UID, actions: LMS_WRITE_ACTIONS, check: checkEventLog },
+  { uid: LMS_IMPORT_PREVIEW_UID, actions: LMS_WRITE_ACTIONS, check: async () => refuseImportPreviewWrite() },
   { uid: CAMPUS, actions: LMS_WRITE_ACTIONS, check: guardCampusPeople },
 ];

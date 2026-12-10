@@ -68,6 +68,8 @@ export const riskAuthoritySchema = z.object({
   reviewIntervalMonths: z.number().int().min(1),
   exception: z.boolean(),
   executiveApproverRequired: z.boolean(),
+  /* Phase 22 (22-07; D-14): whether the appetite the risk is judged under expects it treated (served; optional here). */
+  treatmentExpected: z.boolean().optional(),
 }).strict();
 
 /** RegisterRiskDecision (D-52): a released Risk's decision group on the Risk Register's risk detail. */

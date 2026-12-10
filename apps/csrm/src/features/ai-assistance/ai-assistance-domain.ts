@@ -102,13 +102,29 @@ export function decisionRefusalRecovery(refusal: { kind: 'blocked' | 'retryable'
 
 export type AiPolicyClassification = 'Public' | 'Internal' | 'Restricted' | 'Critical Infrastructure Sensitive';
 
-/** The served `AiPolicyStatus`: what the next generation for this request would be allowed to send. */
+/**
+ * The served `ManualStartState` (22-15; D-22; 22-UI-SPEC §11.1): a card's start without AI as this viewer reads it. Strapi
+ * decides every fact; the card only renders them.
+ */
+export type ManualStartState = {
+  available: boolean;
+  reason: 'AI_CLASSIFICATION_ABOVE_CEILING' | 'AI_POLICY_NOT_CONFIGURED' | 'CONTEXT_TOO_LARGE' | 'GENERATION_FAILED' | 'GENERATION_INTERRUPTED' | null;
+  viewerMayStart: boolean;
+  blockedBy: 'OWN_REQUEST' | 'REQUEST_UNASSIGNED' | 'NOT_ASSIGNED_ANALYST' | null;
+  assignee: { documentId: string; displayName: string } | null;
+};
+
+/** The served `ManualStartStates`: each card's state, null while the card is not at its lifecycle point. */
+export type ManualStartStates = { questionnaire: ManualStartState | null; assessmentDraft: ManualStartState | null };
+
+/** The served `AiPolicyStatus`: what the next generation for this request would be allowed to send, and the start without AI instead. */
 export type AiPolicyStatus = {
   status: 'allowed' | 'refused';
   reason: 'AI_CLASSIFICATION_ABOVE_CEILING' | 'AI_POLICY_NOT_CONFIGURED' | null;
   requestClassification: AiPolicyClassification;
   classificationSource: 'assets' | 'default';
   ceiling: AiPolicyClassification | null;
+  manualStart: ManualStartStates;
 };
 
 export type AiPolicyRefusal = { title: string; description: string };

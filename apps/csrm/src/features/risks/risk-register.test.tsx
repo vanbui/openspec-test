@@ -283,6 +283,79 @@ describe('the register filters on demand (20-21)', () => {
   });
 });
 
+/*
+ * 21-13 Task 3 (D-03 item 5; 21-UI-SPEC §6; F-W2): the position and exception filters in More filters and the phone
+ * sheet. A position's options are All, the served scale's labels (the register's meta.scale) lowest score first, and Not
+ * on the scale for a missing or off-scale value alike; Exception offers All and With an exception. Each writes its own
+ * parameter and shows its chip, and Clear filters clears all five.
+ */
+describe('the register’s position and exception filters (21-13)', () => {
+  const scale = {
+    likelihoods: [{ label: 'Likely', score: 4 }, { label: 'Rare', score: 1 }, { label: 'Possible', score: 3 }],
+    consequences: [{ label: 'Severe', score: 5 }, { label: 'Minor', score: 2 }],
+  };
+  const scaled = { ...options, scale };
+  const optionsOf = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => [option.getAttribute('value'), option.textContent]);
+  const likelihoods = [['', 'All'], ['Rare', 'Rare'], ['Possible', 'Possible'], ['Likely', 'Likely'], ['not-on-scale', 'Not on the scale']];
+  const consequences = [['', 'All'], ['Minor', 'Minor'], ['Severe', 'Severe'], ['not-on-scale', 'Not on the scale']];
+  const openMoreFilters = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'More filters' }));
+    const dialog = screen.getByRole('dialog', { name: 'More filters' });
+    await within(dialog).findByRole('combobox', { name: 'Residual consequence' });
+    return dialog;
+  };
+
+  it('offers the four positions from the served scale and Exception in More filters, each writing its parameter', async () => {
+    const user = userEvent.setup();
+    renderRegister({ pickerOptions: scaled });
+    const dialog = await openMoreFilters(user);
+    expect(optionsOf(within(dialog).getByRole('combobox', { name: 'Inherent likelihood' }))).toEqual(likelihoods);
+    expect(optionsOf(within(dialog).getByRole('combobox', { name: 'Inherent consequence' }))).toEqual(consequences);
+    expect(optionsOf(within(dialog).getByRole('combobox', { name: 'Residual likelihood' }))).toEqual(likelihoods);
+    expect(optionsOf(within(dialog).getByRole('combobox', { name: 'Residual consequence' }))).toEqual(consequences);
+    const exception = within(dialog).getByRole('combobox', { name: 'Exception' });
+    expect(optionsOf(exception)).toEqual([['', 'All'], ['yes', 'With an exception']]);
+
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Residual likelihood' }), 'Likely');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?residualLikelihood=Likely&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Inherent consequence' }), 'Not on the scale');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?inherentConsequence=not-on-scale&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+    await user.selectOptions(exception, 'With an exception');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?exception=yes&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+
+  it('offers Not on the scale alone while the scale is not served', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    const dialog = await openMoreFilters(user);
+    for (const name of ['Inherent likelihood', 'Inherent consequence', 'Residual likelihood', 'Residual consequence']) {
+      expect(optionsOf(within(dialog).getByRole('combobox', { name }))).toEqual([['', 'All'], ['not-on-scale', 'Not on the scale']]);
+    }
+  });
+
+  it('shows each filter’s chip in the table’s words', () => {
+    renderRegister({ pickerOptions: scaled, query: { ...query, residualLikelihood: 'Likely', inherentConsequence: 'not-on-scale', exception: 'yes' } });
+    expect(screen.getByText('Residual likelihood: Likely')).toBeInTheDocument();
+    expect(screen.getByText('Inherent consequence: Not on the scale')).toBeInTheDocument();
+    expect(screen.getByText('Exception: With an exception')).toBeInTheDocument();
+  });
+
+  it('lists the same fields in the phone sheet, and Clear filters clears all five', async () => {
+    const user = userEvent.setup();
+    renderRegister({ pickerOptions: scaled, query: { ...query, inherentLikelihood: 'Rare', inherentConsequence: 'Minor', residualLikelihood: 'Likely', residualConsequence: 'not-on-scale', exception: 'yes' } });
+    await user.click(screen.getByRole('button', { name: 'Filters (5)' }));
+    const sheet = screen.getByRole('dialog', { name: 'Risk register filters' });
+    expect(await within(sheet).findByRole('combobox', { name: 'Inherent likelihood' })).toHaveValue('Rare');
+    expect(within(sheet).getByRole('combobox', { name: 'Inherent consequence' })).toHaveValue('Minor');
+    expect(within(sheet).getByRole('combobox', { name: 'Residual likelihood' })).toHaveValue('Likely');
+    expect(within(sheet).getByRole('combobox', { name: 'Residual consequence' })).toHaveValue('not-on-scale');
+    expect(within(sheet).getByRole('combobox', { name: 'Exception' })).toHaveValue('yes');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+});
+
 describe('RiskRegisterTable', () => {
   /* The further fields load on demand (20-21): load them once, so the cases below find them as soon as More filters opens. */
   beforeAll(async () => {
@@ -1344,5 +1417,86 @@ describe('the register views', () => {
     expect(screen.getByRole('checkbox', { name: 'Assessment type' })).not.toBeChecked();
     await user.click(screen.getByRole('checkbox', { name: 'Assessment type' }));
     expect((await screen.findAllByText('Not set')).length).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * Phase 21 (21-13 Task 2; D-15, D-27; UI-SPEC §6; UI-D17): the toolbar's first control, `Show as`, switches the register
+ * between its table and the heat map the page renders, keeping every filter and the search. The heat-map display keeps
+ * the filters, the chips with Clear filters and the search, and draws no View:, Columns, density or pagination. A view
+ * never sets the display.
+ */
+describe('Show as (21-13)', () => {
+  const filtered: RiskRegisterQuery = { ...query, q: 'portal', stage: 'released', residualLikelihood: 'Likely' };
+  const heatMap = <p>The heat map of these filters</p>;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('comes first in the toolbar, Table checked by default, and opens the heat map with every filter and the search', async () => {
+    const user = userEvent.setup();
+    renderRegister({ query: filtered });
+
+    const showAs = screen.getByRole('radiogroup', { name: 'Show as' });
+    expect(within(showAs).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['Table', 'Heat map']);
+    expect(within(showAs).getByRole('radio', { name: 'Table' })).toBeChecked();
+    expect(within(showAs).getByRole('radio', { name: 'Heat map' })).not.toBeChecked();
+    // Before View:, the search and every filter (18 §2.2's toolbar, first).
+    const pill = screen.getByRole('button', { name: 'View: Standard' });
+    expect(showAs.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(showAs.compareDocumentPosition(screen.getAllByRole('searchbox', { name: 'Search Risks' })[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(within(showAs).getByRole('radio', { name: 'Heat map' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?q=portal&stage=released&residualLikelihood=Likely&sort=targetDate%3Aasc&pageSize=25&display=heat-map', { scroll: false });
+  });
+
+  it('returns to the table with the same filters and no display parameter', async () => {
+    const user = userEvent.setup();
+    renderRegister({ display: 'heat-map', heatMap, query: filtered });
+
+    const showAs = screen.getByRole('radiogroup', { name: 'Show as' });
+    expect(within(showAs).getByRole('radio', { name: 'Heat map' })).toBeChecked();
+    await user.click(within(showAs).getByRole('radio', { name: 'Table' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?q=portal&stage=released&residualLikelihood=Likely&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+
+  it('draws the heat map in the table’s place, keeping the filters, chips and search, and no View:, Columns, density or pagination', () => {
+    renderRegister({ display: 'heat-map', heatMap, query: filtered });
+
+    expect(screen.getByText('The heat map of these filters')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Risk Register results' })).not.toBeInTheDocument();
+    for (const name of [/^View:/, /^Columns/, 'Use compact density', 'Use default density', 'Previous page', 'Next page']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('combobox', { name: 'Rows per page' })).not.toBeInTheDocument();
+    expect(screen.queryByText('82 results')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('searchbox', { name: 'Search Risks' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'More filters' })).toBeInTheDocument();
+    for (const chip of ['Search: portal', 'Stage: Released']) expect(screen.getByText(chip)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+  });
+
+  it('keeps the heat map while a chip is removed, the filters clear or a filter changes', async () => {
+    const user = userEvent.setup();
+    renderRegister({ display: 'heat-map', heatMap, query: filtered });
+
+    await user.click(screen.getByRole('button', { name: 'Remove Stage filter' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?q=portal&residualLikelihood=Likely&sort=targetDate%3Aasc&pageSize=25&display=heat-map', { scroll: false });
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?sort=targetDate%3Aasc&pageSize=25&display=heat-map', { scroll: false });
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Residual rating' })[0]!, 'High');
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?q=portal&residualRating=High&stage=released&residualLikelihood=Likely&sort=targetDate%3Aasc&pageSize=25&display=heat-map', { scroll: false });
+  });
+
+  it('never sets the display when a view is chosen (UI-D17)', async () => {
+    const user = userEvent.setup();
+    renderRegister({ display: 'table' });
+
+    await user.click(screen.getByRole('button', { name: 'View: Standard' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Project' }));
+    const address = String(replace.mock.lastCall?.[0]);
+    expect(address).toBe('/app/risks?assessmentType=Project&sort=residualRating%3Adesc&pageSize=25');
+    expect(address).not.toContain('display');
   });
 });

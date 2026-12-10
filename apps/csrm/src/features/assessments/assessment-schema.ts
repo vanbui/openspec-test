@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requestStatuses } from '@/features/requests/request-domain';
 import { requestStages } from '@/features/reports/metrics-format';
 import { aiGenerationFactsSchema } from '@/features/ai-assistance/ai-generation-facts-schema';
+import type { AiPolicyStatus } from '@/features/ai-assistance/ai-assistance-domain';
 import { requestSummaryAssignmentSchema, requestSummaryFilesSchema, requestSummaryNotesSchema } from '@/features/requests/request-summary-schema';
 import { chooseRelationMessage, enterFieldMessage, maxCharactersMessage } from '@/lib/schemas/validation-messages';
 
@@ -219,14 +220,37 @@ export type QuestionnaireGenerationJob = z.infer<typeof questionnaireGenerationJ
  * such job in the server process.
  */
 const dataClassificationSchema = z.enum(['Public', 'Internal', 'Restricted', 'Critical Infrastructure Sensitive']);
-/* D-29: the AI data policy the next generation for this request would apply. */
+/*
+ * 22-15 (D-03 item 8; D-22; 22-UI-SPEC §11.1): a card's start without AI as this viewer reads it, computed by Strapi:
+ * whether it is available and why, whether the viewer may start it, what blocks them and who the assignee is. Closed,
+ * so an unknown reason, blocker or key fails the read.
+ */
+export const manualStartStateSchema = z.object({
+  available: z.boolean(),
+  reason: z.enum(['AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED', 'CONTEXT_TOO_LARGE', 'GENERATION_FAILED', 'GENERATION_INTERRUPTED']).nullable(),
+  viewerMayStart: z.boolean(),
+  blockedBy: z.enum(['OWN_REQUEST', 'REQUEST_UNASSIGNED', 'NOT_ASSIGNED_ANALYST']).nullable(),
+  assignee: z.object({ documentId: z.string().min(1).max(255), displayName: z.string().max(255) }).strict().nullable(),
+}).strict();
+/* Each card's state, null while the card is not at its lifecycle point. */
+export const manualStartStatesSchema = z.object({
+  questionnaire: manualStartStateSchema.nullable(),
+  assessmentDraft: manualStartStateSchema.nullable(),
+}).strict();
+
+/* D-29: the AI data policy the next generation for this request would apply; 22-15: and the start without AI instead. */
 export const aiPolicyStatusSchema = z.object({
   status: z.enum(['allowed', 'refused']),
   reason: z.enum(['AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED']).nullable(),
   requestClassification: dataClassificationSchema,
   classificationSource: z.enum(['assets', 'default']),
   ceiling: dataClassificationSchema.nullable(),
+  manualStart: manualStartStatesSchema,
 }).strict();
+/** True only when two types are mutually assignable. */
+type SameType<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const policyParserMatchesTheDomainType = true satisfies SameType<z.infer<typeof aiPolicyStatusSchema>, AiPolicyStatus>;
+void policyParserMatchesTheDomainType;
 
 export const requestGenerationJobsSchema = z.object({
   questionnaireGeneration: z.object({ job: questionnaireGenerationJobSchema, canRetry: z.boolean() }).strict().nullable(),
@@ -530,10 +554,19 @@ export const assessmentRiskListResponseSchema = z.object({
   data: z.array(assessmentRiskListItemSchema).max(1_000),
 }).strict();
 
+/*
+ * Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): the setting a requirement follows (ReadinessFollows), or null. The contract
+ * serves it on every requirement; the parser accepts its absence too, so fixtures and reads built before 22-07 still
+ * parse, and refuses any other setting.
+ */
+export const readinessFollowsSchema = z.enum(['risk-appetite', 'rating-bands', 'peer-review']).nullable();
+export type ReadinessFollows = z.infer<typeof readinessFollowsSchema>;
+
 const releaseReadinessRequirementBase = {
   key: z.string().trim().min(1).max(65_535),
   label: z.string().trim().min(1).max(65_535),
   state: z.enum(['met', 'outstanding']),
+  follows: readinessFollowsSchema.optional(),
 };
 
 /*
@@ -679,7 +712,9 @@ export const analystAssessmentDetailSchema = assessmentDetailSchema.extend({
 export type AnalystAssessmentDetail = Omit<z.infer<typeof analystAssessmentDetailSchema>, 'risks'> & { released: boolean } & AnalystResponseStage
   & AnalystAcceptanceFacts & { riskTableMode: RiskTableMode }
   // Phase 18 (18-06; D-20, D-27): the scale in use, parsed server-side and typed here only.
-  & { riskScale: PublishedRiskScale };
+  & { riskScale: PublishedRiskScale }
+  // 22-26 (ruling 11; 17.1 WD-11): the residual ratings the current appetite gives an executive approver, in scale order.
+  & { executiveApproverRatings: ReadonlyArray<AssessmentRating> };
 export type { RiskTableMode };
 /*
  * Phase 17.1 (17.1-09; D-08, D-09, D-40, D-48): the analyst detail's review, submissionReadiness, acceptanceRound and

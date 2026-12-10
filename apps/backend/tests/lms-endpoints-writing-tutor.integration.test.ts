@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -215,12 +216,12 @@ test("Tutor marking and sole release use admitted scope, revision and transactio
     await t.test("membership removal and moved parents refuse even a completed retry", async () => {
       const row = await mark(await create());
       assert.equal((await request("publish", row, revision(row))).status, 200);
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       try {
         await refused(() => request("publish", row, revision(row)), [403]);
         await refused(() => request("marking", row, reviewed(row)), [403]);
       } finally {
-        await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } }));
       }
       await strapi.documents(MODULE).update({ documentId: module.documentId, data: { lmsClass: classB.documentId } });
       try { await refused(() => request("publish", row, revision(row)), [403]); }
@@ -352,7 +353,7 @@ test("Tutor marking and sole release use admitted scope, revision and transactio
         { submitted: baseline.submitted + 1, released: baseline.released + 1, unreleased: baseline.unreleased,
           toMark: baseline.toMark, readyToPublish: baseline.readyToPublish });
       await refused(() => counts(undefined, studentToken), [403]);
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       try {
         const empty = await counts(classA.documentId);
         assert.equal(empty.status, 200);
@@ -360,7 +361,7 @@ test("Tutor marking and sole release use admitted scope, revision and transactio
         await refused(() => feedback(submitted), [403]);
         await refused(() => feedback(submitted, true), [403]);
         await refused(() => request("reset", submitted, {}), [403]);
-      } finally { await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } }); }
+      } finally { await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } })); }
     });
 
     await t.test("a Tutor never marks, publishes or resets their own writing; it keeps the Student projection", async () => {

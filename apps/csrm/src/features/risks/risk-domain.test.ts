@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { calendarDate, formatRiskTargetDate, isAcceptedRiskRow, readRiskRegisterQuery, riskRegisterCardMarker, riskRegisterClosedCaption, riskRegisterScopeLabel } from './risk-domain';
+import {
+  calendarDate,
+  exceptionFilterOptions,
+  formatRiskTargetDate,
+  heatMapCellHref,
+  isAcceptedRiskRow,
+  offScaleHref,
+  parseRegisterDisplay,
+  positionFilterLabels,
+  positionFilterOptions,
+  readRiskRegisterQuery,
+  registerDisplayHref,
+  registerDisplays,
+  registerRiskCount,
+  registerScopeLine,
+  riskRegisterCardMarker,
+  riskRegisterClosedCaption,
+  riskRegisterPositionFilterKeys,
+  riskRegisterScopeLabel,
+} from './risk-domain';
 import { parseRiskRegisterQuery } from './risk-schema';
 
 /*
@@ -112,5 +131,80 @@ describe('the register’s pure helpers', () => {
     expect(riskRegisterScopeLabel('  ')).toBe('Not set');
     expect(riskRegisterClosedCaption('2026-01-05')).toBe('Closed 5 Jan 2026');
     expect(riskRegisterClosedCaption(null)).toBeNull();
+  });
+});
+
+/*
+ * Phase 21 (21-13; D-15, D-26; UI-SPEC §6, §10; UI-D17; F-W2): the register's two displays, the position and exception
+ * filters' options, and the links from a heat map's cells and off-scale axes back to the equal register list. The scale's
+ * labels arrive from the served scale; this test names them, no source module does.
+ */
+const servedScale = {
+  likelihoods: [
+    { label: 'Likely', score: 4 }, { label: 'Rare', score: 1 }, { label: 'Possible', score: 3 }, { label: 'Almost certain', score: 5 }, { label: 'Unlikely', score: 2 },
+  ],
+  consequences: [
+    { label: 'Insignificant', score: 1 }, { label: 'Minor', score: 2 }, { label: 'Moderate', score: 3 }, { label: 'Major', score: 4 }, { label: 'Severe', score: 5 },
+  ],
+};
+
+describe('the register’s heat-map display (21-13)', () => {
+  it('reads display=heat-map, and anything else as the default table, never a value Strapi sees', () => {
+    expect(registerDisplays).toEqual(['table', 'heat-map']);
+    expect(parseRegisterDisplay('heat-map')).toBe('heat-map');
+    expect(parseRegisterDisplay(['heat-map', 'table'])).toBe('heat-map');
+    for (const value of [undefined, '', 'table', 'Heat map', 'heatmap', ['table', 'heat-map']]) expect(parseRegisterDisplay(value)).toBe('table');
+    expect(readRiskRegisterQuery({ display: 'heat-map', stage: 'released' })).not.toHaveProperty('display');
+    expect(parseRiskRegisterQuery({ display: 'heat-map', stage: 'released' })).not.toHaveProperty('display');
+  });
+
+  it('opens a cell as the table with the same filters, without the page, plus the side’s likelihood and consequence (D-26)', () => {
+    const query = readRiskRegisterQuery({ stage: 'released', state: 'open', page: '3', pageSize: '50' });
+    expect(heatMapCellHref(query, 'residual', 'Likely', 'Major')).toBe('/app/risks?stage=released&state=open&display=table&residualLikelihood=Likely&residualConsequence=Major');
+    expect(heatMapCellHref(query, 'inherent', 'Almost certain', 'Severe')).toBe('/app/risks?stage=released&state=open&display=table&inherentLikelihood=Almost+certain&inherentConsequence=Severe');
+  });
+
+  it('keeps the search, a chosen sort and the other side’s positions, and replaces the side’s own', () => {
+    const query = readRiskRegisterQuery({ q: 'portal', residualLikelihood: 'Rare', inherentConsequence: 'Minor', exception: 'yes', sort: 'riskNumber:desc' });
+    expect(heatMapCellHref(query, 'residual', 'Likely', 'Major')).toBe('/app/risks?q=portal&inherentConsequence=Minor&exception=yes&sort=riskNumber%3Adesc&display=table&residualLikelihood=Likely&residualConsequence=Major');
+  });
+
+  it('opens an off-scale axis with Not on the scale on that axis alone', () => {
+    const query = readRiskRegisterQuery({ stage: 'released', state: 'open' });
+    expect(offScaleHref(query, 'residual', 'likelihood')).toBe('/app/risks?stage=released&state=open&display=table&residualLikelihood=not-on-scale');
+    expect(offScaleHref(query, 'inherent', 'consequence')).toBe('/app/risks?stage=released&state=open&display=table&inherentConsequence=not-on-scale');
+  });
+
+  it('writes the address of either display, and the heat map’s cleared address', () => {
+    const query = readRiskRegisterQuery({ stage: 'released', page: '2' });
+    expect(registerDisplayHref(query, 'heat-map')).toBe('/app/risks?stage=released&display=heat-map');
+    expect(registerDisplayHref(readRiskRegisterQuery({}), 'heat-map')).toBe('/app/risks?display=heat-map');
+  });
+
+  it('writes the scope line from the chips and the matched total (UI-SPEC §2.3; pilot amendment item 2)', () => {
+    expect(registerScopeLine(['Open', 'Released'])).toBe('Risks matching: Open · Released.');
+    expect(registerScopeLine([])).toBe('All Risks in the register.');
+    expect(registerRiskCount(1)).toBe('1 Risk');
+    expect(registerRiskCount(0)).toBe('0 Risks');
+    expect(registerRiskCount(1204)).toBe('1,204 Risks');
+  });
+});
+
+describe('the register’s position and exception filters (21-13; D-03 item 5; F-W2)', () => {
+  it('names the four position filters', () => {
+    expect(riskRegisterPositionFilterKeys.map((key) => positionFilterLabels[key])).toEqual(['Inherent likelihood', 'Inherent consequence', 'Residual likelihood', 'Residual consequence']);
+  });
+
+  it('offers the served scale’s labels, lowest first, then Not on the scale for a missing or off-scale value alike', () => {
+    expect(positionFilterOptions(servedScale, 'likelihood')).toEqual([
+      { value: 'Rare', label: 'Rare' }, { value: 'Unlikely', label: 'Unlikely' }, { value: 'Possible', label: 'Possible' },
+      { value: 'Likely', label: 'Likely' }, { value: 'Almost certain', label: 'Almost certain' }, { value: 'not-on-scale', label: 'Not on the scale' },
+    ]);
+    expect(positionFilterOptions(servedScale, 'consequence').map(({ value }) => value)).toEqual(['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe', 'not-on-scale']);
+    expect(positionFilterOptions(undefined, 'likelihood')).toEqual([{ value: 'not-on-scale', label: 'Not on the scale' }]);
+  });
+
+  it('offers With an exception as Exception’s one value', () => {
+    expect(exceptionFilterOptions).toEqual([{ value: 'yes', label: 'With an exception' }]);
   });
 });

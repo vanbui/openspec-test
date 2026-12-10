@@ -122,7 +122,7 @@ test("ADMIN-04 mounted preview classifies a natural key beyond 5,000 persisted r
   const { targetName } = await harness.seedRiskTypesDirectly(5_001, `mounted-window-${process.pid}`);
   const preview = await harness.request({
     path: "/api/v1/risk_types/import/preview",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       body: harness.createCsvMultipart({
@@ -167,14 +167,14 @@ test("ADMIN-01 ADMIN-02 ADMIN-03 mounted CRUD is closed, normalized, paginated, 
 
     const before = await harness.getAdministrationRecord(resource.kind, fixtureIds.update);
     const forbidden = await harness.request({
-      path: `/api/v1/${resource.path}/${fixtureIds.update}`, identity: harness.identities.analyst,
+      path: `/api/v1/${resource.path}/${fixtureIds.update}`, identity: harness.identities.admin,
       init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "forged", createdAt: "forged" }) },
     });
     assert.equal(forbidden.status, 400, `PHASE6_MUTATION_ALLOWLIST_MISSING_${resource.kind}`);
     assert.deepEqual(await harness.getAdministrationRecord(resource.kind, fixtureIds.update), before);
 
     const conflict = await harness.request({
-      path: `/api/v1/${resource.path}/${fixtureIds.update}`, identity: harness.identities.analyst,
+      path: `/api/v1/${resource.path}/${fixtureIds.update}`, identity: harness.identities.admin,
       init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(resource.conflict) },
     });
     assert.equal(conflict.status, 409, `PHASE6_NORMALIZED_CONFLICT_MISSING_${resource.kind}`);
@@ -194,7 +194,7 @@ test("T-06-05 simultaneous normalized natural-key creates persist exactly one re
   const countBefore = await harness.countAdministrationRecords("risk-types");
   const requests = ["Concurrent natural key", "  CONCURRENT NATURAL KEY  "].map((name) => ({
     path: "/api/v1/risk_types",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, description: "race" }) },
   }));
   const responses = await harness.simultaneousRequests(requests);
@@ -236,7 +236,7 @@ test("ADMIN-02 Controls remain globally queried, closed, persistent, and field-s
   const controlNumber = `MOUNTED-CONTROL-${process.pid}`;
   const create = await harness.request({
     path: "/api/v1/controls",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -253,7 +253,7 @@ test("ADMIN-02 Controls remain globally queried, closed, persistent, and field-s
 
   const accepted = await harness.request({
     path: "/api/v1/controls",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -278,7 +278,7 @@ test("ADMIN-02 Controls remain globally queried, closed, persistent, and field-s
   ]);
   const update = await harness.request({
     path: `/api/v1/controls/${acceptedBody.data.documentId}`,
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -296,7 +296,7 @@ test("ADMIN-02 Controls remain globally queried, closed, persistent, and field-s
   const beforeConflict = await harness.getAdministrationRecord("controls", fixtures.controls.update);
   const conflictRequests = ["ADMIN-CONTROL-RACE", "  admin-control-race  "].map((candidate) => ({
     path: "/api/v1/controls",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -429,7 +429,7 @@ test("ADMIN-05 control writes refuse a description beyond the bound and never sh
   const controlNumber = `DESCRIPTION-BOUND-${process.pid}`;
   const tooLong = "d".repeat(10_001);
   const refusedCreate = await harness.request({
-    path: "/api/v1/controls", identity: harness.identities.analyst,
+    path: "/api/v1/controls", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ controlNumber, name: "Description bound", framework: "CSRM acceptance", description: tooLong }) },
   });
   assert.equal(refusedCreate.status, 400);
@@ -437,7 +437,7 @@ test("ADMIN-05 control writes refuse a description beyond the bound and never sh
   assert.equal(await harness.countAdministrationRecords("controls"), countBefore);
 
   const created = await harness.request({
-    path: "/api/v1/controls", identity: harness.identities.analyst,
+    path: "/api/v1/controls", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ controlNumber, name: "Description bound", framework: "CSRM acceptance", description: "d".repeat(10_000) }) },
   });
   assert.equal(created.status, 201, await created.clone().text());
@@ -445,7 +445,7 @@ test("ADMIN-05 control writes refuse a description beyond the bound and never sh
   assert.equal(createdBody.data.description, "d".repeat(10_000), "a description at the bound is served whole");
 
   const refusedUpdate = await harness.request({
-    path: `/api/v1/controls/${createdBody.data.documentId}`, identity: harness.identities.analyst,
+    path: `/api/v1/controls/${createdBody.data.documentId}`, identity: harness.identities.admin,
     init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: tooLong }) },
   });
   assert.equal(refusedUpdate.status, 400);
@@ -454,7 +454,7 @@ test("ADMIN-05 control writes refuse a description beyond the bound and never sh
 
   const bytes = Buffer.from(["controlNumber,name,framework,description", `${controlNumber}-CSV,Description bound CSV,CSRM acceptance,${tooLong}`].join("\r\n"));
   const preview = await harness.request({
-    path: "/api/v1/controls/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/controls/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "control-description-over.csv", bytes }) },
   });
   assert.equal(preview.status, 200, await preview.clone().text());
@@ -470,7 +470,7 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
 
   const systemCreate = await harness.request({
     path: "/api/v1/information_systems",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -511,7 +511,7 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
 
   const forgedOwner = await harness.request({
     path: "/api/v1/information_systems",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -522,7 +522,7 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
 
   const assetCreate = await harness.request({
     path: "/api/v1/information_assets",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -558,13 +558,15 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
     containsLegalData: false,
     containsCreditCardData: true,
     comments: "Retain under policy.",
+    // 22-08 (D-21): an asset created without an owner serves owner null.
+    owner: null,
     updatedAt: asset.updatedAt,
   });
   assert.equal(typeof asset.updatedAt, "string");
 
   const update = await harness.request({
     path: `/api/v1/information_assets/${String(asset.documentId)}`,
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -574,7 +576,7 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
   assert.equal(update.status, 200);
   const reloaded = await harness.request({
     path: `/api/v1/information_assets/${String(asset.documentId)}`,
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
   });
   assert.equal(reloaded.status, 200);
   assert.deepEqual(
@@ -587,7 +589,7 @@ test("ADMIN-03 Systems and Assets preserve exact fields, owner scope, and normal
     const before = await harness.countAdministrationRecords(path === "information_systems" ? "information-systems" : "information-assets");
     const responses = await harness.simultaneousRequests([name, `  ${name.toLocaleUpperCase("en-AU")}  `].map((candidate) => ({
       path: `/api/v1/${path}`,
-      identity: harness.identities.analyst,
+      identity: harness.identities.admin,
       init: {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -622,7 +624,7 @@ test("ADMIN-05 UAT-053 the Information System record and list name the owner and
   for (const entry of cases) {
     const created = await harness.request({
       path: "/api/v1/information_systems",
-      identity: harness.identities.analyst,
+      identity: harness.identities.admin,
       init: {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -660,7 +662,7 @@ test("ADMIN-05 UAT-053 the Information System record and list name the owner and
 
   const forgedName = await harness.request({
     path: "/api/v1/information_systems",
-    identity: harness.identities.analyst,
+    identity: harness.identities.admin,
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -684,7 +686,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
 
   const rawDigest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   const directCommit = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes, digest: rawDigest, confirmed: true }) },
   });
   assert.equal(directCommit.status, 409, "T-06-11_RAW_SHA256_ACCEPTED_WITHOUT_SERVER_PREVIEW");
@@ -692,7 +694,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
   assert.deepEqual(await harness.getAdministrationRecord("risk-types", fixtures.riskTypes.unchanged), unchangedBefore);
 
   const preview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes }) },
   });
   assert.equal(preview.status, 200, `PHASE6_IMPORT_PREVIEW_ROUTE_MISSING: ${await preview.clone().text()}`);
@@ -701,7 +703,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
   assert.deepEqual(previewBody.data.rows.map(({ state }) => state), ["create", "update", "unchanged", "rejected", "ambiguous", "ambiguous"]);
 
   const drift = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes, digest: `sha256:${"0".repeat(64)}`, confirmed: true }) },
   });
   assert.equal(drift.status, 409, "T-06-04_PREVIEW_DIGEST_DRIFT_ACCEPTED");
@@ -710,7 +712,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
 
   for (const confirmed of [undefined, false]) {
     const unconfirmed = await harness.request({
-      path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+      path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes, digest: previewBody.data.previewDigest, ...(confirmed === undefined ? {} : { confirmed }) }) },
     });
     assert.equal(unconfirmed.status, 400, "T-06-04_IMPORT_ACCEPTED_WITHOUT_LITERAL_CONFIRMATION");
@@ -718,7 +720,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
   }
 
   const committed = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes, digest: previewBody.data.previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, `PHASE6_IMPORT_COMMIT_ROUTE_MISSING: ${await committed.clone().text()}`);
@@ -728,7 +730,7 @@ test("ADMIN-04 T-06-04 preview and commit bind the same digest and keep unchange
   assert.deepEqual(await harness.getAdministrationRecord("risk-types", fixtures.riskTypes.unchanged), unchangedBefore);
 
   const replay = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "administration.csv", bytes, digest: previewBody.data.previewDigest, confirmed: true }) },
   });
   assert.equal(replay.status, 409, "T-06-11_CONSUMED_PREVIEW_TOKEN_REPLAYED");
@@ -744,7 +746,7 @@ test("ADMIN-04 reports preview create drift before writes and never overwrites a
   const bytes = Buffer.from(`name,description\r\n${name},${reviewedDescription}`);
 
   const preview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "preview-drift.csv", bytes }) },
   });
   assert.equal(preview.status, 200);
@@ -753,7 +755,7 @@ test("ADMIN-04 reports preview create drift before writes and never overwrites a
   assert.deepEqual(previewBody.data.rows.map(({ state, matchedDocumentId }) => ({ state, matchedDocumentId })), [{ state: "create", matchedDocumentId: null }]);
 
   const concurrent = await harness.request({
-    path: "/api/v1/risk_types", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, description: concurrentDescription }) },
   });
   assert.equal(concurrent.status, 201);
@@ -761,7 +763,7 @@ test("ADMIN-04 reports preview create drift before writes and never overwrites a
   const countAfterConcurrentCreate = await harness.countAdministrationRecords("risk-types");
 
   const committed = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "preview-drift.csv", bytes, digest: previewBody.data.previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -803,7 +805,7 @@ test("ADMIN-04 applies five-state imports for every remaining Administration col
     const bytes = Buffer.from(candidate.csv);
     const preview = await harness.request({
       path: `/api/v1/${candidate.path}/import/preview`,
-      identity: harness.identities.analyst,
+      identity: harness.identities.admin,
       init: {
         method: "POST",
         body: harness.createCsvMultipart({ filename: `${candidate.path}.csv`, bytes }),
@@ -817,7 +819,7 @@ test("ADMIN-04 applies five-state imports for every remaining Administration col
     assert.deepEqual(await harness.getAdministrationRecord(candidate.kind, candidate.fixture), unchangedBefore);
 
     const committed = await harness.request({
-      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: `${candidate.path}.csv`, bytes, digest: body.data.previewDigest, confirmed: true }) },
     });
     assert.equal(committed.status, 200, `PHASE6_IMPORT_COMMIT_ROUTE_MISSING_${candidate.path}: ${await committed.clone().text()}`);
@@ -828,7 +830,7 @@ test("ADMIN-04 applies five-state imports for every remaining Administration col
 
     const ambiguousBytes = Buffer.from(candidate.ambiguousCsv);
     const ambiguousPreview = await harness.request({
-      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: `${candidate.path}-ambiguous.csv`, bytes: ambiguousBytes }) },
     });
     assert.equal(ambiguousPreview.status, 200);
@@ -836,7 +838,7 @@ test("ADMIN-04 applies five-state imports for every remaining Administration col
     assert.deepEqual(ambiguousBody.data.summary, { create: 0, update: 0, unchanged: 0, rejected: 0, ambiguous: 2, similar: 0 });
     const countBeforeAmbiguousCommit = await harness.countAdministrationRecords(candidate.kind);
     const ambiguousCommit = await harness.request({
-      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: `${candidate.path}-ambiguous.csv`, bytes: ambiguousBytes, digest: ambiguousBody.data.previewDigest, confirmed: true }) },
     });
     assert.equal(ambiguousCommit.status, 200);
@@ -852,7 +854,7 @@ test("UAT-054 a mounted CSV preview names a repeated key by its column", async (
     { path: "risk_types", csv: "name,description\r\nUAT 054 duplicate,first\r\n uat 054 duplicate ,second", message: "This name appears more than once in the file." },
   ] as const) {
     const preview = await harness.request({
-      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: `${candidate.path}-uat-054.csv`, bytes: Buffer.from(candidate.csv) }) },
     });
     assert.equal(preview.status, 200, await preview.clone().text());
@@ -877,7 +879,7 @@ test("ADMIN-02 ADMIN-04 carries exact frozen Control caps from preview through c
   ].join("\r\n"));
 
   const preview = await harness.request({
-    path: "/api/v1/controls/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/controls/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "control-boundary.csv", bytes }) },
   });
   assert.equal(preview.status, 200, await preview.clone().text());
@@ -885,7 +887,7 @@ test("ADMIN-02 ADMIN-04 carries exact frozen Control caps from preview through c
   assert.deepEqual(previewBody.data.summary, { create: 1, update: 0, unchanged: 0, rejected: 0, ambiguous: 0, similar: 0 });
 
   const committed = await harness.request({
-    path: "/api/v1/controls/import", identity: harness.identities.analyst,
+    path: "/api/v1/controls/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "control-boundary.csv", bytes, digest: previewBody.data.previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -902,7 +904,7 @@ test("ADMIN-02 ADMIN-04 carries exact frozen Control caps from preview through c
     `${controlNumber}-OVER,Boundary Over,Boundary Framework,${"r".repeat(501)}`,
   ].join("\r\n"));
   const overPreview = await harness.request({
-    path: "/api/v1/controls/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/controls/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "control-over.csv", bytes: overBytes }) },
   });
   assert.equal(overPreview.status, 200);
@@ -915,12 +917,12 @@ test("ADMIN-01 persists a blank Risk Type description as null on create and clea
   const harness = await harnessPromise;
   const fixtures = await harness.seedAdministrationFixtures();
   const created = await harness.request({
-    path: "/api/v1/risk_types", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `Nullable description ${process.pid}`, description: null }) },
   });
   assert.equal(created.status, 201, await created.clone().text());
   const cleared = await harness.request({
-    path: `/api/v1/risk_types/${fixtures.riskTypes.update}`, identity: harness.identities.analyst,
+    path: `/api/v1/risk_types/${fixtures.riskTypes.update}`, identity: harness.identities.admin,
     init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: null }) },
   });
   assert.equal(cleared.status, 200, await cleared.clone().text());
@@ -939,7 +941,7 @@ test("ADMIN-03 ADMIN-04 persists exact 500-character System and Asset locations 
     const exact = "x".repeat(500);
     const name = `${candidate.kind} boundary ${process.pid}`;
     const direct = await harness.request({
-      path: `/api/v1/${candidate.path}`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}`, identity: harness.identities.admin,
       init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, [candidate.field]: exact }) },
     });
     assert.equal(direct.status, 201, await direct.clone().text());
@@ -947,7 +949,7 @@ test("ADMIN-03 ADMIN-04 persists exact 500-character System and Asset locations 
     assert.equal(String((await harness.getAdministrationRecord(candidate.kind, directBody.data.documentId))?.[candidate.field]).length, 500);
 
     const over = await harness.request({
-      path: `/api/v1/${candidate.path}`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}`, identity: harness.identities.admin,
       init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `${name} over`, [candidate.field]: "x".repeat(501) }) },
     });
     assert.equal(over.status, 400);
@@ -955,14 +957,14 @@ test("ADMIN-03 ADMIN-04 persists exact 500-character System and Asset locations 
     const csvName = `${name} import`;
     const bytes = Buffer.from(`name,${candidate.field}\r\n${csvName},${exact}`);
     const preview = await harness.request({
-      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: "location-boundary.csv", bytes }) },
     });
     assert.equal(preview.status, 200, await preview.clone().text());
     const previewBody = await responseJson(preview) as { data: { previewDigest: string; summary: Record<string, number> } };
     assert.equal(previewBody.data.summary.create, 1);
     const committed = await harness.request({
-      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: "location-boundary.csv", bytes, digest: previewBody.data.previewDigest, confirmed: true }) },
     });
     assert.equal(committed.status, 200, await committed.clone().text());
@@ -971,7 +973,7 @@ test("ADMIN-03 ADMIN-04 persists exact 500-character System and Asset locations 
 
     const overBytes = Buffer.from(`name,${candidate.field}\r\n${csvName} over,${"x".repeat(501)}`);
     const overPreview = await harness.request({
-      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.analyst,
+      path: `/api/v1/${candidate.path}/import/preview`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: "location-over.csv", bytes: overBytes }) },
     });
     assert.equal(overPreview.status, 200);
@@ -984,19 +986,19 @@ test("ADMIN-04 rejects update value drift by updatedAt and preserves the concurr
   const fixtures = await harness.seedAdministrationFixtures();
   const bytes = Buffer.from("name,description\r\nAdministration import update fixture,reviewed import value");
   const preview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "value-drift.csv", bytes }) },
   });
   assert.equal(preview.status, 200);
   const previewDigest = ((await responseJson(preview) as { data: { previewDigest: string } }).data.previewDigest);
   const concurrentDescription = `concurrent value ${Date.now()}`;
   const concurrent = await harness.request({
-    path: `/api/v1/risk_types/${fixtures.riskTypes.update}`, identity: harness.identities.analyst,
+    path: `/api/v1/risk_types/${fixtures.riskTypes.update}`, identity: harness.identities.admin,
     init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: concurrentDescription }) },
   });
   assert.equal(concurrent.status, 200);
   const committed = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "value-drift.csv", bytes, digest: previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -1016,7 +1018,7 @@ test("ADMIN-04 rejects duplicate and unexpected multipart file fields with zero 
   duplicate.append("file", new File([bytes], "first.csv", { type: "text/csv" }));
   duplicate.append("file", new File([bytes], "second.csv", { type: "text/csv" }));
   const duplicateResponse = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: duplicate },
   });
   assert.ok([400, 413].includes(duplicateResponse.status), `T-06-11_DUPLICATE_FILE_PARTS_ACCEPTED: ${duplicateResponse.status}`);
@@ -1026,7 +1028,7 @@ test("ADMIN-04 rejects duplicate and unexpected multipart file fields with zero 
   unexpected.set("file", new File([bytes], "expected.csv", { type: "text/csv" }));
   unexpected.set("attachment", new File([bytes], "unexpected.csv", { type: "text/csv" }));
   const unexpectedResponse = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: unexpected },
   });
   assert.ok([400, 413].includes(unexpectedResponse.status), `T-06-11_UNEXPECTED_FILE_FIELD_ACCEPTED: ${unexpectedResponse.status}`);
@@ -1039,14 +1041,14 @@ test("ADMIN-04 commits successful rows, rolls back only a failed row, and return
   const countBefore = await harness.countAdministrationRecords("risk-types");
   const bytes = Buffer.from('name,description\r\nSuccessful import row,Safe value\r\nFormula report row,"=HYPERLINK(""https://invalid.test"")"');
   const preview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "formula.csv", bytes }) },
   });
   assert.equal(preview.status, 200, "PHASE6_IMPORT_PREVIEW_ROUTE_MISSING");
   const digest = ((await responseJson(preview) as { data: { previewDigest: string } }).data.previewDigest);
   const result = await harness.withDocumentWriteFailure("api::csrm-risk-type.csrm-risk-type", "create", 2, () =>
     harness.request({
-      path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+      path: "/api/v1/risk_types/import", identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename: "formula.csv", bytes, digest, confirmed: true }) },
     }));
   assert.equal(result.status, 200, `PHASE6_PER_ROW_ROLLBACK_ROUTE_MISSING: ${await result.clone().text()}`);
@@ -1079,7 +1081,7 @@ test("CSV-02 UAT-051 the Name file with an Owner column previews with Owner in a
   await harness.seedAdministrationFixtures();
   const countBefore = await harness.countAdministrationRecords("risk-types");
   const csvPreview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "rt-2-headers.csv", bytes: rt2Headers() }) },
   });
   assert.equal(csvPreview.status, 200, await csvPreview.clone().text());
@@ -1104,7 +1106,7 @@ test("CSV-02 UAT-051 the Name file with an Owner column previews with Owner in a
     widths: [30, 40, 20],
   }]);
   const xlsxPreview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "rt-2-headers.xlsx", bytes: workbook }) },
   });
   assert.equal(xlsxPreview.status, 200, await xlsxPreview.clone().text());
@@ -1121,7 +1123,7 @@ test("CSV-03 an unreadable file is refused with IMPORT_ENCODING_WINDOWS_1252, IM
   const countBefore = await harness.countAdministrationRecords("risk-types");
   const refused = async (filename: string, bytes: Buffer, status: number, reason: string): Promise<RefusalBody> => {
     const response = await harness.request({
-      path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+      path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename, bytes }) },
     });
     const text = await response.text();
@@ -1166,7 +1168,7 @@ test("CSV-02 IS-1 flags, #CLEAR, the example row, the read-only Owner and a 70,0
   await harness.seedAdministrationFixtures();
   const preview = async (path: string, filename: string, bytes: Buffer) => {
     const response = await harness.request({
-      path: `/api/v1/${path}/import/preview`, identity: harness.identities.analyst,
+      path: `/api/v1/${path}/import/preview`, identity: harness.identities.admin,
       init: { method: "POST", body: harness.createCsvMultipart({ filename, bytes }) },
     });
     assert.equal(response.status, 200, await response.clone().text());
@@ -1180,7 +1182,7 @@ test("CSV-02 IS-1 flags, #CLEAR, the example row, the read-only Owner and a 70,0
 
   const name = `Cleared hosting ${process.pid}`;
   const created = await harness.request({
-    path: "/api/v1/information_systems", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, hostingLocation: "Sydney", systemType: "Kept type" }) },
   });
   assert.equal(created.status, 201, await created.clone().text());
@@ -1197,7 +1199,7 @@ test("CSV-02 IS-1 flags, #CLEAR, the example row, the read-only Owner and a 70,0
   assert.deepEqual(cleared.readOnlyColumns, ["Owner"]);
   assert.equal(cleared.rows[0]?.values.hostingLocation, null);
   const committed = await harness.request({
-    path: "/api/v1/information_systems/import", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "clear.csv", bytes: clearBytes, digest: cleared.previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -1229,14 +1231,14 @@ type SimilarPreviewBody = { data: Omit<ImportPreviewBody["data"], "rows"> & { ro
 
 async function createInformationSystem(harness: Awaited<typeof harnessPromise>, name: string, description: string): Promise<string> {
   const created = await harness.request({
-    path: "/api/v1/information_systems", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, description }) },
   });
   assert.equal(created.status, 201, await created.clone().text());
   return (await responseJson(created) as { data: { documentId: string } }).data.documentId;
 }
 
-async function previewSystems(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, identity = harness.identities.analyst) {
+async function previewSystems(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, identity = harness.identities.admin) {
   const response = await harness.request({
     path: "/api/v1/information_systems/import/preview", identity,
     init: { method: "POST", body: harness.createCsvMultipart({ filename, bytes }) },
@@ -1245,7 +1247,7 @@ async function previewSystems(harness: Awaited<typeof harnessPromise>, filename:
   return (await responseJson(response) as SimilarPreviewBody).data;
 }
 
-async function commitSystems(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, digest: string, decisions?: string, identity = harness.identities.analyst) {
+async function commitSystems(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, digest: string, decisions?: string, identity = harness.identities.admin) {
   return harness.request({
     path: "/api/v1/information_systems/import", identity,
     init: { method: "POST", body: harness.createCsvMultipart({ filename, bytes, digest, confirmed: true, ...(decisions === undefined ? {} : { decisions }) }) },
@@ -1309,7 +1311,7 @@ test("CSV-03 IMPORT_DECISION_MISSING: a similar row waits for its decision; upda
 
   const drift = await previewSystems(harness, "drift.csv", Buffer.from(`Name,Description\r\n${stored.toLowerCase()},drifted import\r\n`));
   const concurrent = await harness.request({
-    path: `/api/v1/information_systems/${documentId}`, identity: harness.identities.analyst,
+    path: `/api/v1/information_systems/${documentId}`, identity: harness.identities.admin,
     init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: "concurrent edit" }) },
   });
   assert.equal(concurrent.status, 200);
@@ -1320,7 +1322,7 @@ test("CSV-03 IMPORT_DECISION_MISSING: a similar row waits for its decision; upda
   assert.equal((await harness.getAdministrationRecord("information-systems", documentId) as Record<string, unknown>).description, "concurrent edit");
 });
 
-test("CSV-03 IMPORT_REVIEW_EXPIRED: an unknown or another analyst's preview token, where bdd0f698 answered IMPORT_PREVIEW_CHANGED; a different file keeps IMPORT_PREVIEW_CHANGED", async () => {
+test("CSV-03 IMPORT_REVIEW_EXPIRED: an unknown or another person's preview token, where bdd0f698 answered IMPORT_PREVIEW_CHANGED; a different file keeps IMPORT_PREVIEW_CHANGED", async () => {
   const harness = await harnessPromise;
   await harness.seedAdministrationFixtures();
   const bytes = Buffer.from(`Name\r\nExpiry check ${process.pid}\r\n`);
@@ -1333,7 +1335,14 @@ test("CSV-03 IMPORT_REVIEW_EXPIRED: an unknown or another analyst's preview toke
   // Deliberate change (19-13; the import record's "Decisions on Similar Rows"): an unknown or foreign token is expired.
   assert.equal(await reasonOf(await commitSystems(harness, "expiry.csv", bytes, `sha256:${"0".repeat(64)}`)), "IMPORT_REVIEW_EXPIRED");
   const preview = await previewSystems(harness, "expiry.csv", bytes);
-  assert.equal(await reasonOf(await commitSystems(harness, "expiry.csv", bytes, preview.previewDigest, undefined, harness.identities.secondAnalyst)), "IMPORT_REVIEW_EXPIRED");
+  // 22-04 (D-02): only the Admin role reaches the import, so another person is a second Security Analyst who also holds
+  // the Admin role for this check.
+  await harness.addRoleToUser(harness.users.secondAnalyst, "Admin");
+  try {
+    assert.equal(await reasonOf(await commitSystems(harness, "expiry.csv", bytes, preview.previewDigest, undefined, harness.identities.secondAnalyst)), "IMPORT_REVIEW_EXPIRED");
+  } finally {
+    await harness.restoreRolesOfUser(harness.users.secondAnalyst);
+  }
   assert.equal(await reasonOf(await commitSystems(harness, "expiry.csv", Buffer.from(`Name\r\nA different file ${process.pid}\r\n`), preview.previewDigest)), "IMPORT_PREVIEW_CHANGED");
 });
 
@@ -1354,7 +1363,8 @@ test("CSV-03 import.committed: one line per commit with the counts, digest, form
   assert.equal(line.format, "csv");
   assert.equal(line.sha256, createHash("sha256").update(bytes).digest("hex"));
   assert.equal(line.outcome, "committed");
-  assert.equal((line.actor as Record<string, unknown>).documentId, harness.users.analyst);
+  // 22-04 (D-02): the Admin commits the import, so the line names the Admin.
+  assert.equal((line.actor as Record<string, unknown>).documentId, harness.users.admin);
   assert.doesNotMatch(committed[0]!.line, /Logged import cell|secret description value/);
   assert.equal(events.filter(({ event }) => event.event === "import.committed").length, 1);
 });
@@ -1385,7 +1395,7 @@ function sheetText(rows: readonly (readonly XlsxCell[])[]): string[][] {
   return rows.map((row) => row.map(xlsxCellText));
 }
 
-async function downloadTemplate(harness: Awaited<typeof harnessPromise>, segment: string, query: string, identity = harness.identities.analyst) {
+async function downloadTemplate(harness: Awaited<typeof harnessPromise>, segment: string, query: string, identity = harness.identities.admin) {
   return harness.request({ path: `/api/v1/${segment}/import/template${query}`, identity });
 }
 
@@ -1401,7 +1411,7 @@ test("CSV-02 D-31 the Information Systems template downloads as a workbook that 
   const spec = importColumns("information-systems");
   const labels = spec.columns.map((column) => column.label);
 
-  const { result: xlsx, events } = await captureSecurityEvents(() => downloadTemplate(harness, "information_systems", "?format=xlsx", harness.identities.analyst));
+  const { result: xlsx, events } = await captureSecurityEvents(() => downloadTemplate(harness, "information_systems", "?format=xlsx", harness.identities.admin));
   assert.equal(xlsx.status, 200, await xlsx.clone().text());
   assertDownload(xlsx, XLSX_MEDIA_TYPE, "information-systems-import-template.xlsx", "TEMPLATE_XLSX");
   assert.equal(xlsx.headers.get("x-csrm-row-count"), null, "a template carries no row count");
@@ -1443,7 +1453,7 @@ test("CSV-02 D-31 every collection's template carries its import labels and its 
   for (const resource of TEMPLATE_RESOURCES) {
     const spec = importColumns(resource.kind);
     for (const format of ["csv", "xlsx"] as const) {
-      const response = await downloadTemplate(harness, resource.path, `?format=${format}`, harness.identities.analyst);
+      const response = await downloadTemplate(harness, resource.path, `?format=${format}`, harness.identities.admin);
       assert.equal(response.status, 200, `${resource.path}_${format}: ${await response.clone().text()}`);
       assertDownload(response, format === "csv" ? CSV_MEDIA_TYPE : XLSX_MEDIA_TYPE, `${resource.slug}-import-template.${format}`, `${resource.path}_${format}`);
       const bytes = Buffer.from(await response.arrayBuffer());
@@ -1459,7 +1469,7 @@ test("CSV-02 D-31 every collection's template carries its import labels and its 
 test("CSV-02 D-31 the Information Systems XLSX template, filled in and imported, skips its example row and creates the new rows", async () => {
   const harness = await harnessPromise;
   await harness.seedAdministrationFixtures();
-  const template = await downloadTemplate(harness, "information_systems", "?format=xlsx", harness.identities.analyst);
+  const template = await downloadTemplate(harness, "information_systems", "?format=xlsx", harness.identities.admin);
   assert.equal(template.status, 200, await template.clone().text());
   const [sheet] = await readExportWorkbook(Buffer.from(await template.arrayBuffer()));
   const [header, example] = sheetText(sheet!.rows);
@@ -1476,7 +1486,7 @@ test("CSV-02 D-31 the Information Systems XLSX template, filled in and imported,
   }]);
   const countBefore = await harness.countAdministrationRecords("information-systems");
   const preview = await harness.request({
-    path: "/api/v1/information_systems/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "information-systems-import-template.xlsx", bytes: filled }) },
   });
   assert.equal(preview.status, 200, await preview.clone().text());
@@ -1487,7 +1497,7 @@ test("CSV-02 D-31 the Information Systems XLSX template, filled in and imported,
   assert.equal(previewed.rows[0]?.values.internetFacing, true, "Y reads as Yes");
 
   const committed = await harness.request({
-    path: "/api/v1/information_systems/import", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "information-systems-import-template.xlsx", bytes: filled, digest: previewed.previewDigest, confirmed: true }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -1505,7 +1515,7 @@ const SIMILAR_ISSUE = (stored: string) => `Matches the existing name “${stored
 
 async function createRiskType(harness: Awaited<typeof harnessPromise>, name: string): Promise<string> {
   const created = await harness.request({
-    path: "/api/v1/risk_types", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types", identity: harness.identities.admin,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, description: "Stored" }) },
   });
   assert.equal(created.status, 201, await created.clone().text());
@@ -1522,7 +1532,7 @@ function errorReportFixture(stored: string): { okName: string; longName: string;
   return { okName, longName, bytes };
 }
 
-async function previewRiskTypes(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, identity = harness.identities.analyst) {
+async function previewRiskTypes(harness: Awaited<typeof harnessPromise>, filename: string, bytes: Buffer, identity = harness.identities.admin) {
   const response = await harness.request({
     path: "/api/v1/risk_types/import/preview", identity,
     init: { method: "POST", body: harness.createCsvMultipart({ filename, bytes }) },
@@ -1531,7 +1541,7 @@ async function previewRiskTypes(harness: Awaited<typeof harnessPromise>, filenam
   return (await responseJson(response) as ImportPreviewBody).data;
 }
 
-function errorReport(harness: Awaited<typeof harnessPromise>, segment: string, form: FormData, identity = harness.identities.analyst): Promise<Response> {
+function errorReport(harness: Awaited<typeof harnessPromise>, segment: string, form: FormData, identity = harness.identities.admin): Promise<Response> {
   return harness.request({ path: `/api/v1/${segment}/import/error_report`, identity, init: { method: "POST", body: form } });
 }
 
@@ -1555,7 +1565,7 @@ test("CSV-02 D-32 the error report at Review is the rejected and similar rows as
   assert.deepEqual(preview.rows.map((row) => row.state), ["create", "rejected", "similar"]);
   const countBefore = await harness.countAdministrationRecords("risk-types");
 
-  const { result: response, events } = await captureSecurityEvents(() => errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "risk-types.csv", bytes, digest: preview.previewDigest }), harness.identities.analyst));
+  const { result: response, events } = await captureSecurityEvents(() => errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "risk-types.csv", bytes, digest: preview.previewDigest }), harness.identities.admin));
   assert.equal(response.status, 200, await response.clone().text());
   assert.equal(response.headers.get("content-type"), CSV_MEDIA_TYPE);
   assert.match(response.headers.get("content-disposition") ?? "", reportFileName("risk-types", "csv"));
@@ -1574,7 +1584,7 @@ test("CSV-02 D-32 the error report at Review is the rejected and similar rows as
 
   // The report reads the preview record without using it up: the reviewed file still commits.
   const committed = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "risk-types.csv", bytes, digest: preview.previewDigest, confirmed: true, decisions: JSON.stringify({ 4: "skip" }) }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
@@ -1588,14 +1598,14 @@ test("CSV-02 D-32 the error report at Results holds only the rows not imported, 
   const { okName, longName, bytes } = errorReportFixture(stored);
   const preview = await previewRiskTypes(harness, "results.csv", bytes);
   const committed = await harness.request({
-    path: "/api/v1/risk_types/import", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createCsvMultipart({ filename: "results.csv", bytes, digest: preview.previewDigest, confirmed: true, decisions: JSON.stringify({ 4: "skip" }) }) },
   });
   assert.equal(committed.status, 200, await committed.clone().text());
   const result = (await responseJson(committed) as ImportResultBody).data;
   assert.deepEqual(result.summary, { create: 1, update: 0, unchanged: 0, rejected: 1, ambiguous: 0, skipped: 1 });
 
-  const response = await errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "results.csv", bytes, resultToken: result.resultToken, timeZone: "Australia/Sydney" }), harness.identities.analyst);
+  const response = await errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "results.csv", bytes, resultToken: result.resultToken, timeZone: "Australia/Sydney" }), harness.identities.admin);
   assert.equal(response.status, 200, await response.clone().text());
   assert.equal(response.headers.get("x-csrm-row-count"), "1");
   assert.match(response.headers.get("content-disposition") ?? "", reportFileName("risk-types", "csv"));
@@ -1614,7 +1624,7 @@ test("CSV-02 D-32 criterion 4: a corrected error report re-imports with its Issu
   await createRiskType(harness, stored);
   const { bytes } = errorReportFixture(stored);
   const preview = await previewRiskTypes(harness, "reimport.csv", bytes);
-  const report = await errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "reimport.csv", bytes, digest: preview.previewDigest }), harness.identities.analyst);
+  const report = await errorReport(harness, "risk_types", harness.createCsvMultipart({ filename: "reimport.csv", bytes, digest: preview.previewDigest }), harness.identities.admin);
   assert.equal(report.status, 200, await report.clone().text());
   const records = readExportCsv(Buffer.from(await report.arrayBuffer()));
   const corrected = `Corrected in Excel ${process.pid}`;
@@ -1634,12 +1644,12 @@ test("CSV-02 D-32 criterion 4: a corrected error report re-imports with its Issu
     widths: [30, 30],
   }]);
   const xlsxPreview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "risk-types.xlsx", bytes: workbook }) },
   });
   assert.equal(xlsxPreview.status, 200, await xlsxPreview.clone().text());
   const xlsxDigest = (await responseJson(xlsxPreview) as ImportPreviewBody).data.previewDigest;
-  const xlsxReport = await errorReport(harness, "risk_types", harness.createXlsxMultipart({ filename: "risk-types.xlsx", bytes: workbook, digest: xlsxDigest }), harness.identities.analyst);
+  const xlsxReport = await errorReport(harness, "risk_types", harness.createXlsxMultipart({ filename: "risk-types.xlsx", bytes: workbook, digest: xlsxDigest }), harness.identities.admin);
   assert.equal(xlsxReport.status, 200, await xlsxReport.clone().text());
   assert.equal(xlsxReport.headers.get("content-type"), XLSX_MEDIA_TYPE, "the report follows the upload's format");
   assert.match(xlsxReport.headers.get("content-disposition") ?? "", reportFileName("risk-types", "xlsx"));
@@ -1653,7 +1663,7 @@ test("CSV-02 D-32 criterion 4: a corrected error report re-imports with its Issu
     widths: [30, 30, 60],
   }]);
   const fixedPreview = await harness.request({
-    path: "/api/v1/risk_types/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/risk_types/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "risk-types-import-issues.xlsx", bytes: fixed }) },
   });
   assert.equal(fixedPreview.status, 200, await fixedPreview.clone().text());
@@ -1662,7 +1672,7 @@ test("CSV-02 D-32 criterion 4: a corrected error report re-imports with its Issu
   assert.deepEqual(fixedBody.rows.map((row) => [row.state, row.naturalKey]), [["create", xlsxName]]);
 });
 
-test("CSV-02 D-32 error report refusals: another analyst's or collection's token, a different file, both or neither token and a client's issues", async () => {
+test("CSV-02 D-32 error report refusals: another person's or collection's token, a different file, both or neither token and a client's issues", async () => {
   const harness = await harnessPromise;
   await harness.seedAdministrationFixtures();
   const stored = `Error report refusal ${process.pid}`;
@@ -1679,8 +1689,15 @@ test("CSV-02 D-32 error report refusals: another analyst's or collection's token
   };
   const csv = (fields: Partial<Parameters<typeof harness.createCsvMultipart>[0]> = {}) => harness.createCsvMultipart({ filename: "refusals.csv", bytes, ...fields });
 
-  assert.equal(await reasonOf(await errorReport(harness, "risk_types", csv({ digest }), harness.identities.secondAnalyst), 409, "ANOTHER_ANALYST"), "IMPORT_REVIEW_EXPIRED");
-  assert.equal(await reasonOf(await errorReport(harness, "controls", csv({ digest }), harness.identities.analyst), 409, "ANOTHER_COLLECTION"), "IMPORT_REVIEW_EXPIRED");
+  // 22-04 (D-02): only the Admin role reaches the error report, so another person is a second Security Analyst who also
+  // holds the Admin role for this check.
+  await harness.addRoleToUser(harness.users.secondAnalyst, "Admin");
+  try {
+    assert.equal(await reasonOf(await errorReport(harness, "risk_types", csv({ digest }), harness.identities.secondAnalyst), 409, "ANOTHER_PERSON"), "IMPORT_REVIEW_EXPIRED");
+  } finally {
+    await harness.restoreRolesOfUser(harness.users.secondAnalyst);
+  }
+  assert.equal(await reasonOf(await errorReport(harness, "controls", csv({ digest }), harness.identities.admin), 409, "ANOTHER_COLLECTION"), "IMPORT_REVIEW_EXPIRED");
   assert.equal(await reasonOf(await errorReport(harness, "risk_types", csv({ digest: `sha256:${"0".repeat(64)}` })), 409, "UNKNOWN_TOKEN"), "IMPORT_REVIEW_EXPIRED");
   const otherFile = harness.createCsvMultipart({ filename: "refusals.csv", bytes: Buffer.from(`Name\r\nA different file ${process.pid}\r\n`), digest });
   await reasonOf(await errorReport(harness, "risk_types", otherFile), 400, "DIFFERENT_FILE");
@@ -1693,6 +1710,198 @@ test("CSV-02 D-32 error report refusals: another analyst's or collection's token
   await reasonOf(await errorReport(harness, "risk_types", withIssues), 400, "CLIENT_ISSUES");
 
   // The preview still stands after every refusal: the report reads it without using it up.
-  const response = await errorReport(harness, "risk_types", csv({ digest }), harness.identities.analyst);
+  const response = await errorReport(harness, "risk_types", csv({ digest }), harness.identities.admin);
   assert.equal(response.status, 200, await response.clone().text());
+});
+
+/*
+ * 22-04 (D-02, D-06; SC1): the human Security Analyst reads reference data and changes none of it. One refusal per write
+ * family, each with nothing written: create, update, import preview, import, template and error report.
+ */
+test("22-04 the Security Analyst is refused every reference write family with nothing written (D-02, D-06)", async () => {
+  const harness = await harnessPromise;
+  const fixtures = await harness.seedAdministrationFixtures();
+  const bytes = Buffer.from(`name,description\r\nAnalyst refused ${process.pid},refused\r\n`);
+  const families: Array<[string, string, () => RequestInit | undefined]> = [
+    ["CREATE", "/api/v1/risk_types", () => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `Analyst refused ${process.pid}` }) })],
+    ["UPDATE", `/api/v1/risk_types/${fixtures.riskTypes.update}`, () => ({ method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: "Analyst edit" }) })],
+    ["PREVIEW", "/api/v1/risk_types/import/preview", () => ({ method: "POST", body: harness.createCsvMultipart({ filename: "analyst.csv", bytes }) })],
+    ["IMPORT", "/api/v1/risk_types/import", () => ({ method: "POST", body: harness.createCsvMultipart({ filename: "analyst.csv", bytes, digest: `sha256:${"0".repeat(64)}` }) })],
+    ["TEMPLATE", "/api/v1/risk_types/import/template?format=csv", () => undefined],
+    ["ERROR_REPORT", "/api/v1/risk_types/import/error_report", () => ({ method: "POST", body: harness.createCsvMultipart({ filename: "analyst.csv", bytes, digest: `sha256:${"0".repeat(64)}` }) })],
+  ];
+  for (const [family, path, init] of families) {
+    const count = await harness.countAdministrationRecords("risk-types");
+    const record = await harness.getAdministrationRecord("risk-types", fixtures.riskTypes.update);
+    const refused = await harness.request({ path, identity: harness.identities.analyst, init: init() });
+    assert.equal(refused.status, 403, `ANALYST_${family}_NOT_REFUSED: ${await refused.clone().text()}`);
+    assert.doesNotMatch(await refused.text(), /Analyst refused|analyst\.csv/, `ANALYST_${family}_REFUSAL_DISCLOSES`);
+    assert.equal(await harness.countAdministrationRecords("risk-types"), count, `ANALYST_${family}_WROTE`);
+    assert.deepEqual(await harness.getAdministrationRecord("risk-types", fixtures.riskTypes.update), record, `ANALYST_${family}_CHANGED`);
+  }
+});
+
+
+/*
+ * Phase 22 (22-08 Task 2; D-06, D-12, D-18, D-21; SC3; record 2): every import apply records one change row per record
+ * it writes, in that row's own transaction, all sharing the apply's one batch id; a refused row or a refused apply
+ * writes none. A Risk Type's Active column retires and reinstates; the Risk Types export carries it and imports back
+ * unchanged; the Information Assets export names the owner after Name, and the asset template has no Owner column.
+ */
+const CHANGE_LOG_UID = "api::csrm-configuration-change.csrm-configuration-change";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+type LoggedChange = { area: unknown; subjectType: unknown; subjectRef: unknown; subjectLabel: unknown; action: unknown; fields: unknown; actor: unknown; origin: unknown; batchId: unknown };
+
+async function loggedChanges(harness: Awaited<typeof harnessPromise>, where: Record<string, unknown>): Promise<LoggedChange[]> {
+  return harness.withBackendFixture(async (backend) => {
+    const rows = await (backend.db.query(CHANGE_LOG_UID) as unknown as { findMany: (query: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> }).findMany({
+      where, populate: { actor: { select: ["documentId"] } }, orderBy: [{ id: "asc" }],
+    });
+    return rows.map((row) => ({
+      area: row.area, subjectType: row.subjectType, subjectRef: row.subjectRef, subjectLabel: row.subjectLabel, action: row.action,
+      fields: (row.changes as { fields?: unknown } | null)?.fields ?? null, actor: (row.actor as Record<string, unknown> | null)?.documentId ?? null,
+      origin: row.origin, batchId: row.batchId ?? null,
+    }));
+  });
+}
+
+async function changeLogSize(harness: Awaited<typeof harnessPromise>): Promise<number> {
+  return harness.withBackendFixture(async (backend) =>
+    (backend.db.query(CHANGE_LOG_UID) as unknown as { count: (query: Record<string, unknown>) => Promise<number> }).count({}));
+}
+
+async function importApply(harness: Awaited<typeof harnessPromise>, segment: string, bytes: Buffer): Promise<{ status: number; body: Record<string, unknown>; text: string }> {
+  const preview = await harness.request({
+    path: `/api/v1/${segment}/import/preview`, identity: harness.identities.admin,
+    init: { method: "POST", body: harness.createCsvMultipart({ filename: `${segment}.csv`, bytes }) },
+  });
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const digest = ((await responseJson(preview)) as { data: { previewDigest: string } }).data.previewDigest;
+  const committed = await harness.request({
+    path: `/api/v1/${segment}/import`, identity: harness.identities.admin,
+    init: { method: "POST", body: harness.createCsvMultipart({ filename: `${segment}.csv`, bytes, digest, confirmed: true }) },
+  });
+  const text = await committed.text();
+  return { status: committed.status, body: text ? JSON.parse(text) as Record<string, unknown> : {}, text };
+}
+
+test("22-08 a Controls import applying two creates and one update writes three imported rows sharing one batch id; a refused row writes none and an expired apply writes none (D-12)", async () => {
+  const harness = await harnessPromise;
+  const tag = `${process.pid}-${Date.now()}`;
+  const stored = `IMP-${tag}-C`;
+  const created = await harness.request({
+    path: "/api/v1/controls", identity: harness.identities.admin,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ controlNumber: stored, name: "Stored control", framework: "CSRM acceptance" }) },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const storedId = String(((await responseJson(created)) as { data: { documentId: string } }).data.documentId);
+
+  const applied = await importApply(harness, "controls", Buffer.from(
+    `controlNumber,name,framework,description\r\nIMP-${tag}-A,Imported A,CSRM acceptance,First\r\nIMP-${tag}-B,Imported B,CSRM acceptance,\r\n${stored},Stored control,CSRM acceptance,Now described\r\n`));
+  assert.equal(applied.status, 200, applied.text.slice(0, 300));
+  const rows = (applied.body.data as { rows: Array<{ documentId?: string; state: string }> }).rows;
+  const [idA, idB] = [rows[0]?.documentId, rows[1]?.documentId];
+  assert.ok(typeof idA === "string" && typeof idB === "string", "THE_TWO_CREATES");
+  const entries = [...await loggedChanges(harness, { subjectRef: idA }), ...await loggedChanges(harness, { subjectRef: idB }),
+    ...(await loggedChanges(harness, { subjectRef: storedId })).slice(1)];
+  assert.equal(entries.length, 3, "THREE_IMPORTED_ROWS");
+  assert.ok(entries.every((entry) => entry.action === "imported" && entry.area === "controls" && entry.subjectType === "control"
+    && entry.origin === "csrm" && entry.actor === harness.users.admin), "IMPORTED_ROWS_ARE_THE_ADMINS");
+  const batchId = entries[0]?.batchId;
+  assert.ok(typeof batchId === "string" && UUID.test(batchId), "THE_BATCH_ID_IS_A_UUID");
+  assert.ok(entries.every((entry) => entry.batchId === batchId), "ONE_BATCH_ID_PER_APPLY");
+  assert.deepEqual(entries[0]?.fields, [
+    { field: "controlNumber", before: null, after: `IMP-${tag}-A` }, { field: "name", before: null, after: "Imported A" },
+    { field: "description", before: null, after: "First" }, { field: "framework", before: null, after: "CSRM acceptance" },
+  ], "A_CREATE_IMPORT_ROW_HAS_EVERY_SET_FIELD");
+  assert.equal(entries[1]?.subjectLabel, `IMP-${tag}-B Imported B`, "A_CONTROL_IS_LABELLED_BY_NUMBER_AND_NAME");
+  assert.deepEqual(entries[2]?.fields, [{ field: "description", before: null, after: "Now described" }], "AN_UPDATE_IMPORT_ROW_HAS_THE_CHANGED_FIELD_ONLY");
+
+  // The third row's change write fails: its record and its entry roll back together; the first two stay with theirs.
+  const second = Buffer.from(`controlNumber,name,framework\r\nIMP-${tag}-D,Imported D,CSRM acceptance\r\nIMP-${tag}-E,Imported E,CSRM acceptance\r\n${stored},Renamed stored control,CSRM acceptance\r\n`);
+  const preview = await harness.request({ path: "/api/v1/controls/import/preview", identity: harness.identities.admin,
+    init: { method: "POST", body: harness.createCsvMultipart({ filename: "controls.csv", bytes: second }) } });
+  const digest = ((await responseJson(preview)) as { data: { previewDigest: string } }).data.previewDigest;
+  const storedBefore = await harness.getAdministrationRecord("controls", storedId);
+  const partial = await harness.withDocumentWriteFailure(CHANGE_LOG_UID, "create", 3, () => harness.request({
+    path: "/api/v1/controls/import", identity: harness.identities.admin,
+    init: { method: "POST", body: harness.createCsvMultipart({ filename: "controls.csv", bytes: second, digest, confirmed: true }) },
+  }));
+  assert.equal(partial.status, 200, await partial.clone().text());
+  const outcome = ((await responseJson(partial)) as { data: { rows: Array<{ documentId?: string; state: string }> } }).data.rows;
+  assert.deepEqual(outcome.map((row) => row.state), ["create", "create", "rejected"], "THE_REFUSED_ROW");
+  assert.deepEqual(await harness.getAdministrationRecord("controls", storedId), storedBefore, "THE_REFUSED_ROW_CHANGED_ITS_RECORD");
+  assert.equal((await loggedChanges(harness, { subjectRef: storedId })).length, 2, "THE_REFUSED_ROW_WROTE_AN_ENTRY");
+  const kept = [...await loggedChanges(harness, { subjectRef: String(outcome[0]?.documentId) }), ...await loggedChanges(harness, { subjectRef: String(outcome[1]?.documentId) })];
+  assert.equal(kept.length, 2, "THE_APPLIED_ROWS_KEEP_THEIR_ENTRIES");
+  assert.ok(kept[0]?.batchId === kept[1]?.batchId && kept[0]?.batchId !== batchId, "A_SECOND_APPLY_HAS_ITS_OWN_BATCH_ID");
+
+  // An expired (unknown) review writes nothing.
+  const size = await changeLogSize(harness);
+  const expired = await harness.request({ path: "/api/v1/controls/import", identity: harness.identities.admin,
+    init: { method: "POST", body: harness.createCsvMultipart({ filename: "controls.csv", bytes: second, digest: `sha256:${"0".repeat(64)}`, confirmed: true }) } });
+  assert.equal(expired.status, 409, await expired.clone().text());
+  assert.equal(await changeLogSize(harness), size, "AN_EXPIRED_APPLY_WROTE_A_ROW");
+});
+
+test("22-08 the Risk Type Active column: No retires with a retired row, Yes reinstates with a reinstated row, blank keeps, a new type is active, and the export imports back unchanged (D-18)", async () => {
+  const harness = await harnessPromise;
+  const tag = `${process.pid}-${Date.now()}`;
+  const first = await createRiskType(harness, `Active column ${tag} one`);
+  const second = await createRiskType(harness, `Active column ${tag} two`);
+  const fresh = `Active column ${tag} new`;
+  const retiring = await importApply(harness, "risk_types", Buffer.from(
+    `Name,Description,Active\r\nActive column ${tag} one,Retiring now,No\r\nActive column ${tag} two,Stored,\r\n${fresh},Brand new,\r\n`));
+  assert.equal(retiring.status, 200, retiring.text.slice(0, 300));
+  assert.equal((await harness.getAdministrationRecord("risk-types", first))?.isActive, false, "NO_RETIRES");
+  assert.equal((await harness.getAdministrationRecord("risk-types", second))?.isActive, true, "BLANK_KEEPS");
+  const firstRows = await loggedChanges(harness, { subjectRef: first });
+  assert.deepEqual(firstRows.slice(1).map((row) => [row.action, row.fields]), [
+    ["imported", [{ field: "description", before: "Stored", after: "Retiring now" }]],
+    ["retired", [{ field: "isActive", before: true, after: false }]],
+  ], "THE_RETIRING_ROW_WRITES_ITS_FIELD_CHANGE_AND_A_RETIRED_ROW");
+  assert.equal(firstRows[1]?.batchId, firstRows[2]?.batchId, "ONE_BATCH_FOR_THE_ROW");
+  assert.equal((await loggedChanges(harness, { subjectRef: second })).length, 1, "AN_UNCHANGED_ROW_WRITES_NONE");
+  const freshId = ((retiring.body.data as { rows: Array<{ documentId?: string }> }).rows[2]?.documentId) ?? "";
+  assert.equal((await harness.getAdministrationRecord("risk-types", freshId))?.isActive, true, "A_NEW_TYPE_IS_ACTIVE");
+  const detail = await harness.request({ path: `/api/v1/risk_types/${encodeURIComponent(first)}`, identity: harness.identities.analyst });
+  assert.equal(((await responseJson(detail)) as { data: { isActive?: unknown } }).data.isActive, false, "THE_READ_SAYS_RETIRED");
+
+  const reinstating = await importApply(harness, "risk_types", Buffer.from(`Name,Active\r\nActive column ${tag} one,Yes\r\n`));
+  assert.equal(reinstating.status, 200, reinstating.text.slice(0, 300));
+  assert.equal((await harness.getAdministrationRecord("risk-types", first))?.isActive, true, "YES_REINSTATES");
+  const reinstated = (await loggedChanges(harness, { subjectRef: first })).at(-1);
+  assert.deepEqual([reinstated?.action, reinstated?.fields], ["reinstated", [{ field: "isActive", before: false, after: true }]], "THE_REINSTATED_ROW");
+
+  // The export is filtered to this test's types: the whole list holds more than one import's row limit.
+  const exported = await harness.request({ path: `/api/v1/risk_types/export?format=csv&q=${encodeURIComponent(`Active column ${tag}`)}`, identity: harness.identities.admin });
+  assert.equal(exported.status, 200, await exported.clone().text());
+  const bytes = Buffer.from(await exported.arrayBuffer());
+  const table = readExportCsv(bytes);
+  assert.deepEqual(table[0], ["Name", "Description", "Active", "Applicable controls"], "THE_RISK_TYPES_EXPORT_HEADER");
+  const back = await previewRiskTypes(harness, "risk-types-export.csv", bytes);
+  assert.equal(back.summary.create, 0, "THE_EXPORT_IMPORTS_BACK_WITHOUT_A_CREATE");
+  assert.equal(back.summary.update, 0, "THE_EXPORT_IMPORTS_BACK_UNCHANGED");
+});
+
+test("22-08 the Information Assets export names the owner after Name, and the asset template has no Owner column (D-21)", async () => {
+  const harness = await harnessPromise;
+  const name = `Exported owned asset ${process.pid}-${Date.now()}`;
+  const created = await harness.request({
+    path: "/api/v1/information_assets", identity: harness.identities.admin,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, owner: harness.users.owner }) },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const exported = await harness.request({ path: `/api/v1/information_assets/export?format=csv&q=${encodeURIComponent(name)}`, identity: harness.identities.admin });
+  assert.equal(exported.status, 200, await exported.clone().text());
+  const table = readExportCsv(Buffer.from(await exported.arrayBuffer()));
+  assert.deepEqual(table[0]?.slice(0, 3), ["Name", "Owner", "Description"], "OWNER_FOLLOWS_NAME");
+  const row = table.find((cells) => cells[0] === name);
+  assert.equal(row?.[1], "Jane Doe", "THE_EXPORT_NAMES_THE_OWNER");
+  const template = await harness.request({ path: "/api/v1/information_assets/import/template?format=csv", identity: harness.identities.admin });
+  assert.equal(template.status, 200, await template.clone().text());
+  assert.equal(readExportCsv(Buffer.from(await template.arrayBuffer()))[0]?.includes("Owner"), false, "THE_TEMPLATE_HAS_NO_OWNER");
+  assert.equal(importColumns("information-assets").columns.some((column) => column.field === "owner"), false, "OWNERS_ARE_NOT_IMPORTABLE");
+  assert.deepEqual(importColumns("information-assets").readOnlyLabels, ["Owner"], "AN_EXPORTED_OWNER_IS_A_NOTED_READ_ONLY_COLUMN");
 });

@@ -1,11 +1,16 @@
-import { acceptanceAuthority, riskAppetite, type AcceptanceAuthority, type RiskAppetite, type RiskRating } from "../risk-scale";
+import { acceptanceAuthority, type AcceptanceAuthority, type RiskAppetite, type RiskRating } from "../risk-scale";
 
 /*
  * Phase 17.1 (D-26, D-29, D-30, D-33, D-35; research "The Risk Decision", Pitfalls 19 and 20): who acts on a risk, in
  * which order, when an act still stands, and the risk's decision state, as one pure definition. The decision operation,
  * submission, the projections, release-and-close readiness and release all read these functions and never restate
- * them. The rating rules come from the appetite (`acceptanceAuthority`), never from a rating literal here, so Phase 22's
- * appetite reaches every rule through the getter. Nothing here imports Strapi: callers pass the risk's decision rows.
+ * them. The rating rules come from the appetite (`acceptanceAuthority`), never from a rating literal here. Nothing here
+ * imports Strapi: callers pass the risk's decision rows.
+ *
+ * Phase 22 (22-07; D-11; ruling 10; B-B6): every function takes the appetite as a required argument and none falls back to
+ * the appetite in force. An open acceptance round's acts and reads pass the round's criteria snapshot
+ * (round-criteria.ts's criteriaFor), so an Admin's change never rewrites a round that is open; a caller outside a round
+ * passes the current appetite explicitly. A missing appetite is refused at run time too (a plain JavaScript caller).
  */
 
 export const DECISION_ACTS = Object.freeze(["decide", "propose", "approve", "void"] as const);
@@ -61,6 +66,15 @@ export function completesAuthority(authority: AcceptanceAuthority, part: Decisio
   if (authority === "risk-owner") return part === "risk-owner" && act === "decide";
   if (authority === "risk-owner-with-executive-approval") return act === "approve";
   return part === "executive-approver" && act === "decide";
+}
+
+/*
+ * The appetite a caller passed; never the configuration in force (22-07, ruling 10). Exported so every in-round reader
+ * (readiness, the release mapping, the projector) refuses a call without one the same way.
+ */
+export function requireAppetite(appetite: RiskAppetite | undefined): RiskAppetite {
+  if (appetite === undefined || appetite === null) throw new TypeError("The decision sequence needs the appetite it is judged under.");
+  return appetite;
 }
 
 export type AllowedAct =
@@ -125,11 +139,13 @@ export function allowedActFor(input: {
   actor: DecisionActor;
   act: Exclude<DecisionAct, "void">;
   roundNumber: number;
-  appetite?: RiskAppetite;
+  /** The appetite the act is judged under: the open round's criteria (22-07). */
+  appetite: RiskAppetite;
 }): AllowedAct {
   const { actor, act, standing, roundNumber } = input;
+  const appetite = requireAppetite(input.appetite);
   if (!actor.isOwner && !actor.isExecutive) return { allowed: false, reason: "DECISION_NOT_PERMITTED", because: null };
-  const sequence = SEQUENCES[acceptanceAuthority(input.rating, input.appetite ?? riskAppetite())];
+  const sequence = SEQUENCES[acceptanceAuthority(input.rating, appetite)];
   const index = sequence.findIndex((step) => step.act === act
     && ((step.part === "risk-owner" && actor.isOwner) || (step.part === "executive-approver" && actor.isExecutive)));
   if (index < 0) return { allowed: false, reason: "DECISION_NOT_AVAILABLE", because: "not-this-rating" };
@@ -164,7 +180,8 @@ type DecisionInput<T extends DecisionRowFacts> = {
   rows: readonly T[];
   /** The risk's current decision fingerprint under the given version (decision-fingerprint.ts). */
   currentFingerprint: (version: number) => string;
-  appetite?: RiskAppetite;
+  /** The appetite the sequence is read under: the open round's criteria, or the round the cached state was written in (22-07). */
+  appetite: RiskAppetite;
 };
 
 function counts(row: DecisionRowFacts, currentFingerprint: (version: number) => string): boolean {
@@ -186,11 +203,9 @@ function stepsOf<T extends DecisionRowFacts>(counted: readonly T[], authority: A
 
 /* How far the authority's sequence is complete: the number of leading steps whose acts stand and still match the risk. */
 function progressOf<T extends DecisionRowFacts>(input: DecisionInput<T>): { authority: AcceptanceAuthority; steps: T[] } {
-  // The Phase 22 seam (code review BW-08): record 2 judges an open round by the authority recorded when it opened, but
-  // the round stores none, so every rule here (and allowedActFor and release-mapping.ts) reads the appetite in force.
-  // That is the same while the appetite is the code default; once Phase 22 makes it Admin-maintained, the authority
-  // must be stored per risk at submission and passed through `appetite`.
-  const authority = acceptanceAuthority(input.rating, input.appetite ?? riskAppetite());
+  // The Phase 22 seam (code review BW-08), closed by 22-07: record 2 judges an open round by the authority in force when
+  // it opened, so the round stores its criteria at submission and every caller passes that snapshot's appetite here.
+  const authority = acceptanceAuthority(input.rating, requireAppetite(input.appetite));
   const counted = standingActs(input.rows).filter((row) => counts(row, input.currentFingerprint));
   return { authority, steps: stepsOf(counted, authority) };
 }

@@ -1,4 +1,5 @@
 import { currentQuestionLabels, RUN_QUESTIONNAIRE_LABELS_POPULATE } from "../../csrm-ai-run/services/ai-run-record";
+import { isManualStartReason, type ManualStartReason } from "../../../csrm/generation/manual-start-reasons";
 
 export const RISK_AI_FIELDS = [
   "riskType", "issueStatement", "riskStatement", "riskCategory", "riskSubCategory",
@@ -23,6 +24,14 @@ export type AiFieldFact = { state: FieldState; sources?: string[]; by?: string; 
 export type AiSuggestionFact = { key: string; control: string; controlNumber: string; rationale: string; state: SuggestionState; by?: string; at?: string; implementation?: string; implementationSnapshot?: Record<string, string | number | boolean | null> };
 export type RiskAiProvenanceV1 = { schemaVersion: 1; runId: string; proposalKey: string; fields: Partial<Record<typeof RISK_AI_FIELDS[number], AiFieldFact>>; uncitedClaims: string[]; suggestions: AiSuggestionFact[]; adjustments: string[] };
 export type AssessmentAiProvenanceV1 = { schemaVersion: 1; runId: string; proposalKey: string; fields: Partial<Record<typeof ASSESSMENT_AI_FIELDS[number], AiFieldFact>> };
+/*
+ * Phase 22 (22-14; D-23; C-W5; docs/contract-gaps/phase-22-manual-start.md "What It Records"): a draft started without
+ * AI stores `{ schemaVersion: 2, start }`, the envelope's version raised by one with the member `start`. It is read as
+ * this member: no run, no proposal key and no AI field, so every consumer reads it as a record no AI wrote.
+ */
+export type ManualStartFact = { origin: "manual"; by: string; at: string; reason: ManualStartReason };
+export type AssessmentManualStartProvenance = { schemaVersion: 2; runId: null; proposalKey: null; fields: Record<string, never>; start: ManualStartFact };
+export type AssessmentProvenance = AssessmentAiProvenanceV1 | AssessmentManualStartProvenance;
 type Provenance = RiskAiProvenanceV1 | AssessmentAiProvenanceV1;
 type Row = Record<string, unknown>;
 const record = (value: unknown): value is Row => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -66,10 +75,23 @@ export function isRiskAiFieldFact(field: string, value: unknown): value is AiFie
 export function parseRiskAiProvenance(value: unknown): RiskAiProvenanceV1 | null {
   return parse(value, RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, true) as RiskAiProvenanceV1 | null;
 }
-export function parseAssessmentAiProvenance(value: unknown): AssessmentAiProvenanceV1 | null {
-  return parse(value, ASSESSMENT_AI_FIELDS, ASSESSMENT_STATEMENT_FIELDS, false) as AssessmentAiProvenanceV1 | null;
+function manualStart(value: unknown): AssessmentManualStartProvenance | null {
+  if (!record(value) || !keys(value, ["schemaVersion", "start"]) || value.schemaVersion !== 2) return null;
+  const start = value.start;
+  if (!record(start) || !keys(start, ["origin", "by", "at", "reason"])) return null;
+  if (start.origin !== "manual" || !string(start.by, 255) || !instant(start.at) || !isManualStartReason(start.reason)) return null;
+  return { schemaVersion: 2, runId: null, proposalKey: null, fields: {}, start: { origin: "manual", by: start.by, at: start.at, reason: start.reason } };
 }
-export function proposedFieldsOf(provenance: Provenance | null): string[] {
+/** The assessment's envelope: v1 (AI-drafted), the manual start member (v2), or null for any other value. */
+export function parseAssessmentAiProvenance(value: unknown): AssessmentProvenance | null {
+  return (parse(value, ASSESSMENT_AI_FIELDS, ASSESSMENT_STATEMENT_FIELDS, false) as AssessmentAiProvenanceV1 | null) ?? manualStart(value);
+}
+/** The AI-drafted envelope alone: the manual start member, which no run wrote, reads as null. */
+export function aiDraftedAssessmentProvenance(value: unknown): AssessmentAiProvenanceV1 | null {
+  const parsed = parseAssessmentAiProvenance(value);
+  return parsed !== null && parsed.schemaVersion === 1 ? parsed : null;
+}
+export function proposedFieldsOf(provenance: Provenance | AssessmentManualStartProvenance | null): string[] {
   return provenance ? Object.entries(provenance.fields).filter(([, fact]) => fact?.state === "proposed").map(([name]) => name) : [];
 }
 function markFields<T extends Provenance>(provenance: T, changedFields: readonly string[], state: FieldState, actorDocumentId: string, at: string): T {
@@ -244,7 +266,8 @@ function citation(key: string, catalogue: ReadonlyMap<string, AiSourceCitation> 
 /* One read for every run, one for every actor and one for every suggested control on the assessment (08 D-31). */
 export async function loadAiProvenanceLookups(strapi: LookupStrapi, input: { assessment: Row; risks: readonly Row[] }): Promise<AiProvenanceLookups> {
   const envelopes: Provenance[] = [];
-  const assessment = parseAssessmentAiProvenance(input.assessment.aiProvenance);
+  // 22-14: a draft started without AI names no run (runId null), so it adds no lookup.
+  const assessment = aiDraftedAssessmentProvenance(input.assessment.aiProvenance);
   if (assessment) envelopes.push(assessment);
   for (const risk of input.risks) {
     const parsed = parseRiskAiProvenance(risk.aiProvenance);
@@ -254,6 +277,9 @@ export async function loadAiProvenanceLookups(strapi: LookupStrapi, input: { ass
   const runIds = [...new Set(envelopes.flatMap((envelope) => [envelope.runId, ...Object.values(envelope.fields as Record<string, AiFieldFact | undefined>).flatMap((fact) => fact?.runId ? [fact.runId] : [])]))];
   const actorIds = new Set<string>();
   const controlIds = new Set<string>();
+  // 22-15 (D-23; X-80): the analyst who started a draft without AI, named by the same bounded read.
+  const started = parseAssessmentAiProvenance(input.assessment.aiProvenance);
+  if (started !== null && started.schemaVersion === 2) actorIds.add(started.start.by);
   for (const envelope of envelopes) {
     for (const fact of Object.values(envelope.fields)) if (fact?.by) actorIds.add(fact.by);
     if ("suggestions" in envelope) {
@@ -339,7 +365,8 @@ export function projectRiskAiProvenance(stored: unknown, lookups: AiProvenanceLo
 
 /* The assessment's own review state; its envelope records no adjustments, so the list is always empty. */
 export function projectAssessmentAiProvenance(stored: unknown, lookups: AiProvenanceLookups) {
-  const envelope = parseAssessmentAiProvenance(stored);
+  // 22-14: a draft started without AI has no AI provenance to show; 22-15 serves its start as generation.manualStart.
+  const envelope = aiDraftedAssessmentProvenance(stored);
   if (!envelope) return null;
   const fields = fieldReviews(envelope, ASSESSMENT_AI_FIELDS, ASSESSMENT_STATEMENT_FIELDS, lookups);
   return { runId: envelope.runId, fields, adjustments: [] as string[], outstanding: fields.filter((field) => field.state === "proposed").length };

@@ -1,7 +1,7 @@
 import type { OwnerSearchInput, OwnerSearchResult } from '../../assessments/owner-combobox';
 import type { ServedScale } from '../../risk-table/risk-scale-domain';
 import type { TreatmentEvidenceList } from '../../treatment/evidence-service';
-import { decisionReviewerOf, type DecisionReviewer } from '../../treatment/treatment-domain';
+import { servedDecisionReviewer, type DecisionReviewer } from '../../treatment/treatment-domain';
 import type { ProgressNote } from '../../treatment/treatment-schema';
 import type { RiskDetail } from '../risk-schema';
 
@@ -65,15 +65,12 @@ export function treatmentIncomplete(detail: RiskDetail): boolean {
 }
 
 /**
- * Who reviews a standing acceptance or exception (§5, read-only for analysts), by the one rule the owner page uses
- * (treatment-domain's decisionReviewerOf): the authority the current rating needs (WT-02). The detail does not carry the
- * executive approver, so they are named as the one who last acted on the released decision; a name the record lacks is null.
+ * Who reviews a standing acceptance or exception (§5, read-only for analysts), as Strapi serves it on the detail's decision
+ * review (22-26; ruling 11): the person the review act admits and the part they hold, the owner page's one reading
+ * (treatment-domain's servedDecisionReviewer). Null when the detail serves no decision review.
  */
-export function registerDecisionReviewerOf(detail: RiskDetail, rating: string): DecisionReviewer {
-  const approver = [...(detail.decision?.decisions ?? [])].reverse().find((row) => row.part === 'executive-approver' && row.actor !== null);
-  return decisionReviewerOf({
-    rating, treatmentAction: detail.treatmentAction, riskOwnerName: detail.riskOwner?.displayName ?? null, executiveApproverName: approver?.actor?.displayName ?? null,
-  });
+export function registerDecisionReviewerOf(detail: RiskDetail): DecisionReviewer | null {
+  return servedDecisionReviewer(detail.decisionReview, detail.treatmentAction);
 }
 
 /** Whether the analyst may record what the server allows on this open, unwithheld risk now (D-14, D-16). */

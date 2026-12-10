@@ -11,6 +11,7 @@ import {
   groupRunsByJob,
   inFailedWindow,
   laterCompletedForTarget,
+  laterCompletedIndex,
   recoveryOf,
   runOutcomeOf,
 } from "../src/csrm/insights/ai-run-groups";
@@ -183,4 +184,29 @@ test("editShareOf reads the newest cap decided fields and reports truncated", ()
   assert.deepEqual(editShareOf([field("proposed", 1)], 10), { share: null, sampleSize: 0, truncated: false });
   assert.deepEqual(editShareOf([], 10), { share: null, sampleSize: 0, truncated: false });
   assert.throws(() => editShareOf(fields, 0), RangeError);
+});
+
+/*
+ * Phase 21 code review MD-04 (part): the later-completed rule is read through a per-target index built in one pass, so
+ * the health read's runs are classified in linear time; it answers exactly as laterCompletedForTarget over the same runs.
+ */
+test("the later-completed index answers as laterCompletedForTarget for every run, in one pass over the runs (MD-04)", () => {
+  const statuses = ["completed", "failed", "interrupted", "running"] as const;
+  const operations = ["assessment-draft", "risk-rewrite"] as const;
+  const runs: AiRunTargetFacts[] = [];
+  for (let index = 0; index < 240; index += 1) {
+    runs.push({
+      documentId: `idx-${index}`,
+      operation: operations[index % 2],
+      status: statuses[(index * 7) % 4],
+      jobId: null,
+      attempt: null,
+      // Some instants repeat, so equal starts are covered; some are invalid.
+      startedAt: index % 37 === 0 ? new Date(Number.NaN) : new Date(Date.UTC(2026, 10, 1 + (index % 13), (index * 5) % 24)),
+      targetDocumentId: index % 11 === 0 ? null : `target-${index % 5}`,
+    });
+  }
+  const later = laterCompletedIndex(runs);
+  for (const run of runs) assert.equal(later(run), laterCompletedForTarget(run, runs), `INDEX_DIFFERS_${run.documentId}`);
+  assert.ok(runs.some((run) => later(run)) && runs.some((run) => !later(run)), "BOTH_ANSWERS_COVERED");
 });

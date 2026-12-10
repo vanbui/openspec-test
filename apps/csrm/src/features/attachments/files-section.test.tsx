@@ -37,7 +37,7 @@ const draftSummary: RequestAttachmentSummary = {
 
 function page(attachments: RequestAttachment[], summary: RequestAttachmentSummary = draftSummary): RequestAttachmentsPage {
   const { count: _count, ...add } = summary;
-  return { attachments, meta: { total: attachments.length, removed: 0, add: { ...add, allowedTypes: [...add.allowedTypes] } } };
+  return { attachments, meta: { total: attachments.length, removed: 0, retentionYears: 7, add: { ...add, allowedTypes: [...add.allowedTypes] } } };
 }
 
 function section(props: Partial<FilesSectionProps> = {}) {
@@ -446,7 +446,7 @@ describe('the section’s AI line (§5.1; UI-D21)', () => {
 
   function analystSection(aiPolicy: RequestAttachmentAiPolicy, file: RequestAttachment = attachment({ ai: { ...ai, canChange: aiPolicy.canChange } })) {
     const { count: _count, ...add } = submittedSummary;
-    const attachments: RequestAttachmentsPage = { attachments: [file], meta: { total: 1, removed: 0, add: { ...add, allowedTypes: [...add.allowedTypes] }, aiPolicy } };
+    const attachments: RequestAttachmentsPage = { attachments: [file], meta: { total: 1, removed: 0, retentionYears: 7, add: { ...add, allowedTypes: [...add.allowedTypes] }, aiPolicy } };
     return section({ attachments, summary: submittedSummary, viewer: 'analyst' });
   }
 

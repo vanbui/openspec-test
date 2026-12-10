@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -180,12 +181,12 @@ test("Student progress HTTP aggregates and refusals", { timeout: 600_000 }, asyn
       assert.equal(trend.data.length, expectedTrend.data.length + 3, "practice never enters the test-score trend");
     });
     await t.test("a removed enrolment drops that class's tests and practice from mastery and trend", async () => {
-      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } }));
       try {
         assert.deepEqual(await read("mastery", "LmsGetMasteryResponse"), { data: [] });
         assert.deepEqual(await read("score_trend", "LmsGetScoreTrendResponse"), { data: [] });
       } finally {
-        await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } }));
       }
       assert.equal((await read("score_trend", "LmsGetScoreTrendResponse") as { data: unknown[] }).data.length, expectedTrend.data.length + 3);
     });
@@ -263,9 +264,9 @@ test("Tutor linked-class test aggregates and refusals", { timeout: 600_000 }, as
       email: `cohort.${name}@example.test`, username: `cohort.${name}`, displayName: `Cohort ${name}`, accountStatus: "active", grantsGeneration: 0, protected: false,
     } });
     const second = await makeStudent("second"), third = await makeStudent("third"), draftStudent = await makeStudent("draft"), unscored = await makeStudent("unscored");
-    await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: {
+    await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: {
       students: { connect: [second.documentId, third.documentId, draftStudent.documentId, unscored.documentId] },
-    } });
+    } }));
     const points = await query(KP).findMany({ where: { subjectLevel: { documentId: pair.documentId } }, orderBy: { code: "asc" }, limit: 2, populate: { subjectLevel: { populate: { subject: true } } } }) as Row[];
     assert.equal(points.length, 2);
     const questions: { documentId: string }[] = [];
@@ -334,12 +335,12 @@ test("Tutor linked-class test aggregates and refusals", { timeout: 600_000 }, as
       assert.deepEqual(await read("kp_cohort"), expectedKp);
     });
     await t.test("Students of the Tutor's other linked classes never enter this test's cohort", async () => {
-      await strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { tutors: { connect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { tutors: { connect: [tutor.documentId] } } }));
       try {
         assert.deepEqual(await read("score_stats"), expectedScore);
         assert.deepEqual(await read("kp_cohort"), expectedKp);
       } finally {
-        await strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       }
     });
     await t.test("subject, level and inclusive date filters narrow both aggregates before denominators", async () => {
@@ -376,7 +377,7 @@ test("Tutor linked-class test aggregates and refusals", { timeout: 600_000 }, as
       }
     });
     await t.test("a linked Tutor who is also a foreign-class Student gets only Tutor cohort inputs", async () => {
-      await strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { students: { connect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: foreignClass.documentId, data: { students: { connect: [tutor.documentId] } } }));
       const ownAttempt = await attemptFor(tutor.documentId, 0, 1);
       await strapi.documents(ANSWER).create({ data: { attempt: ownAttempt.documentId, question: questions[0].documentId,
         isCorrect: true, pointsAwarded: 9, knowledgePoints: points.map(point => point.documentId) } });
@@ -386,7 +387,7 @@ test("Tutor linked-class test aggregates and refusals", { timeout: 600_000 }, as
       for (const path of ["score_stats", "kp_cohort"]) await refused(path, 403, token, otherTest.documentId);
     });
     await t.test("revoking the explicit Tutor class link refuses both aggregates without records or audit events", async () => {
-      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       for (const path of ["score_stats", "kp_cohort"]) await refused(path, 403);
     });
   } finally { await runtime.close(); }

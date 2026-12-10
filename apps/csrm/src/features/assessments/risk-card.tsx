@@ -214,6 +214,8 @@ export type RiskCardRecord = {
   readonly ownerNames: Readonly<Record<string, string>>;
   readonly ownerSuggestions: NonNullable<RiskEditorProps['approver']>['suggested'];
   readonly approverNotEligibleFor: NonNullable<RiskEditorProps['approver']>['notEligibleFor'];
+  /** 22-26 (ruling 11; WD-11): the analyst detail's executiveApproverRatings, the ratings the appetite gives an approver. */
+  readonly executiveApproverRatings: AnalystAssessmentDetail['executiveApproverRatings'];
   /** The published scale the Risk form's matrix picker reads (18-15; D-20), or null. */
   readonly riskScale: ServedScale | null;
 };
@@ -426,6 +428,7 @@ export function RiskCard({ record, riskFacts, on }: RiskCardProps) {
   const approver = {
     required: riskFacts.acceptance?.authority?.executiveApproverRequired === true,
     current: riskFacts.acceptance?.executiveApprover ?? null,
+    neededAt: record.executiveApproverRatings,
     notEligibleFor: record.approverNotEligibleFor,
     suggested: record.ownerSuggestions,
   };

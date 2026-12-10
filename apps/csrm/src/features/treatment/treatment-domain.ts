@@ -114,16 +114,13 @@ export function visibleTreatmentActs(allowedActs: readonly string[]): ReadonlySe
 }
 
 /**
- * The completion a reopening names as its base (D-10): the served completion's time. An earlier release stored Complete
- * holds no completion record (D-07), so Strapi decides its reopening on its state alone and reads no base (BT-03); the
- * contract still requires an instant, so the page sends this fixed one. This is pilot ruling 4 (2026-12-02) and
- * docs/contract-gaps/phase-20-followup-amendment.md item 3: the sentinel goes once `base.completedAt` is nullable.
- * Strapi ignores the base only while no completion is stored; with one stored, this instant is 409 TREATMENT_CHANGED.
+ * The completion a reopening names as its base (D-10): the served completion's time, or null when none is served. An
+ * earlier release stored Complete holds no completion record (D-07), so the reopening says so (Phase 22 ruling 13,
+ * docs/contract-gaps/phase-20-followup-amendment.md item 3); Strapi matches a null base only while no completion is
+ * stored, and with one stored it is 409 TREATMENT_CHANGED.
  */
-export const NO_COMPLETION_BASE = '1970-01-01T00:00:00.000Z';
-
-export function reopeningBaseOf(tracking: Pick<TrackingFacts, 'completion'>): string {
-  return tracking.completion?.at ?? NO_COMPLETION_BASE;
+export function reopeningBaseOf(tracking: Pick<TrackingFacts, 'completion'>): string | null {
+  return tracking.completion?.at ?? null;
 }
 
 /** Until when the completer may undo a completion (the server's 120 seconds after completedAt). */
@@ -171,26 +168,21 @@ export type DecisionReviewFacts = Readonly<{
 
 const REVIEW_PART_WORDS: Readonly<Record<ReviewPart, string>> = { 'risk-owner': 'risk owner', 'executive-approver': 'executive approver' };
 
-/** The ratings whose acceptance is within the risk owner's authority (17.1 D-58's appetite; Strapi's risk-scale.ts). */
-const RISK_OWNER_REVIEWS: ReadonlySet<string> = new Set(['Low', 'Moderate']);
-
-export type DecisionReviewer = Readonly<{ part: ReviewPart; name: string | null; exception: boolean }>;
+export type DecisionReviewer = Readonly<{ part: ReviewPart | null; name: string | null; exception: boolean }>;
 
 /**
- * Who reviews a standing acceptance or exception (D-17; record 1, "Decision Reviews"), as Strapi decides it: the person
- * holding the authority the risk's current residual rating needs, the risk owner for Low and Moderate and the executive
- * approver for High and Critical, never the authority the risk was decided or released under (WT-02). The owner page and
- * the register detail both read it here, from the live rating each serves. A served review of a risk that is not a
- * standing Accept is an exception's, since only an exception makes a Treat risk reviewable.
+ * Who reviews a standing acceptance or exception (D-17; record 1, "Decision Reviews"), as Strapi serves it on both decision
+ * reviews (22-26; ruling 11; follow-up item 4): the person the review act admits first under the current appetite and the
+ * part they hold, or no part and no name when nobody can. The web keeps no copy of the appetite's rule, so the owner page
+ * and the register detail follow the Admin's appetite. A served review of a risk that is not a standing Accept is an
+ * exception's, since only an exception makes a Treat risk reviewable. Null when the read serves no decision review.
  */
-export function decisionReviewerOf(input: Readonly<{
-  rating: string;
-  treatmentAction: string | null;
-  riskOwnerName: string | null;
-  executiveApproverName: string | null;
-}>): DecisionReviewer {
-  const part: ReviewPart = RISK_OWNER_REVIEWS.has(input.rating) ? 'risk-owner' : 'executive-approver';
-  return { part, name: part === 'risk-owner' ? input.riskOwnerName : input.executiveApproverName, exception: input.treatmentAction !== 'Accept' };
+export function servedDecisionReviewer(
+  review: Readonly<{ reviewerPart: ReviewPart | null; reviewerName: string | null }> | null,
+  treatmentAction: string | null,
+): DecisionReviewer | null {
+  if (!review) return null;
+  return { part: review.reviewerPart, name: review.reviewerName, exception: treatmentAction !== 'Accept' };
 }
 
 /** A reviewing part in running text (§15 Y3's `as {part}`). */
@@ -229,25 +221,26 @@ export function reviewOpen(review: DecisionReviewFacts): boolean {
 
 /**
  * §5's served authority line for this viewer: the reviewer's own line (not yet open, or open), the risk owner's line
- * when the executive approver reviews, nobody eligible, or the reader's line.
+ * when the executive approver reviews, nobody eligible (no reviewer served), or the reader's line. A served reviewer
+ * whose name is missing reads `Name not available` (22-UI-SPEC pilot amendment 1).
  */
 export function reviewAuthorityLine(input: Readonly<{
   rating: string;
-  reviewerPart: ReviewPart;
+  reviewerPart: ReviewPart | null;
   reviewerName: string | null;
   viewerParts: readonly string[];
   review: DecisionReviewFacts;
   exception: boolean;
 }>): string {
   const { rating, reviewerPart, reviewerName, viewerParts, review, exception } = input;
-  if (review.state === 'reviewer-missing') return `No one can review this risk until a Security Analyst reassesses it: it’s rated ${rating} and has no executive approver who can act.`;
+  if (review.state === 'reviewer-missing' || reviewerPart === null) return `No one can review this risk until a Security Analyst reassesses it: it’s rated ${rating} and has no executive approver who can act.`;
   if (viewerParts.includes(reviewerPart)) {
     const lead = `You review this ${rating} risk as its ${REVIEW_PART_WORDS[reviewerPart]}.`;
     if (!reviewOpen(review) && review.opensOn) return `${lead} You can review it from ${formatTreatmentDate(review.opensOn)}.`;
     if (review.intervalMonths) return `${lead} Confirming renews the ${exception ? 'exception' : 'acceptance'} for ${review.intervalMonths} months.`;
     return lead;
   }
-  const name = reviewerName?.trim() || 'Not recorded';
+  const name = reviewerName?.trim() || 'Name not available';
   if (reviewerPart === 'executive-approver' && viewerParts.includes('risk-owner')) return `${name}, the executive approver, reviews this ${rating} risk.`;
   return `${name} reviews this ${rating} risk as its ${REVIEW_PART_WORDS[reviewerPart]}.`;
 }

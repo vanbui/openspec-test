@@ -13,6 +13,8 @@ import {
   listAdministration,
   parseTemplateQuery,
   previewAdministrationImport,
+  reinstateRiskType,
+  retireRiskType,
   updateAdministration,
 } from "../services/administration-workflow";
 import { isSelectorQuery } from "../../../utils/selector-query";
@@ -73,6 +75,9 @@ const unavailableHandlers = {
       return handleError(ctx, error);
     }
   },
+  // Phase 22 (22-09; D-18): retirement and reinstatement, the Admin's own acts (routes/risk-type-retirement.ts).
+  async retireRiskType(ctx: RecordValue) { return riskTypeActiveHandler(ctx, retireRiskType); },
+  async reinstateRiskType(ctx: RecordValue) { return riskTypeActiveHandler(ctx, reinstateRiskType); },
   async previewRiskTypesImport(ctx: RecordValue) {
     return previewImportHandler(ctx, "risk-types");
   },
@@ -148,6 +153,20 @@ const unavailableHandlers = {
 };
 
 type InventoryKind = "information-systems" | "information-assets";
+
+/** Retire or reinstate one Risk Type: the read as it now stands, 200 whether or not the act changed anything. */
+async function riskTypeActiveHandler(ctx: RecordValue, act: typeof retireRiskType): Promise<unknown> {
+  try {
+    const params = isRecord(ctx.params) ? ctx.params : {};
+    const data = await act({
+      repository: createStrapiAdministrationRepository(globalThis.strapi, "risk-types"),
+      state: ctx.state,
+      documentId: typeof params.riskTypeId === "string" ? params.riskTypeId : "",
+      body: isRecord(ctx.request) ? ctx.request.body : undefined,
+    });
+    return { data };
+  } catch (error) { return handleError(ctx, error); }
+}
 
 /*
  * GET /api/v1/{segment}/import/template?format=csv|xlsx (19-14; D-31): the template as a download with the export file

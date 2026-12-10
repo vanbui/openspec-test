@@ -30,8 +30,7 @@ function harness() {
   const match = (uid: string, where: Record<string, unknown> = {}) => (store[uid] ?? []).filter((row) =>
     Object.entries(where).every(([key, value]) => row[key] === value));
   let middleware: Middleware | undefined;
-  let bulk: Record<string, (event: BulkEvent) => Promise<void>> = {};
-  let models: string[] = [];
+  const subscribers: ({ models: string[] } & Record<string, unknown>)[] = [];
   const strapi = {
     hook: () => ({ register: () => undefined }),
     documents: { use: (fn: Middleware) => { middleware = fn; } },
@@ -41,8 +40,7 @@ function harness() {
         findMany: async ({ where }: { where: Record<string, unknown> }) => match(uid, where),
       }),
       lifecycles: { subscribe: (subscriber: { models: string[] } & Record<string, unknown>) => {
-        models = subscriber.models;
-        bulk = subscriber as unknown as Record<string, (event: BulkEvent) => Promise<void>>;
+        subscribers.push(subscriber);
       } },
     },
   } as unknown as Core.Strapi;
@@ -53,7 +51,12 @@ function harness() {
     await middleware!({ uid, action, params }, async () => { calls++; return null; });
     assert.equal(calls, 1);
   };
-  return { write, bulk: (action: string, uid: string, where: Record<string, unknown>) => bulk[action]({ action, model: { uid }, params: { where } }), models: () => models };
+  return { write, bulk: async (action: string, uid: string, where: Record<string, unknown>) => {
+    for (const subscriber of subscribers) {
+      const callback = subscriber[action];
+      if (subscriber.models.includes(uid) && typeof callback === "function") await (callback as (event: BulkEvent) => Promise<void>)({ action, model: { uid }, params: { where } });
+    }
+  }, models: () => [...new Set(subscribers.flatMap(subscriber => subscriber.models))] };
 }
 
 const code = (expected: string) => (error: unknown) => error instanceof Error && error.message.startsWith(`${expected}:`);

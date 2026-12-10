@@ -1,9 +1,9 @@
 import { isActiveRisk } from "../active-risk";
 import type { ContestPointStatus } from "../contest-point-status";
 import { hasOpenContestPoint, openContestPointItems, type OpenContestPointItem } from "../contest-readiness";
-import { executiveApproverRequired, isRiskRating, ratingsFollowScale, riskAppetite, scaleLabel, type RiskAppetite } from "../risk-scale";
-import { peerApprovalRequirement, reviewPolicy, type ReviewPolicy } from "../review-policy";
-import { deriveAcceptanceState, type DecisionRowFacts } from "./decision-sequence";
+import { executiveApproverRequired, isRiskRating, ratingsFollowScale, scaleLabel, type RiskAppetite, type RiskBands } from "../risk-scale";
+import { peerApprovalRequirement, type ReviewPolicy } from "../review-policy";
+import { deriveAcceptanceState, requireAppetite, type DecisionRowFacts } from "./decision-sequence";
 import type { PeerApprovalState, ReviewState } from "./review-currency";
 
 /*
@@ -14,13 +14,38 @@ import type { PeerApprovalState, ReviewState } from "./review-currency";
  * so the checklist and the refusal never disagree. The peer approval requirement is read through
  * peerApprovalRequirement and the executive approver need through executiveApproverRequired, never inlined. Callers
  * pass plain facts: the module imports nothing from Strapi.
+ *
+ * Phase 22 (22-07; D-11; ruling 10; G-B11): the module reads no configuration of its own. Each projection takes the
+ * appetite, review policy and bands it evaluates under from its caller: submission passes the criteria it records on
+ * the round, release and close the open round's snapshot, and the analyst read the configuration in force, explicitly.
  */
+
+/*
+ * Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): the setting a requirement follows, so the web can say an item a configuration
+ * change raised follows the current risk appetite, rating bands or peer review setting; null for every other item.
+ */
+export const READINESS_FOLLOWS = Object.freeze(["risk-appetite", "rating-bands", "peer-review"] as const);
+export type ReadinessFollows = (typeof READINESS_FOLLOWS)[number];
+
+const FOLLOWS_BY_KEY: Readonly<Record<string, ReadinessFollows>> = Object.freeze({
+  executiveApprover: "risk-appetite",
+  executiveApproverNotNeeded: "risk-appetite",
+  ratingsFollowScale: "rating-bands",
+  peerApproval: "peer-review",
+});
+
+/** The setting the requirement `key` follows, or null (22-07; every readiness projection serves it on each item). */
+export function followsOf(key: string): ReadinessFollows | null {
+  return Object.prototype.hasOwnProperty.call(FOLLOWS_BY_KEY, key) ? FOLLOWS_BY_KEY[key] : null;
+}
 
 export type ReadinessRequirement = {
   scope: "assessment" | "risk";
   key: string;
   label: string;
   state: "met" | "outstanding";
+  /** Phase 22 (22-07): the setting the item follows (followsOf), or null. */
+  follows: ReadinessFollows | null;
   destination?: string;
   riskNumber?: string;
   /** Release and close only: who an outstanding risk's decision waits on, by display name. */
@@ -40,7 +65,10 @@ export type SubmissionAssessmentKey = (typeof SUBMISSION_ASSESSMENT_KEYS)[number
 
 // Phase 18 (F-W6; D-21; the Phase 18 amendment to phase-17.1-acceptance-rounds-and-decisions.md): ratingsFollowScale
 // after residualRating.
-export const SUBMISSION_RISK_KEYS = Object.freeze(["riskStatement", "inherentRating", "residualRating", "ratingsFollowScale", "riskOwner", "recommendation", "executiveApprover"] as const);
+// Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): executiveApproverNotNeeded last.
+export const SUBMISSION_RISK_KEYS = Object.freeze([
+  "riskStatement", "inherentRating", "residualRating", "ratingsFollowScale", "riskOwner", "recommendation", "executiveApprover", "executiveApproverNotNeeded",
+] as const);
 export type SubmissionRiskKey = (typeof SUBMISSION_RISK_KEYS)[number];
 
 export const RELEASE_AND_CLOSE_KEYS = Object.freeze({
@@ -72,6 +100,7 @@ const SUBMISSION_LABELS: Readonly<Record<SubmissionAssessmentKey | SubmissionRis
   riskOwner: "Eligible risk owner",
   recommendation: "Recommended treatment",
   executiveApprover: "Executive approver",
+  executiveApproverNotNeeded: "No executive approver needed",
 });
 
 /* The editor's section anchors (v1's destinations, plus the two Phase 17.1 panels). */
@@ -93,11 +122,11 @@ export type ReadinessContestPointFacts = Readonly<{ number: number; status: Cont
  * never fails. With no labelled open point the item carries no list.
  */
 function contestItem(scope: "assessment", key: string, label: string, points: readonly ReadinessContestPointFacts[]): ReadinessRequirement {
-  if (!hasOpenContestPoint(points)) return { scope, key, label, state: "met", destination: CONTEST_POINTS };
+  if (!hasOpenContestPoint(points)) return { scope, key, label, state: "met", follows: followsOf(key), destination: CONTEST_POINTS };
   const labelled = points.filter((point) => typeof point.targetLabel === "string" && point.targetLabel.trim().length > 0);
   const labels: Record<number, string> = Object.fromEntries(labelled.map((point) => [point.number, point.targetLabel as string]));
   const contestPoints = openContestPointItems(labelled, labels);
-  return { scope, key, label, state: "outstanding", destination: CONTEST_POINTS, ...(contestPoints.length > 0 ? { contestPoints } : {}) };
+  return { scope, key, label, state: "outstanding", follows: followsOf(key), destination: CONTEST_POINTS, ...(contestPoints.length > 0 ? { contestPoints } : {}) };
 }
 
 export type SubmissionRiskFacts = {
@@ -122,6 +151,8 @@ export type SubmissionRiskFacts = {
   controlImplementations: ReadonlyArray<{ controlStatus?: unknown }>;
   /** The risk names an eligible executive approver (D-16), read only where the rating needs one. */
   executiveApproverEligible: boolean;
+  /** Phase 22 (22-07): the risk names an executive approver at all, eligible or not (executiveApproverNotNeeded). */
+  executiveApproverNamed: boolean;
   /** An AI-proposed value on this risk awaits a human's review (assessment-workflow's aiValuesAwaitingReview). */
   aiValuesAwaitingReview: boolean;
 };
@@ -170,7 +201,7 @@ function stateOf(met: boolean): "met" | "outstanding" {
 }
 
 function assessmentItem(key: SubmissionAssessmentKey, met: boolean, destination?: string): ReadinessRequirement {
-  return { scope: "assessment", key, label: SUBMISSION_LABELS[key], state: stateOf(met), ...(destination === undefined ? {} : { destination }) };
+  return { scope: "assessment", key, label: SUBMISSION_LABELS[key], state: stateOf(met), follows: followsOf(key), ...(destination === undefined ? {} : { destination }) };
 }
 
 /** A recommendation stands when it names an action with advice text, and is not an Accept the owner could not choose. */
@@ -183,13 +214,18 @@ function recommendationMet(risk: SubmissionRiskFacts): boolean {
  * Submission readiness (D-19, D-20): every requirement "Submit final assessment" re-checks. With `forReview`, the same
  * projection without `reviewCurrent` and `peerApproval`, which "Mark reviewed" reads (D-05). `peerApproval` is listed
  * only when the policy requires it, and `executiveApprover` only on a risk whose rating needs one; v1's target date is
- * no longer a requirement (D-20). Withdrawn risks have no rows.
+ * no longer a requirement (D-20). Withdrawn risks have no rows. Phase 22 (22-07): `executiveApproverNotNeeded` only on
+ * a risk of an editable assessment that names an approver its rating does not need under the appetite passed.
  */
 export function projectSubmissionReadiness(
   facts: SubmissionReadinessFacts,
-  options: { forReview?: boolean; policy?: ReviewPolicy; appetite?: RiskAppetite } = {},
+  options: { forReview?: boolean; policy: ReviewPolicy; appetite: RiskAppetite; bands: RiskBands },
 ): ProjectedReadiness {
-  const appetite = options.appetite ?? riskAppetite();
+  const appetite = requireAppetite(options?.appetite);
+  const policy = options.policy;
+  const bands = options.bands;
+  if (policy === undefined || policy === null) throw new TypeError("Submission readiness needs the review policy it is judged under.");
+  if (bands === undefined || bands === null) throw new TypeError("Submission readiness needs the bands it is judged under.");
   const risks = facts.risks.filter((risk) => isActiveRisk(risk));
   const firstAwaitingAi = risks.find((risk) => risk.aiValuesAwaitingReview);
   const aiReviewed = !facts.aiValuesAwaitingReview && firstAwaitingAi === undefined;
@@ -214,7 +250,7 @@ export function projectSubmissionReadiness(
   for (const risk of risks) {
     const destination = riskDestination(risk.documentId);
     const riskNumber = riskNumberOf(risk.riskNumber);
-    const item = (key: SubmissionRiskKey, met: boolean): ReadinessRequirement => ({ scope: "risk", key, label: SUBMISSION_LABELS[key], state: stateOf(met), riskNumber, destination });
+    const item = (key: SubmissionRiskKey, met: boolean): ReadinessRequirement => ({ scope: "risk", key, label: SUBMISSION_LABELS[key], state: stateOf(met), follows: followsOf(key), riskNumber, destination });
     requirements.push(
       item("riskStatement", isText(risk.riskStatement)),
       // 18-REVIEW BS-02: each rating fact through readScaleValue (scaleLabel), as ratingsFollowScale and the grid read it.
@@ -222,13 +258,18 @@ export function projectSubmissionReadiness(
       item("residualRating", scaleLabel("likelihood", risk.residualLikelihood) !== null && scaleLabel("consequence", risk.highestResidualConsequence) !== null && scaleLabel("rating", risk.residualRating) !== null),
       // Phase 18 (D-21, decision 9): a value off the scale or an override without its reason; a released assessment's
       // risks keep their stored values and are not evaluated.
-      ...(facts.assessmentEditable ? [item("ratingsFollowScale", ratingsFollowScale(risk as unknown as Readonly<Record<string, unknown>>).follows)] : []),
+      ...(facts.assessmentEditable ? [item("ratingsFollowScale", ratingsFollowScale(risk as unknown as Readonly<Record<string, unknown>>, bands).follows)] : []),
       item("riskOwner", risk.riskOwnerEligible),
       item("recommendation", recommendationMet(risk)),
     );
     const residualRating = scaleLabel("rating", risk.residualRating);
-    if (residualRating !== null && executiveApproverRequired(residualRating, appetite)) {
+    const approverRequired = residualRating !== null && executiveApproverRequired(residualRating, appetite);
+    if (approverRequired) {
       requirements.push(item("executiveApprover", risk.executiveApproverEligible));
+    } else if (facts.assessmentEditable && risk.executiveApproverNamed) {
+      // Phase 22 (22-07; D-11; §6.7): an approver the appetite passed no longer needs (a change since it was named) is
+      // outstanding until the analyst clears it; listed only while it stands. A released risk keeps what it was released with.
+      requirements.push(item("executiveApproverNotNeeded", false));
     }
   }
 
@@ -238,7 +279,7 @@ export function projectSubmissionReadiness(
     requirements.push(assessmentItem("reviewCurrent", facts.reviewState === "current", REVIEW_AND_SUBMIT));
     const peer = peerApprovalRequirement(
       risks.map((risk) => ({ riskNumber: riskNumberOf(risk.riskNumber), residualRating: typeof risk.residualRating === "string" ? risk.residualRating : null })),
-      options.policy ?? reviewPolicy(),
+      policy,
     );
     if (peer.required) requirements.push(assessmentItem("peerApproval", facts.peerApprovalState === "approved", REVIEW_AND_SUBMIT));
   }
@@ -267,11 +308,12 @@ export type ReleaseAndCloseRiskFacts<T extends DecisionRowFacts = DecisionRowFac
  */
 export function projectReleaseAndCloseReadiness<T extends DecisionRowFacts>(
   facts: { openAcceptanceRoundNumber: number | null; risks: readonly ReleaseAndCloseRiskFacts<T>[]; openContestPoints: readonly ReadinessContestPointFacts[] },
-  options: { appetite?: RiskAppetite } = {},
+  options: { appetite: RiskAppetite },
 ): ProjectedReadiness {
+  const appetite = requireAppetite(options?.appetite);
   const risks = facts.risks.filter((risk) => isActiveRisk(risk));
   const requirements: ReadinessRequirement[] = [
-    { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: stateOf(facts.openAcceptanceRoundNumber !== null), destination: "acceptance-round" },
+    { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: stateOf(facts.openAcceptanceRoundNumber !== null), follows: null, destination: "acceptance-round" },
     contestItem("assessment", "noContestPointOpen", "No contest point open", facts.openContestPoints),
   ];
   for (const risk of risks) {
@@ -280,9 +322,9 @@ export function projectReleaseAndCloseReadiness<T extends DecisionRowFacts>(
     // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it at submission.
     const rating = scaleLabel("rating", risk.residualRating);
     const state = rating !== null
-      ? deriveAcceptanceState({ rating, rows: risk.rows, currentFingerprint: risk.currentFingerprint, appetite: options.appetite })
+      ? deriveAcceptanceState({ rating, rows: risk.rows, currentFingerprint: risk.currentFingerprint, appetite })
       : null;
-    const base: ReadinessRequirement = { scope: "risk", key: "decision", label: "Valid decision", state: stateOf(state === "decided"), riskNumber, destination };
+    const base: ReadinessRequirement = { scope: "risk", key: "decision", label: "Valid decision", state: stateOf(state === "decided"), follows: null, riskNumber, destination };
     if (state === "decided") {
       requirements.push(base);
       continue;

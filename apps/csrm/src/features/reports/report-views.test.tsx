@@ -21,6 +21,7 @@ import { AssessmentThroughputReportView } from './assessment-throughput-report';
 import { ControlEffectivenessReportView } from './control-effectiveness-report';
 import { ReportDetailFrame } from './report-detail';
 import { ReportFilters } from './report-filters';
+import { ReportSection, ReportSectionSkeleton } from './report-section';
 import { ReportBody, ReportPeriodControl, ReportTransitionProvider } from './report-period-control';
 import type {
   AssessmentThroughputReport,
@@ -30,6 +31,7 @@ import type {
   TreatmentPerformanceReport,
 } from './report-schema';
 import { RiskExposureReportView } from './risk-exposure-report';
+import { riskExposureAdditionsFixture, riskHeatMapFixture, unavailableRiskHeatMapFixture } from './test-fixtures';
 import { TreatmentPerformanceReportView } from './treatment-performance-report';
 
 beforeEach(() => {
@@ -61,6 +63,30 @@ const riskExposure: RiskExposureReport = {
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 2, Moderate: 0, Low: 0, notRated: 1, total: 4 } },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  // Phase 21 (21-16): the eight released open Risks on the matrix; one sits off each scale.
+  heatMap: riskHeatMapFixture({
+    inherent: { 'Almost certain|Severe': 2, 'Likely|Major': 5 },
+    inherentOffScale: { likelihood: 0, consequence: 1, total: 1 },
+    residual: { 'Likely|Major': 3, 'Possible|Minor': 4 },
+    residualOffScale: { likelihood: 1, consequence: 0, total: 1 },
+  }),
+  // Phase 21 (21-16 Task 2): the Information Assets, the Risk Types and the accepted risks and exceptions by review state.
+  exposedInformationAssets: {
+    rows: [{ documentId: 'asset-1', name: 'Customer records', critical: 2, high: 1, total: 3 }],
+    total: 1,
+    truncated: false,
+  },
+  riskTypes: {
+    rows: [
+      { riskTypeDocumentId: 'type-1', name: 'Cyber', critical: 1, high: 2, all: 5 },
+      { riskTypeDocumentId: 'type-2', name: 'Privacy', critical: 1, high: 0, all: 2 },
+    ],
+    total: 2,
+  },
+  acceptedReviews: {
+    accepted: { overdue: 1, dueSoon: 0, notConfirmed: 1, reviewerMissing: 0 },
+    exceptions: { overdue: 1, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 },
+  },
 };
 
 const noStatus = { notStarted: 0, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 0 };
@@ -75,6 +101,8 @@ const emptyExposure: RiskExposureReport = {
   exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
   underAssessment: { byResidualRating: noRating },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 
 const controlEffectiveness: ControlEffectivenessReport = {
@@ -82,6 +110,8 @@ const controlEffectiveness: ControlEffectivenessReport = {
   today: '2026-09-24',
   implementationStatus: { existing: 1, planned: 1, implemented: 2, retired: 0, notProvided: 1, total: 5 },
   effectivenessRating: { effective: 1, partiallyEffective: 1, ineffective: 1, notAssessed: 1, notProvided: 1, total: 5 },
+  // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart.
+  underAssessment: { implementationStatus: { existing: 0, planned: 1, implemented: 0, retired: 0, notProvided: 0, total: 1 } },
 };
 
 const overdueAlert: TreatmentPerformanceReport['mostOverdue']['rows'][number] = {
@@ -101,6 +131,7 @@ const treatmentPerformance: TreatmentPerformanceReport = {
   dueWindowDays: 14,
   dueState: { overdue: 2, dueWithinWindow: 2, later: 1, noTargetDate: 2, total: 7 },
   treatmentStatus: { notStarted: 3, inProgress: 2, overdue: 1, complete: 1, notProvided: 1, total: 8 },
+  dueByTreatmentOwner: { rows: [], total: 0 },
   mostOverdue: { rows: [overdueAlert], total: 2, truncated: false },
 };
 
@@ -120,6 +151,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
     ],
     total: 3,
   },
+  p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -216,19 +248,19 @@ describe('risk-exposure report', () => {
     ]);
   });
 
-  it('opens each non-zero rating figure’s released open Risks, with accepted figures adding treatmentAction=Accept, and keeps zeros plain (UI-SPEC §9.3)', () => {
+  it('opens each non-zero rating figure’s released open Risks, with accepted figures adding the confirmed acceptances’ treatmentAction=Accept&decisionReview=confirmed, and keeps zeros plain (UI-SPEC §9.3; ruling 17)', () => {
     render(<RiskExposureReportView report={riskExposure} />);
 
     const table = within(section('Inherent and residual rating')).getByRole('table', { name: 'Inherent and residual rating' });
     expect(namedLinks(table)).toEqual([
       ['1 Risk: Critical, Inherent', '/app/risks?inherentRating=Critical&state=open&stage=released'],
       ['2 Risks: Critical, Residual', '/app/risks?residualRating=Critical&state=open&stage=released'],
-      ['1 Risk: Critical, Accepted', '/app/risks?residualRating=Critical&state=open&stage=released&treatmentAction=Accept'],
+      ['1 Risk: Critical, Accepted', '/app/risks?residualRating=Critical&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed'],
       ['3 Risks: High, Inherent', '/app/risks?inherentRating=High&state=open&stage=released'],
       ['3 Risks: High, Residual', '/app/risks?residualRating=High&state=open&stage=released'],
       ['1 Risk: Moderate, Inherent', '/app/risks?inherentRating=Moderate&state=open&stage=released'],
       ['1 Risk: Moderate, Residual', '/app/risks?residualRating=Moderate&state=open&stage=released'],
-      ['1 Risk: Moderate, Accepted', '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept'],
+      ['1 Risk: Moderate, Accepted', '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed'],
       ['1 Risk: Low, Inherent', '/app/risks?inherentRating=Low&state=open&stage=released'],
       ['1 Risk: Low, Residual', '/app/risks?residualRating=Low&state=open&stage=released'],
       ['2 Risks: Not rated, Inherent', '/app/risks?inherentRating=none&state=open&stage=released'],
@@ -258,13 +290,125 @@ describe('risk-exposure report', () => {
       ['1 Risk: Not rated', '/app/risks?residualRating=none&state=open&stage=under-assessment'],
     ]);
 
-    // It is the last section, after the three released ones.
+    // It is the last section, after the released ones; the risk matrix follows the ratings (21-16).
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Inherent and residual rating',
+      'Risk matrix',
       'Residual rating by treatment status',
       'Residual rating by assessment type',
       'Most exposed Information Systems',
+      'Most exposed Information Assets',
+      'Risk Types',
+      'Accepted risks and exceptions',
       'Under assessment',
+    ]);
+  });
+
+  it('shows the released open Risks on the risk matrix after the ratings, each count opening its released open list (21-16; D-15, D-26; X-69)', () => {
+    render(<RiskExposureReportView report={riskExposure} />);
+
+    const matrix = section('Risk matrix');
+    expect(within(matrix).getByText('Released open Risks by likelihood and consequence, before and after treatment.')).toBeInTheDocument();
+    expect(within(matrix).getAllByRole('table').map((table) => table.querySelector('caption')?.textContent)).toEqual([
+      'Inherent risk matrix: Released open Risks.',
+      'Residual risk matrix: Released open Risks.',
+    ]);
+    const residual = within(matrix).getByRole('table', { name: /^Residual risk matrix: / });
+    expect(within(residual).getByRole('link', { name: '3 Risks: likelihood Likely, consequence Major, High' })).toHaveAttribute(
+      'href',
+      '/app/risks?state=open&stage=released&residualLikelihood=Likely&residualConsequence=Major',
+    );
+    expect(within(matrix).getByRole('link', { name: '1 Risk with the residual likelihood not on the scale' })).toHaveAttribute(
+      'href',
+      '/app/risks?state=open&stage=released&residualLikelihood=not-on-scale',
+    );
+    expect(within(matrix).getByRole('link', { name: '1 Risk with the inherent consequence not on the scale' })).toHaveAttribute(
+      'href',
+      '/app/risks?state=open&stage=released&inherentConsequence=not-on-scale',
+    );
+  });
+
+  it('keeps the report filters on every matrix link and the under-assessment row (21-16; X-10)', () => {
+    render(<RiskExposureReportView filters={{ assessmentType: 'Project' }} report={riskExposure} />);
+
+    const inherent = within(section('Risk matrix')).getByRole('table', { name: /^Inherent risk matrix: / });
+    expect(within(inherent).getByRole('link', { name: '5 Risks: likelihood Likely, consequence Major, High' })).toHaveAttribute(
+      'href',
+      '/app/risks?state=open&stage=released&inherentLikelihood=Likely&inherentConsequence=Major&assessmentType=Project',
+    );
+    expect(within(section('Under assessment')).getByRole('link', { name: 'Under assessment: 4 open Risks not yet released' })).toHaveAttribute(
+      'href',
+      '/app/risks?stage=under-assessment&state=open&display=heat-map&assessmentType=Project',
+    );
+  });
+
+  it('reads Not available in the risk matrix above the heat map cap, with no matrix (21-16; 21-12)', () => {
+    render(<RiskExposureReportView report={{ ...riskExposure, heatMap: unavailableRiskHeatMapFixture() }} />);
+
+    const matrix = section('Risk matrix');
+    expect(within(matrix).getByText('Not available')).toBeInTheDocument();
+    expect(within(matrix).queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('places the under-assessment row in the Under assessment section, opening the register heat map of those Risks (21-16; 21-UI-SPEC §3.2 item 3; F-B20)', () => {
+    render(<RiskExposureReportView report={riskExposure} />);
+
+    const underAssessment = section('Under assessment');
+    expect(within(underAssessment).getByRole('link', { name: 'Under assessment: 4 open Risks not yet released' })).toHaveAttribute(
+      'href',
+      '/app/risks?stage=under-assessment&state=open&display=heat-map',
+    );
+    expect(within(underAssessment).getByText('Not yet released, so not shown in the matrix.')).toBeInTheDocument();
+  });
+
+  it('ranks the most exposed Information Assets in the systems’ anatomy, each name and rating figure opening its released open list (21-16; D-20, D-26)', () => {
+    render(<RiskExposureReportView report={riskExposure} />);
+
+    const assets = section('Most exposed Information Assets');
+    expect(within(assets).getByText(
+      'Information Assets carrying the most released open High and Critical residual Risks, highest first. Select an asset to view its released open Risks.',
+    )).toBeInTheDocument();
+    expect(barLabels(assets.querySelector('[data-slot="bar-chart"]')!)).toEqual(['Customer records 3']);
+    const table = within(assets).getByRole('table', { name: 'Most exposed Information Assets' });
+    expect(columnHeaders(table)).toEqual(['Information Asset', 'Critical', 'High', 'Total']);
+    expect(bodyRows(table)).toEqual([['Customer records', '2', '1', '3']]);
+    expect(namedLinks(table)).toEqual([
+      ['Customer records: view its released open Risks', '/app/risks?asset=asset-1&state=open&stage=released'],
+      ['2 Risks: Customer records, Critical', '/app/risks?asset=asset-1&residualRating=Critical&state=open&stage=released'],
+      ['1 Risk: Customer records, High', '/app/risks?asset=asset-1&residualRating=High&state=open&stage=released'],
+    ]);
+  });
+
+  it('lists the Risk Types with a plain All ratings column, and notes the top ten of more (21-16; 21-UI-SPEC §4.4)', () => {
+    render(<RiskExposureReportView report={{ ...riskExposure, riskTypes: { ...riskExposure.riskTypes, total: 14 } }} />);
+
+    const riskTypes = section('Risk Types');
+    const table = within(riskTypes).getByRole('table', { name: 'Risk Types' });
+    expect(columnHeaders(table)).toEqual(['Risk Type', 'Critical', 'High', 'All ratings']);
+    expect(bodyRows(table)).toEqual([['Cyber', '1', '2', '5'], ['Privacy', '1', '0', '2']]);
+    expect(namedLinks(table)).toEqual([
+      ['Cyber: view its released open Risks', '/app/risks?riskType=type-1&state=open&stage=released'],
+      ['1 Risk: Cyber, Critical', '/app/risks?riskType=type-1&residualRating=Critical&state=open&stage=released'],
+      ['2 Risks: Cyber, High', '/app/risks?riskType=type-1&residualRating=High&state=open&stage=released'],
+      ['Privacy: view its released open Risks', '/app/risks?riskType=type-2&state=open&stage=released'],
+      ['1 Risk: Privacy, Critical', '/app/risks?riskType=type-2&residualRating=Critical&state=open&stage=released'],
+    ]);
+    expect(within(riskTypes).getByText('Showing the top 2 of 14 Risk Types.')).toBeInTheDocument();
+    expect(riskTypes.querySelector('[data-slot="bar-chart"]')).toBeNull();
+  });
+
+  it('counts accepted risks and exceptions by review state, each cell opening the Accepted risks view in that state (21-16; 21-UI-SPEC §3.2 item 5)', () => {
+    render(<RiskExposureReportView filters={{ assessmentType: 'Project' }} report={riskExposure} />);
+
+    const reviews = section('Accepted risks and exceptions');
+    expect(within(reviews).getByText(/Accepted risks and exceptions on released open Risks\.$/)).toBeInTheDocument();
+    const table = within(reviews).getByRole('table', { name: 'Accepted risks and exceptions' });
+    expect(columnHeaders(table)).toEqual(['Review state', 'Accepted risks', 'Exceptions']);
+    expect(bodyRows(table)).toEqual([['Overdue', '1', '1'], ['Due soon', '0', '0'], ['Not confirmed', '1', '0'], ['Reviewer needed', '0', '0']]);
+    expect(namedLinks(table)).toEqual([
+      ['1 Risk: Overdue, Accepted risks', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue&assessmentType=Project'],
+      ['1 Risk: Overdue, Exceptions', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue&exception=yes&assessmentType=Project'],
+      ['1 Risk: Not confirmed, Accepted risks', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=not-confirmed&assessmentType=Project'],
     ]);
   });
 
@@ -385,14 +529,18 @@ describe('risk-exposure report', () => {
   it('keeps every chart inert beside a text-equivalent table', () => {
     const { container } = render(<RiskExposureReportView report={riskExposure} />);
 
-    expect(expectInertCharts(container)).toHaveLength(4);
-    expect(expectTextEquivalentTables(container)).toHaveLength(4);
+    expect(expectInertCharts(container)).toHaveLength(5);
+    // The risk matrices are their own data tables, with visible captions (21-UI-SPEC §2.2); every other table is a chart's text equivalent.
+    const matrix = section('Risk matrix');
+    expect(within(matrix).getAllByRole('table')).toHaveLength(2);
+    matrix.remove();
+    expect(expectTextEquivalentTables(container)).toHaveLength(7);
   });
 
   it('shows the cleared state in every section when no released open Risk and no Risk under assessment exists', () => {
     render(<RiskExposureReportView report={emptyExposure} />);
 
-    for (const name of ['Inherent and residual rating', 'Residual rating by treatment status', 'Most exposed Information Systems']) {
+    for (const name of ['Inherent and residual rating', 'Risk matrix', 'Residual rating by treatment status', 'Most exposed Information Systems', 'Most exposed Information Assets', 'Risk Types', 'Accepted risks and exceptions']) {
       const region = section(name);
       expect(within(region).getByRole('heading', { level: 3, name: 'No released open Risks' })).toBeInTheDocument();
       expect(within(region).getByText('Risks count here once their risk assessment is released.')).toBeInTheDocument();
@@ -427,7 +575,7 @@ describe('control-effectiveness report', () => {
     const { container } = render(<ControlEffectivenessReportView report={controlEffectiveness} />);
 
     const status = section('Implementation status');
-    expect(within(status).getByText('Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls.')).toBeInTheDocument();
+    expect(within(status).getByText('Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls. Released Risks only.')).toBeInTheDocument();
     const statusChart = status.querySelector('[data-slot="bar-chart"]')!;
     expect(barLabels(statusChart)).toEqual(['Existing 1', 'Planned 1', 'Implemented 2', 'Retired 0', 'Not provided 1']);
     const statusTable = within(status).getByRole('table', { name: 'Implementation status' });
@@ -435,7 +583,7 @@ describe('control-effectiveness report', () => {
     expect(bodyRows(statusTable)).toEqual([['Existing', '1'], ['Planned', '1'], ['Implemented', '2'], ['Retired', '0'], ['Not provided', '1']]);
 
     const rating = section('Effectiveness rating');
-    expect(within(rating).getByText('Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls.')).toBeInTheDocument();
+    expect(within(rating).getByText('Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls. Released Risks only.')).toBeInTheDocument();
     const ratingChart = rating.querySelector('[data-slot="bar-chart"]')!;
     expect(barLabels(ratingChart)).toEqual(['Effective 1', 'Partially Effective 1', 'Ineffective 1', 'Not Assessed 1', 'Not provided 1']);
     // Effectiveness is not the severity ladder, so every mark is ink.
@@ -444,8 +592,19 @@ describe('control-effectiveness report', () => {
     expect(columnHeaders(ratingTable)).toEqual(['Effectiveness rating', 'Mitigation controls']);
     expect(bodyRows(ratingTable)).toEqual([['Effective', '1'], ['Partially Effective', '1'], ['Ineffective', '1'], ['Not Assessed', '1'], ['Not provided', '1']]);
 
-    expect(expectInertCharts(container)).toHaveLength(2);
-    expect(expectTextEquivalentTables(container)).toHaveLength(2);
+    // Phase 21 (21-16; F-W22; 21-UI-SPEC §4.4): the mitigation controls under assessment, apart and last.
+    const underAssessment = section('Under assessment');
+    expect(within(underAssessment).getByText('Mitigation controls on open Risks not yet released, by implementation status.')).toBeInTheDocument();
+    expect(barLabels(underAssessment.querySelector('[data-slot="bar-chart"]')!)).toEqual(['Existing 0', 'Planned 1', 'Implemented 0', 'Retired 0', 'Not provided 0']);
+    const underAssessmentTable = within(underAssessment).getByRole('table', { name: 'Under assessment' });
+    expect(columnHeaders(underAssessmentTable)).toEqual(['Implementation status', 'Mitigation controls']);
+    expect(bodyRows(underAssessmentTable)).toEqual([['Existing', '0'], ['Planned', '1'], ['Implemented', '0'], ['Retired', '0'], ['Not provided', '0']]);
+    expect(Array.from(container.querySelectorAll('[data-slot="report-section"]'), (node) => node.getAttribute('id'))).toEqual([
+      'control-effectiveness-implementation-status', 'control-effectiveness-rating', 'control-effectiveness-under-assessment',
+    ]);
+
+    expect(expectInertCharts(container)).toHaveLength(3);
+    expect(expectTextEquivalentTables(container)).toHaveLength(3);
   });
 
   it('opens the Risks with each status’s or rating’s mitigation controls from its row header, keeping every figure plain (D-36)', () => {
@@ -453,25 +612,36 @@ describe('control-effectiveness report', () => {
 
     const statusTable = within(section('Implementation status')).getByRole('table', { name: 'Implementation status' });
     expect(namedLinks(statusTable)).toEqual([
-      ['Existing: view the Risks with Existing mitigation controls', '/app/risks?mitigationStatus=Existing&state=open'],
-      ['Planned: view the Risks with Planned mitigation controls', '/app/risks?mitigationStatus=Planned&state=open'],
-      ['Implemented: view the Risks with Implemented mitigation controls', '/app/risks?mitigationStatus=Implemented&state=open'],
-      ['Retired: view the Risks with Retired mitigation controls', '/app/risks?mitigationStatus=Retired&state=open'],
+      ['Existing: view the Risks with Existing mitigation controls', '/app/risks?mitigationStatus=Existing&stage=released&state=open'],
+      ['Planned: view the Risks with Planned mitigation controls', '/app/risks?mitigationStatus=Planned&stage=released&state=open'],
+      ['Implemented: view the Risks with Implemented mitigation controls', '/app/risks?mitigationStatus=Implemented&stage=released&state=open'],
+      ['Retired: view the Risks with Retired mitigation controls', '/app/risks?mitigationStatus=Retired&stage=released&state=open'],
       // Phase 20 (20-19; ruling 14; F-B25): Not provided opens 20-10's list.
-      ['Not provided: view the Risks with mitigation controls whose implementation status is not recorded', '/app/risks?mitigationStatus=not-provided&state=open'],
+      ['Not provided: view the Risks with mitigation controls whose implementation status is not recorded', '/app/risks?mitigationStatus=not-provided&stage=released&state=open'],
     ]);
     // Every link is a row header; no figure poses as an equal list.
     for (const link of within(statusTable).getAllByRole('link')) expect(link.closest('th')).toHaveAttribute('scope', 'row');
 
     const ratingTable = within(section('Effectiveness rating')).getByRole('table', { name: 'Effectiveness rating' });
     expect(namedLinks(ratingTable)).toEqual([
-      ['Effective: view the Risks with Effective mitigation controls', '/app/risks?mitigationEffectiveness=Effective&state=open'],
-      ['Partially Effective: view the Risks with Partially Effective mitigation controls', '/app/risks?mitigationEffectiveness=Partially+Effective&state=open'],
-      ['Ineffective: view the Risks with Ineffective mitigation controls', '/app/risks?mitigationEffectiveness=Ineffective&state=open'],
-      ['Not Assessed: view the Risks with Not Assessed mitigation controls', '/app/risks?mitigationEffectiveness=Not+Assessed&state=open'],
-      ['Not provided: view the Risks with mitigation controls whose effectiveness is not recorded', '/app/risks?mitigationEffectiveness=none&state=open'],
+      ['Effective: view the Risks with Effective mitigation controls', '/app/risks?mitigationEffectiveness=Effective&stage=released&state=open'],
+      ['Partially Effective: view the Risks with Partially Effective mitigation controls', '/app/risks?mitigationEffectiveness=Partially+Effective&stage=released&state=open'],
+      ['Ineffective: view the Risks with Ineffective mitigation controls', '/app/risks?mitigationEffectiveness=Ineffective&stage=released&state=open'],
+      ['Not Assessed: view the Risks with Not Assessed mitigation controls', '/app/risks?mitigationEffectiveness=Not+Assessed&stage=released&state=open'],
+      ['Not provided: view the Risks with mitigation controls whose effectiveness is not recorded', '/app/risks?mitigationEffectiveness=none&stage=released&state=open'],
     ]);
     for (const link of within(ratingTable).getAllByRole('link')) expect(link.closest('th')).toHaveAttribute('scope', 'row');
+
+    // Phase 21 (21-16; F-W22): Under assessment's row headers open the open Risks under assessment with that status.
+    const underAssessmentTable = within(section('Under assessment')).getByRole('table', { name: 'Under assessment' });
+    expect(namedLinks(underAssessmentTable)).toEqual([
+      ['Existing: view the Risks under assessment with Existing mitigation controls', '/app/risks?mitigationStatus=Existing&stage=under-assessment&state=open'],
+      ['Planned: view the Risks under assessment with Planned mitigation controls', '/app/risks?mitigationStatus=Planned&stage=under-assessment&state=open'],
+      ['Implemented: view the Risks under assessment with Implemented mitigation controls', '/app/risks?mitigationStatus=Implemented&stage=under-assessment&state=open'],
+      ['Retired: view the Risks under assessment with Retired mitigation controls', '/app/risks?mitigationStatus=Retired&stage=under-assessment&state=open'],
+      ['Not provided: view the Risks under assessment with mitigation controls whose implementation status is not recorded', '/app/risks?mitigationStatus=not-provided&stage=under-assessment&state=open'],
+    ]);
+    for (const link of within(underAssessmentTable).getAllByRole('link')) expect(link.closest('th')).toHaveAttribute('scope', 'row');
   });
 
   it('shows the cleared state in both sections when there is no mitigation control', () => {
@@ -487,6 +657,20 @@ describe('control-effectiveness report', () => {
       expect(within(region).getByText('Mitigation controls appear here when they are added to open Risks.')).toBeInTheDocument();
       expect(within(region).queryByRole('table')).not.toBeInTheDocument();
     }
+    // The fixture's one mitigation control under assessment still shows in its own section.
+    expect(within(section('Under assessment')).getByRole('table', { name: 'Under assessment' })).toBeInTheDocument();
+  });
+
+  it('shows Under assessment’s cleared state when no open Risk under assessment holds a mitigation control (21-16)', () => {
+    render(<ControlEffectivenessReportView report={{
+      ...controlEffectiveness,
+      underAssessment: { implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 } },
+    }} />);
+    const region = section('Under assessment');
+    expect(within(region).getByRole('heading', { level: 3, name: 'No mitigation controls on Risks under assessment' })).toBeInTheDocument();
+    expect(within(region).getByText('Mitigation controls appear here while their risk assessment is a draft or in review.')).toBeInTheDocument();
+    expect(within(region).queryByRole('table')).not.toBeInTheDocument();
+    expect(within(section('Implementation status')).getByRole('table', { name: 'Implementation status' })).toBeInTheDocument();
   });
 });
 
@@ -505,8 +689,8 @@ describe('report detail frame', () => {
     expect(within(summary).getByRole('link', { name: 'Released open Risks 8 Released Risks only' })).toHaveAttribute('href', '/app/risks?state=open&stage=released');
     expect(within(summary).getByRole('link', { name: 'Critical residual 2 Released open Risks' })).toHaveAttribute('href', '/app/risks?residualRating=Critical&state=open&stage=released');
     expect(within(summary).getByRole('link', { name: 'High residual 3 Released open Risks' })).toHaveAttribute('href', '/app/risks?residualRating=High&state=open&stage=released');
-    expect(within(summary).getByRole('link', { name: 'Accepted 2 Released Risks with the treatment action Accept' }))
-      .toHaveAttribute('href', '/app/risks?state=open&stage=released&treatmentAction=Accept');
+    expect(within(summary).getByRole('link', { name: 'Accepted 2 Released Risks with an acceptance in force' }))
+      .toHaveAttribute('href', '/app/risks?state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed');
     expect(within(summary).getByRole('link', { name: 'Under assessment 4 Not yet released' })).toHaveAttribute('href', '/app/risks?state=open&stage=under-assessment');
     // UI-D38: two columns below sm, three from sm and five from xl.
     expect(summary.querySelector('[data-slot="kpi-tile-strip"]')).toHaveClass('grid-cols-2', 'sm:grid-cols-3', 'xl:grid-cols-5');
@@ -514,9 +698,13 @@ describe('report detail frame', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Summary',
       'Inherent and residual rating',
+      'Risk matrix',
       'Residual rating by treatment status',
       'Residual rating by assessment type',
       'Most exposed Information Systems',
+      'Most exposed Information Assets',
+      'Risk Types',
+      'Accepted risks and exceptions',
       'Under assessment',
     ]);
   });
@@ -552,13 +740,22 @@ describe('report detail frame', () => {
   });
 
   it('opens the Risks that hold mitigation controls from the Mitigation controls tile, whose name says so (D-36, UI-D32)', () => {
-    render(<ReportDetailFrame report={controlEffectiveness} />);
+    render(<ReportDetailFrame report={controlEffectiveness} tileFigures={{ ineffectiveControlAlerts: 3 }} />);
 
     const summary = screen.getByRole('region', { name: 'Summary' });
     expect(within(summary).getAllByRole('listitem')).toHaveLength(2);
     expect(within(summary).getAllByRole('link')).toHaveLength(2);
-    expect(within(summary).getByRole('link', { name: 'Mitigation controls 5 View the Risks that have them' })).toHaveAttribute('href', '/app/risks?mitigationStatus=any&state=open');
-    expect(within(summary).getByRole('link', { name: 'Rated Ineffective 1' })).toHaveAttribute('href', '/app/alerts?kind=ineffective-control');
+    expect(within(summary).getByRole('link', { name: 'Mitigation controls 5 View the Risks that have them' })).toHaveAttribute('href', '/app/risks?mitigationStatus=any&stage=released&state=open');
+    // P21-E10 (D-26): the ineffective-control alerts' own count, both stages, so the figure equals the list it opens.
+    expect(within(summary).getByRole('link', { name: 'Rated Ineffective 3 Includes Risks under assessment' })).toHaveAttribute('href', '/app/alerts?kind=ineffective-control');
+  });
+
+  it('shows Rated Ineffective as Not available, as a still tile, when the alert count could not be read', () => {
+    render(<ReportDetailFrame report={controlEffectiveness} tileFigures={{ ineffectiveControlAlerts: null }} />);
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).getAllByRole('link')).toHaveLength(1);
+    expect(within(summary).getAllByRole('listitem')[1]).toHaveTextContent('Rated IneffectiveNot availableIncludes Risks under assessment');
   });
 });
 
@@ -651,6 +848,42 @@ describe('treatment-performance report', () => {
     expect(within(mostOverdue).queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('shows overdue and due soon by treatment owner last, each figure opening the owner’s released dueState list, Total plain (21-16; 21-UI-SPEC §4.4; G-16)', () => {
+    render(<TreatmentPerformanceReportView report={{
+      ...treatmentPerformance,
+      dueByTreatmentOwner: {
+        rows: [
+          { treatmentOwner: { documentId: 'user-1', displayName: 'Ann Lee' }, overdue: 2, dueSoon: 1, total: 3 },
+          { treatmentOwner: { documentId: 'user-2', displayName: 'Raj Patel' }, overdue: 0, dueSoon: 2, total: 2 },
+        ],
+        total: 12,
+      },
+    }} />);
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      'Due state', 'Treatment status', 'Most overdue treatments', 'Overdue and due soon by treatment owner',
+    ]);
+    const owners = section('Overdue and due soon by treatment owner');
+    expect(within(owners).getByText('Tracked treatments past their resolve date or due within 14 days, by treatment owner. Released Risks only.')).toBeInTheDocument();
+    const table = within(owners).getByRole('table', { name: 'Overdue and due soon by treatment owner' });
+    expect(columnHeaders(table)).toEqual(['Treatment owner', 'Overdue', 'Due soon', 'Total']);
+    expect(bodyRows(table)).toEqual([['Ann Lee', '2', '1', '3'], ['Raj Patel', '0', '2', '2']]);
+    expect(namedLinks(table)).toEqual([
+      ['2 Risks: Ann Lee, Overdue', '/app/risks?stage=released&state=open&treatmentOwner=user-1&dueState=overdue'],
+      ['1 Risk: Ann Lee, Due soon', '/app/risks?stage=released&state=open&treatmentOwner=user-1&dueState=due-soon'],
+      ['2 Risks: Raj Patel, Due soon', '/app/risks?stage=released&state=open&treatmentOwner=user-2&dueState=due-soon'],
+    ]);
+    expect(within(owners).getByText('Showing the top 2 of 12 treatment owners.')).toBeInTheDocument();
+  });
+
+  it('shows the cleared owners state when no released treatment is overdue or due soon (21-16)', () => {
+    render(<TreatmentPerformanceReportView report={treatmentPerformance} />);
+
+    const owners = section('Overdue and due soon by treatment owner');
+    expect(within(owners).getByRole('heading', { level: 3, name: 'No treatments overdue or due soon' })).toBeInTheDocument();
+    expect(within(owners).queryByRole('table')).not.toBeInTheDocument();
+  });
+
   it('says how many of the overdue treatments a truncated list shows', () => {
     render(<TreatmentPerformanceReportView report={{ ...treatmentPerformance, mostOverdue: { rows: [overdueAlert], total: 9, truncated: true } }} />);
 
@@ -663,6 +896,7 @@ describe('treatment-performance report', () => {
       ...treatmentPerformance,
       dueState: { overdue: 0, dueWithinWindow: 0, later: 0, noTargetDate: 0, total: 0 },
       treatmentStatus: { notStarted: 0, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 0 },
+      dueByTreatmentOwner: { rows: [], total: 0 },
       mostOverdue: { rows: [], total: 0, truncated: false },
     }} />);
 
@@ -683,11 +917,32 @@ describe('assessment-throughput report', () => {
     render(<ReportDetailFrame report={assessmentThroughput} />);
 
     const summary = screen.getByRole('region', { name: 'Summary' });
-    expect(within(summary).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(summary).getAllByRole('listitem')).toHaveLength(3);
     const periodReleases = '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24';
     expect(within(summary).getByRole('link', { name: 'Released in period 3 April 2026 to September 2026' })).toHaveAttribute('href', periodReleases);
     // The median's name says it is computed from the releases it opens.
     expect(within(summary).getByRole('link', { name: 'Median days to release 20 Across 2 releases with a submission date' })).toHaveAttribute('href', periodReleases);
+  });
+
+  it('follows the median with the 90th percentile tile, Not available under ten releases with how many it needs, and never a link (21-16; X-71; F-B17)', () => {
+    render(<ReportDetailFrame report={assessmentThroughput} />);
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    const captions = Array.from(summary.querySelectorAll('[data-slot="kpi-tile"]')).map((tile) => tile.textContent ?? '');
+    expect(captions.map((text) => text.startsWith('90th percentile days to release'))).toEqual([false, false, true]);
+    const p90 = screen.getByText('90th percentile days to release').closest<HTMLElement>('[data-slot="kpi-tile"]')!;
+    expect(within(p90).getByText('Not available')).toBeInTheDocument();
+    expect(within(p90).getByText('2 of 10 needed')).toBeInTheDocument();
+    expect(within(summary).queryByRole('link', { name: /^90th percentile days to release/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the period’s released Risk Assessments from the 90th percentile, with the median’s sample and the submission-date line (21-16; X-71)', () => {
+    render(<ReportDetailFrame report={{ ...assessmentThroughput, medianDaysToRelease: { value: 20, sampleSize: 12, truncated: false }, p90DaysToRelease: { value: 41.5, submissionFallbackCount: 3 } }} />);
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).getByRole('link', {
+      name: '90th percentile days to release 41.5 Across 12 releases. 3 of these use the submission date, because their stage history starts later.',
+    })).toHaveAttribute('href', '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24');
   });
 
   it('shows a missing median as Not available, never as zero', () => {
@@ -879,5 +1134,24 @@ describe('report filter row placement and focus (WA-13)', () => {
   it('gives Assessment type the shared select’s visible focus ring and a phone-sized target', () => {
     render(<ReportFilters filters={{}} />);
     expect(screen.getByRole('combobox', { name: 'Assessment type' })).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring', 'h-11', 'md:h-9');
+  });
+});
+
+/* 21-UI-REVIEW UI-3 (21-UI-SPEC Spacing; direction §4 Cards, 16 to 20px): 16px card padding below 640px, 20px above. */
+describe('the report section’s card padding', () => {
+  it('pads the section and its skeleton 16px on a phone and 20px from sm', () => {
+    const { container } = render(
+      <>
+        <ReportSection caption="Residual rating" description="Released open Risks." id="padding-section" />
+        <ReportSectionSkeleton />
+      </>,
+    );
+
+    const section = container.querySelector<HTMLElement>('[data-slot="report-section"]')!;
+    expect(section).toHaveClass('px-4', 'sm:px-5');
+    expect(section.closest('[data-slot="card"]')).toHaveClass('py-4', 'sm:py-5');
+    const skeleton = container.querySelector<HTMLElement>('[data-slot="report-section-skeleton"]')!;
+    expect(skeleton).toHaveClass('py-4', 'sm:py-5');
+    expect(skeleton.firstElementChild).toHaveClass('px-4', 'sm:px-5');
   });
 });

@@ -1,3 +1,4 @@
+import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import assert from "node:assert/strict";
 import path from "node:path";
 
@@ -241,4 +242,109 @@ bothEngines("lms-record-scope with the D-27 people", async (dialect, t) => {
   } finally {
     await booted.close();
   }
+});
+
+bothEngines("Administrator scope uses exact Role and live grant invalidation", async (dialect) => {
+  const booted = await bootLmsDomainRuntime("admin_scope", { dialect, environment: {
+    IDAMBOX_SEED_CORE: "true", IDAMBOX_SEED_CSRM: "true", IDAMBOX_SEED_LMS: "true", IDAMBOX_APP_LMS_ENABLED: "true", NODE_ENV: "test",
+  } });
+  try {
+    const host = booted.strapi;
+    const { call } = await scopeHarness(host);
+    const query = (uid: string) => host.db.query(uid as never);
+    const admin = await query("api::role.role").findOne({ where: { name: "LMS Administrator" }, populate: { functions: true } }) as Row;
+    const data = { username: "admin-scope", email: "admin-scope@lms.test", displayName: "Admin scope", accountStatus: "active", protected: false };
+    const actor = await host.documents("api::idambox-user.idambox-user" as never).create({ data: { ...data, roles: [admin.documentId] } } as never) as unknown as Row;
+    const operation = "GET:/api/v1/lms/admin/enrolments";
+    assert.equal((await call(actor, operation, {})).allowed, true);
+    assert.equal((await call(actor, operation, {}, { client: "csrm" })).allowed, false);
+    assert.equal((await call(actor, operation, {}, { skipGate: true })).allowed, false);
+    const lms = await query("api::application.application").findOne({ where: { slug: "lms" } }) as Row;
+    const copied = await host.documents("api::role.role" as never).create({ data: { name: "Copied admin probe", birthright: false,
+      application: lms.documentId, functions: (admin.functions as Row[]).map(fn => fn.documentId) } } as never) as unknown as Row;
+    await host.documents("api::idambox-user.idambox-user" as never).update({ documentId: actor.documentId, data: { roles: [copied.documentId] } } as never);
+    assert.equal((await call(actor, operation, {})).allowed, false, "copied grants do not select Administrator");
+    await host.documents("api::idambox-user.idambox-user" as never).update({ documentId: actor.documentId, data: { roles: [admin.documentId] } } as never);
+    assert.equal((await call(actor, operation, {})).allowed, true, "restored explicit Role invalidates cached grants");
+    await host.documents("api::role.role" as never).update({ documentId: admin.documentId, data: { functions: [] } } as never);
+    assert.equal((await call(actor, operation, {})).allowed, false, "revoked operation invalidates admission");
+  } finally { await booted.close(); }
+});
+
+
+bothEngines("a supervised trial grants no ordinary class, work or roster scope", async (dialect) => {
+  const booted = await bootLmsDomainRuntime("trial_scope", { dialect, environment: { IDAMBOX_SEED_LMS: "true", IDAMBOX_APP_LMS_ENABLED: "true" } });
+  try {
+    const host = booted.strapi, f = await lifecycleFixture(host);
+    try {
+      const row = await f.waitlist(), session = await f.session();
+      const module = await f.create("api::lms-module.lms-module", { title: "Trial class lesson", moduleType: "LESSON", orderIndex: 1, lmsClass: f.cls.documentId });
+      const homework = await f.create("api::lms-writing-homework.lms-writing-homework", { title: "Regular class work", promptText: "Existing student task.", module: module.documentId });
+      await f.trials.bookAdminTrial(host, await f.actor("trial"), row.documentId, { ...f.input(row), sessionId: session.documentId });
+      const { call } = await scopeHarness(host);
+      for (const [operation, params] of [
+        ["GET:/api/v1/lms/classes/{classId}", { classId: f.cls.documentId }],
+        ["GET:/api/v1/lms/writing_homeworks/{homeworkId}", { homeworkId: homework.documentId }],
+        ["GET:/api/v1/lms/sessions/{sessionId}/roll", { sessionId: session.documentId }],
+      ] as [string, Record<string, string>][]) assert.equal((await call(row.provisionedUser as Row, operation, params)).allowed, false, operation);
+      assert.equal((await f.read(row.documentId)).lmsClass, null);
+    } finally { f.restore(); }
+  } finally { await booted.close(); }
+});
+
+bothEngines("placement completion and revocation grant no ordinary class/work scope", async dialect => {
+  let runtime: Awaited<ReturnType<typeof bootLmsDomainRuntime>> | undefined;
+  let fixture: Awaited<ReturnType<typeof import("./helpers/lms-admin-exam-fixture").adminExamFixture>> | undefined;
+  try {
+    runtime = await bootLmsDomainRuntime("placement_decision_scope", { dialect, environment: { IDAMBOX_SEED_LMS: "true" } });
+    const host = runtime.strapi;
+    fixture = await (await import("./helpers/lms-admin-exam-fixture")).adminExamFixture(host);
+    const f = fixture, { call } = await scopeHarness(host);
+    const module = await f.create("api::lms-module.lms-module", { title: "Regular lesson", moduleType: "LESSON", orderIndex: 1, lmsClass: f.cls.documentId });
+    const homework = await f.create("api::lms-writing-homework.lms-writing-homework", { title: "Regular work", promptText: "Existing class work.", module: module.documentId });
+    for (const complete of [false, true]) {
+      const item = await f.make(), clear = await f.issue(item.assignment);
+      if (complete) { await f.examAction(clear, "start-exam-attempt"); await f.examAction(clear, "submit-exam-attempt"); }
+      const actor = await f.decisionActor(complete), current = await f.snapshot(item.lead.documentId, item.assignment.documentId);
+      if (complete) await f.service.completeAdminPlacement(host, actor, item.lead.documentId,
+        { ...f.lifecycleInput(current.lead), assignmentId: item.assignment.documentId });
+      else await f.service.revokeAdminPlacement(host, actor, item.assignment.documentId, f.lifecycleInput(current.assignment));
+      for (const [operation, params] of [
+        ["GET:/api/v1/lms/classes/{classId}", { classId: f.cls.documentId }],
+        ["GET:/api/v1/lms/writing_homeworks/{homeworkId}", { homeworkId: homework.documentId }],
+      ] as [string, Record<string, string>][]) assert.equal((await call(item.lead.provisionedUser as Row, operation, params)).allowed, false, operation);
+    }
+  } finally { fixture?.restore(); await runtime?.close(); }
+});
+
+bothEngines("import-preview owner and TTL admission precedes all reads", async dialect => {
+  const runtime = await bootLmsDomainRuntime("import_scope", { dialect, environment: {
+    IDAMBOX_SEED_CORE: "true", IDAMBOX_SEED_CSRM: "true", IDAMBOX_SEED_LMS: "true", IDAMBOX_APP_LMS_ENABLED: "true",
+  } });
+  const host = runtime.strapi, f = await lifecycleFixture(host);
+  try {
+    const { call } = await scopeHarness(host);
+    const one = await f.serviceAdministrator("Administrator One", "import-scope-one@example.test");
+    const two = await f.serviceAdministrator("Administrator Two", "import-scope-two@example.test");
+    const { auditActor } = await import("./helpers/lms-admin-admission");
+    const service = f.load("lms/admin/imports/preview") as typeof import("../src/lms/admin/imports/preview");
+    const uid = "api::lms-import-preview.lms-import-preview";
+    const operation = "GET:/api/v1/lms/admin/imports/{previewId}";
+    const modules = { context: f.load("lms/audit/admin-context"), gate: f.load("platform/function-api-gate"), scope: f.load("policies/lms-record-scope") };
+    for (const [owner, other] of [[one, two], [two, one]]) {
+      const actor = await auditActor(host, owner.documentId, modules, service.PREVIEW_IMPORT);
+      const created = await service.previewImport(host, actor, { requestId: require("node:crypto").randomUUID(), kind: "STUDENTS" },
+        Buffer.from(`studentKey,firstName,lastName,email,campusId\ns1,Scope,Import,scope-import@example.test,${f.campus.documentId}`));
+      const params = { previewId: created.data.documentId };
+      assert.equal((await call(owner as Row, operation, params)).allowed, true);
+      for (const id of [created.data.documentId, "bad", "z".repeat(24), f.cls.documentId]) await assert.rejects(call(other as Row, operation, { previewId: id }), { status: 404 });
+      const stored = await host.db.query(uid).findOne({ where: { documentId: created.data.documentId } });
+      for (const status of ["COMMITTED", "EXPIRED"]) {
+        await f.inject(uid, stored, { status });
+        await assert.rejects(call(owner as Row, operation, params), { status: 404 });
+      }
+      await f.inject(uid, stored, { status: "READY", expiresAt: new Date(Date.now() - 1000) });
+      await assert.rejects(call(owner as Row, operation, params), { status: 404 });
+    }
+  } finally { f.restore(); await runtime.close(); }
 });

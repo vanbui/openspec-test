@@ -82,8 +82,8 @@ test('the rendered realm carries the stack, not the committed local values', () 
   assert.equal(csrm.attributes['post.logout.redirect.uris'], 'https://csrm.idambox.localhost');
   assert.equal(csrm.attributes['pkce.code.challenge.method'], 'S256');
   assert.deepEqual(rendered.users.map(user => user.username),
-    ['jane.doe', 'bob.doe', 'sam.reyes', 'service-account-idambox-strapi-admin']);
-  for (const user of rendered.users.slice(0, 3)) {
+    ['jane.doe', 'bob.doe', 'sam.reyes', 'dana.ortiz', 'service-account-idambox-strapi-admin']);
+  for (const user of rendered.users.slice(0, 4)) {
     assert.deepEqual(user.requiredActions, []);
     assert.equal(user.credentials[0].temporary, false);
     assert.notEqual(user.credentials[0].value, 'jane');
@@ -95,9 +95,9 @@ test('the seeded sample people sign in with the persona password, under their co
   assert.equal(env.get('IDAMBOX_SEED_LMS'), 'true');
   assert.equal(env.get('IDAMBOX_SEED_CSRM_UAT'), 'true');
   const rendered = JSON.parse(renderRealm(realm, { env, personas, samplePeople, domain: 'idambox.localhost' }));
-  assert.deepEqual(rendered.users.map(user => user.username), ['jane.doe', 'bob.doe', 'sam.reyes', 'riley.chen',
+  assert.deepEqual(rendered.users.map(user => user.username), ['jane.doe', 'bob.doe', 'sam.reyes', 'dana.ortiz', 'riley.chen',
     'lms.student.one', 'lms.student.two', 'lms.tutor', 'lms.tutor.analyst', 'service-account-idambox-strapi-admin']);
-  for (const user of rendered.users.slice(3, 8)) {
+  for (const user of rendered.users.slice(4, 9)) {
     const committed = realm.users.find(candidate => candidate.username === user.username);
     assert.deepEqual([user.id, user.email, user.firstName, user.lastName], [committed.id, committed.email, committed.firstName, committed.lastName]);
     assert.deepEqual(user.credentials, [{ type: 'password', value: env.get('DEMO_PERSONA_PASSWORD'), temporary: false }]);
@@ -108,7 +108,7 @@ test('the seeded sample people sign in with the persona password, under their co
 test('a sample person whose seed is off gets no Keycloak account', () => {
   const usernames = env => JSON.parse(renderRealm(realm, { env, personas, samplePeople, domain: 'idambox.localhost' })).users.map(user => user.username);
   const noLms = local().set('IDAMBOX_SEED_LMS', 'false');
-  assert.deepEqual(usernames(noLms), ['jane.doe', 'bob.doe', 'sam.reyes', 'riley.chen', 'service-account-idambox-strapi-admin']);
+  assert.deepEqual(usernames(noLms), ['jane.doe', 'bob.doe', 'sam.reyes', 'dana.ortiz', 'riley.chen', 'service-account-idambox-strapi-admin']);
   const noCsrmUat = local().set('IDAMBOX_SEED_CSRM_UAT', 'false');
   assert.ok(!usernames(noCsrmUat).includes('riley.chen'));
   assert.throws(() => renderRealm(realm, { env: local(), personas, samplePeople: [{ username: 'nobody', seed: 'lms' }], domain: 'idambox.localhost' }), /no sample person nobody/);

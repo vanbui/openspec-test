@@ -5,15 +5,17 @@ import { runExamWrite } from "./capability";
 import { redeemedWindowExpiresAt } from "./config";
 import { isApplicationEnabled } from "../../platform/application-config";
 
-export type ExamOperation = "get-exam-session" | "start-exam-attempt" | "save-exam-attempt" | "submit-exam-attempt";
+export type ExamOperation = "get-exam-file" | "get-exam-session" | "start-exam-attempt" | "save-exam-attempt" | "submit-exam-attempt";
 export type ExamRequestAdmission = ExamAdmission & { readonly operation: ExamOperation };
 type Row = { id: number; documentId: string; [key: string]: unknown };
 
 /** Recheck the exact token and assignment after every parent lock wait. */
 export async function recheckExamAdmission(host: Core.Strapi, trx: Knex.Transaction, admission: ExamRequestAdmission,
-  studentId: string, testId: string, now = new Date()) {
+  studentId: string, testId: string, now?: Date) {
   if (!isApplicationEnabled("lms") || admission.studentDocumentId !== studentId || admission.testDocumentId !== testId) return examFailure(404);
   const assignment = await lockExamAssignment(host, trx, admission.assignmentDocumentId);
+  // An implicit clock must be sampled after the lock wait, never before it.
+  now ??= new Date();
   const token = await host.db.query(EXAM_TOKEN_UID).findOne({ where: { id: admission.tokenId }, populate: { assignment: true } }) as Row | null;
   const student = assignment.student as Row | null, test = assignment.onlineTest as Row | null;
   if (!token || (token.assignment as Row | null)?.id !== assignment.id || assignment.revokedAt

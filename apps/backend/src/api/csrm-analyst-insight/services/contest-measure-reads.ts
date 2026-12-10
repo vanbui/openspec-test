@@ -59,20 +59,49 @@ export async function contestPointCountsOfRounds(strapi: ContestReadStrapi, roun
 /** A point's first answer: its round, when it was raised and when its first `answer` entry (by sequence) was posted. */
 export type FirstAnswer = { entryId: number; pointDocumentId: string; roundDocumentId: string | null; raisedAt: Date | null; postedAt: Date | null };
 
+/** Newest first by posting, the higher entry id first on a tie: the order of the window's read. */
+function newestFirst(left: RecordValue, right: RecordValue): number {
+  const leftAt = normalizeDateTime(left.postedAt)?.getTime() ?? 0;
+  const rightAt = normalizeDateTime(right.postedAt)?.getTime() ?? 0;
+  return rightAt - leftAt || Number(right.id) - Number(left.id);
+}
+
 /**
  * The points first answered in `[start, end)`: each point's lowest-sequence `answer` entry, when that entry was posted
  * in the window, newest first. The window's answers are read newest first under `cap`; a point with an answer posted
  * before the window was first answered before it and is left out.
+ *
+ * Phase 21 code review MD-05 (b): given `roundDocumentIds` (the rounds in the caller's scope), only the answers on those
+ * rounds' points are read, a chunk of rounds at a time, each chunk newest first under `cap`, merged newest first and cut
+ * at `cap`; so the scope applies before the cap, and an out-of-scope answer never takes an in-scope one's place.
  */
-export async function firstAnswersPostedIn(strapi: ContestReadStrapi, start: Date, end: Date, cap: number): Promise<{ answers: FirstAnswer[]; truncated: boolean }> {
+export async function firstAnswersPostedIn(
+  strapi: ContestReadStrapi,
+  start: Date,
+  end: Date,
+  cap: number,
+  roundDocumentIds?: readonly string[],
+): Promise<{ answers: FirstAnswer[]; truncated: boolean }> {
   const entries = strapi.documents(ENTRY_UID);
-  const posted = await entries.findMany({
-    filters: { kind: { $eq: "answer" }, postedAt: { $gte: start.toISOString(), $lt: end.toISOString() } },
+  const windowRead = (rounds: readonly string[] | null) => entries.findMany({
+    filters: {
+      kind: { $eq: "answer" },
+      postedAt: { $gte: start.toISOString(), $lt: end.toISOString() },
+      ...(rounds === null ? {} : { point: { round: { documentId: { $in: [...rounds] } } } }),
+    },
     fields: ["sequence", "postedAt"],
     populate: { point: { fields: ["documentId", "raisedAt"], populate: { round: { fields: ["documentId"] } } } },
     sort: ["postedAt:desc", "id:desc"],
     limit: cap + 1,
   });
+  let posted: RecordValue[];
+  if (roundDocumentIds === undefined) {
+    posted = await windowRead(null);
+  } else {
+    posted = [];
+    for (const chunk of chunked([...new Set(roundDocumentIds)], ID_CHUNK)) posted.push(...await windowRead(chunk));
+    posted.sort(newestFirst);
+  }
   let truncated = posted.length > cap;
   const window = posted.slice(0, cap);
   const pointIds = [...new Set(window.flatMap((entry) => {

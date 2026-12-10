@@ -9,7 +9,7 @@ import { parseRiskImportTable, RiskImportError } from "../../../csrm/risk-table/
 import { ImportFileRefusal } from "../../../csrm/spreadsheets/import-file";
 import { AdministrationWorkflowError } from "../../csrm-administration/services/administration-workflow";
 import { ControlImplementationWorkflowError } from "../../csrm-control-implementation/services/control-implementation-workflow";
-import { RiskWorkflowError } from "../../csrm-risk/services/risk-workflow";
+import { RiskWorkflowError, riskTypeRetiredDetails } from "../../csrm-risk/services/risk-workflow";
 import { assertAnalystAssessmentScope, assertClosedAssessmentQuery, AssessmentScopeError } from "../services/assessment-scope";
 import { AssessmentWorkflowError, type AssessmentMutationStrapi } from "../services/assessment-workflow";
 import { executiveApproverRefusalDetails } from "../services/executive-approvers";
@@ -106,6 +106,9 @@ function handleError(ctx: RecordValue, error: unknown): unknown {
     // Phase 17.1 (D-16): an approver refusal the inner functions decide names the Risk and why.
     const approverRefusal = executiveApproverRefusalDetails(error);
     if (approverRefusal) return safeError(ctx, 409, error.message, approverRefusal);
+    // Phase 22 (22-09; D-18; ruling 12): RISK_TYPE_RETIRED names the retired type the act newly chose.
+    const retired = riskTypeRetiredDetails(error);
+    if (retired) return safeError(ctx, 409, error.message, retired);
     return safeError(ctx, error.status, error.message, reasonDetails(error.status, error.reason));
   }
   if (error instanceof RiskWorkflowError || error instanceof ControlImplementationWorkflowError) return safeError(ctx, error.status, error.message);

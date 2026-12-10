@@ -3,7 +3,7 @@
 ## Milestones
 
 - ✅ **v1.0 Controlled Cyber Risk Assessment Workflow** — Phases 1–9 with 06.1–06.10 (shipped to `main` 2026-09-26; closed 2026-09-28). Full detail: `.planning/workstreams/csrm/milestones/v1.0-ROADMAP.md`.
-- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08, Phase 17.1 complete 2026-11-15, Phase 17.2 complete 2026-11-18, Phase 18 complete 2026-11-23, Phase 20 complete 2026-12-03).
+- 🚧 **v2.0 Assessment Lifecycle and Oversight** — Phases 10–22, 17.1, 17.2 and 19.1 (in progress: Phase 10 complete 2026-10-03, Phase 11 complete 2026-10-05, Phase 12 complete 2026-10-09, Phase 13 complete 2026-10-10, Phase 14 complete 2026-10-11, Phase 15 complete 2026-10-15, Phase 16 complete 2026-10-16, Phase 19 complete 2026-10-18, Phase 19.1 complete 2026-10-26, Phase 17 complete 2026-11-08, Phase 17.1 complete 2026-11-15, Phase 17.2 complete 2026-11-18, Phase 18 complete 2026-11-23, Phase 20 complete 2026-12-03, Phase 21 complete 2026-12-05).
 
 ## Phases
 
@@ -1147,7 +1147,7 @@ Plans:
 
 ### Phase 21: Management dashboards and metrics
 
-**Goal:** As a risk manager or leader, I want trends, ageing, cycle times and a heat map, so that I can see whether risk and the assessment process are improving.
+**Goal:** As a risk manager or leader, I want to see trends, ageing, cycle times and a heat map, so that I can see whether risk and the assessment process are improving.
 **Mode:** mvp
 **UI hint:** yes
 **Requirements:** DASH-04, DASH-05
@@ -1165,7 +1165,9 @@ Plans:
 3. Median and 90th-percentile time per stage are shown and link to the slowest items.
 4. Failed AI jobs in the last seven days are visible to analysts.
 
-**Plans:** 18 plans (waves 1 and 2 pair independent work; otherwise one per wave; re-waved by 21-PLAN-CHECK iteration 2, 2026-12-03: 21-13 after 21-14)
+**Plans:** 18/18 plans complete (waves 1 and 2 pair independent work; otherwise one per wave; re-waved by 21-PLAN-CHECK iteration 2, 2026-12-03: 21-13 after 21-14)
+
+**Status:** Complete (2026-12-05). Verification `human_needed` (`21-VERIFICATION.md`, 150/153 after re-verification `587e1c85c`): 4/4 success criteria and no open gap (P21-E9's order-dependent journey test closed in `c8ca37a32`). Three plan truths (21-03 truth 4, 21-05 truth 2, 21-07 truth 5) were deliberately changed by the code review's MD-01 and MD-02 fixes and await the pilot's override (then 153/153); the two Manual-only checks (the leadership view printed to A4, NVDA on the residual matrix) are residuals for the operator's UAT. verify:post: security SECURED (72/72), Nyquist compliant, UI review 18/24 with its three Medium findings fixed, code review 21 findings all dispositioned (`21-REVIEW-DISPOSITION.md`; MD-04's remainder, LW-06 and LW-08 deferred to Phase 22's plan check). Final gate green at `d841b1ffa`: web 10,540; Strapi 7,865 tests, 7,802 passed, 0 failed, 63 skipped; Playwright 381 passed, 0 failed, 0 flaky, 40 skipped; every route within its limit.
 
 Plans:
 **Wave 1**
@@ -1204,19 +1206,19 @@ Plans:
 - [x] 21-14-PLAN.md — Publish the `ai-assistance` report key end to end (D-03, D-21 to D-23) with the `ai-runs` drill-down kind on the shared records route and page (D-22, D-26), its export (D-19), and the run read the pol
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 21-13-PLAN.md — Draw the register's `Show as: Heat map` display (D-15; UI-SPEC §6) from 21-12's typed layer with 21-04's `RiskMatrixPair` (X-69; D-16), with links from every cell and off-scale axis to the equal regis
+- [x] 21-13-PLAN.md — Draw the register's `Show as: Heat map` display (D-15; UI-SPEC §6) from 21-12's typed layer with 21-04's `RiskMatrixPair` (X-69; D-16), with links from every cell and off-scale axis to the equal regis
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 21-15-PLAN.md — Extend the dashboard summary (D-18) with failed AI runs, computed only for a viewer holding the run read (D-02, D-21; 07 D-34), queue ageing for the team and the viewer (D-12), and reviews due (D-20's
+- [x] 21-15-PLAN.md — Extend the dashboard summary (D-18) with failed AI runs, computed only for a viewer holding the run read (D-02, D-21; 07 D-34), queue ageing for the team and the viewer (D-12), and reviews due (D-20's
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 21-16-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Add D-20's
+- [x] 21-16-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Add D-20's
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 21-17-PLAN.md — Lead the Reports index with the leadership view (D-19; UI-SPEC §3), composed from the risk-trend, risk-exposure, cycle-times and AI assistance reads with each section failing alone (07 D-34), every fi
+- [x] 21-17-PLAN.md — Lead the Reports index with the leadership view (D-19; UI-SPEC §3), composed from the risk-trend, risk-exposure, cycle-times and AI assistance reads with each section failing alone (07 D-34), every fi
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 21-18-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Seed the t
+- [x] 21-18-PLAN.md — Scope note (orchestrator, 2026-10-02): four tasks at the scope limit; each extends the previous one in the same module or report, and the pilot's pacing rule (planner-context) accepts this. Seed the t
 
 ### Phase 22: Admin role and configurable lists
 
@@ -1240,81 +1242,90 @@ Plans:
 3. Role holders are visible in CSRM and export for an access review, and every configuration change shows who made it, when, and the old and new values.
 4. Direct URLs to Admin screens show the permission state to everyone else.
 
-**Plans:** 25 plans (wave 1 pairs the records with the pure modules; then one per wave)
+**Plans:** 28 plans (wave 1 pairs the records with the pure modules; then one per wave). Revised on 2026-12-05 after the fresh plan check (`22-PLAN-CHECK.md`, iteration 2): 22-26 split from 22-07, 22-29 from 22-21 and 22-30 from 22-22; 22-27 and 22-28 are unused.
 
 Plans:
 **Wave 1**
-- [ ] 22-01-PLAN.md — Record the 22-UI-SPEC's extensions X-74 to X-80 in the design direction (orchestrator constraint; D-25), the glossary entries "Admin (role)" and "Retired (Risk Type, list entry)" (D-25) and the dated 
-- [ ] 22-02-PLAN.md — Build, RED first, the pure modules D-28 puts beside the records: the five setting parsers and defaults with their constraints (D-10, D-13 to D-17), the round criteria snapshot (D-11), the list and req
+- [x] 22-01-PLAN.md — the records every later Phase 22 plan builds on. The design direction gains seven interface patterns, the glossary two terms, the brief a dated note, and four contract-gap records with eighteen dated amendments fix every stored shape, operation, Function, reason and bound, each disclosing its reach into the shared backend. The pilot approves them, with the 22-UI-SPEC pilot amendments and the iteration 2 rulings, before any schema, contract or route changes.
+- [x] 22-02-PLAN.md — the rules every later plan enforces, as pure modules proven by unit tests before any schema exists: what a valid setting is, what an open round keeps, what a list accepts, and what counts as a role change.
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 22-03-PLAN.md — Apply the schema changes the pilot approved (D-01; records 2 and 3) and prove them on a fresh boot with existing rows unchanged; prove the four new types are hidden and unwritable from the Content Man
+- [x] 22-03-PLAN.md — the approved tables and columns exist on a fresh boot, hidden from the admin panel, every Phase 22 refusal reason is published on both sides, and Phase 22's closed contract delta opens with Phase 20's follow-up items 10 to 12.
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 22-04-PLAN.md — Add `role.admin` to both catalogue copies and re-grant the eight Administration Functions (D-02): reads to both roles, writes moved into four Admin-only manage Functions. Split the policy's Administra
+- [x] 22-04-PLAN.md — the Admin role exists and owns the reference data writes; Security Analysts keep the reads; Strapi enforces both, every route states the Admin's outcome, and every existing Playwright spec stays green with its reference writes made as the Admin.
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 22-05-PLAN.md — Build the settings store (D-10): rows parsed at boot into one in-memory store that a committed change replaces; the change log's one writer (D-12); and the configuration read and write operations (D-0
+- [x] 22-05-PLAN.md — the Admin changes a setting with a reason, the change is recorded with who, when and the old and new values, and every other caller is refused.
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 22-06-PLAN.md — Point every configuration point's getter at the 22-05 store (D-10), keeping each explicit argument: the scale's bands and descriptions (D-13), the appetite with its new `treatmentExpected` and the nar
+- [x] 22-06-PLAN.md — what the Admin records is what CSRM applies. The forms, the AI and readiness read the Admin's scale, appetite, review rule, AI policy and retention through the same getters they already call.
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 22-07-PLAN.md — Write the round criteria snapshot at "Submit final assessment" and evaluate every act and read of the round under it (D-11; D-01 item 6; 22-RESEARCH §3), keep everything between rounds on the current 
+- [x] 22-07-PLAN.md — a change applies forward. An open acceptance round keeps the criteria it opened under, the next submission uses the new ones, and readiness says what a change makes outstanding.
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 22-08-PLAN.md — Record a change row for every Admin create, update and import apply of reference data (D-06, D-12), add the Information Asset owner to the write, reads and export (D-21; closes UAT-053's remaining hal
+- [x] 22-26-PLAN.md — once the Admin can change the risk appetite, the web keeps no copy of it. Who reviews a decision, and whether a rating needs an executive approver, are served.
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 22-09-PLAN.md — Serve Risk Type retirement and reinstatement (D-03 group 3) in `function.administration.risk_types_manage_api`, add the list's status filter and the picker's active-only offer, refuse a new choice of 
+- [x] 22-08-PLAN.md — every reference data change the Admin makes is recorded, the Information Asset gains its owner, and restarts no longer overwrite the Admin's edits.
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 22-10-PLAN.md — Serve the two-level list (D-03 group 2) in `function.configuration.request_lists_api`: the Admin's read with retired entries and use counts, and add, rename, reorder, retire and reinstate with the div
+- [x] 22-09-PLAN.md — the Admin decides which Risk Types are active; a retired type stops being offered to analysts and the AI, is refused on every write path, and stays on every risk that holds it. The owner page's read gains the risk facts and the review history follow-up items 6 and 7 ask for.
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 22-11-PLAN.md — Build D-08's role-change recording as a document middleware (22-RESEARCH §1): a database diff before and after each user or role write, one `role-assignment` change row per affected user in the same t
+- [x] 22-10-PLAN.md — the division and business unit lists the Admin keeps are the ones people choose from when they raise a request, and nothing they recorded earlier is rewritten.
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 22-12-PLAN.md — Serve the role holders read and export (D-07; D-03 group 5) and the change log read and export (D-12; D-03 group 6) through the endpoint chain with `function.access_review.role_holders_api` and `funct
+- [x] 22-11-PLAN.md — any change to who holds which CSRM role, made anywhere in the identity records, the development seeds included, is recorded with its operator or source.
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 22-13-PLAN.md — Serve shared-view governance (D-20; D-03 group 7) in `function.saved_views.governance_api`: list every shared view, rename, unshare with its restore, and transfer with its reverse, each a change row (
+- [x] 22-12-PLAN.md — the Admin sees who holds which CSRM role and every recorded change, and exports both for an access review; every export is bounded.
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 22-14-PLAN.md — Serve the two manual starts (G-20; D-22; D-03 group 8) in `function.generation.manual_start_api`, human Security Analyst only: the availability decision (policy refusal, a failed or interrupted latest
+- [x] 22-13-PLAN.md — the team's shared register views stay governed when people leave or move, without the Admin touching any risk.
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 22-15-PLAN.md — Serve the manual start's reads (D-03 item 8; D-22, D-23): the jobs read's `aiPolicy.manualStart` per kind and viewer, and the analyst questionnaire and assessment `generation.manualStart` facts, with 
+- [x] 22-14-PLAN.md — when the Admin's AI data policy refuses a request, or generation fails, the assigned analyst can still start the work by hand, and CSRM records that it started without AI.
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 22-16-PLAN.md — Conclude the service agent's role review (D-09): withdraw every explicit grant of `role.security_analyst_agent` in both catalogue copies, keep the explicit refusals as defence in depth, turn the matri
+- [x] 22-15-PLAN.md — the reads tell each analyst whether they can start without AI and who can, and tell everyone honestly how a record began.
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 22-17-PLAN.md — Add the Admin persona (D-26) in 17-02's and 17.1-17's shape: the development seed with the Admin role, the fixed Keycloak fixture subject and the matching realm user changed together, the README rows,
+- [ ] 22-16-PLAN.md — the service agent role that no workflow uses loses every explicit grant, and the access review shows anyone who still holds it.
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 22-18-PLAN.md — Split `administration:manage` into the four capabilities of D-24 with their anchors, give the Admin a navigation profile (UI-SPEC §1.1), gate the reference routes on read versus manage with the permis
+- [ ] 22-17-PLAN.md — in development and Playwright there is an Admin to sign in as in the browser, so the screens that follow can be built and tested.
 
 **Wave 18** *(blocked on Wave 17 completion)*
-- [ ] 22-19-PLAN.md — Build the access review screens on 22-12's reads: Role holders (D-07; X-79; UI-SPEC §9) and the Change log with its details sheet (D-12; X-78; UI-SPEC §10), the reusable history sheet (X-29), both exp
+- [ ] 22-18-PLAN.md — the web knows who the Admin is: analysts' read-only reference pages, the permission state at every URL a viewer may not use (every Phase 21 route included), and the Admin's navigation.
 
 **Wave 19** *(blocked on Wave 18 completion)*
-- [ ] 22-20-PLAN.md — Build the configuration index and the five setting pages on 22-05's operations (D-10, D-13 to D-17, D-24, D-25; UI-SPEC §5, §6): X-74's editor and confirmation, X-56's conflict, the invalid summary, R
+- [ ] 22-19-PLAN.md — the Admin opens Role holders and the Change log, exports both for an access review, and sees what needs checking on Home.
 
 **Wave 20** *(blocked on Wave 19 completion)*
-- [ ] 22-21-PLAN.md — Build the divisions and business units page on 22-10's operations (D-19; X-76, X-77; UI-SPEC §7.1, §7.2) and turn the request form's division and business unit into selects from the served form metada
+- [ ] 22-20-PLAN.md — the Admin edits the scale, the appetite, peer review, the AI data policy and retention in the app, sees exactly what changes before applying it, and gives a reason.
 
 **Wave 21** *(blocked on Wave 20 completion)*
-- [ ] 22-22-PLAN.md — Complete the reference data screens for the Admin (D-06, D-18, D-21; UI-SPEC §4): the Show control, retire and reinstate with Undo, the asset owner, History and plain usage; mark retired Risk Types in
+- [ ] 22-21-PLAN.md — the Admin keeps the division and business unit lists on their own page.
 
 **Wave 22** *(blocked on Wave 21 completion)*
-- [ ] 22-23-PLAN.md — Build the shared views page on 22-13's operations (D-20; UI-SPEC §8): the table with its owner notes and filter, rename, stop sharing and transfer with exact Undo, and family AA3's view rows, with the
+- [ ] 22-29-PLAN.md — the request form offers exactly the Admin's lists, the suggestions read becomes the analysts' alone, and every e2e path that types into the form chooses from the lists, closed by ruling 25's full run.
 
 **Wave 23** *(blocked on Wave 22 completion)*
-- [ ] 22-24-PLAN.md — Build the manual start in the generation cards (G-20; D-22; X-80; UI-SPEC §11.1, §11.2) on 22-14's operations and 22-15's served state, the analyst's provenance header for a manually started record (D
+- [ ] 22-22-PLAN.md — the Admin retires Risk Types, retired types read the same everywhere they are held, and the owner's and reviewers' pages show the risk's category, Risk Type, controls and earlier reviews that 22-09 serves.
 
 **Wave 24** *(blocked on Wave 23 completion)*
-- [ ] 22-25-PLAN.md — Write the phase spec `apps/csrm/e2e/admin-configuration.spec.ts` (D-27) proving SC1 to SC4 and G-20 at 1440 and 375 with axe, each change restored in its own teardown; add the configuration page to th
+- [ ] 22-30-PLAN.md — the Admin names asset owners and reads reference history, analysts filter by the Admin's lists, and analysts see where a configuration change reaches their work.
+
+**Wave 25** *(blocked on Wave 24 completion)*
+- [ ] 22-23-PLAN.md — the Admin keeps the team's shared register views in order, and Phase 21's deferred interface items are closed.
+
+**Wave 26** *(blocked on Wave 25 completion)*
+- [ ] 22-24-PLAN.md — when the Admin's AI data policy refuses a request, the assigned analyst starts the work by hand from the same card, everyone reads honestly how the record began, and every policy refusal points to the Admin's policy.
+
+**Wave 27** *(blocked on Wave 26 completion)*
+- [ ] 22-25-PLAN.md — the browser proves the whole phase at both widths, the Admin is proven out of every Phase 21 surface, and the frozen gate closes the phase.
 
 ### Next-wave coverage
 

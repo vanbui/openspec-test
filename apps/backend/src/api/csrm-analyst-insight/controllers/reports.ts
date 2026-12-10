@@ -104,7 +104,12 @@ const reportsController = {
     try {
       assertAnalystInsightScope(ctx.state);
       assertEmptyReportQuery(ctx.query);
-      return { data: REPORT_DEFINITIONS.map((definition) => ({ ...definition })) };
+      /*
+       * Phase 21 code review LW-07 (D-02): ai-assistance is listed only when the policy's granted state records Phase 12's
+       * run read, which its read requires, so an analyst without it is never sent to a report that refuses them.
+       */
+      const runRead = isRecord(ctx.state) && isRecord(ctx.state.csrmAuthorization) && ctx.state.csrmAuthorization.analystInsightRunRead === true;
+      return { data: REPORT_DEFINITIONS.filter((definition) => runRead || definition.key !== "ai-assistance").map((definition) => ({ ...definition })) };
     } catch (error) {
       return handleError(ctx, error);
     }

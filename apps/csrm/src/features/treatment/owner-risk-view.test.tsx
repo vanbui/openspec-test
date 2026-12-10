@@ -22,7 +22,8 @@ import { decisionRow, moderateAuthority, participantRisk, riley } from '@/test/p
 import type { TreatmentEvidenceList } from './evidence-service';
 import { OwnerRiskSkeleton } from './owner-risk-skeleton';
 import { OwnerRiskView } from './owner-risk-view';
-import type { OwnerRiskDetail } from './treatment-schema';
+import { ownerRiskDetailSchema, type OwnerRiskDetail } from './treatment-schema';
+import { riskPostReleaseShape } from '../risks/risk-post-release-schema';
 
 /*
  * Phase 20 (20-16, 20-17; D-13, D-20; 20-UI-SPEC §3.1 to §3.5): the owner risk page as each of the risk's people reads
@@ -45,6 +46,8 @@ function detail(overrides: Partial<OwnerRiskDetail> = {}, riskOverrides: Record<
     id: 'risk-1', riskNumber: 'RSK-0042', assessment: { id: 'assessment-1', assessmentNumber: 'RA-2026-001' }, request: { title: 'Customer portal' },
     parts: ['treatment-owner'], risk: { ...risk, ...riskOverrides } as OwnerRiskDetail['risk'], tracking, notes: [], decisionReview: null, residualReview: null,
     closure: null, allowedActs: ['set-progress', 'complete', 'add-note', 'add-evidence'],
+    // 22-09 (ruling 12; follow-up item 6): the risk's facts beside it, rendered by 22-22.
+    category: null, riskType: null, mitigationControls: [],
     ...overrides,
   };
 }
@@ -89,7 +92,7 @@ describe('the owner risk page', () => {
     expect(within(details).getByRole('region', { name: 'Decision' })).toBeTruthy();
   });
 
-  const accepted = { tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' as const }, decisionReview: { date: '2026-12-03', state: 'due-soon' as const, outcome: null, opensOn: '2026-11-26', intervalMonths: 12, lastConfirmation: null } };
+  const accepted = { tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' as const }, decisionReview: { date: '2026-12-03', state: 'due-soon' as const, outcome: null, opensOn: '2026-11-26', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner' as const, reviewerName: 'Riley Chen', earlierReviews: [], earlierReviewCount: 0 } };
   const morgan = { documentId: 'morgan', displayName: 'Morgan Lee' };
 
   it('shows the acceptance’s reviewer the Review acceptance form when the server serves review-decision (WT-01; §5)', () => {
@@ -129,14 +132,26 @@ describe('the owner risk page', () => {
     expect(screen.queryByText('Evidence files (optional)')).toBeNull();
   });
 
-  it('names the reviewer the current rating needs and draws the form from the server’s act alone (WT-02; D-13, D-17)', () => {
+  it('names the reviewer Strapi serves and draws the form from the server’s act alone, never deriving either from the rating (22-26; ruling 11; D-13, D-17)', () => {
     // The executive approver named on a Moderate acceptance confirms for the delegation when Strapi allows it.
     view(detail({ ...accepted, parts: ['executive-approver'], allowedActs: ['review-decision'] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority, executiveApprover: morgan }));
     expect(screen.getByRole('form', { name: 'Review acceptance' })).toBeTruthy();
     cleanup();
-    // A residual review raised the acceptance released at Moderate to High: its executive approver reviews it now.
-    view(detail({ ...accepted, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'High', authority: moderateAuthority, executiveApprover: morgan }));
-    expect(screen.getByText('Morgan Lee, the executive approver, reviews this High risk.')).toBeTruthy();
+    // The Admin's appetite gives Moderate an executive approval: Strapi serves the approver, and the page names them.
+    view(detail({ ...accepted, decisionReview: { ...accepted.decisionReview, reviewerPart: 'executive-approver', reviewerName: 'Morgan Lee' }, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority, executiveApprover: morgan }));
+    expect(screen.getByText('Morgan Lee, the executive approver, reviews this Moderate risk.')).toBeTruthy();
+    cleanup();
+    // A served reviewer the risk's own people would not suggest: the served name, never the risk's executive approver.
+    view(detail({ ...accepted, decisionReview: { ...accepted.decisionReview, reviewerPart: 'executive-approver', reviewerName: 'Sam Approver' }, parts: ['treatment-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'Low', authority: moderateAuthority, executiveApprover: morgan }));
+    expect(screen.getByText('Sam Approver reviews this Low risk as its executive approver.')).toBeTruthy();
+    cleanup();
+    // Nobody can review: Strapi serves no reviewer.
+    view(detail({ ...accepted, decisionReview: { ...accepted.decisionReview, state: 'reviewer-missing', reviewerPart: null, reviewerName: null }, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'High', authority: moderateAuthority }));
+    expect(screen.getByText('No one can review this risk until a Security Analyst reassesses it: it’s rated High and has no executive approver who can act.')).toBeTruthy();
+    cleanup();
+    // A served reviewer whose name is missing.
+    view(detail({ ...accepted, decisionReview: { ...accepted.decisionReview, reviewerPart: 'risk-owner', reviewerName: null }, parts: ['treatment-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority }));
+    expect(screen.getByText('Name not available reviews this Moderate risk as its risk owner.')).toBeTruthy();
   });
 
   it('sets the page title’s risk number in tabular figures (U20-02; §Typography)', () => {
@@ -145,7 +160,7 @@ describe('the owner risk page', () => {
   });
 
   it('sets each section heading on the contract’s heading role (U20-03; §Typography)', () => {
-    view(detail({ decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null } }));
+    view(detail({ decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner', reviewerName: 'Riley Chen', earlierReviews: [], earlierReviewCount: 0 } }));
     const sections = screen.getAllByRole('heading', { level: 2 });
     expect(sections.map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['Treatment', 'Progress notes', 'Evidence', 'Risk details']));
     for (const heading of sections) {
@@ -169,5 +184,45 @@ describe('the owner risk page', () => {
     const notice = screen.getByText('Risk closed').closest('[data-slot="alert"]');
     expect(notice).toHaveClass('border-info-border', 'bg-info-subtle');
     expect(notice).not.toHaveClass('bg-card');
+  });
+});
+
+/*
+ * 22-09 (ruling 12; follow-up items 6 and 7; chunk E's hand-off): the owner read's strict parser takes the risk's
+ * category, Risk Type and mitigation controls, and both decision reviews' parser the earlier reviews and their count;
+ * 22-22 renders them.
+ */
+describe('the owner read parser (22-09)', () => {
+  const shape = ownerRiskDetailSchema.shape;
+  const control = {
+    id: 'impl-1', control: { id: 'control-1', label: 'ACCESS-1a · Establish Identities' }, controlOwner: { documentId: 'jane', displayName: 'Jane Doe' },
+    status: 'Implemented', implementationDueDate: '2026-09-30', implementedDate: '2026-10-01',
+  };
+  const earlier = { outcome: 'confirmed', exception: true, reviewer: { documentId: 'riley', displayName: 'Riley Chen' }, part: 'risk-owner', reviewedAt: '2026-11-01T09:00:00.000Z', rationale: 'The exception still holds.' };
+  const review = { date: '2027-01-10', state: 'later', outcome: 'confirmed', opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner', reviewerName: 'Riley Chen' };
+
+  it('accepts the category, a retired Risk Type and the mitigation controls, closed', () => {
+    expect(shape.category.parse('Operational')).toBe('Operational');
+    expect(shape.category.parse(null)).toBeNull();
+    expect(shape.riskType.parse({ id: 'type-1', name: 'Supplier risk', isActive: false })).toEqual({ id: 'type-1', name: 'Supplier risk', isActive: false });
+    expect(shape.riskType.parse(null)).toBeNull();
+    expect(shape.mitigationControls.parse([control, { ...control, id: 'impl-2', controlOwner: null, status: null, implementationDueDate: null, implementedDate: null }])).toHaveLength(2);
+    expect(() => shape.riskType.parse({ id: 'type-1', name: 'Supplier risk' })).toThrow();
+    expect(() => shape.mitigationControls.parse([{ ...control, effectivenessRating: 'Effective' }])).toThrow();
+    expect(() => shape.mitigationControls.parse([{ ...control, implementedDate: '1 October 2026' }])).toThrow();
+  });
+
+  it('accepts the earlier reviews and their count on the decision review, and refuses an unknown outcome or part', () => {
+    const parsed = riskPostReleaseShape.decisionReview.parse({ ...review, earlierReviews: [earlier, { ...earlier, outcome: 'not-confirmed', exception: false, reviewer: null }], earlierReviewCount: 52 });
+    expect(parsed?.earlierReviewCount).toBe(52);
+    expect(parsed?.earlierReviews).toHaveLength(2);
+    for (const hostile of [
+      { ...review, earlierReviews: [{ ...earlier, outcome: 'renewed' }], earlierReviewCount: 1 },
+      { ...review, earlierReviews: [{ ...earlier, part: 'security-analyst' }], earlierReviewCount: 1 },
+      { ...review, earlierReviews: [{ ...earlier, note: 'x' }], earlierReviewCount: 1 },
+      { ...review, earlierReviews: Array.from({ length: 51 }, () => earlier), earlierReviewCount: 51 },
+      { ...review, earlierReviews: [], earlierReviewCount: -1 },
+      review,
+    ]) expect(() => riskPostReleaseShape.decisionReview.parse(hostile)).toThrow();
   });
 });

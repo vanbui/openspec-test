@@ -12,7 +12,7 @@ archiving or moving the csrm phase directories (`/gsd-cleanup`) cannot break it.
 | `17-UI-SPEC.md` | `phases/17-mitigation-response-and-residual-reassessment/17-UI-SPEC.md` | `c0cefe5c` (2026-11-08, review amendment R1, items 1 to 6) |
 | `18-UI-SPEC.md` | `phases/18-risk-table-and-spreadsheet-interoperability/18-UI-SPEC.md` | `444b5dba` (2026-11-22, pilot amendments 19 and 20, execution rulings E-10 and E-11) |
 | `20-UI-SPEC.md` | `phases/20-oversight-registers-and-post-release-tracking/20-UI-SPEC.md` | 2026-12-02, the commit `docs(20-review): items 2, 3, 9 and 13 …` (the worker amendments after the code review, the pilot's rulings; it also carries ruling P20-E6's §6.1 note) |
-| `21-UI-SPEC.md` | `phases/21-management-dashboards-and-metrics/21-UI-SPEC.md` | `c3977132` (2026-12-03, pilot amendments (2026-12-03), items 1 to 11, approved at 21-01's G-6 checkpoint) |
+| `21-UI-SPEC.md` | `phases/21-management-dashboards-and-metrics/21-UI-SPEC.md` | 2026-12-05, the commit `fix(21-17): name the trend's now link from its visible text …` (pilot amendments 12 to 14, approved at P21-E10; items 1 to 11 at `c3977132`, 21-01's G-6 checkpoint) |
 
 Phase 18 (18-05; 18-UI-SPEC pilot amendment 7) checks in `18-UI-SPEC.md` with the first Phase 18 route title, the Risks
 route's `{assessment number} risks | IdamBox CSRM`, in the commit of the code that ships it.

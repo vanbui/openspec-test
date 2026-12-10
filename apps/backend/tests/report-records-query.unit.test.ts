@@ -139,11 +139,16 @@ test("the AI runs parse their outcome, operation, provider and window with the d
   }
   for (const query of [
     { outcome: "running" }, { outcome: "Failed" }, { outcome: ["failed", "interrupted"] }, { outcome: { $eq: "failed" } },
-    { operation: "unknown" }, { operation: "Assessment-draft" }, { provider: "Alpha" }, { provider: "a".repeat(65) }, { provider: "" },
+    { operation: "unknown" }, { operation: "Assessment-draft" }, { provider: "a".repeat(201) }, { provider: "" },
+    { provider: ["alpha", "beta"] }, { provider: { $eq: "alpha" } },
     { window: "7days" }, { window: "2026-13" }, { window: ["7d", "period"] }, { period: "9" }, { assessmentType: "Project" },
     { division: "Retail" }, { stage: "intake" }, { point: "2026-03", rating: "High" },
   ]) {
     assert.throws(() => parseReportRecordsRequest("ai-assistance", query), ReportRecordsQueryError, JSON.stringify(query));
+  }
+  // Phase 21 code review MD-03: any stored provider name, up to 200 characters, is taken exactly as given (a bound value).
+  for (const provider of ["Azure OpenAI", "OpenAI", "ollama:llama3", "Alpha", "a".repeat(200)]) {
+    assert.equal((parseReportRecordsRequest("ai-assistance", { provider }) as { provider: string | null }).provider, provider, provider);
   }
   // No other report takes the AI runs' filters.
   assert.throws(() => parseReportRecordsRequest("cycle-times", { stage: "intake", outcome: "failed" }), ReportRecordsQueryError);

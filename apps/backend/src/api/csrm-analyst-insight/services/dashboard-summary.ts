@@ -13,11 +13,21 @@ import {
   applyRiskRequestScope,
   applyUnderAssessmentParent,
 } from "../../csrm-risk/services/risk-register";
+import { failedWindowStart } from "../../../csrm/insights/ai-run-groups";
 import { ALERT_DUE_SOON_WINDOW_DAYS, DASHBOARD_WIDGET_ROW_LIMIT, RECENT_ACTIVITY_LIMIT } from "../../../csrm/insights/insight-constants";
 import { mergeRecentActivity, type RecentActivity } from "../../../csrm/insights/recent-activity";
 import { ratingCounts, type RatingCounts } from "../../../csrm/insights/report-math";
-import { applyTreatmentDueStatePredicate, deriveTreatmentDueState, type TreatmentDueState } from "../../../csrm/insights/treatment-due-state";
+import {
+  applyTreatmentDueStatePredicate,
+  deriveTreatmentDueState,
+  TREATMENT_GOVERNING_DATE_SQL,
+  type TreatmentDueState,
+} from "../../../csrm/insights/treatment-due-state";
 import { isUtcDate } from "../../../csrm/insights/utc-date";
+import { createAiAssistanceRepository } from "./ai-assistance-repository";
+import { createCycleTimesRepository, type QueueAgeingFigures } from "./cycle-times-repository";
+import { createStrapiRiskRegisterRepository } from "../../csrm-risk/services/risk-register";
+import { RISK_REGISTER_DECISION_REVIEWS, type RiskRegisterFilters } from "../../csrm-risk/services/risk-register-query";
 import { readRecentActivityCandidates } from "./recent-activity-repository";
 
 /*
@@ -36,18 +46,39 @@ import { readRecentActivityCandidates } from "./recent-activity-repository";
  *   waiting work, and the dashboard labels it "Submitted";
  * - Risk exposure from the Risk Register's two named branches (D-40, D-41,
  *   D-42), never added together: released open Risks (applyReleasedParent), the
- *   accepted ones among them (treatment action Accept) and open Risks under
- *   assessment (applyUnderAssessmentParent), each with the register's own
- *   `state=open` predicate (D-36), so every rating count equals the register
- *   list filtered by that rating, state=open and its stage;
+ *   confirmed acceptances among them and open Risks under assessment
+ *   (applyUnderAssessmentParent), each with the register's own `state=open`
+ *   predicate (D-36), so every rating count equals the register list filtered by
+ *   that rating, state=open and its stage. Phase 21 (21-15; the follow-up
+ *   amendment's item 1, ruling 17): the accepted counts are the Risk Register's
+ *   own count with the Accepted risks view's filters (treatmentAction=Accept,
+ *   decisionReview=confirmed), so an acceptance not confirmed at its review is
+ *   left out;
  * - the High and Critical residual Risks from released open Risks only (D-42),
  *   so the list and its total equal the register's released open Critical and
- *   High lists the widget's footer opens;
+ *   High lists the widget's footer opens. Phase 21 (21-15; item 2, WA-07; G-16):
+ *   each row carries the treatment's governing date, the resolve date where
+ *   recorded, else the target date, and the rows sort by it;
  * - treatments due through the one due-state predicate (Phase 20 D-09), over the
  *   register's open, active Risks in scope, so each equals the register's dueState
  *   list and the treatment alert list of its kind, and only a tracked treatment counts;
  * - recent activity from one bounded read per kind of workflow event, merged
- *   newest first and capped at RECENT_ACTIVITY_LIMIT with a truncated flag.
+ *   newest first and capped at RECENT_ACTIVITY_LIMIT with a truncated flag;
+ * - Phase 21 (21-15; D-18, D-21; SC4): failed AI runs of today and the six days
+ *   before, 21-06's failedRunCount, the AI assistance report's own failed count,
+ *   computed only for a viewer whose granted state carries the run read (D-02,
+ *   D-25; 21-09's analystInsightRunRead) and otherwise left out. It is read on
+ *   its own promise, so its failure serves null and every other figure is
+ *   served (07 D-34);
+ * - Phase 21 (21-15; D-12, D-18, D-26): queue ageing, the whole of 21-06's
+ *   queueAgeing, the team's open requests and the viewer's own by stage and
+ *   working days, Yours read by the numeric IdamBox User id the policy resolved
+ *   (F-B21); read on its own promise too, so its failure serves null;
+ * - Phase 21 (21-15; D-18, D-20, D-26): reviews due, the released open
+ *   acceptances in each decision review state, each the Risk Register's own
+ *   count for stage=released&state=open&treatmentAction=Accept with that
+ *   decisionReview, so it equals the list its row opens; read on its own
+ *   promise, so its failure serves null.
  *
  * Every count is a database aggregate (D-03), read through Number() because
  * PostgreSQL returns COUNT as a string. Each list is capped by a named
@@ -101,6 +132,8 @@ export type DashboardRiskRow = {
   targetDate: string | null;
   /** The single D-04 rule on the summary's today (D-26). */
   treatmentDueState: TreatmentDueState;
+  /** Phase 21 (21-15; item 2, WA-07; G-16): TREATMENT_GOVERNING_DATE_SQL's date, the rows' order after Critical first. */
+  governingDate: string | null;
 };
 
 export type DashboardHighCriticalRisks = {
@@ -113,14 +146,27 @@ export type DashboardHighCriticalRisks = {
 export type DashboardTreatmentsDue = { overdue: number; dueSoon: number; total: number };
 
 /**
- * Risk exposure by residual rating in the register's two stages (D-40 to D-42). A draft's Accept never
- * counts as accepted, because releasedAccepted reads the released branch only.
+ * Risk exposure by residual rating in the register's two stages (D-40 to D-42). releasedAccepted counts the confirmed
+ * acceptances (21-15; item 1). A draft's Accept never counts as accepted, because releasedAccepted reads the released
+ * branch only.
  */
 export type DashboardRiskExposure = {
   released: RatingCounts;
   releasedAccepted: RatingCounts;
   underAssessment: RatingCounts;
 };
+
+/** Phase 21 (D-21; SC4): failed and interrupted AI runs started in today and the six days before; windowStart is UTC. */
+export type DashboardFailedAiRuns = { count: number; windowStart: string };
+
+/**
+ * The viewer the policy resolved (T-13-46), with whether its granted state carries the AI run read (21-09's
+ * analystInsightRunRead): without it, no AI figure is computed (D-02, D-25).
+ */
+export type DashboardSummaryViewer = UnreadNotesViewer & { runRead: boolean };
+
+/** Phase 21 (D-20): released open acceptances by decision review state, each the register's filtered total. */
+export type DashboardReviewsDue = { overdue: number; dueSoon: number; notConfirmed: number; reviewerMissing: number };
 
 export type DashboardSummaryFigures = {
   reviewQueue: DashboardReviewQueue;
@@ -130,6 +176,15 @@ export type DashboardSummaryFigures = {
   recentActivity: RecentActivity;
   /** Phase 20 (D-22): released open Risks per request type, Project, BAU, Other, Not set (null), each the register's total. */
   exposureByAssessmentType: Array<{ assessmentType: "Project" | "BAU" | "Other" | null; critical: number; high: number; all: number }>;
+  /** Phase 21 (21-15): present only for a viewer with the run read; null when its own read failed. */
+  failedAiRuns?: DashboardFailedAiRuns | null;
+  /**
+   * Phase 21 (21-15; D-12, D-18, D-26): 21-06's queue ageing whole, the team's and the viewer's (by the numeric IdamBox
+   * User id), with the history line's facts; null when its own read failed.
+   */
+  queueAgeing: QueueAgeingFigures | null;
+  /** Phase 21 (21-15; D-18, D-20): null when its own read failed. */
+  reviewsDue: DashboardReviewsDue | null;
 };
 
 const DASHBOARD_ASSESSMENT_TYPES = Object.freeze(["Project", "BAU", "Other", null] as const);
@@ -144,14 +199,15 @@ export class DashboardSummaryError extends Error {
 const DATA_INVALID = "CSRM dashboard data is invalid.";
 
 /*
- * Critical before High, then the earliest target date with an undated Risk
+ * Critical before High, then the earliest governing date (21-15; item 2, G-16:
+ * the resolve date where recorded, else the target date) with an undated Risk
  * last, then the Risk number, then the documentId, so the order is total. Each
  * fragment is a constant and the one compared value is bound.
  */
 const HIGH_CRITICAL_ORDER: ReadonlyArray<readonly [string, readonly string[]]> = Object.freeze([
   ["CASE WHEN r.residual_rating = ? THEN 0 ELSE 1 END ASC", ["Critical"]],
-  ["CASE WHEN r.target_date IS NULL THEN 1 ELSE 0 END ASC", []],
-  ["r.target_date ASC", []],
+  [`CASE WHEN ${TREATMENT_GOVERNING_DATE_SQL} IS NULL THEN 1 ELSE 0 END ASC`, []],
+  [`${TREATMENT_GOVERNING_DATE_SQL} ASC`, []],
   ["r.risk_number ASC", []],
   ["r.document_id ASC", []],
 ] as const);
@@ -271,6 +327,7 @@ function projectRiskRow(row: RecordValue, today: string): DashboardRiskRow {
       treatmentResolveDate: optionalDate(row.treatment_resolve_date),
       targetDate,
     }, today),
+    governingDate: optionalDate(row.governing_date),
   };
 }
 
@@ -283,12 +340,76 @@ function assessmentCount(rows: readonly RecordValue[], status: "draft" | "in-rev
   return rows.filter((row) => row.status === status).reduce((sum, row) => sum + wholeCount(row.total), 0);
 }
 
-/** The viewer the policy resolved (T-13-46): the IdamBox User's numeric id, never a query value. */
-function assertViewer(viewer: unknown): asserts viewer is UnreadNotesViewer {
+/** The viewer the policy resolved (T-13-46): the IdamBox User's numeric id, never a query value, and its run read. */
+function assertViewer(viewer: unknown): asserts viewer is DashboardSummaryViewer {
   if (!isRecord(viewer) || typeof viewer.id !== "number" || !Number.isSafeInteger(viewer.id) || viewer.id < 1
-    || typeof viewer.humanAnalyst !== "boolean") {
+    || typeof viewer.humanAnalyst !== "boolean" || typeof viewer.runRead !== "boolean") {
     throw new DashboardSummaryError("CSRM dashboard viewer is invalid.");
   }
+}
+
+/** 21-06's failed AI runs for `today` and the report's window start (D-21; SC4): one aggregate, no run content. */
+async function readFailedAiRuns(strapi: unknown, today: string): Promise<DashboardFailedAiRuns> {
+  const count = wholeCount(await createAiAssistanceRepository(strapi).failedRunCount({ today }));
+  return { count, windowStart: failedWindowStart(today).toISOString() };
+}
+
+/** 21-06's queue ageing for `today`, the team's in the whole review scope and `viewerId`'s own (D-12; F-B21). */
+async function readQueueAgeing(strapi: unknown, today: string, viewerId: number): Promise<QueueAgeingFigures> {
+  return createCycleTimesRepository(strapi).queueAgeing({ today, viewerId, scope: {} });
+}
+
+/** The register's residualRating value for each count of a RatingCounts: `none` for not rated (D-35). */
+const RATING_COUNT_FILTERS = Object.freeze([
+  ["Critical", "Critical"],
+  ["High", "High"],
+  ["Moderate", "Moderate"],
+  ["Low", "Low"],
+  ["notRated", "none"],
+] as const satisfies ReadonlyArray<readonly [Exclude<keyof RatingCounts, "total">, NonNullable<RiskRegisterFilters["residualRating"]>]>);
+
+/**
+ * The confirmed acceptances by residual rating on `today` (21-15; the follow-up amendment's item 1, ruling 17): the Risk
+ * Register's own count with the Accepted risks view's filters and each rating, so each figure equals the list its
+ * `{n} accepted` link opens (D-26). The five ratings partition the list, so the total is their sum.
+ */
+async function readConfirmedAcceptances(strapi: unknown, today: string): Promise<RatingCounts> {
+  const register = createStrapiRiskRegisterRepository(strapi);
+  const counts = await Promise.all(RATING_COUNT_FILTERS.map(([, residualRating]) => register.count(
+    { stage: "released", state: "open", treatmentAction: "Accept", decisionReview: "confirmed", residualRating },
+    today,
+  )));
+  const figures: RatingCounts = { Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 };
+  RATING_COUNT_FILTERS.forEach(([key], index) => {
+    figures[key] = wholeCount(counts[index]);
+    figures.total += figures[key];
+  });
+  return figures;
+}
+
+/** Each review state's figure in the summary. */
+const REVIEWS_DUE_FIGURES = Object.freeze({
+  overdue: "overdue",
+  "due-soon": "dueSoon",
+  "not-confirmed": "notConfirmed",
+  "reviewer-missing": "reviewerMissing",
+} as const satisfies Record<typeof RISK_REGISTER_DECISION_REVIEWS[number], keyof DashboardReviewsDue>);
+
+/**
+ * The released open acceptances in each decision review state on `today` (D-20): the Risk Register's own count, with
+ * the filters the row's link carries, so each figure equals the list it opens (D-26). Never a list read.
+ */
+async function readReviewsDue(strapi: unknown, today: string): Promise<DashboardReviewsDue> {
+  const register = createStrapiRiskRegisterRepository(strapi);
+  const counts = await Promise.all(RISK_REGISTER_DECISION_REVIEWS.map((decisionReview) => register.count(
+    { stage: "released", state: "open", treatmentAction: "Accept", decisionReview },
+    today,
+  )));
+  const figures: DashboardReviewsDue = { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 };
+  RISK_REGISTER_DECISION_REVIEWS.forEach((decisionReview, index) => {
+    figures[REVIEWS_DUE_FIGURES[decisionReview]] = wholeCount(counts[index]);
+  });
+  return figures;
 }
 
 /**
@@ -296,10 +417,27 @@ function assertViewer(viewer: unknown): asserts viewer is UnreadNotesViewer {
  * date that fixes each treatment due state and each alert window, with the
  * review queue's own counts for `viewer` (D-15).
  */
+/*
+ * Phase 21 code review LW-01 (07 D-34): a widget whose read fails is served as its own null, and the failure is logged as
+ * a warning naming the widget and the error's name only: never its message, a query or any record content. Logging
+ * never changes the answer.
+ */
+function widgetReadFailed(strapi: unknown, widget: "failedAiRuns" | "queueAgeing" | "reviewsDue"): (error: unknown) => null {
+  return (error) => {
+    try {
+      const log = isRecord(strapi) && isRecord(strapi.log) ? strapi.log : null;
+      if (log !== null && typeof log.warn === "function") {
+        log.warn("CSRM dashboard widget read failed", { widget, error: error instanceof Error ? error.name : "unknown" });
+      }
+    } catch { /* logging never changes the answer */ }
+    return null;
+  };
+}
+
 export async function computeDashboardSummary(
   strapi: unknown,
   today: string,
-  viewer: UnreadNotesViewer,
+  viewer: DashboardSummaryViewer,
 ): Promise<DashboardSummaryFigures> {
   if (!isUtcDate(today)) throw new DashboardSummaryError("CSRM dashboard date is invalid.");
   assertViewer(viewer);
@@ -321,11 +459,21 @@ export async function computeDashboardSummary(
     "r.treatment_action as treatment_action",
     "r.treatment_progress as treatment_progress",
     "r.treatment_resolve_date as treatment_resolve_date",
+    // Phase 21 (21-15; item 2, G-16): the one governing date expression, a constant; the alias is bound.
+    connection.raw(`${TREATMENT_GOVERNING_DATE_SQL} AS ??`, ["governing_date"]),
   );
   for (const [fragment, bindings] of HIGH_CRITICAL_ORDER) riskRowsQuery.orderByRaw(fragment, [...bindings]);
 
+  // Phase 21 (21-15; 07 D-34; T-21-34, T-21-D1): never read without the run read; its failure is its own null.
+  const failedAiRunsRead = viewer.runRead ? readFailedAiRuns(strapi, today).catch(widgetReadFailed(strapi, "failedAiRuns")) : null;
+  // Phase 21 (21-15; D-12, D-26; F-B21): Yours reads the policy's numeric viewer id, never a documentId; it fails alone.
+  const queueAgeingRead = readQueueAgeing(strapi, today, viewer.id).catch(widgetReadFailed(strapi, "queueAgeing"));
+  // Phase 21 (21-15; D-20, D-26): the register's counts; their failure is this figure's own null.
+  const reviewsDueRead = readReviewsDue(strapi, today).catch(widgetReadFailed(strapi, "reviewsDue"));
+
   // The viewer's own counts and the pick-up pool use the queue's own assignee and notes filters (13-12).
-  const mine = { assignee: "me" as const, viewer };
+  const queueViewer: UnreadNotesViewer = { id: viewer.id, humanAnalyst: viewer.humanAnalyst };
+  const mine = { assignee: "me" as const, viewer: queueViewer };
   const [
     requiresAttention,
     awaitingRequestor,
@@ -338,7 +486,7 @@ export async function computeDashboardSummary(
     readyForReview,
     assessmentRows,
     releasedRows,
-    releasedAcceptedRows,
+    releasedAccepted,
     underAssessmentRows,
     riskRows,
     riskTotal,
@@ -354,7 +502,7 @@ export async function computeDashboardSummary(
     countReviewQueueBucket(strapi, "awaiting-requestor", activeIds, mine),
     countReviewQueueBucket(strapi, "generation-in-progress", activeIds, mine),
     countReviewQueueBucket(strapi, "open", activeIds, { ...mine, notesUnread: true }),
-    countReviewQueueBucket(strapi, "requires-attention", activeIds, { assignee: "unassigned", viewer }),
+    countReviewQueueBucket(strapi, "requires-attention", activeIds, { assignee: "unassigned", viewer: queueViewer }),
     // The questionnaire review list's `status=submitted`: every answer submitted (D-30).
     readRow(whereQuestionnaireHasSubmittedAnswer(connection.queryBuilder().from("csrm_questionnaires as q"), "q.id")
       .countDistinct({ total: "q.id" })),
@@ -364,9 +512,8 @@ export async function computeDashboardSummary(
       .countDistinct({ total: "a.id" })
       .groupBy("a.assessment_status")),
     readRows(residualRatingRows(openReleasedRisks(connection))),
-    // D-41: the register's treatmentAction=Accept on the released branch; the value is a bound constant. 20-review WA-05
-    // (pilot ruling 1): the figure counts what that list opens, an acceptance not confirmed at its review included.
-    readRows(residualRatingRows(openReleasedRisks(connection).where("r.treatment_action", "Accept"))),
+    // D-41; 21-15 (item 1, ruling 17): the confirmed acceptances, the register's own count with the Accepted risks view's filters.
+    readConfirmedAcceptances(strapi, today),
     readRows(residualRatingRows(openUnderAssessmentRisks(connection))),
     // One more than the cap, so truncation is known without a second list read.
     readRows(riskRowsQuery.limit(DASHBOARD_WIDGET_ROW_LIMIT + 1)),
@@ -378,6 +525,9 @@ export async function computeDashboardSummary(
     Promise.all(DASHBOARD_ASSESSMENT_TYPES.map((type) => readRows(residualRatingRows(applyRiskRequestScope(openReleasedRisks(connection), { assessmentType: type ?? "none" }))))),
   ]);
 
+  const failedAiRuns = failedAiRunsRead === null ? undefined : await failedAiRunsRead;
+  const queueAgeing = await queueAgeingRead;
+  const reviewsDue = await reviewsDueRead;
   const rows = riskRows.map((row) => projectRiskRow(row, today));
   // The two states are disjoint, so the total is their sum.
   const overdue = wholeCount(overdueRow.total);
@@ -400,7 +550,7 @@ export async function computeDashboardSummary(
     },
     riskExposure: {
       released: exposureCounts(releasedRows),
-      releasedAccepted: exposureCounts(releasedAcceptedRows),
+      releasedAccepted,
       underAssessment: exposureCounts(underAssessmentRows),
     },
     highCriticalRisks: {
@@ -414,5 +564,8 @@ export async function computeDashboardSummary(
       const counts = exposureCounts(typeRows[index]);
       return { assessmentType, critical: counts.Critical, high: counts.High, all: counts.total };
     }),
+    ...(failedAiRuns === undefined ? {} : { failedAiRuns }),
+    queueAgeing,
+    reviewsDue,
   };
 }

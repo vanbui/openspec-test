@@ -1,3 +1,5 @@
+import { withTutorRecorder } from "../model/attendance-recorder";
+import { lockedChangeSession } from "./writes";
 import type { Core } from "@strapi/strapi";
 import { appendLmsEvent } from "../audit/event-log";
 import type { AcademicContext } from "../http/academic";
@@ -11,7 +13,7 @@ export const ROLL_OPENS_BEFORE_MS = 30 * 60 * 1000;
 export const ROLL_CLOSES_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 const GET = "GET:/api/v1/lms/sessions/{sessionId}/roll";
 const PUT = "PUT:/api/v1/lms/sessions/{sessionId}/roll";
-type Entry = { studentId: string; status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED"; absenceReason?: string | null; note?: string | null };
+export type Entry = { studentId: string; status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED"; absenceReason?: string | null; note?: string | null };
 
 export function rollOpen(session: Row, now: Date): boolean {
   const start = Date.parse(String(iso(session.startsAt))), end = Date.parse(String(iso(session.endsAt)));
@@ -24,11 +26,11 @@ const byName = (a: Row, b: Row) => {
   return left < right ? -1 : left > right ? 1 : a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0;
 };
 
-/** The session, its class's current Students and their recorded attendance; the session must be in a tutored class. */
-async function readRoll(host: Core.Strapi, sessionId: string, tutorClassIds: ReadonlySet<string>, caller: string) {
+/** Current roster and records. A non-null class set restricts the Tutor branch; Admin supplies its own admission. */
+export async function readRoll(host: Core.Strapi, sessionId: string, tutorClassIds: ReadonlySet<string> | null, caller: string | null) {
   const session = await host.db.query(SESSION).findOne({ where: { documentId: sessionId }, populate: SESSION_POPULATE }) as Row | null;
   const classId = (session?.lmsClass as Row | undefined)?.documentId;
-  if (!session || !classId || !tutorClassIds.has(classId)) return fail(404);
+  if (!session || !classId || (tutorClassIds !== null && !tutorClassIds.has(classId))) return fail(404);
   const lmsClass = await host.db.query(CLASS).findOne({ where: { documentId: classId }, populate: { students: true } }) as Row | null;
   const students = ((lmsClass?.students ?? []) as Row[]).filter(student => student.documentId !== caller).sort(byName);
   const records = await host.db.query(ATTENDANCE).findMany({ where: { session: { documentId: sessionId } }, populate: { student: true } }) as Row[];
@@ -37,7 +39,7 @@ async function readRoll(host: Core.Strapi, sessionId: string, tutorClassIds: Rea
   return { session, students, byStudent, updatedAt };
 }
 
-function rollBody(roll: Awaited<ReturnType<typeof readRoll>>, now: Date) {
+export function rollBody(roll: Awaited<ReturnType<typeof readRoll>>, now: Date) {
   return { data: {
     session: sessionRow(roll.session), rollOpen: rollOpen(roll.session, now), updatedAt: roll.updatedAt,
     entries: roll.students.map(student => {
@@ -63,6 +65,7 @@ export async function serveRecordSessionRoll(host: Core.Strapi, ctx: AcademicCon
   const sessionId = decision.params.sessionId;
   const now = new Date();
   return host.db.transaction(async () => {
+    await lockedChangeSession(host, sessionId);
     const roll = await readRoll(host, sessionId, membership.tutorClassIds, caller);
     if (!rollOpen(roll.session, now)) return fail(409, "ROLL_CLOSED");
     if ((iso(expectedUpdatedAt) ?? null) !== roll.updatedAt) return fail(409, "ROLL_CHANGED");
@@ -71,12 +74,14 @@ export async function serveRecordSessionRoll(host: Core.Strapi, ctx: AcademicCon
     // One recordedAt for the whole save, strictly after the previous one, so the next expectedUpdatedAt is exact.
     const previous = roll.updatedAt ? Date.parse(roll.updatedAt) : 0;
     const recordedAt = new Date(Math.max(now.getTime(), previous + 1)).toISOString();
-    for (const entry of entries) {
-      const data = { status: entry.status, absenceReason: entry.absenceReason ?? null, note: entry.note ?? null, recordedBy: caller, recordedAt };
-      const existing = roll.byStudent.get(entry.studentId);
-      if (existing) await host.documents(ATTENDANCE).update({ documentId: existing.documentId, data } as never);
-      else await host.documents(ATTENDANCE).create({ data: { ...data, session: sessionId, student: entry.studentId } } as never);
-    }
+    await withTutorRecorder(host, sessionId, caller, async () => {
+      for (const entry of entries) {
+        const data = { status: entry.status, absenceReason: entry.absenceReason ?? null, note: entry.note ?? null, recordedBy: caller, recordedAt };
+        const existing = roll.byStudent.get(entry.studentId);
+        if (existing) await host.documents(ATTENDANCE).update({ documentId: existing.documentId, data } as never);
+        else await host.documents(ATTENDANCE).create({ data: { ...data, session: sessionId, student: entry.studentId } } as never);
+      }
+    });
     const counts = Object.fromEntries(["PRESENT", "LATE", "ABSENT", "EXCUSED"].map(status => [status, entries.filter(entry => entry.status === status).length]));
     await appendLmsEvent(host, { eventType: "ROLL_RECORDED", occurredAt: recordedAt, userDocumentId: caller, actorDocumentId: caller, actorRole: "Tutor",
       sourceType: "session", sourceId: roll.session.id, sourceDocumentId: sessionId, dedupeKey: `session:${sessionId}:ROLL_RECORDED:${recordedAt}`,

@@ -362,6 +362,7 @@ export function RiskDetailSheet({ changes, context, riskId, order, onNavigate, o
     ownerNames,
     ownerSuggestions,
     riskScale: (assessment.riskScale ?? null) as ServedScale | null,
+    executiveApproverRatings: assessment.executiveApproverRatings,
     approverNotEligibleFor: (riskOwnerIds) => (person) => approverNotEligible(person, {
       assignedAnalystId,
       reviewerId: assessment.review.reviewedBy?.documentId ?? null,

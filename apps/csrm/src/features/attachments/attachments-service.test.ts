@@ -70,7 +70,7 @@ const add = {
   limits: { maxBytes: 26_214_400, maxActive: 20, maxStored: 60 },
   allowedTypes: ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'png', 'jpeg'],
 };
-const meta = { total: 1, removed: 0, add };
+const meta = { total: 1, removed: 0, retentionYears: 7, add };
 
 describe('request attachments service', () => {
   it('lists a request\'s files through the generated path and returns the parsed files and meta', async () => {
@@ -78,6 +78,23 @@ describe('request attachments service', () => {
     get.mockResolvedValueOnce({ data: { data: [attachment], meta }, response: { status: 200 } });
     await expect(service.listRequestAttachments('r1')).resolves.toEqual({ data: { attachments: [attachment], meta }, error: null });
     expect(get).toHaveBeenCalledWith('/v1/assessment_requests/{requestId}/attachments', { params: { path: { requestId: 'r1' } } });
+  });
+
+  /* Phase 22 (22-06; D-17): the list serves the records retention in force, which the parser requires. */
+  it('reads the served retention in years and refuses a list without it or with one out of range', async () => {
+    useMockClient();
+    get.mockResolvedValueOnce({ data: { data: [attachment], meta: { ...meta, retentionYears: 10 } }, response: { status: 200 } });
+    await expect(service.listRequestAttachments('r1')).resolves.toEqual({ data: { attachments: [attachment], meta: { ...meta, retentionYears: 10 } }, error: null });
+    const { retentionYears: _omitted, ...withoutRetention } = meta;
+    for (const page of [
+      { data: [attachment], meta: withoutRetention },
+      { data: [attachment], meta: { ...meta, retentionYears: 0 } },
+      { data: [attachment], meta: { ...meta, retentionYears: 7.5 } },
+      { data: [attachment], meta: { ...meta, retentionYears: '7' } },
+    ]) {
+      get.mockResolvedValueOnce({ data: page, response: { status: 200 } });
+      expect((await service.listRequestAttachments('r1')).error).toMatchObject({ kind: 'response-contract-mismatch', operation: 'listRequestAttachments' });
+    }
   });
 
   it('lists an analyst\'s files with their AI facts and the section\'s AI policy, and refuses either with an undeclared key or value', async () => {

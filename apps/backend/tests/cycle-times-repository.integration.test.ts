@@ -260,6 +260,34 @@ test("time to release runs from the first intake row, else the submission date, 
   assert.deepEqual(figures.timeToRelease, overall, "THE_CYCLE_TIMES_TOTAL_IS_ANOTHER_SAMPLE");
 });
 
+/*
+ * Phase 21 code review LW-02 (D-11): a request submitted before the history began has no intake row for its submission;
+ * an intake row it gains later (a questionnaire returned to review) is not its first intake. Time to release reads the
+ * first intake only when it is the request's sequence-1 row, else the submission date, counted as a fallback.
+ */
+test("time to release reads the first intake only when it is the request's first row, else the submission date (LW-02)", async () => {
+  const harness = await harnessPromise;
+  const division = "CT LW-02 first intake";
+  // Submitted 50 days ago, before the history: its first row is drafting, and it gains an intake row 20 days ago.
+  await release(harness, {
+    division,
+    submittedDate: clock.instant(-50),
+    stages: [
+      { stage: "drafting", at: clock.instant(-30) },
+      { stage: "intake", at: clock.instant(-20) },
+      { stage: "released", at: clock.instant(-5) },
+    ],
+    releasedAt: clock.instant(-5),
+  });
+  const cycleTimesModule = await harness.withBackendFixture(async () => mountedModule<CycleTimesModule>("api/csrm-analyst-insight/services/cycle-times-repository.js"));
+  const window = cycleTimesModule.cycleTimesWindow(clock.today, 6);
+  const sample = await harness.withBackendFixture((backend) => cycleTimesModule.timeToReleaseSample(
+    backend.db.connection as never,
+    { periodStart: window.periodStart, periodEnd: window.periodEnd, scope: { division } },
+  ));
+  assert.deepEqual(sample, { medianDays: 45, p90Days: null, sampleSize: 1, truncated: false, submissionFallbackCount: 1 }, "LW02_FROM_THE_SUBMISSION");
+});
+
 test("each round measure is exact over its round records, and its records come from the same read", async () => {
   const harness = await harnessPromise;
   const division = "CT rounds";

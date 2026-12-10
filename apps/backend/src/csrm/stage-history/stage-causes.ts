@@ -2,7 +2,7 @@
  * The acts that can change a request's stage (Phase 21 D-07, ruling 10, F-I4; docs/contract-gaps/phase-21-stage-history.md,
  * "The Recorder, the Acts and the Lock Order"; 21-RESEARCH R2).
  *
- * Thirteen causes, in act order. Each is recorded by exactly one act, which `STAGE_CAUSE_ACTS` names by its site (a
+ * Fourteen causes, in act order (Phase 22's 22-14 adds manual-start, the draft start without AI, after assessment-drafted). Each is recorded by exactly one act, which `STAGE_CAUSE_ACTS` names by its site (a
  * repository-relative file) and its public function, so the coverage test enumerates the acts from this one table.
  * Every other act is verified not to change the stage and records nothing (21-RESEARCH R2, "Acts verified not to
  * change the stage").
@@ -22,6 +22,7 @@ export const STAGE_CAUSES = Object.freeze([
   "answers-submitted",
   "answers-returned-to-draft",
   "assessment-drafted",
+  "manual-start",
   "response-round-opened",
   "response-round-closed",
   "final-assessment-submitted",
@@ -66,6 +67,12 @@ export const STAGE_CAUSE_ACTS: Readonly<Record<StageCause, StageCauseAct>> = Obj
    * while the draft job ran leave the stage at `questionnaire`, and the persist moves it to `drafting`.
    */
   "assessment-drafted": act(`${ASSESSMENT_API}/assessment-workflow.ts`, "persistAssessmentDraft", ["questionnaire", "drafting"], "drafting"),
+  /*
+   * Phase 22 (22-14; ruling 21; docs/contract-gaps/phase-22-manual-start.md "What It Records"): the draft start without AI
+   * moves the request to `risk-assessment-drafted` as the draft persist does, so it documents the same moves. The
+   * questionnaire start without AI is no act: its questionnaire is unreleased.
+   */
+  "manual-start": act(`${ASSESSMENT_API}/assessment-workflow.ts`, "startAssessmentWithoutAi", ["questionnaire", "drafting"], "drafting"),
   "response-round-opened": act(`${ASSESSMENT_API}/response-rounds.ts`, "openResponseRound", ["drafting", "rework"], "response"),
   "response-round-closed": act(`${ASSESSMENT_API}/response-rounds.ts`, "closeResponseRound", ["response"], "rework"),
   "final-assessment-submitted": act(`${ASSESSMENT_API}/acceptance-rounds.ts`, "submitFinalAssessment", ["drafting", "rework"], "acceptance"),

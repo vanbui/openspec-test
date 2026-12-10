@@ -1,6 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 
+import { completeRiskForRelease, decideEveryRisk, markReviewedAndSubmit, releaseAndCloseAssessment, riskNumbersOf } from './helpers/assessment-release';
+import { signInAs } from './helpers/navigation';
 import { createSubmittedRequest } from './helpers/requests';
+import { arrangeConfirmedDraft, closeActors, newActorPage, runStamp } from './helpers/response-journey';
 
 /*
  * Phase 7 browser proofs. Plans 05, 07 and 08 add one slice each (alerts, reports, the analyst
@@ -53,10 +56,13 @@ const reports = [
     documentTitle: 'Risk Exposure Report | IdamBox CSRM',
     tiles: 5,
     // Phase 20 (20-20; 20-UI-SPEC §10): Residual rating by assessment type follows the treatment status section.
-    tableSections: ['Inherent and residual rating', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Under assessment'],
+    // Phase 21 (21-16; ruling 20): Accepted risks and exceptions shows its review-state table whenever a released Risk is
+    // open. Risk matrix's two matrices carry their own captions, and the seed may hold no released High or Critical Risk
+    // on an Information Asset and no Risk Type, so those three are proved as regions of their names (otherSections).
+    tableSections: ['Inherent and residual rating', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Accepted risks and exceptions', 'Under assessment'],
     alertSections: [],
     coverageSections: ['Most exposed Information Systems'],
-    otherSections: [],
+    otherSections: ['Risk matrix', 'Most exposed Information Assets', 'Risk Types'],
   },
   {
     key: 'treatment-performance',
@@ -66,13 +72,15 @@ const reports = [
     tableSections: ['Due state', 'Treatment status'],
     alertSections: ['Most overdue treatments'],
     coverageSections: [],
-    otherSections: [],
+    // Phase 21 (21-16; ruling 20): the owners' table, or its cleared state when no released treatment is overdue or due soon.
+    otherSections: ['Overdue and due soon by treatment owner'],
   },
   {
     key: 'assessment-throughput',
     title: 'Assessment throughput',
     documentTitle: 'Assessment Throughput Report | IdamBox CSRM',
-    tiles: 2,
+    // Phase 21 (21-16; F-B17): the 90th percentile days to release, the third tile.
+    tiles: 3,
     // Phase 20 (20-20): Released by assessment type follows Released per month.
     tableSections: ['Released per month', 'Released by assessment type', 'Assessment Requests by lifecycle state'],
     alertSections: [],
@@ -84,10 +92,13 @@ const reports = [
     title: 'Control effectiveness',
     documentTitle: 'Control Effectiveness Report | IdamBox CSRM',
     tiles: 2,
-    tableSections: ['Implementation status', 'Effectiveness rating'],
+    // Phase 21 (21-16; F-W22): released Risks' mitigation controls, then those under assessment apart. The seed's
+    // mitigation controls are on Risks under assessment, so Under assessment shows its table, while the two released
+    // sections show their tables or their cleared state and are proved as regions of their names (otherSections).
+    tableSections: ['Under assessment'],
     alertSections: [],
     coverageSections: [],
-    otherSections: [],
+    otherSections: ['Implementation status', 'Effectiveness rating'],
   },
   // Phase 21 (21-08; ruling 20): Cycle times, fifth. Slowest items is a list and Queue ageing's table carries its own
   // caption, so both are proved as regions of their names (otherSections).
@@ -228,10 +239,15 @@ async function queueRowValue(row: Locator): Promise<number> {
   return value;
 }
 
-/* The analyst Home's widgets after Needs action, in D-18 order, ending with Your own work (UI-SPEC §5.3, E6). */
+/*
+ * The analyst Home's widgets after Needs action, in D-18 order, ending with Your own work (UI-SPEC §5.3, E6). Phase 21
+ * (21-15; 21-UI-SPEC §8): Queue ageing follows Review queue, and Reviews due follows Treatments due.
+ */
 const dashboardWidgets = [
   'Review queue',
+  'Queue ageing',
   'Treatments due',
+  'Reviews due',
   'Upcoming due dates',
   'Top alerts',
   'Risk exposure',
@@ -383,10 +399,23 @@ test('analyst reaches the report index from Reports navigation, and report tiles
   await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible();
   await expect(page).toHaveTitle('Reports | IdamBox CSRM');
   await expect(oversight.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
-  const index = page.getByRole('list', { name: 'Reports' });
+  // Phase 21 (21-17; D-19; UI-D19; 21-UI-SPEC §3.1): the index leads with the leadership view, then All reports, whose
+  // served cards are h3s, in the served order, each opened by the one link named exactly its title.
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Leadership view', 'All reports']);
+  const leadership = page.getByRole('region', { name: 'Leadership view', exact: true });
+  await expect(leadership.locator('[data-slot="leadership-summary"] > h3, [data-slot="leadership-section"] > h3')).toHaveText([
+    'Summary', 'Open released risks by residual rating', 'Risk matrix', 'Time to release and stage times', 'Accepted risks and exceptions', 'AI assistance',
+  ]);
+  await expect(page.locator('[data-state-kind="error"]'), 'the leadership view renders no error state').toHaveCount(0);
+  await expect(page.getByText(/^Computed from recorded history as at \d{1,2} [A-Z][a-z]{2,4} \d{4}\.$/), 'the index’s as-at line').toBeVisible();
+  const catalogue = page.getByRole('region', { name: 'All reports', exact: true });
+  const index = catalogue.getByRole('list', { name: 'Reports' });
   await expect(index.getByRole('listitem')).toHaveCount(reports.length);
+  // The served order (ruling 15): the existing four, then Risk trend, Cycle times and AI assistance.
+  await expect(index.getByRole('heading', { level: 3 })).toHaveText(['Risk exposure', 'Treatment performance', 'Assessment throughput', 'Control effectiveness', 'Risk trend', 'Cycle times', 'AI assistance']);
   for (const report of reports) {
     await expect(index.getByRole('link', { name: report.title, exact: true }), `${report.key} card`).toHaveAttribute('href', `/app/reports/${report.key}`);
+    await expect(page.getByRole('link', { name: report.title, exact: true }), `only the ${report.key} card is named its title`).toHaveCount(1);
   }
 
   // Risk exposure: the Critical residual tile equals the released, open, Critical-residual Risk Register list (D-42).
@@ -432,6 +461,51 @@ test('analyst reaches the report index from Reports navigation, and report tiles
   await expect(monthTable.locator('tbody tr').last().getByRole('rowheader')).toHaveText(/\(to date\)$/);
   await expect(twelveMonths, 'focus stays on the checked segment').toBeFocused();
   await expect(page.locator('[data-slot="report-body"]')).not.toHaveAttribute('aria-busy', 'true');
+
+  /*
+   * Phase 21 (21-18; D-27, D-28; 21-UI-SPEC §4, §13): the figure links the Phase 21 tiles add, each equal to the list it
+   * opens. A days statistic is no count, so its list equals the releases its supporting line says it is taken across.
+   */
+  const releasesOf = async (tile: Locator): Promise<number> => {
+    const text = (await tile.textContent()) ?? '';
+    const sample = Number.parseInt((/Across ([\d,]+) releases?/.exec(text)?.[1] ?? '').replace(/,/g, ''), 10);
+    expect(Number.isSafeInteger(sample), `the tile names the releases it is taken across, not "${text}"`).toBe(true);
+    return sample;
+  };
+  for (const report of ['assessment-throughput', 'cycle-times'] as const) {
+    await page.goto(`/app/reports/${report}`);
+    const p90Tile = page.getByRole('region', { name: 'Summary', exact: true }).getByRole('link', { name: /^90th percentile days to release [\d.,]+ / });
+    const releases = await releasesOf(p90Tile);
+    await p90Tile.click();
+    await expect(page).toHaveURL(/\/app\/review\/assessments\?/);
+    expect(await displayedResultTotal(page), `${report}: the 90th percentile days to release opens its releases`).toBe(releases);
+  }
+  await page.goto('/app/reports/cycle-times');
+  const medianTile = page.getByRole('region', { name: 'Summary', exact: true }).getByRole('link', { name: /^Median days to release [\d.,]+ / });
+  const medianReleases = await releasesOf(medianTile);
+  await medianTile.click();
+  await expect(page).toHaveURL(/\/app\/review\/assessments\?/);
+  expect(await displayedResultTotal(page), 'cycle times: the median days to release opens its releases').toBe(medianReleases);
+  await page.goto('/app/reports/cycle-times');
+  const overTenTile = page.getByRole('region', { name: 'Summary', exact: true }).getByRole('link', { name: /^Over 10 working days in stage [\d,]+ Open requests now$/ });
+  const overTen = await tileValue(overTenTile);
+  await overTenTile.click();
+  await expect(page).toHaveURL(/\/app\/review\/requests\?queue=open&ageBand=over-10/);
+  expect(await displayedResultTotal(page), 'cycle times: Over 10 working days in stage equals the queue it opens').toBe(overTen);
+  await page.goto('/app/reports/risk-trend');
+  const releasedOpenTile = page.getByRole('region', { name: 'Summary', exact: true }).getByRole('link', { name: /^Released open Risks [\d,]+ / });
+  const releasedOpen = await tileValue(releasedOpenTile);
+  await releasedOpenTile.click();
+  await expect(page).toHaveURL(/\/app\/risks\?/);
+  await expect(page).toHaveURL(/[?&]stage=released(&|$)/);
+  expect(await displayedResultTotal(page), 'risk trend: Released open Risks equals the register list it opens').toBe(releasedOpen);
+  await page.goto('/app/reports/ai-assistance');
+  const failedTile = page.getByRole('region', { name: 'Summary', exact: true }).getByRole('link', { name: /^Failed in the last 7 days [\d,]+ AI runs, failed or interrupted$/ });
+  const failedRuns = await tileValue(failedTile);
+  await failedTile.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI runs', exact: true })).toBeVisible();
+  await expect(page.locator('[data-slot="drill-down-total"]'), 'AI assistance: Failed in the last 7 days equals the runs it opens')
+    .toHaveText(new RegExp(`^${failedRuns} runs? make up this figure\\.$`));
 });
 
 test('analyst sees Report not found for an unknown key', async ({ page }) => {
@@ -548,7 +622,7 @@ test('analyst dashboard shows what needs attention and every tile equals the lis
   await expect(homeItem).toHaveAttribute('aria-current', 'page');
   await expect(navigation.locator('[aria-current="page"]'), 'exactly one navigation item is current').toHaveCount(1);
 
-  // Needs action first: four tiles, then the eight widgets in reading order, Your own work last.
+  // Needs action first: four tiles, then the ten widgets in reading order, Your own work last.
   const needsAction = page.getByRole('region', { name: 'Needs action', exact: true });
   await expect(needsAction.locator('[data-slot="kpi-tile"]'), 'the four Needs action tiles').toHaveCount(4);
   await expect(page.locator('[data-state-kind="error"]'), 'no unit failed').toHaveCount(0);
@@ -705,8 +779,9 @@ test('the Top alerts widget fails independently', async ({ page }) => {
   // Every sibling still renders its own figures.
   await expect(page.getByRole('main').getByRole('alert'), 'only Top alerts failed').toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Needs action', exact: true }).locator('[data-slot="kpi-tile"]')).toHaveCount(4);
-  // Phase 13 (D-15): the Assigned to you group's four rows and Waiting for pick-up join the six team rows.
-  await expect(page.getByRole('region', { name: 'Review queue', exact: true }).getByRole('link')).toHaveCount(11);
+  // Phase 13 (D-15): the Assigned to you group's four rows and Waiting for pick-up join the six team rows; Phase 21
+  // (21-UI-SPEC §8) adds the team's Failed in the last 7 days row for an analyst who holds the run read.
+  await expect(page.getByRole('region', { name: 'Review queue', exact: true }).getByRole('link')).toHaveCount(12);
   await expect(page.getByRole('region', { name: 'Risk exposure', exact: true }).getByRole('list', { name: 'Released open Risks by residual rating' })).toBeVisible();
 });
 
@@ -792,7 +867,7 @@ test('DASH03_REPORT_SCOPE: the exposure report counts each stage apart and the t
   const stageTiles = [
     { name: /^Released open Risks [\d,]+ Released Risks only$/, parameters: [/[?&]state=open(&|$)/, /[?&]stage=released(&|$)/], chip: 'Stage: Released' },
     {
-      name: /^Accepted [\d,]+ Released Risks with the treatment action Accept$/,
+      name: /^Accepted [\d,]+ Released Risks with an acceptance in force$/,
       parameters: [/[?&]state=open(&|$)/, /[?&]stage=released(&|$)/, /[?&]treatmentAction=Accept(&|$)/],
       chip: 'Treatment action: Accept',
     },
@@ -814,10 +889,14 @@ test('DASH03_REPORT_SCOPE: the exposure report counts each stage apart and the t
     expect(await displayedResultTotal(page), `DASH03_REPORT_TILE_EQUALS_ITS_LIST ${stage.chip}`).toBe(value);
   }
 
-  // The Under assessment section sits apart, after the three released sections, with its own table.
+  // The Under assessment section sits apart, after the released sections, with its own table. Phase 21 (21-16; D-15,
+  // D-20): the Risk matrix follows the ratings, and the assets, Risk Types and review states follow the systems.
   await page.goto('/app/reports/risk-exposure');
   const sections = page.locator('[data-slot="report-section"] > h2');
-  await expect(sections).toHaveText(['Inherent and residual rating', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Most exposed Information Systems', 'Under assessment']);
+  await expect(sections).toHaveText([
+    'Inherent and residual rating', 'Risk matrix', 'Residual rating by treatment status', 'Residual rating by assessment type', 'Most exposed Information Systems',
+    'Most exposed Information Assets', 'Risk Types', 'Accepted risks and exceptions', 'Under assessment',
+  ]);
   // Phase 20 (20-20; D-22; 20-UI-SPEC §10): a non-zero by-type figure opens the register with an equal count.
   const byType = page.getByRole('table', { name: 'Residual rating by assessment type', exact: true });
   const typeLink = byType.getByRole('link').first();
@@ -964,7 +1043,10 @@ test('UX09_FIGURE_LIFECYCLE_ROW: a lifecycle figure equals the All requests queu
 /*
  * D-36 (UI-SPEC §8.1 rule 5, §8.2): a count of mitigation controls never poses as an equal list. The
  * implementation status row header opens the open Risks with that mitigation-control status, its name beginning
- * with the status, and the figure beside it stays plain.
+ * with the status, and the figure beside it stays plain. Phase 21 (21-16; F-W22): the report counts released Risks'
+ * mitigation controls by default and those under assessment apart; the seed's mitigation controls are all on Risks
+ * under assessment, so the released section shows its table or its cleared state, and the row header is proved in the
+ * Under assessment section, whose link carries stage=under-assessment.
  */
 test('UX09_FIGURE_CONTROL_ROW_HEADER: an implementation status row header opens the Risks with those mitigation controls', async ({ page }) => {
   test.setTimeout(180_000);
@@ -972,18 +1054,23 @@ test('UX09_FIGURE_CONTROL_ROW_HEADER: an implementation status row header opens 
   await signIn(page, 'Security Analyst');
 
   await page.goto('/app/reports/control-effectiveness');
-  const table = page.getByRole('table', { name: 'Implementation status', exact: true });
+  const released = page.getByRole('region', { name: 'Implementation status', exact: true });
+  await expect(
+    released.getByRole('table', { name: 'Implementation status', exact: true }).or(released.getByRole('heading', { level: 3, name: 'No mitigation controls', exact: true })).first(),
+    'UX09_FIGURE_CONTROL_RELEASED_TABLE_OR_CLEARED',
+  ).toBeVisible();
+  const table = page.getByRole('region', { name: 'Under assessment', exact: true }).getByRole('table', { name: 'Under assessment', exact: true });
   // The figures count mitigation controls, so none of them links; only the row headers do.
   await expect(table.getByRole('cell').getByRole('link'), 'UX09_FIGURE_CONTROL_FIGURES_PLAIN').toHaveCount(0);
   // A linked row header takes its link's name, which begins with the visible status (WCAG 2.5.3).
-  const header = table.getByRole('rowheader').getByRole('link', { name: 'Existing: view the Risks with Existing mitigation controls', exact: true });
+  const header = table.getByRole('rowheader').getByRole('link', { name: 'Existing: view the Risks under assessment with Existing mitigation controls', exact: true });
   await expect(header, 'UX09_FIGURE_CONTROL_ROW_HEADER_NAME').toBeVisible();
   await expect(header).toHaveText('Existing');
   await header.click();
-  await expect(page).toHaveURL(/\/app\/risks\?mitigationStatus=Existing&state=open$/);
+  await expect(page).toHaveURL(/\/app\/risks\?mitigationStatus=Existing&stage=under-assessment&state=open$/);
   await expect(page.getByText('Mitigation-control status: Existing', { exact: true }), 'UX09_FIGURE_CONTROL_ROW_HEADER_CHIP').toBeVisible();
   await expect(page.getByText(/^[\d,]+ results?$/), 'UX09_FIGURE_CONTROL_ROW_HEADER_LIST').toBeVisible();
-  await page.goto('/app/risks?mitigationStatus=Existing&state=open&q=RSK-DEV-MUTABLE-001');
+  await page.goto('/app/risks?mitigationStatus=Existing&stage=under-assessment&state=open&q=RSK-DEV-MUTABLE-001');
   await expect(page.getByRole('link', { name: 'RSK-DEV-MUTABLE-001', exact: true }), 'Existing excludes the seeded Planned-control Risk').toHaveCount(0);
 });
 
@@ -1023,14 +1110,88 @@ test('the accepted link sits beneath its row’s count without overflow at a 375
   await expectNoHorizontalOverflow(page, 'the analyst Home has no horizontal overflow at 375px');
 });
 
+/** The journey's own records (P21-E9): its request, the assessment drafted from it, and their run-unique title. */
+type OwnCycle = { title: string; requestNumber: string; assessmentNumber: string };
+
+/*
+ * Phase 21 (P21-E9): the journey records its own stage history and one completed round, so Cycle times' Time in each
+ * stage and Rounds tables never rest on another spec's or a seed's records. Jane submits a request; Bob picks it up and
+ * releases a questionnaire she answers (intake ends), he drafts and confirms the assessment (the questionnaire stage
+ * ends), completes every risk for release and submits it, which opens acceptance round 1 (drafting ends); Jane decides
+ * every risk and Bob releases and closes, which completes the round (acceptance ends). These are the calls of
+ * review-and-acceptance.spec.ts's arrangeCompleted and its SC3, copied: that arrangement is local to its spec.
+ */
+async function recordOwnCycle(browser: Browser): Promise<OwnCycle> {
+  const viewport = { width: 1440, height: 900 };
+  const title = `Cycle times journey ${runStamp(viewport)}`;
+  const jane = await newActorPage(browser, viewport);
+  const bob = await newActorPage(browser, viewport);
+  try {
+    await signInAs(jane, 'Requestor');
+    await signInAs(bob, 'Security Analyst');
+    const drafted = await arrangeConfirmedDraft({
+      jane,
+      bob,
+      title,
+      label: 'P21-E9 cycle times',
+      raise: (page) => createSubmittedRequest(page, { title, assessmentType: 'Project', businessCriticality: 'High', dueDate: null }),
+    });
+    const count = (await riskNumbersOf(bob, drafted.assessmentId)).length;
+    expect(count, 'P21-E9: the draft holds a risk').toBeGreaterThan(0);
+    for (let index = 0; index < count; index += 1) await completeRiskForRelease(bob, index, 'Accept');
+    const records = { assessmentId: drafted.assessmentId, assessmentNumber: drafted.assessmentNumber };
+    await markReviewedAndSubmit(bob, records);
+    await decideEveryRisk(jane, records);
+    expect(await releaseAndCloseAssessment(bob, records), 'P21-E9: the release closes the journey’s own request').toBe(drafted.requestNumber);
+    return { title, requestNumber: drafted.requestNumber, assessmentNumber: drafted.assessmentNumber };
+  } finally {
+    await closeActors([jane, bob]);
+  }
+}
+
+/** A drill-down's total line: `{n} {records} make up this figure.` (21-UI-SPEC §2.4). */
+async function drillDownTotal(page: Page): Promise<number> {
+  const line = page.locator('[data-slot="drill-down-total"]');
+  await expect(line, 'the drill-down states its total').toHaveText(/^[\d,]+ .+ make up this figure\.$/);
+  return Number.parseInt(((await line.textContent()) ?? '').replace(/,/g, ''), 10);
+}
+
+/**
+ * P21-E9: the cycle-times records behind a figure (`selector`, a stage or a round measure, over the report's default six
+ * months) list the journey's own `record`, and returns its row. They list slowest first and the journey's own times are
+ * minutes long, so the pages are read 50 rows at a time from the last. Membership, never a total.
+ */
+async function ownCycleTimesRecord(page: Page, selector: string, record: { number: string; title: string }, label: string): Promise<Locator> {
+  const pageSize = 50;
+  const address = (n: number) => `/app/reports/cycle-times/records?${selector}&period=6&pageSize=${pageSize}&page=${n}`;
+  await page.goto(address(1));
+  const pages = Math.max(1, Math.ceil((await drillDownTotal(page)) / pageSize));
+  const table = page.getByRole('main').getByRole('table');
+  for (let n = pages; n >= 1; n -= 1) {
+    await page.goto(address(n));
+    await expect(table.locator('tbody tr').first(), `${label}: page ${n} lists its records`).toBeVisible();
+    const row = table.getByRole('row')
+      .filter({ has: page.getByRole('link', { name: record.number, exact: true }) })
+      .filter({ hasText: record.title });
+    if (await row.count() > 0) {
+      await expect(row, label).toHaveCount(1);
+      return row;
+    }
+  }
+  throw new Error(`${label}: ${record.number} is on none of the ${pages} pages of ${selector}`);
+}
+
 /*
  * D-25: the phase's promise in one browser journey. The analyst goes from the dashboard to an alert,
  * and from the alert to its source record through the analyst route. They open a tile's list and
  * find the tile's own figure as its total, then open every report and read its text equivalents.
  * Each check is fixture membership or an equality read inside this test, never a global total.
+ * Phase 21 (P21-E9): it first records its own stage history and one completed acceptance round
+ * (recordOwnCycle), and last finds them in the cycle-times records behind Time in each stage and Rounds.
  */
-test('a Security Analyst goes from the dashboard to an alert to its source record, and from a tile to its equal list', async ({ page }) => {
-  test.setTimeout(420_000);
+test('a Security Analyst goes from the dashboard to an alert to its source record, and from a tile to its equal list', async ({ browser, page }) => {
+  test.setTimeout(900_000);
+  const own = await test.step('P21-E9: the journey records its own stage history and one completed acceptance round', () => recordOwnCycle(browser));
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, 'Security Analyst');
   const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
@@ -1117,6 +1278,18 @@ test('a Security Analyst goes from the dashboard to an alert to its source recor
     await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible();
     await expect(index.getByRole('listitem')).toHaveCount(reports.length);
   }
+
+  // P21-E9: Time in each stage and Rounds count the journey's own records, each in the records its figure opens.
+  await test.step('P21-E9: the cycle-times records hold the journey’s own stage episodes and its completed round', async () => {
+    const request = { number: own.requestNumber, title: own.title };
+    const assessment = { number: own.assessmentNumber, title: own.title };
+    await ownCycleTimesRecord(page, 'stage=intake', request, 'the intake episodes hold the journey’s own request');
+    await ownCycleTimesRecord(page, 'stage=questionnaire', request, 'the questionnaire episodes hold the journey’s own request');
+    const acceptance = await ownCycleTimesRecord(page, 'stage=acceptance', assessment, 'the acceptance episodes hold the journey’s own assessment');
+    await expect(acceptance, 'its acceptance episode is acceptance round 1').toContainText('Acceptance round 1');
+    const rounds = await ownCycleTimesRecord(page, 'measure=acceptance-rounds', assessment, 'the acceptance rounds per release hold the journey’s own release');
+    await expect(rounds.getByRole('cell', { name: '1', exact: true }), 'its release took one acceptance round').toHaveCount(1);
+  });
 });
 
 /*

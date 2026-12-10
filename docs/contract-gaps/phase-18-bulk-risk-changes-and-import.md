@@ -373,3 +373,20 @@ Found by Phase 18's code review (TS-06, Warning) and approved in principle by E-
 - **Backward compatibility:** csrm only. Every refusal that lists 5,000 or fewer is unchanged. A longer one, which no caller can parse today, is cut to the published bound.
 
 **Approved by the pilot on 2026-11-22 (G-6; execution ruling E-12)**, as written. The pilot checked it against the JDL (`CsrmRisk`'s ratings, reasons and relations), `specification.json` (the operations and responses named, with no operation, route, Function, FunctionAPI or grant added and `USER_BEARER_OPERATION_COUNT` at 129), the role-function catalogue (unchanged), AGENTS.md (AI stays advisory, Strapi enforces, strict schemas), the shared-backend rule (the quoted greps find only csrm callers, lms's counts stay 133 and 171, and the change is backward compatible) and 18-CONTEXT's D-04, D-14 and D-15. Build it test-first as its proof says.
+
+## Phase 22 amendment (2026-12-06): retired Risk Types
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. Risk Type retirement is in `docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md` (record 3), "Active Risk Types". This record's own text above is unchanged except as this section states.
+
+- **Bulk edits and the risk import** refuse a change to a retired Risk Type with 409 `RISK_TYPE_RETIRED`, per row in an import and per risk in a bulk save, through the one inner risk update; an unchanged stored type is always accepted.
+- **Accepting an AI proposal** whose Risk Type was retired after it was proposed is refused 409 `RISK_TYPE_RETIRED` (ruling 12).
+- **What does not change:** this record's bounds, the acceptance-round lock and the review log.
+- **The Security Analyst Agent** (D-09): the agent's explicit grants this record names are withdrawn by 22-16 (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** one reason on existing operations; no schema change, and no other workstream calls bulk edits or the risk import.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

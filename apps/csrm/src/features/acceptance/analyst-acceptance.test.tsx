@@ -408,9 +408,9 @@ describe('executive approvers in Participants (§4)', () => {
     { documentId: 'riley-id', displayName: 'Riley Chen', parts: ['risk-owner' as const], ownedRiskCount: 3, responseStatus: null, submittedAt: null },
     { documentId: 'jane-id', displayName: 'Jane Doe', parts: ['risk-owner' as const, 'executive-approver' as const], ownedRiskCount: 1, responseStatus: null, submittedAt: null },
   ];
-  const renderSection = (onOpen = vi.fn(), allowed = true) => render(
+  const renderSection = (onOpen = vi.fn(), allowed = true, risks: ApproverRisk[] = approverRisks) => render(
     <ParticipantsSection
-      approvers={{ allowed, onOpen, overlay: null, pending: false, risks: approverRisks }}
+      approvers={{ allowed, onOpen, overlay: null, pending: false, risks }}
       densityUserId="bob-id"
       nomination={{ allowed, line: null }}
       onOpenNomination={vi.fn()}
@@ -418,7 +418,7 @@ describe('executive approvers in Participants (§4)', () => {
       ownerNames={{ 'riley-id': 'Riley Chen', 'jane-id': 'Jane Doe' }}
       participants={participants}
       pending={false}
-      risks={approverRisks.map(({ documentId, riskNumber, riskStatement, riskOwner }) => ({ documentId, riskNumber, riskStatement, riskOwner }))}
+      risks={risks.map(({ documentId, riskNumber, riskStatement, riskOwner }) => ({ documentId, riskNumber, riskStatement, riskOwner }))}
       roundNumber={null}
       stage="not-shared"
     />,
@@ -429,20 +429,20 @@ describe('executive approvers in Participants (§4)', () => {
     renderSection();
     expect(screen.getByRole('status', { name: 'Loading the executive approver action' })).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
-    await screen.findByRole('button', { name: 'Set one executive approver for every High and Critical risk' });
+    await screen.findByRole('button', { name: 'Set one executive approver for every risk that needs one' });
   });
 
-  it('lists the approver with the part and the Approves column, and the coverage over High and Critical risks', async () => {
+  it('lists the approver with the part and the Approves column, and the coverage over the risks that need an executive approver', async () => {
     const onOpen = vi.fn();
     renderSection(onOpen);
     expect(screen.getByRole('columnheader', { name: 'Approves' })).toBeInTheDocument();
     const jane = screen.getByRole('rowheader', { name: 'Jane Doe' }).closest('tr')!;
     expect(within(jane).getByText('Risk owner · Executive approver')).toBeInTheDocument();
     expect(within(jane).getAllByRole('cell').at(-1)).toHaveTextContent('1');
-    expect(await screen.findByText('1 of 3 High and Critical risks have an executive approver')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 3 risks that need an executive approver have one')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '2 without an executive approver' }));
     expect(onOpen).toHaveBeenLastCalledWith('selected', ['R-2', 'R-3']);
-    const action = await screen.findByRole('button', { name: 'Set one executive approver for every High and Critical risk' });
+    const action = await screen.findByRole('button', { name: 'Set one executive approver for every risk that needs one' });
     await userEvent.click(action);
     expect(onOpen).toHaveBeenLastCalledWith('every', []);
     /* Ruling 31: the long action wraps at 375 px and grows with its lines, rather than widening the page. */
@@ -493,10 +493,21 @@ describe('executive approvers in Participants (§4)', () => {
     expect(within(alexRow).getAllByRole('cell').at(-1)).toHaveTextContent('1');
   });
 
+  /* 22-26 (amendment 9; P21-E10): the count follows the served needsApprover, so a Moderate risk the appetite gives one counts. */
+  it('counts a Moderate risk whose served rating needs an executive approver, in the appetite’s words', async () => {
+    renderSection(vi.fn(), true, [
+      { documentId: 'R-5', riskNumber: 'R-5', riskStatement: 'Moderate under approval', riskOwner: 'riley-id', executiveApprover: jane, needsApprover: true },
+      { documentId: 'R-6', riskNumber: 'R-6', riskStatement: 'Moderate without approval', riskOwner: 'riley-id', executiveApprover: null, needsApprover: true },
+      { documentId: 'R-7', riskNumber: 'R-7', riskStatement: 'Low owner decision', riskOwner: 'riley-id', executiveApprover: null, needsApprover: false },
+    ]);
+    expect(await screen.findByText('1 of 2 risks that need an executive approver have one')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 without an executive approver' })).toBeInTheDocument();
+  });
+
   it('offers no approver action where nomination is not allowed', async () => {
     renderSection(vi.fn(), false);
-    expect(await screen.findByText('1 of 3 High and Critical risks have an executive approver')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Set one executive approver for every High and Critical risk' })).not.toBeInTheDocument();
+    expect(await screen.findByText('1 of 3 risks that need an executive approver have one')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set one executive approver for every risk that needs one' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '2 without an executive approver' })).not.toBeInTheDocument();
   });
 });
@@ -525,14 +536,14 @@ describe('the executive approver sheet (§4)', () => {
     const onApply = vi.fn();
     render(sheet({ onApply }));
     const dialog = screen.getByRole('dialog', { name: 'Set executive approvers' });
-    expect(within(dialog).getByRole('radio', { name: 'Every High and Critical risk (3)' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'Every risk that needs an executive approver (3)' })).toBeChecked();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Selected risks' }));
     expect(within(dialog).getByText('Approver: Jane Doe')).toBeInTheDocument();
     expect(within(dialog).getAllByText('No approver')).toHaveLength(2);
     expect(within(dialog).queryByText(/R-4/)).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Every High and Critical risk (3)' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Every risk that needs an executive approver (3)' }));
     const picker = within(dialog).getByRole('combobox', { name: 'Executive approver' });
-    expect(within(dialog).getByText('Approves the risk owner’s decision on a High risk, and decides a Critical risk. Type at least 2 letters of a name.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Approves the risk owner’s decision or decides the risk, as the risk appetite asks. Type at least 2 letters of a name.')).toBeInTheDocument();
     /* The picker needs two letters (its hint says so): one letter sends no search. */
     searchOwners.mockClear();
     await userEvent.type(picker, 'S');
@@ -584,7 +595,7 @@ describe('the executive approver sheet (§4)', () => {
     it('captions a risk owner once the analyst widens the figure’s risks to every risk', async () => {
       render(sheet({ initialMode: 'selected', initialRiskIds: ['R-2'], searchOwners: searchJane, notEligibleFor }));
       const dialog = screen.getByRole('dialog', { name: 'Set executive approvers' });
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'Every High and Critical risk (3)' }));
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Every risk that needs an executive approver (3)' }));
       await userEvent.type(within(dialog).getByRole('combobox', { name: 'Executive approver' }), 'Ja');
       const option = await screen.findByRole('option', { name: /Jane Doe/ });
       expect(option).toHaveAttribute('aria-disabled', 'true');
@@ -598,10 +609,10 @@ describe('the executive approver sheet (§4)', () => {
     expect(screen.getByRole('checkbox', { name: /R-1/ })).not.toBeChecked();
   });
 
-  it('says no risk needs an executive approver when none is High or Critical', () => {
+  it('says no risk needs an executive approver when the appetite asks for none at the risks’ ratings', () => {
     render(sheet({ risks: [] }));
     expect(screen.getByText('No risk needs an executive approver')).toBeInTheDocument();
-    expect(screen.getByText('High and Critical risks need one.')).toBeInTheDocument();
+    expect(screen.getByText('The risk appetite doesn’t ask for one at these risks’ residual ratings.')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Executive approver' })).not.toBeInTheDocument();
   });
 });
@@ -645,7 +656,8 @@ describe('the Risk form’s Executive approver field (§2.6; X-40)', () => {
   const options = { riskTypes: [], users: [jane, sam], requestSystems: [], requestAssets: [], relationLabels: {}, searchSystems: vi.fn(), searchAssets: vi.fn() };
   const highRisk = { documentId: 'R-1', riskNumber: 'R-1', riskStatement: 'Portal takeover', inherentRating: 'High', residualRating: 'High', riskOwner: 'riley-id' } as unknown as AnalystRisk;
   const searchOwners = vi.fn(async () => ({ ok: true as const, data: [sam] }));
-  const approver = (current: typeof jane | null, required = true) => ({ required, current, notEligibleFor: () => () => null, suggested: { label: 'On this request', people: [] } });
+  /* 22-26 (WD-11): the residual ratings the served appetite gives an executive approver; the default appetite's are ['High', 'Critical']. */
+  const approver = (current: typeof jane | null, required = true, neededAt: readonly ('Low' | 'Moderate' | 'High' | 'Critical')[] = ['High', 'Critical']) => ({ required, current, neededAt, notEligibleFor: () => () => null, suggested: { label: 'On this request', people: [] } });
 
   /* Ruling 31: the recommendation's two long segments stack below 768 px. */
   it('stacks the recommendation’s segments below md', () => {
@@ -659,18 +671,36 @@ describe('the Risk form’s Executive approver field (§2.6; X-40)', () => {
     view.unmount();
     render(<RiskEditor approver={approver(jane)} assessmentId="a1" mode="edit" options={options} risk={highRisk} searchOwners={searchOwners} />);
     expect(await screen.findByRole('combobox', { name: 'Executive approver' })).toBeInTheDocument();
-    expect(screen.getByText('Approves the risk owner’s decision on a High risk, and decides a Critical risk. Type at least 2 letters of a name.')).toBeInTheDocument();
+    expect(screen.getByText('Approves the risk owner’s decision or decides the risk, as the risk appetite asks. Type at least 2 letters of a name.')).toBeInTheDocument();
   });
 
   it('names the approver a save clears when the rating drops below High, and says so once saved', async () => {
     assessmentActions.updateRiskAction.mockResolvedValueOnce({ ok: true, data: { ...highRisk, residualRating: 'Moderate' } });
     render(<RiskEditor approver={approver(jane)} assessmentId="a1" mode="edit" options={options} risk={highRisk} searchOwners={searchOwners} />);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Residual rating' }), 'Moderate');
-    expect(await screen.findByText('Saving with a Moderate residual rating clears the executive approver, Jane Doe, because only High and Critical risks need one.')).toBeInTheDocument();
+    expect(await screen.findByText('Saving with a Moderate residual rating clears the executive approver, Jane Doe, because the risk appetite doesn’t ask for one at Moderate.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
     await waitFor(() => expect(assessmentActions.updateRiskAction).toHaveBeenCalled());
     expect(assessmentActions.updateRiskAction.mock.calls[0]![0].values).toEqual({ residualRating: 'Moderate' });
     expect(await screen.findByText(/Executive approver cleared\./)).toBeInTheDocument();
+  });
+
+  it('says nothing and keeps a newly chosen approver in the save when the served appetite gives the lowered rating an approver (22-26; WD-11)', async () => {
+    assessmentActions.updateRiskAction.mockResolvedValueOnce({ ok: true, data: { ...highRisk, residualRating: 'Moderate' } });
+    render(<RiskEditor approver={approver(null, true, ['Moderate', 'High', 'Critical'])} assessmentId="a1" mode="edit" options={options} risk={highRisk} searchOwners={searchOwners} />);
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Executive approver' }), 'Sa');
+    await userEvent.click(await screen.findByRole('option', { name: /Sam Reyes/ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Residual rating' }), 'Moderate');
+    expect(screen.queryByText(/clears the executive approver/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
+    await waitFor(() => expect(assessmentActions.updateRiskAction).toHaveBeenCalled());
+    expect(assessmentActions.updateRiskAction.mock.calls[0]![0].values).toEqual({ residualRating: 'Moderate', executiveApprover: 'sam-id' });
+  });
+
+  it('says nothing when a saved approver’s risk moves to a rating the served appetite gives an approver (22-26; WD-11)', async () => {
+    render(<RiskEditor approver={approver(jane, true, ['Moderate', 'High', 'Critical'])} assessmentId="a1" mode="edit" options={options} risk={highRisk} searchOwners={searchOwners} />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Residual rating' }), 'Moderate');
+    expect(screen.queryByText(/clears the executive approver/)).not.toBeInTheDocument();
   });
 
   it('saves a chosen approver with the Risk, naming them and the risk for V2', async () => {

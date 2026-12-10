@@ -440,3 +440,22 @@ Decided in Phase 21 (21-CONTEXT D-05, D-07 and D-10; 21-PLAN-CHECK iteration 2, 
 - **This amendment's reach:** none on the contract; the rows are record 1's. lms's counts do not move for it.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): the round's criteria snapshot
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The settings and the snapshot are in `docs/contract-gaps/phase-22-configuration-and-change-log.md` (record 2), "The Round Criteria Snapshot". This record's own text above is unchanged except as this section states.
+
+- **It answers this record's open Phase 22 question** ("Whether an Admin change should ever reach an open round"): never. Phase 17's `csrm-assessment-round` gains `criteria` (json), `RoundCriteriaV1` = `{ schemaVersion: 1, takenAt, scale: { version, bands }, appetite: { version, bands }, reviewPolicy: { version, peerApproval } }`, written once by "Submit final assessment" from the configuration read once at the start of its transaction, and read by `criteriaFor(round)` (null on a pre-Phase-22 round reads `DEFAULT_ROUND_CRITERIA`; malformed fails closed).
+- **The snapshot governs every in-round act** (ruling 10), including naming an executive approver during an open round: every decision, approval, validity check and review date. The built `?? riskAppetite()` fallbacks become the snapshot's evaluator, with the in-round readers `release-mapping.ts` and `executive-approvers.ts` in the corrected inventory the guard pins (22-07). Response rounds carry none.
+- **Readiness after a change:** the risk-scope key `executiveApproverNotNeeded` (label `No executive approver needed`, fixed by clearing through the executive approver batch with `approverId: null`), and `follows: "risk-appetite" | "rating-bands" | "peer-review" | null` on every readiness item.
+- **The round summary** gains `criteria: { takenAt, scaleVersion, appetiteVersion, reviewPolicyVersion } | null` and `criteriaDifferFromCurrent: boolean`.
+- **The decision reviewer** (follow-up item 4; WD-11; ruling 32): Strapi serves `reviewerPart` and `reviewerName` on both decision reviews and the approver-needed ratings on the analyst detail (`AnalystAssessmentDetail.executiveApproverRatings`), and the web's copies of the appetite rule and `acceptance-domain.ts`'s fixed Low and Moderate bands go (22-26). The approver copy follows the appetite (ruling 31; 22-UI-SPEC pilot amendments, item 9).
+- **The appetite envelope** (ruling 7): `RiskAppetiteEntry` keeps `exception` and `executiveApproverRequired`, derived from `authority`, and gains `treatmentExpected`; no acceptance rule reads it.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** one json column on `csrm_assessment_rounds` and additive read fields; no other workstream reads acceptance rounds.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

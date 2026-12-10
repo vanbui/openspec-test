@@ -231,8 +231,9 @@ test.describe('dashboard state matrix', () => {
       await expect(page.locator('[data-state-kind="error"]'), `only Top alerts failed at ${width}px`).toHaveCount(1);
       const reviewQueue = page.getByRole('region', { name: 'Review queue', exact: true });
       await expect(reviewQueue, `the Review queue sibling remains visible at ${width}px`).toBeVisible();
-      // Phase 13 (D-15): the Assigned to you group's four rows and Waiting for pick-up join the six team rows.
-      await expect(reviewQueue.getByRole('link'), `the Review queue sibling keeps its queue rows at ${width}px`).toHaveCount(11);
+      // Phase 13 (D-15): the Assigned to you group's four rows and Waiting for pick-up join the six team rows; Phase 21
+      // (21-UI-SPEC §8) adds the team's Failed in the last 7 days row for an analyst who holds the run read.
+      await expect(reviewQueue.getByRole('link'), `the Review queue sibling keeps its queue rows at ${width}px`).toHaveCount(12);
       const riskExposure = page.getByRole('region', { name: 'Risk exposure', exact: true });
       await expect(riskExposure, `the Risk exposure sibling remains visible at ${width}px`).toBeVisible();
       await expect(riskExposure.getByRole('list', { name: 'Released open Risks by residual rating' }), `the Risk exposure sibling keeps its figures at ${width}px`).toBeVisible();

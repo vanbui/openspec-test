@@ -674,7 +674,7 @@ describe('the analyst’s released assessment', () => {
     ownerLabels: [analystPerson],
     releaseReadiness: { ready: true, requirements: [] },
     ...analystAcceptanceFacts,
-    generation: { generatedAt: '2026-08-29T23:00:00.000Z', generatedBy: generator, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null },
+    generation: { generatedAt: '2026-08-29T23:00:00.000Z', generatedBy: generator, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null, manualStart: null },
     aiProvenance: null,
   };
 

@@ -167,6 +167,7 @@ function record(overrides: Partial<RiskCardRecord> = {}): RiskCardRecord {
     ownerNames: { 'bob-id': 'Bob Doe' },
     ownerSuggestions: { label: 'On this request', people: [] },
     approverNotEligibleFor: () => () => null,
+    executiveApproverRatings: ['High', 'Critical'],
     riskScale: null,
     ...overrides,
   };

@@ -5,6 +5,7 @@ import { childProgress } from "../progress/aggregates";
 import { LMS_FILTER_RULES, composeLmsFilter } from "../scope/filters";
 import { resolveLmsMembership, type LmsMembership } from "../scope/membership";
 import { attendancePage } from "../timetable/attendance";
+import { roundedResultScore as score } from "../attempts/result-score";
 import { isReleased } from "../scope/projection";
 import { addDays, centreInstant, daysBetween } from "../timetable/centre-time";
 import { MAX_RANGE_DAYS, SESSION, SESSION_POPULATE, sessionRow } from "../timetable/sessions";
@@ -123,7 +124,6 @@ export async function serveListChildResults(host: Core.Strapi, ctx: AcademicCont
   const tests = await host.db.query(TEST).findMany({ where: composeLmsFilter(studentFilter("student-tests", membership, now)), select: ["documentId"] }) as Row[];
   const submitted = tests.length ? await host.db.query(ATTEMPT).findMany({ where: { student: { documentId: child }, attemptStatus: "SUBMITTED",
     onlineTest: { documentId: { $in: tests.map(row => row.documentId) } } }, populate: { onlineTest: { populate: { module: { populate: { lmsClass: true } } } } } }) as Row[] : [];
-  const score = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.round(value) : typeof value === "string" && value !== "" && Number.isFinite(Number(value)) ? Math.round(Number(value)) : null;
   const all = [
     // The canonical release rule (D-14), re-applied to every row read.
     ...published.filter(row => isReleased(row)).map(row => {

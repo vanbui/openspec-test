@@ -16,6 +16,7 @@ const target = resolveTarget(process.env);
 const password = requiredSecret(process.env, 'SHOWCASE_PERSONA_PASSWORD');
 const jane = persona('jane.doe');
 const bob = persona('bob.doe');
+const dana = persona('dana.ortiz');
 
 /** Answers every open question on the Requestor's questionnaire, whatever the provider asked. */
 async function answerEveryQuestion(page: Page): Promise<void> {
@@ -50,19 +51,20 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
   const asset = `Self-service knowledge base ${id}`;
   const requestor = await (await browser.newContext(contextOptions(target))).newPage();
   const analyst = await (await browser.newContext(contextOptions(target))).newPage();
+  const admin = await (await browser.newContext(contextOptions(target))).newPage();
   let requestId = '';
   let requestNumber = '';
 
   // The AI provider is approved up to Internal (CSRM_AI_DATA_CLASSIFICATION_CEILING), and CSRM refuses to send it the
   // seeded Restricted asset. The scenario's service therefore holds an asset classified Internal.
-  await test.step(`${bob.displayName} registers the service's information asset, classified Internal`, async () => {
-    await signIn(analyst, target, bob.username, password);
-    await analyst.goto('/app/admin/information-assets/new');
-    await analyst.getByLabel('Name').fill(asset);
-    await analyst.getByLabel('Description').fill('How-to articles and service status for the customer self-service portal.');
-    await analyst.getByLabel('Data classification').selectOption('Internal');
-    await analyst.getByRole('button', { name: 'Create Information Asset' }).click();
-    await expect(analyst.getByText('Information Asset created.')).toBeVisible();
+  await test.step(`${dana.displayName} registers the service's information asset, classified Internal`, async () => {
+    await signIn(admin, target, dana.username, password);
+    await admin.goto('/app/admin/information-assets/new');
+    await admin.getByLabel('Name').fill(asset);
+    await admin.getByLabel('Description').fill('How-to articles and service status for the customer self-service portal.');
+    await admin.getByLabel('Data classification').selectOption('Internal');
+    await admin.getByRole('button', { name: 'Create Information Asset' }).click();
+    await expect(admin.getByText('Information Asset created.')).toBeVisible();
   });
 
   await test.step(`${jane.displayName} requests an assessment`, async () => {
@@ -75,6 +77,7 @@ test('Assessment @browser-only: request, questionnaire, AI proposals confirmed b
   const analystRequest = () => `/app/review/requests/${encodeURIComponent(requestId)}`;
   let questionnaireId = '';
   await test.step(`${bob.displayName} picks up the request, generates the questionnaire and releases it`, async () => {
+    await signIn(analyst, target, bob.username, password);
     await analyst.goto(analystRequest());
     await expect(analyst.getByRole('heading', { level: 1, name: title })).toBeVisible();
     await analyst.getByRole('button', { name: `Pick up ${requestNumber}`, exact: true }).click();

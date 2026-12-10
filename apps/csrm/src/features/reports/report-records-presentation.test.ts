@@ -106,6 +106,13 @@ describe('the drill-down presentation', () => {
     expect(recordsRequestInput('cycle-times', { stage: 'intake', period: '12', page: '2', pageSize: '5' })).toEqual({ key: 'cycle-times', stage: 'intake', period: 12, page: 2, pageSize: 5 });
     expect(recordsRequestInput('cycle-times', { stage: ['intake', 'drafting'], period: '012', page: 'x' })).toEqual({ key: 'cycle-times', stage: ['intake', 'drafting'], period: '012', page: 'x' });
   });
+
+  /* U-2 (21-SECURITY): the route's key always stands; an address `key` is kept apart, as a parameter the schema refuses. */
+  it('never lets a key in the address override the route’s key', () => {
+    const input = recordsRequestInput('cycle-times', { key: 'risk-trend', point: '2026-03', rating: 'High' });
+    expect(input.key).toBe('cycle-times');
+    expect(input).toEqual({ key: 'cycle-times', addressKey: 'risk-trend', point: '2026-03', rating: 'High' });
+  });
 });
 
 /* Phase 21 (21-11; D-14, D-26; X-72; 21-UI-SPEC §5.1): a past trend point's Risks, with their rating then and now. */

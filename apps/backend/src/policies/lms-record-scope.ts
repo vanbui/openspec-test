@@ -29,12 +29,14 @@ const PROJECTION_RESOURCES: Readonly<Record<LmsOperationDescriptor['resource'] |
   // lms-phase-19-timetable-attendance: computed responses; each service picks its fields explicitly.
   session: null, attendance: null,
   // lms-phase-20-families-consent: computed responses through the child's own projections.
-  child: null,
+  child: null, enrolment: null, placement: null, "import-preview": null, export: null, "event-log": null,
 });
 
 const DENIED = 'LMS record access is denied.';
 // The framework's documentId form; numeric ids and anything else never reach a predicate.
 const DOCUMENT_ID = /^[a-z0-9]{24}$/;
+const HISTORY_OPERATION = 'GET:/api/v1/lms/admin/people/{personId}/history';
+const historyNotFound = (): never => { throw Object.assign(new Error('LMS record was not found.'), { status: 404, name: 'NotFoundError', expose: true }); };
 // Module-private: request input cannot reach a symbol-keyed slot.
 const decisionSlot: unique symbol = Symbol('idambox.lmsScopeDecision');
 
@@ -71,25 +73,33 @@ export default async (policyContext: PolicyContext, config: { operation?: unknow
   const params: Record<string, string> = {};
   for (const name of descriptor.params) {
     const value = policyContext.params?.[name];
-    if (typeof value !== 'string' || !DOCUMENT_ID.test(value)) return deny();
+    if (typeof value !== 'string' || !DOCUMENT_ID.test(value)) {
+      // Grant negatives retain their ordinary refusal; admitted administrative targets have uniform 404 semantics.
+      if ((operation === HISTORY_OPERATION || !!descriptor.admin) && roleHolds(grants.explicitRoles.filter(role => role.birthright === false), 'LMS Administrator', operation)) return historyNotFound();
+      return deny();
+    }
     params[name] = value;
   }
   const applicable: LmsBranch[] = [];
   if (descriptor.student && holds(grants.requestorRoles, operation)) applicable.push('student');
   if (descriptor.tutor && roleHolds(grants.explicitRoles, 'Tutor', operation)) applicable.push('tutor');
   if (descriptor.parent && roleHolds(grants.explicitRoles, 'Parent', operation)) applicable.push('parent');
+  if (descriptor.admin && holds(grants.explicitRoles.filter(role => role.name === 'LMS Administrator' && role.birthright === false), operation)) applicable.push('admin');
   if (!applicable.length) return deny();
 
   // The body is read as data only (Strapi's { data } envelope); rules never take an owner, class or student from it.
   const raw = policyContext.request?.body as { data?: unknown } | undefined;
   const body = raw?.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data as Record<string, unknown> : null;
-  const membership = await resolveLmsMembership(strapi, { documentId: identity.documentId }, { children: applicable.includes('parent') }).catch(error => {
+  const membership = await resolveLmsMembership(strapi, { documentId: identity.documentId }, { children: applicable.includes('parent'), adminOnly: applicable.length === 1 && applicable[0] === 'admin' }).catch(error => {
     if (descriptor.resource !== 'membership') throw error;
     throw Object.assign(new Error('LMS membership is unavailable.'), { status: 503, name: 'ServiceUnavailableError', expose: true });
   });
-  const outcome = await decideLmsScope(descriptor, applicable, { membership, params, body, now: new Date(), reader: strapiScopeReader(strapi) });
-  if (!outcome?.branches.length) return deny();
-  const projector = PROJECTION_RESOURCES[descriptor.resource];
+  const outcome = await decideLmsScope(descriptor, applicable, { operation, membership, params, body, now: new Date(), reader: strapiScopeReader(strapi) });
+  if (!outcome?.branches.length) {
+    if ((operation === HISTORY_OPERATION || !!descriptor.admin) && applicable.includes('admin')) return historyNotFound();
+    return deny();
+  }
+  const projector = outcome.branches.includes('admin') ? null : PROJECTION_RESOURCES[descriptor.resource];
   const projection = projector ? Object.freeze({ resource: projector,
     decision: Object.freeze({ branches: Object.freeze([...outcome.branches]), callerDocumentId: identity.documentId }) }) : null;
   policyContext.state[decisionSlot] = Object.freeze({ operation, resource: descriptor.resource, branches: outcome.branches, params: Object.freeze(params),

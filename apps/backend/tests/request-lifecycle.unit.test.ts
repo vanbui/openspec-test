@@ -10,11 +10,13 @@ import {
   NO_ACCEPTANCE_ROUND,
   NO_RESPONSE_ROUNDS,
   projectRequestLifecycle,
+  REQUEST_LIFECYCLE_KEYS,
   REQUEST_LIFECYCLE_STEPS,
   servedRequestLifecycle,
   type LifecycleRoundFacts,
   type RequestLifecycleFacts,
 } from "../src/api/csrm-assessment-request/services/request-lifecycle";
+import { selectReviewQueueBucket } from "../src/api/csrm-assessment-request/services/collection-scope";
 
 const statuses = ["draft", "submitted", "questionnaire-in-progress", "risk-assessment-drafted", "under-review", "approved", "closed"] as const;
 
@@ -635,4 +637,58 @@ test("F-W4: a returned acceptance round counts as closed exactly as a recalled o
   }
   const facts = acceptanceFactsOf({ openNumber: null, closedCount: 2, risks: [], requestorId: "jane" });
   assert.equal(facts.closedCount, 2, "CLOSED_COUNT_KEPT");
+});
+
+/*
+ * 22-15 Task 3 (P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11; INT-06): a questionnaire the analyst started
+ * without AI (22-14) reads its third step as "Questionnaire started", never "Questionnaire generated", with its own
+ * sentences; every other request reads as before, and every request still reads ten steps.
+ */
+const startedQuestionnaire = {
+  ...generatedQuestionnaire, generatedDate: null,
+  governanceLog: [{ schemaVersion: 1, kind: "started-without-ai", at: "2026-12-01T09:00:00.000Z", by: "bob-1", reason: "AI_CLASSIFICATION_ABOVE_CEILING" }],
+};
+
+test("a questionnaire started without AI reads step 3 as Questionnaire started with its own sentences, held by the analyst (P22-E1 item 6)", () => {
+  const started = request({ requestStatus: "questionnaire-in-progress", questionnaire: startedQuestionnaire });
+  for (const actor of ["requestor", "analyst"] as const) {
+    const lifecycle = projectRequestLifecycle(started, viewer(actor), { assigneeName: "Bob Doe", responseRounds: NO_RESPONSE_ROUNDS });
+    assert.equal(lifecycle.currentKey, "questionnaire-started", `STARTED_KEY_${actor}`);
+    assert.equal(lifecycle.currentLabel, "Questionnaire started", `STARTED_LABEL_${actor}`);
+    assert.equal(lifecycle.steps.length, 10, `STARTED_TEN_STEPS_${actor}`);
+    assert.deepEqual(lifecycle.steps[2], { key: "questionnaire-started", label: "Questionnaire started", state: "current" }, `STARTED_STEP_${actor}`);
+    assert.equal(JSON.stringify(servedRequestLifecycle(lifecycle)).includes("Questionnaire generated"), false, `STARTED_READS_GENERATED_${actor}`);
+    assert.equal(holderFor(lifecycle), "analyst", `STARTED_HOLDER_${actor}`);
+  }
+  assert.deepEqual(projectRequestLifecycle(started, viewer("requestor"), { assigneeName: "Bob Doe", responseRounds: NO_RESPONSE_ROUNDS }).nextAction,
+    { actor: "requestor", holder: "analyst", summary: "Bob Doe is preparing your questionnaire before sending it to you." }, "STARTED_REQUESTOR_NAMED");
+  assert.deepEqual(projectRequestLifecycle(started, viewer("requestor"), noRounds).nextAction,
+    { actor: "requestor", holder: "analyst", summary: "A Security Analyst is preparing your questionnaire before sending it to you." }, "STARTED_REQUESTOR_UNASSIGNED");
+  assert.deepEqual(projectRequestLifecycle(started, viewer("analyst"), noRounds).nextAction,
+    { actor: "analyst", holder: "analyst", summary: "Add questions, then release the questionnaire.", href: "/app/review/questionnaires/questionnaire-1" }, "STARTED_ANALYST_ACTION");
+
+  // Once released, the third step stays "Questionnaire started", completed.
+  const released = projectRequestLifecycle(request({ requestStatus: "questionnaire-in-progress", questionnaire: { ...startedQuestionnaire, releasedAt: at } }), viewer("analyst"), noRounds);
+  assert.equal(released.currentKey, "questionnaire-released", "STARTED_THEN_RELEASED");
+  assert.deepEqual(released.steps[2], { key: "questionnaire-started", label: "Questionnaire started", state: "completed" }, "STARTED_STEP_COMPLETED");
+
+  // A questionnaire generated (by AI, later) and one with no start entry read as generated, unchanged.
+  for (const questionnaire of [{ ...startedQuestionnaire, generatedDate: "2026-12-02T09:00:00.000Z" }, generatedQuestionnaire]) {
+    const lifecycle = projectRequestLifecycle(request({ requestStatus: "questionnaire-in-progress", questionnaire }), viewer("requestor"), { assigneeName: "Bob Doe", responseRounds: NO_RESPONSE_ROUNDS });
+    assert.deepEqual(lifecycle.steps[2], { key: "questionnaire-generated", label: "Questionnaire generated", state: "current" }, "GENERATED_UNCHANGED");
+    assert.equal(lifecycle.nextAction?.summary, "Bob Doe is checking your questionnaire before sending it to you.", "GENERATED_SENTENCE_UNCHANGED");
+  }
+
+  // The fact itself, as deriveRequestLifecycle reads it; the ten steps and the legacy tenth are unchanged.
+  const facts = { requestStatus: "questionnaire-in-progress", questionnaireExists: true, questionnaireReleased: false, questionnaireSubmitted: false, assessmentExists: false, reviewCurrent: false, assessmentReleased: false, questionnaireStartedWithoutAi: true };
+  assert.equal(deriveRequestLifecycle(facts).currentKey, "questionnaire-started", "THE_FACT_SUBSTITUTES_THE_STEP");
+  const withoutTheFact = { ...facts, questionnaireStartedWithoutAi: false };
+  assert.equal(deriveRequestLifecycle(withoutTheFact).currentKey, "questionnaire-generated", "NO_FACT_NO_SUBSTITUTION");
+  assert.deepEqual(REQUEST_LIFECYCLE_STEPS[2], { key: "questionnaire-generated", label: "Questionnaire generated" }, "THE_TEN_STEPS_UNCHANGED");
+  const keys = [...REQUEST_LIFECYCLE_KEYS] as string[];
+  assert.equal(keys.indexOf("questionnaire-started"), keys.indexOf("questionnaire-generated") + 1, "STARTED_KEY_SERVED_AFTER_GENERATED");
+
+  // The review queue reads a started questionnaire as the analyst's, as it reads a generated one (D-30).
+  assert.equal(selectReviewQueueBucket("requires-attention", started, () => false), true, "STARTED_REQUIRES_ATTENTION");
+  assert.equal(selectReviewQueueBucket("awaiting-requestor", started, () => false), false, "STARTED_NOT_AWAITING_THE_REQUESTOR");
 });

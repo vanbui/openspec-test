@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -30,7 +31,7 @@ test("queue views, filters and sort are Tutor-only, scoped and consistent with t
     const classB = await query(CLASS).findOne({ where: { className: "LMS Development Class B" } }) as Row;
     const extra = await strapi.documents(USER).create({ data: { username: "lms.queue.extra", email: "lms.queue.extra@idambox.test",
       displayName: "Queue Extra", protected: false, accountStatus: "active" } as never }) as Row;
-    await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [extra.documentId] } } as never });
+    await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [extra.documentId] } } as never }));
     const moduleA = await strapi.documents(MODULE).create({ data: { title: "Filter lesson", moduleType: "LESSON", orderIndex: 171, lmsClass: classA.documentId } });
     const moduleB = await strapi.documents(MODULE).create({ data: { title: "Foreign lesson", moduleType: "LESSON", orderIndex: 172, lmsClass: classB.documentId } });
     const later = await strapi.documents(HOMEWORK).create({ data: { title: "Later recount", promptText: "Recount.", module: moduleA.documentId, dueDate: "2026-03-20T00:00:00.000Z" } });

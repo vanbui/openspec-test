@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+// Phase 21 (21-17; X-73): the report page's print note reads the viewer's zone from the zone cookie.
+vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: async () => 'Australia/Sydney' }));
 vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []) }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
@@ -138,13 +140,13 @@ describe('the Risk trend report page', () => {
     // Not rated is never above zero here, so it has no panel and no column (D-13).
     expect(section.getAllByText('Critical').length).toBeGreaterThan(0);
     expect(section.queryByRole('columnheader', { name: 'Not rated' })).not.toBeInTheDocument();
-    const now = section.getAllByRole('link', { name: '1 Critical Risk now: released and open' });
+    const now = section.getAllByRole('link', { name: '1 now: Critical Risk, released and open' });
     for (const link of now) expect(link).toHaveAttribute('href', register('&residualRating=Critical&assessmentType=BAU'));
     const table = section.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(13);
     expect(within(table).getByRole('link', { name: '5 Risks: High at the end of March 2026' }))
       .toHaveAttribute('href', pointHref('point=2026-03&rating=High&period=12&assessmentType=BAU'));
-    expect(within(table).getByRole('link', { name: '6 Moderate Risks now: released and open' }))
+    expect(within(table).getByRole('link', { name: '6 now: Moderate Risks, released and open' }))
       .toHaveAttribute('href', register('&residualRating=Moderate&assessmentType=BAU'));
     expect(within(table).getByRole('rowheader', { name: 'December 2026 (to date)' })).toBeInTheDocument();
   });
@@ -156,7 +158,7 @@ describe('the Risk trend report page', () => {
 
     const section = trendSection();
     expect(section.getByRole('columnheader', { name: 'Not rated' })).toBeInTheDocument();
-    for (const link of section.getAllByRole('link', { name: '2 Not rated Risks now: released and open' })) {
+    for (const link of section.getAllByRole('link', { name: '2 now: Not rated Risks, released and open' })) {
       expect(link).toHaveAttribute('href', register('&residualRating=none'));
     }
     expect(section.getByRole('link', { name: '1 Risk: Low at the end of January 2026' }))

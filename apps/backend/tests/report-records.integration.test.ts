@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import test, { after } from "node:test";
+import test, { after, before, beforeEach } from "node:test";
 
 import {
   createInsightAiRun,
@@ -28,7 +28,28 @@ const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
 
 const DAY_MS = 86_400_000;
-const today = utcToday(new Date());
+/*
+ * Phase 21 code review LW-09: the server reads its own clock per request, so this file's today must not change while it
+ * runs. Its tests take about a minute; a run that would start within CLOCK_GUARD_MS of a UTC midnight (which is also every
+ * month start) first waits until just after it, and today and the current month are read then, before any fixture is
+ * seeded, so every seeded offset, every served asAt and every trend point are of one UTC day. Each test re-reads the
+ * clock and refuses to go on in another day (UTC_DAY_ROLLED_OVER_DURING_TEST).
+ */
+const CLOCK_GUARD_MS = 5 * 60_000;
+let today = utcToday(new Date());
+let currentMonthStart = startOfUtcMonth(today);
+
+before(async () => {
+  const now = Date.now();
+  const nextMidnight = Date.parse(`${utcToday(new Date(now))}T00:00:00.000Z`) + DAY_MS;
+  if (nextMidnight - now < CLOCK_GUARD_MS) await new Promise((resolve) => setTimeout(resolve, nextMidnight - now + 1_000));
+  today = utcToday(new Date());
+  currentMonthStart = startOfUtcMonth(today);
+});
+
+beforeEach(() => {
+  assert.equal(utcToday(new Date()), today, "UTC_DAY_ROLLED_OVER_DURING_TEST");
+});
 /** UTC midnight of `days` after today (negative before), plus `hours`. */
 const instantAt = (days: number, hours: number): Date => new Date(Date.parse(`${today}T00:00:00.000Z`) + days * DAY_MS + hours * 3_600_000);
 
@@ -45,7 +66,6 @@ const TREND_RECORDS_PATH = `${TREND_REPORT_PATH}/records`;
 // Phase 21 (21-14; D-21, D-22, D-26): the AI assistance report and the runs behind its figures.
 const AI_REPORT_PATH = "/api/v1/reports/ai-assistance";
 const AI_RECORDS_PATH = `${AI_REPORT_PATH}/records`;
-const currentMonthStart = startOfUtcMonth(today);
 /** The first day of the month `offset` months from this one. */
 const trendMonth = (offset: number): string => addUtcMonths(currentMonthStart, offset);
 /** The `point` (YYYY-MM) of the month `offset` months from this one. */
@@ -529,7 +549,7 @@ test("a trend point outside the closed set, the current month or a month outside
  * request under review holds them, relative to today (D-k is k days before): F1 (assessment-draft, failed on D-2, job a,
  * attempt 1, provider alpha) completed on retry by F1R (attempt 2); F2 (questionnaire-generation, failed on D-1, no job);
  * I1 (assessment-draft, interrupted on D-3); OLD (assessment-draft, failed on D-9); OPEN (assessment-draft, completed on
- * D-5, lapsed by F1R) and RUN (questionnaire-generation, still running on D-4). Every run carries distinct seeded run
+ * D-5, provider "Azure OpenAI", lapsed by F1R) and RUN (questionnaire-generation, still running on D-4). Every run carries distinct seeded run
  * content, none of which may be served (T-21-32).
  */
 const AI_SEEDED = ["P2114-RR-SEEDED-INSTRUCTION", "P2114-RR-SEEDED-SUMMARY", "P2114-RR-SEEDED-PROPOSAL", "P2114-RR-SEEDED-DECISION"] as const;
@@ -550,7 +570,8 @@ function seedAiFixtures(): Promise<Record<string, string>> {
     await run("F2", { operation: "questionnaire-generation", status: "failed", startedAt: instantAt(-1, 9), jobId: null, attempt: 1 });
     await run("I1", { operation: "assessment-draft", status: "interrupted", startedAt: instantAt(-3, 9), assessmentDocumentId: assessment, jobId: "p2114-rr-job-b", attempt: 1 });
     await run("OLD", { operation: "assessment-draft", status: "failed", startedAt: instantAt(-9, 9), jobId: "p2114-rr-job-c", attempt: 1 });
-    await run("OPEN", { operation: "assessment-draft", status: "completed", startedAt: instantAt(-5, 9), completedAt: instantAt(-5, 10), assessmentDocumentId: assessment });
+    // MD-03: a provider label outside [a-z0-9._-] (a configured CSRM_AI_PROVIDER_LABEL is free text) still opens its list.
+    await run("OPEN", { operation: "assessment-draft", status: "completed", startedAt: instantAt(-5, 9), completedAt: instantAt(-5, 10), assessmentDocumentId: assessment, providerName: "Azure OpenAI" });
     await run("RUN", { operation: "questionnaire-generation", status: "running", startedAt: instantAt(-4, 9), jobId: "p2114-rr-job-d", attempt: 1 });
     return ids;
   })();
@@ -617,6 +638,9 @@ test("an analyst reads the failed AI runs of the last seven days, newest first, 
   assert.deepEqual((await aiRecordsTotal("outcome=failed", 2, "FAILED")).map((id) => byId.get(id)), ["F2", "F1"], "AI_RECORDS_FAILED");
   assert.deepEqual((await aiRecordsTotal("operation=assessment-draft", 2, "OPERATION")).map((id) => byId.get(id)), ["F1", "I1"], "AI_RECORDS_OPERATION");
   assert.deepEqual((await aiRecordsTotal("provider=alpha", 1, "PROVIDER")).map((id) => byId.get(id)), ["F1"], "AI_RECORDS_PROVIDER");
+  // MD-03: any stored provider name is matched exactly, as a bound value: a label with a space and capitals opens its run.
+  assert.deepEqual((await aiRecordsTotal("outcome=any&window=period&provider=Azure%20OpenAI", 1, "PROVIDER_FREE_TEXT")).map((id) => byId.get(id)), ["OPEN"], "AI_RECORDS_PROVIDER_FREE_TEXT");
+  assert.deepEqual(await aiRecordsTotal("outcome=any&window=period&provider=Alpha", 0, "PROVIDER_EXACT"), [], "AI_RECORDS_PROVIDER_IS_EXACT");
   assert.deepEqual((await aiRecordsTotal("window=period", 4, "PERIOD")).map((id) => byId.get(id)), ["F2", "F1", "I1", "OLD"], "AI_RECORDS_PERIOD");
   const second = await readAiRecords("window=period&pageSize=5&page=1&period=12");
   assert.equal(second.body.meta.pagination.total, 4, "AI_RECORDS_TWELVE_MONTHS");
@@ -650,6 +674,7 @@ test("every AI assistance figure opens an equal list of runs: months, operation 
   }
   const { data } = await readAiReport();
   assert.deepEqual(data.outcomes, { confirmed: 0, edited: 0, dismissedOrRejected: 0, lapsed: 1, stillProposed: 1 }, "AI_REPORT_OUTCOMES");
+  assert.ok(data.byOperationAndProvider.some((group) => group.providerName === "Azure OpenAI"), "AI_REPORT_FREE_TEXT_PROVIDER_GROUP");
   assert.deepEqual(await aiRecordsTotal("outcome=lapsed&window=period", 1, "LAPSED_ROWS"), [ids.OPEN], "AI_RECORDS_LAPSED_IS_OPEN");
   const anyRows = await aiRecordsTotal("outcome=any&window=period", 7, "ANY_ROWS");
   assert.ok(anyRows.includes(ids.RUN), "AI_RECORDS_ANY_OMITS_THE_RUNNING_RUN");
@@ -672,10 +697,9 @@ test("an AI runs query outside the closed set, or a month outside the period, is
     "outcome=failed&outcome=interrupted",
     "operation=Assessment-draft",
     "operation=unknown",
-    "provider=Alpha",
-    `provider=${"a".repeat(65)}`,
+    `provider=${"a".repeat(201)}`,
     "provider=",
-    "provider=al%20pha",
+    "provider=alpha&provider=beta",
     "period=9",
     "assessmentType=Project",
     "division=Retail",

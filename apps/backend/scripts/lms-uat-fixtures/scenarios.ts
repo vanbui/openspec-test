@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { createApplicant } from "../../src/lms/enrolment/lead-write";
+import { rejectAdminEnrolment } from "../../src/lms/enrolment/lifecycle";
+import { recordFamilyContact } from "../../src/lms/enrolment/contacts";
+import { admittedAdminActor } from "../../src/lms/audit/admin-context";
 import type { Core, UID } from "@strapi/strapi";
 import type { AcademicContext } from "../../src/lms/http/academic";
 import functionPolicy from "../../src/policies/idambox-function-api";
@@ -65,6 +70,14 @@ async function admitted(host: Core.Strapi, actor: Row, operation: string, params
   return ctx;
 }
 
+async function rejectionOperator(host: Core.Strapi): Promise<Row> {
+  const { DEVELOPMENT_FIXTURE_SUBJECTS } = await import("../../src/keycloak/development-fixture-subjects");
+  const email = "lms.admin.one@idambox.com";
+  const actor = await unique(host, USER, { email });
+  if (!actor || actor.accountStatus !== "active" || actor.externalSubject !== DEVELOPMENT_FIXTURE_SUBJECTS[email]) throw new Error("FIXTURE_SEEDED_ACTOR_REQUIRED");
+  return actor;
+}
+
 async function resolveActors(host: Core.Strapi, adminId: number, scenario: ScenarioName): Promise<Actors> {
   const { DEVELOPMENT_FIXTURE_SUBJECTS } = await import("../../src/keycloak/development-fixture-subjects");
   const find = async (email: "lms.student.one@idambox.com" | "lms.tutor@idambox.com") => {
@@ -91,7 +104,24 @@ async function resolveActors(host: Core.Strapi, adminId: number, scenario: Scena
 export async function preflightScenario(host: Core.Strapi, scenario: ScenarioName, adminId: number): Promise<Prepared> {
   assertFixtureGate(); assertLocalConfiguration();
   const actors = await resolveActors(host, adminId, scenario), prepared: Prepared = { actors };
-  if (scenario === "rejected-enrolment") throw new Error("FIXTURE_REJECTION_SERVICE_UNAVAILABLE");
+  if (scenario === "rejected-enrolment") {
+    const actor = await rejectionOperator(host);
+    // A new applicant has no target yet. Check actual function grants now; record scope is admitted after creation.
+    for (const action of ["reject", "family_contact"]) {
+      const operation = `POST:/api/v1/lms/admin/enrolments/{enrolmentId}/${action}`;
+      const ctx: AcademicContext = { state: { idamboxUser: { documentId: actor.documentId }, idamboxClient: { clientId: null, application: "lms" } }, params: {}, query: {}, querystring: "" };
+      if (!await functionPolicy(ctx, { application: "lms", operation }, { strapi: host })) throw new Error("FIXTURE_ACTOR_ADMISSION_REFUSED");
+    }
+    prepared.campus = await unique(host, "api::lms-campus.lms-campus", { name: name(scenario) });
+    if (prepared.campus && prepared.campus.code !== "LMS-UAT-REJECTED-V1") conflict();
+    prepared.lead = await unique(host, LEAD, { contactEmail: "lms-uat-rejected-v1@example.invalid" }, { campus: true, provisionedUser: true });
+    const lead = prepared.lead;
+    if (lead && (lead.firstName !== "Fixture" || lead.lastName !== "Rejected" || !prepared.campus
+      || relation(lead, "campus")?.documentId !== prepared.campus.documentId || lead.provisionedUser
+      || !((lead.enrolmentStatus === "PENDING" && lead.lifecycleStatus === "APPLICANT")
+        || (lead.enrolmentStatus === "REJECTED" && lead.lifecycleStatus === "REJECTED" && lead.decisionReason === REJECTION_REASON)))) conflict();
+    return prepared;
+  }
   if (scenario === "approved-enrolment") {
     prepared.campus = await unique(host, "api::lms-campus.lms-campus", { name: name(scenario) });
     if (prepared.campus && prepared.campus.code !== "LMS-UAT-APPROVED-V1") conflict();
@@ -209,12 +239,51 @@ async function writing(host: Core.Strapi, scenario: ScenarioName, p: Prepared): 
   return { scenario, status: "verified", code: "FIXTURE_STATE_VERIFIED", ids: [p.homework.documentId, id] };
 }
 
+const REJECTION_REASON = "No suitable place is available this term.";
+/** QA-07: real admission, decision and successful phone acknowledgement; no status patches or simulated email. */
+async function rejectedEnrolment(host: Core.Strapi, p: Prepared): Promise<ScenarioReport> {
+  const scenario = "rejected-enrolment" as const;
+  p.campus ??= await docs(host, "api::lms-campus.lms-campus").create({ data: { name: name(scenario), code: "LMS-UAT-REJECTED-V1" } });
+  if (!p.lead) p.lead = await host.db.transaction(() => createApplicant(host, {
+    firstName: "Fixture", lastName: "Rejected", contactEmail: "lms-uat-rejected-v1@example.invalid", contactPhone: "0400 000 111",
+    campus: p.campus!.documentId, enrolmentStatus: "PENDING", lifecycleStatus: "APPLICANT",
+  })) as Row;
+  const id = p.lead.documentId;
+  const operator = await rejectionOperator(host);
+  const actor = async (action: string) => {
+    const operation = `POST:/api/v1/lms/admin/enrolments/{enrolmentId}/${action}`;
+    const ctx = await admitted(host, operator, operation, { enrolmentId: id });
+    return admittedAdminActor(host, ctx.state, operation);
+  };
+  let lead = await unique(host, LEAD, { documentId: id });
+  if (lead?.enrolmentStatus === "PENDING") await rejectAdminEnrolment(host, await actor("reject"), id, {
+    requestId: randomUUID(), expectedUpdatedAt: new Date(String(lead.updatedAt)).toISOString(), reason: REJECTION_REASON,
+  });
+  lead = await unique(host, LEAD, { documentId: id });
+  const pending = lead?.pendingContacts as { decisionEventId: string; reason: string }[];
+  requireProof(lead?.enrolmentStatus === "REJECTED" && lead.lifecycleStatus === "REJECTED" && lead.decisionReason === REJECTION_REASON);
+  requireProof(Array.isArray(pending) && pending.length <= 1);
+  if (pending.length) {
+    requireProof(pending[0].reason === REJECTION_REASON);
+    await recordFamilyContact(host, await actor("family_contact"), id, {
+      requestId: randomUUID(), expectedUpdatedAt: new Date(String(lead!.updatedAt)).toISOString(),
+      decisionEventId: pending[0].decisionEventId, channel: "PHONE", contactedAt: new Date().toISOString(),
+      outcome: "Told the family no suitable place is available this term.",
+    });
+  }
+  lead = await unique(host, LEAD, { documentId: id });
+  requireProof(Array.isArray(lead?.pendingContacts) && lead.pendingContacts.length === 0);
+  for (const eventType of ["ENROLMENT_REJECTED", "FAMILY_CONTACT_RECORDED"]) requireProof(
+    await query(host, "api::lms-event-log.lms-event-log").count({ where: { targetDocumentId: id, eventType } }) === 1);
+  return { scenario, status: "verified", code: "FIXTURE_STATE_VERIFIED", ids: [id] };
+}
+
 /** Operates only on a preflighted exact namespace; every transition repeats its native admission. */
 export async function executeScenario(host: Core.Strapi, scenario: ScenarioName, prepared: Prepared, output?: Output): Promise<ScenarioReport> {
   assertFixtureGate(); assertLocalConfiguration();
   // Resolve actors again at the transition boundary, including administrative permissions.
   const p = { ...prepared, actors: await resolveActors(host, prepared.actors.adminId, scenario) };
-  if (scenario === "rejected-enrolment") throw new Error("FIXTURE_REJECTION_SERVICE_UNAVAILABLE");
+  if (scenario === "rejected-enrolment") return rejectedEnrolment(host, p);
   if (scenario === "approved-enrolment") {
     p.campus ??= await docs(host, "api::lms-campus.lms-campus").create({ data: { name: name(scenario), code: "LMS-UAT-APPROVED-V1" } });
     if (!p.lead) {

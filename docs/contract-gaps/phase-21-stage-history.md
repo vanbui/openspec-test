@@ -77,7 +77,7 @@ Labels go through the one status mapping and Phase 19's label vocabulary (the G-
 2. re-takes the request row lock inside the act's own transaction, in 19.1's `lockRequestRow` shape (`SELECT … FOR UPDATE` on the request row through the query builder, bound to the transaction), never through `withRequestLock`, whose in-process tail is never nested for one request;
 3. derives the stage before the act, runs the act, and derives it after;
 4. appends one row when the stage after is a stage and differs from the request's latest row or, with no row, from the stage before the act, so a request that predates deployment gets its first row only when its stage really changes and an act that changes nothing writes nothing;
-5. writes `enteredAt` as the act's own instant (`at`, the same `Date` the act writes as `submittedDate`, `revertedAt`, `releasedAt`, `openedAt`, `closedAt`, `generatedDate` or `approvalDate`), never the clock, and `sequence` as the latest plus one.
+5. writes `enteredAt` as the act's own instant (`at`, the same `Date` the act writes as `submittedDate`, `revertedAt`, `releasedAt`, `openedAt`, `closedAt`, `generatedDate` or `approvalDate`), never the clock, but never before the latest row's `enteredAt` (an act whose instant lags a row that committed while it ran is entered at that row's entry; Phase 21 code review MD-01), and `sequence` as the latest plus one.
 
 The row is written through the Document Service inside the act's transaction, so an act that fails or rolls back leaves no row. If an act ever missed the recorder, the next act repairs the latest row to match the facts, and the oracle test still fails on the miss.
 
@@ -91,7 +91,7 @@ The row is written through the Document Service inside the act's transaction, so
 | `questionnaire-returned-to-review` | `returnQuestionnaireToAnalystReview` | `questionnaire` or `drafting` to `intake` | the act's instant | the actor | none |
 | `answers-submitted` | `submitQuestionnaire` | `questionnaire` to `drafting` | the batch's submission instant | the submitter | none |
 | `answers-returned-to-draft` | `revertQuestionnaireToDraft` | `drafting` to `questionnaire` | `revertedAt` | the reverting actor | none |
-| `assessment-drafted` | the draft persist, `persistAssessmentDraft` | `questionnaire` to `drafting` (see below) | the assessment's `generatedDate` | the initiating analyst | none |
+| `assessment-drafted` | the draft persist, `persistAssessmentDraft` | `questionnaire` to `drafting` (see below) | the persist's commit instant, taken after the request lock (MD-01; the assessment's `generatedDate` stays the job's start) | the initiating analyst | none |
 | `response-round-opened` | `openResponseRound` | `drafting` or `rework` to `response` | the round's `openedAt` | the opening analyst | the opened round |
 | `response-round-closed` | `closeResponseRound` | `response` to `rework` | the round's `closedAt` | the closing analyst | the closed round |
 | `final-assessment-submitted` | `submitFinalAssessment` | `drafting` or `rework` to `acceptance` | the acceptance round's `openedAt` | the submitting analyst | the acceptance round |
@@ -288,3 +288,29 @@ Each position, for the pilot's approval:
 The pilot writes the approval line; the executor never does. No schema file, catalogue entry, specification change or Strapi source change for Phase 21 lands before the pilot's dated approval of both Phase 21 records (this one and `phase-21-ai-job-history.md`) and the fourteen Phase 21 amendments (D-01, G-6); plan 21-02's pure modules, which change none of them, are the only Phase 21 code before it.
 
 Status: **approved by the pilot on 2026-12-03** (G-6). 21-PLAN-CHECK iteration 2, the pilot's G-6 ruling at 21-01. The pilot checked it against the JDL (no history entity exists; `CsrmAssessmentRequest`, `CsrmRiskAssessment`, `CsrmRisk` and `isExempted` keep their meaning, and the new type adds no attribute to any JDL entity), `specification.json` (two new operations, additive parameters, reasons and report keys within `PHASE21_CONTRACT_DELTA` at note 20, `USER_BEARER_OPERATION_COUNT` 129 and both digests unchanged), the role-function catalogue (two Functions granted to `role.security_analyst` only, refused to the service identity and the agent role), AGENTS.md (authorisation in Strapi, Requestor scope via the existing owner-scoped reads, no AI output deciding anything, no new dependency), 21-CONTEXT.md D-01 to D-29, and `.planning/PROJECT.md`'s shared-backend rule (csrm, lms, iam and demo named; additive; lms's counts and generated-client drift carried by the pilot). Confirmed: 409 on delete with history and the core delete description untouched (its documentation is follow-up item 10 for Phase 22's plan check); fixture times only through `csrmUatFixturesEnabled()`; time to release ends at `approvalDate` for both medians; `stage` and `cause` as strings with closed vocabularies in code; `assessment-drafted` as the 13th act; send back takes the request lock first; the routes, files and counts; filter parity; `LIST_FILTER_INVALID` and no insight reason; Exception means `isExempted`; the report-key order; the follow-up placement; and record 2's proposal outcome as amended by the pilot (system-closed proposals read `lapsed`).
+
+Amendment: **approved by the pilot on 2026-12-05** (21-PLAN-CHECK P21-E11). Phase 21 code review MD-01 (`e5b5732d7`) reworded recorder rule 5 and the `assessment-drafted` row's instant. A row's `enteredAt` is never before the latest row's, and the draft persist is stamped at its commit instant, after the request lock; the assessment's `generatedDate` stays the job's start. The pilot checked that there is no schema, catalogue or specification change, that the record stays append-only and reads no clock, that the stage-history oracle and D-26 (episodes equal their records) still hold in the final gate at `d841b1ffa`, and that it is backward compatible for every workstream that reads the content type.
+
+## Phase 22 amendment (2026-12-06): the manual-start cause, the deferrals and the ageing bands
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The manual start is in `docs/contract-gaps/phase-22-manual-start.md` (record 4). This record's own text above is unchanged except as this section states.
+
+- **The `manual-start` cause** (ruling 21, option b): only the assessment draft start without AI records it, through `withStageRecording`, so `STAGE_CAUSES` holds fourteen causes; the guard's pin and `STAGE_CAUSE_ACTS` move in 22-14. The questionnaire start without AI is verified not to change the stage (a manual questionnaire is unreleased) and writes no row. No schema change: the vocabulary lives in code.
+- **MD-04** (the query fan-out, about 30 concurrent queries per view: the one-query episode read, the leadership view's cache, and its index) is deferred to R-08-37's PostgreSQL-readiness owner, not declined. The route-byte budgets do not address it (ruling 9 as amended by the pilot's ruling P22-E1 item 8).
+- **LW-08.** The recorder-side guard is code in 22-14:
+  - `lockRequest` reports whether the request row was locked, and the recorder refuses `CSRM stage recording needs the request.` when it was not;
+  - the recorder refuses `CSRM stage history has two rows at one sequence.` when two rows hold the latest sequence;
+  - neither refusal involves a schema or migration change.
+
+  Only the database's unique `(request, sequence)` index, with any database-level required link (Strapi's schema sync cannot declare either without a migration), is deferred to R-08-37's owner. The recorder's lock and `FOR UPDATE` remain the control (P22-E1 item 8).
+- **LW-06** (`notRecorded` per ageing table) is built in 22-23 as the additive key `AgeingTable.notRecorded`, read by the report, the dashboard and the export in place of the total less the rows (P22-E1 item 8: a latent Phase 21 D-26 defect).
+- **21 D-12's ageing bands are not taken over:** they stay in code; Phase 22 adds no ageing setting (ruling 29).
+- **21 D-25 for the Admin:** the Admin reads no stage history, report or insight (403), as this record's "Who Reads" table states.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** one cause in code; no schema, index or migration (ruling 9); one additive contract key in 22-23 (`AgeingTable.notRecorded`); STATE's Deferred Items and R-08-37 record the deferrals.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

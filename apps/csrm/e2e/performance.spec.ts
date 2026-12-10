@@ -65,7 +65,9 @@ type KeyRoute =
   | '/app/assessments/{documentId}'
   | '/app/assessments/{documentId}/history'
   | '/app/risks'
+  | '/app/risks?display=heat-map'
   | '/app/risks/{documentId}'
+  | '/app/reports'
   | '/app/reports/risk-exposure'
   | '/app/reports/cycle-times'
   | '/app/reports/risk-trend'
@@ -196,9 +198,19 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
     populated: (page) => main(page).getByRole('link', { name: 'RSK-DEV-MUTABLE-001', exact: true }),
   },
   {
+    // Phase 21 (21-13; D-15; forms 14 and 15; F-B23): the register's heat-map display at the default budget, with no override.
+    route: '/app/risks?display=heat-map', actor: 'Security Analyst', title: 'Risk register | IdamBox CSRM', heading: 'Risk register',
+    populated: (page) => main(page).getByRole('table', { name: /^Inherent risk matrix: / }),
+  },
+  {
     route: '/app/risks/{documentId}', actor: 'Security Analyst', title: 'Risk Details | IdamBox CSRM', heading: 'RSK-DEV-MUTABLE-001',
     resolve: { list: '/app/risks', link: (page) => page.getByRole('table', { name: 'Risk Register results' }).getByRole('link', { name: 'RSK-DEV-MUTABLE-001', exact: true }) },
     populated: (page) => page.getByRole('region', { name: 'Risk statement and classification' }),
+  },
+  {
+    // Phase 21 (21-17; D-19, D-29; forms 14 and 15; F-B23): the Reports index, led by the leadership view, at the default budget, with no override.
+    route: '/app/reports', actor: 'Security Analyst', title: 'Reports | IdamBox CSRM', heading: 'Reports',
+    populated: (page) => main(page).getByRole('list', { name: 'Reports' }).getByRole('link'),
   },
   {
     route: '/app/reports/risk-exposure', actor: 'Security Analyst', title: 'Risk Exposure Report | IdamBox CSRM', heading: 'Risk exposure',

@@ -28,3 +28,15 @@ export const CSRM_QUESTIONNAIRE_OPERATIONS = {
   retryProposalJob: "POST:/api/v1/questionnaire_proposal_jobs/{jobId}/retry",
   decideAiProposals: "POST:/api/v1/questionnaires/{questionnaireId}/ai_proposal_decisions",
 } as const;
+
+/*
+ * Phase 22 (22-14; G-20; D-22, D-03 group 8; ruling 6; docs/contract-gaps/phase-22-manual-start.md): starting a
+ * questionnaire or an assessment draft without AI when generation is refused or unavailable, served by
+ * routes/manual-start.ts and held by `function.generation.manual_start_api` (role.security_analyst only). Each is a
+ * literal in MANUAL_START_OPERATIONS (policies/csrm-authorization.ts), refused to the service identity, and only the
+ * request's assigned analyst may start (13 D-10).
+ */
+export const CSRM_MANUAL_START_OPERATIONS = Object.freeze({
+  startQuestionnaireWithoutAi: "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+  startAssessmentWithoutAi: "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+} as const);

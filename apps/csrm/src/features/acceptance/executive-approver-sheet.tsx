@@ -26,7 +26,7 @@ import {
 
 /*
  * `Set executive approvers` (17.1-UI-SPEC §4, §13; 17 §2.2's sheet frame; X-13, X-40; D-15 to D-17, D-63): one executive
- * approver for every High and Critical risk, or for the risks chosen, in one batch. From 768px a side sheet at the form
+ * approver for every risk that needs one, or for the risks chosen, in one batch. From 768px a side sheet at the form
  * width; below it X-13's full-screen sheet with a visible `Close`. The choice is kept in the session store until it
  * applies. Applying hands the person and the risks to the Participants section's naming, which changes the page at once
  * with Undo. The editor loads this module with next/dynamic (D-65), so it is zod-free. The picker captions each person

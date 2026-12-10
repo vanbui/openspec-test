@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { analystRequestLifecycle, offersQuestionnaireGeneration, requestStatuses, type RequestLifecycle, type RequestStatus } from './request-domain';
+import { analystRequestLifecycle, offersQuestionnaireGeneration, requestLifecycleKeys, requestLifecycleStepKeys, requestStatuses, type RequestLifecycle, type RequestStatus } from './request-domain';
 
 /*
  * Walkthrough fix 4 (UX-06): a Next action line never names an action the page does not offer. Strapi serves
@@ -52,5 +52,15 @@ describe('the analyst’s next action follows the generation rule (walkthrough f
     expect(analystRequestLifecycle({ requestStatus: 'under-review', lifecycle: undefined })).toBeUndefined();
     const terminal = { ...submittedStep(), terminal: true, nextAction: null };
     expect(analystRequestLifecycle({ requestStatus: 'closed', lifecycle: terminal })).toBe(terminal);
+  });
+});
+
+/* 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire started without AI is served as its own step key. */
+describe('a questionnaire started without AI', () => {
+  it('is a served lifecycle key after the generated one, and the ten steps are unchanged', () => {
+    const keys: readonly string[] = requestLifecycleKeys;
+    expect(keys.indexOf('questionnaire-started')).toBe(keys.indexOf('questionnaire-generated') + 1);
+    expect(requestLifecycleStepKeys).toHaveLength(10);
+    expect(requestLifecycleStepKeys[2]).toBe('questionnaire-generated');
   });
 });

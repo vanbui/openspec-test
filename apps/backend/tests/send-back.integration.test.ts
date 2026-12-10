@@ -594,7 +594,7 @@ test("after a return with point 1 open and point 2 answered, Mark reviewed answe
   const keys = readiness.requirements.map((requirement) => requirement.key);
   assert.equal(keys.indexOf("contestPointsAnswered") + 1, keys.indexOf("reviewCurrent"), "CONTEST_ITEM_RIGHT_BEFORE_REVIEW_CURRENT");
   assert.deepEqual(readiness.requirements.find((requirement) => requirement.key === "contestPointsAnswered"), {
-    scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "outstanding", destination: "contest-points", contestPoints,
+    scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", follows: null, state: "outstanding", destination: "contest-points", contestPoints,
   }, "THE_SERVED_CONTEST_ITEM");
 
   // Mark reviewed waits for the answer, and so does submission; neither writes anything.
@@ -607,7 +607,7 @@ test("after a return with point 1 open and point 2 answered, Mark reviewed answe
   ok(await send(h, h.identities.analyst, "POST", `${pointsPath(fixture.assessmentId)}/1/answers`, { outcome: "changed", body: "Payroll Operations now implements the signing.", expectedSequence: 0 }), 201, "ANSWER_POINT_1");
   const answered = await submissionReadinessOf(h, fixture.assessmentId);
   assert.deepEqual(answered.requirements.find((requirement) => requirement.key === "contestPointsAnswered"),
-    { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", state: "met", destination: "contest-points" }, "MET_ONCE_ANSWERED");
+    { scope: "assessment", key: "contestPointsAnswered", label: "Every contest point answered", follows: null, state: "met", destination: "contest-points" }, "MET_ONCE_ANSWERED");
   const onlyReview = await refusedUnchanged(h, fixture, () => send(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/acceptance_rounds`, {}), 409, "SUBMISSION_NOT_READY", "SUBMIT_BEFORE_MARK_REVIEWED");
   assert.deepEqual(onlyReview.details?.outstanding, [{ scope: "assessment", key: "reviewCurrent" }], "ONLY_THE_REVIEW_WAITS");
   ok(await send(h, h.identities.analyst, "POST", `${base(fixture.assessmentId)}/review`, {}), 200, "MARK_REVIEWED");
@@ -659,7 +659,7 @@ test("with round 2 open and every risk decided, Jane's open point 3 refuses rele
   const blocked = await releaseReadinessOf(h, fixture.assessmentId);
   assert.equal(blocked.ready, false, "NOT_READY_WITH_POINT_3_OPEN");
   assert.deepEqual(blocked.requirements.find((requirement) => requirement.key === "noContestPointOpen"), {
-    scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "outstanding", destination: "contest-points",
+    scope: "assessment", key: "noContestPointOpen", label: "No contest point open", follows: null, state: "outstanding", destination: "contest-points",
     contestPoints: [{ number: 3, targetLabel: (three.target as Json).label }],
   }, "THE_SERVED_RELEASE_CONTEST_ITEM");
   const refusal = await refusedUnchanged(h, fixture, () => send(h, h.identities.analyst, "POST", releasePath(fixture.assessmentId), tokens), 409, "RELEASE_NOT_READY", "RELEASE_WITH_POINT_3_OPEN");
@@ -695,7 +695,7 @@ test("a point left open from a recalled round blocks release and close in the ne
   const label = (ok(await send(h, h.identities.analyst, "GET", `${pointsPath(fixture.assessmentId)}/2`), 200, "POINT_2_READ").target as Json).label;
   assert.ok(typeof label === "string" && label.length > 0, "POINT_2_LABEL");
   assert.deepEqual((await releaseReadinessOf(h, fixture.assessmentId)).requirements.find((requirement) => requirement.key === "noContestPointOpen"), {
-    scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "outstanding", destination: "contest-points", contestPoints: [{ number: 2, targetLabel: label }],
+    scope: "assessment", key: "noContestPointOpen", label: "No contest point open", follows: null, state: "outstanding", destination: "contest-points", contestPoints: [{ number: 2, targetLabel: label }],
   }, "THE_RECALLED_ROUND'S_POINT_IS_LISTED");
   const refusal = await refusedUnchanged(h, fixture, () => send(h, h.identities.analyst, "POST", releasePath(fixture.assessmentId), tokens), 409, "RELEASE_NOT_READY", "RELEASE_WITH_A_RECALLED_ROUND'S_POINT");
   assert.deepEqual(refusal.details?.contestPoints, [{ number: 2 }], "THE_RECALLED_ROUND'S_POINT_REFUSES");

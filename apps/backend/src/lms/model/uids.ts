@@ -36,6 +36,7 @@ export const LMS_DOMAIN_CONTENT_TYPE_UIDS = Object.freeze([
   "api::lms-guardian-link.lms-guardian-link",
   "api::lms-learner-consent.lms-learner-consent",
   "api::lms-family-enrolment.lms-family-enrolment",
+  "api::lms-import-preview.lms-import-preview",
 ] as const);
 
 export const LMS_INFRASTRUCTURE_CONTENT_TYPE_UIDS = Object.freeze([
@@ -53,6 +54,7 @@ export const LMS_COMPONENT_UIDS = Object.freeze([
 ] as const);
 
 export const LMS_CONTENT_TYPE_SCHEMA_PATHS = Object.freeze({
+  "api::lms-import-preview.lms-import-preview": "apps/backend/src/api/lms-import-preview/content-types/lms-import-preview/schema.json",
   "api::lms-level.lms-level": "apps/backend/src/api/lms-level/content-types/lms-level/schema.json",
   "api::lms-subject.lms-subject": "apps/backend/src/api/lms-subject/content-types/lms-subject/schema.json",
   "api::lms-subject-level.lms-subject-level": "apps/backend/src/api/lms-subject-level/content-types/lms-subject-level/schema.json",

@@ -108,7 +108,7 @@ test("the stage agrees with deriveAssessmentStage for every built input", () => 
   }
 });
 
-test("thirteen causes, assessment-drafted seventh, each with its act (D-07; ruling 10)", () => {
+test("fourteen causes, assessment-drafted seventh and manual-start eighth, each with its act (D-07; ruling 10; 22-14 ruling 21)", () => {
   assert.deepEqual([...STAGE_CAUSES], [
     "request-submitted",
     "request-returned-to-draft",
@@ -117,6 +117,7 @@ test("thirteen causes, assessment-drafted seventh, each with its act (D-07; ruli
     "answers-submitted",
     "answers-returned-to-draft",
     "assessment-drafted",
+    "manual-start",
     "response-round-opened",
     "response-round-closed",
     "final-assessment-submitted",
@@ -124,17 +125,18 @@ test("thirteen causes, assessment-drafted seventh, each with its act (D-07; ruli
     "acceptance-round-returned",
     "released-and-closed",
   ]);
-  assert.equal(new Set(STAGE_CAUSES).size, 13);
+  assert.equal(new Set(STAGE_CAUSES).size, 14);
   assert.equal(STAGE_CAUSES[6], "assessment-drafted");
+  assert.equal(STAGE_CAUSES[7], "manual-start");
   assert.ok(Object.isFrozen(STAGE_CAUSES));
   assert.ok(Object.isFrozen(STAGE_CAUSE_ACTS));
   for (const cause of STAGE_CAUSES) assert.equal(isStageCause(cause), true, cause);
-  for (const value of ["manual-start", "Request-submitted", "", null, "toString"]) assert.equal(isStageCause(value), false, String(value));
+  for (const value of ["manual-started", "Request-submitted", "", null, "toString"]) assert.equal(isStageCause(value), false, String(value));
   assert.deepEqual(Object.keys(STAGE_CAUSE_ACTS).sort(), [...STAGE_CAUSES].sort());
 });
 
 test("the act table names each cause's site, act and move", () => {
-  const moves: Record<StageCause, { site: string; act: string; from: readonly string[]; to: RequestStage }> = {
+  const moves: Record<string, { site: string; act: string; from: readonly string[]; to: RequestStage }> = {
     "request-submitted": { site: "apps/backend/src/api/csrm-assessment-request/controllers/csrm-assessment-request.ts", act: "update", from: ["none", "returned-to-draft"], to: "intake" },
     "request-returned-to-draft": { site: "apps/backend/src/api/csrm-assessment-request/services/request-workflow.ts", act: "revertRequestToDraft", from: ["intake"], to: "returned-to-draft" },
     "questionnaire-released": { site: "apps/backend/src/api/csrm-questionnaire/services/questionnaire-governance-workflow.ts", act: "releaseQuestionnaire", from: ["intake"], to: "questionnaire" },
@@ -142,6 +144,8 @@ test("the act table names each cause's site, act and move", () => {
     "answers-submitted": { site: "apps/backend/src/api/csrm-questionnaire/services/questionnaire-workflow.ts", act: "submitQuestionnaire", from: ["questionnaire"], to: "drafting" },
     "answers-returned-to-draft": { site: "apps/backend/src/api/csrm-questionnaire/services/questionnaire-workflow.ts", act: "revertQuestionnaireToDraft", from: ["drafting"], to: "questionnaire" },
     "assessment-drafted": { site: "apps/backend/src/api/csrm-assessment/services/assessment-workflow.ts", act: "persistAssessmentDraft", from: ["questionnaire", "drafting"], to: "drafting" },
+    // 22-14 (ruling 21): the draft start without AI moves the request as the draft persist does.
+    "manual-start": { site: "apps/backend/src/api/csrm-assessment/services/assessment-workflow.ts", act: "startAssessmentWithoutAi", from: ["questionnaire", "drafting"], to: "drafting" },
     "response-round-opened": { site: "apps/backend/src/api/csrm-assessment/services/response-rounds.ts", act: "openResponseRound", from: ["drafting", "rework"], to: "response" },
     "response-round-closed": { site: "apps/backend/src/api/csrm-assessment/services/response-rounds.ts", act: "closeResponseRound", from: ["response"], to: "rework" },
     "final-assessment-submitted": { site: "apps/backend/src/api/csrm-assessment/services/acceptance-rounds.ts", act: "submitFinalAssessment", from: ["drafting", "rework"], to: "acceptance" },

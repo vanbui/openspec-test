@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   listQuestionnairesForReview: vi.fn(),
   listAdministrationControls: vi.fn(),
   listAlerts: vi.fn(),
+  getAlertSummary: vi.fn(),
   listNotifications: vi.fn(),
   listReportDefinitions: vi.fn(),
   getReport: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/lib/capabilities/capability-adapter', () => ({ can: mocks.can }));
 vi.mock('@/features/assessments/assessment-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/assessments/assessment-service')>(), listMyRiskAssessments: mocks.listMyRiskAssessments, listAssessmentRequests: mocks.listAssessmentRequests, listAnalystAssessments: mocks.listAnalystAssessments }));
 vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/questionnaires/questionnaire-service')>(), listMyQuestionnaires: mocks.listMyQuestionnaires, listQuestionnairesForReview: mocks.listQuestionnairesForReview }));
 vi.mock('@/features/administration/administration-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/administration/administration-service')>(), listAdministrationControls: mocks.listAdministrationControls }));
-vi.mock('@/features/alerts/alert-service', () => ({ listAlerts: mocks.listAlerts }));
+vi.mock('@/features/alerts/alert-service', () => ({ listAlerts: mocks.listAlerts, getAlertSummary: mocks.getAlertSummary }));
 vi.mock('@/features/notifications/notifications-service', () => ({ listNotifications: mocks.listNotifications }));
 vi.mock('@/features/reports/report-service', () => ({ getReport: mocks.getReport, listReportDefinitions: mocks.listReportDefinitions }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
@@ -65,6 +66,19 @@ import { emptyRequestorHome } from '../../features/home/requestor-home-presentat
 const params = Promise.resolve({ __e2eState: 'error' });
 const success = { data: { records: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 } }, error: null };
 const alertSuccess = { data: { data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, today: '2026-09-24', dueSoonWindowDays: 14 } }, error: null };
+const alertSummarySuccess = {
+  data: {
+    byKind: {
+      'risk-treatment-overdue': 0, 'risk-treatment-due-soon': 0, 'request-overdue': 0, 'request-due-soon': 0,
+      'control-implementation-overdue': 0, 'assessment-review-due': 0, 'critical-residual-risk-untreated': 0, 'ineffective-control': 1,
+    },
+    byUrgency: { overdue: 0, 'due-soon': 0, attention: 1 },
+    total: 1,
+    today: '2026-09-24',
+    dueSoonWindowDays: 14,
+  },
+  error: null,
+};
 const notificationSuccess = { data: { items: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, unread: 0, asOf: '2026-10-25T09:00:00.000Z' }, error: null };
 const reportDefinitionsSuccess = { data: [{ key: 'risk-exposure', title: 'Risk exposure', description: 'Open contextual Risks by rating.' }], error: null };
 const reportSuccess = {
@@ -73,6 +87,7 @@ const reportSuccess = {
     today: '2026-09-24',
     implementationStatus: { existing: 1, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 1 },
     effectivenessRating: { effective: 0, partiallyEffective: 0, ineffective: 1, notAssessed: 0, notProvided: 0, total: 1 },
+    underAssessment: { implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 } },
   },
   error: null,
 };
@@ -106,6 +121,8 @@ beforeEach(() => {
   mocks.listQuestionnairesForReview.mockImplementation(async () => { calls.push('questionnaires'); return { data: { questionnaires: [], pagination: success.data.pagination }, error: null }; });
   mocks.listAdministrationControls.mockImplementation(async () => { calls.push('controls'); return { data: { data: [], meta: { pagination: success.data.pagination } }, error: null }; });
   mocks.listAlerts.mockImplementation(async () => { calls.push('alerts'); return alertSuccess; });
+  // P21-E10 (D-26): the control-effectiveness page reads the alert summary beside its report for Rated Ineffective.
+  mocks.getAlertSummary.mockImplementation(async () => { calls.push('alert-summary'); return alertSummarySuccess; });
   mocks.listNotifications.mockImplementation(async () => { calls.push('notifications'); return notificationSuccess; });
   mocks.listReportDefinitions.mockImplementation(async () => { calls.push('report-definitions'); return reportDefinitionsSuccess; });
   mocks.getReport.mockImplementation(async () => { calls.push('report'); return reportSuccess; });

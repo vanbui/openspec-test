@@ -1,6 +1,7 @@
 import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
-import { UNTRUSTED_DATA_INSTRUCTION } from "../../../csrm/ai/prompt-sections";
-import { acceptProposalAllowed, CONSEQUENCES, deriveRating, highestRating, isConsequence, isLikelihood, LIKELIHOODS } from "../../../csrm/risk-scale";
+import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
+import { renderRatingScaleInstruction, UNTRUSTED_DATA_INSTRUCTION } from "../../../csrm/ai/prompt-sections";
+import { acceptProposalAllowed, CONSEQUENCES, deriveRating, highestRating, isConsequence, isLikelihood, LIKELIHOODS, publishedRiskScale, type PublishedRiskScale } from "../../../csrm/risk-scale";
 import type { AssessmentContext } from "../../../csrm/ai/assessment-context";
 import { AssessmentDraftJobFailure } from "./assessment-draft-registry";
 import { boundedString, hasExactKeys, invalid, isRecord, parseAssessmentDraftProposal, RISK_CATEGORY_FIELDS, RISK_CATEGORY_MAX_CHARACTERS, sortRiskProposals, STATEMENT_FIELDS, type AssessmentDraftProvider, type AssessmentRiskDraftProposal, type AssessmentDraftProposal } from "./assessment-draft-provider";
@@ -142,15 +143,20 @@ export function toAssessmentDraftProposal(raw: unknown, context: AssessmentConte
   };
   return parseAssessmentDraftProposal(proposal, context.allowed);
 }
+/** Phase 22 (D-13; B-W1): the draft's system prompt, the fixed rules then the scale in force when the request is built. */
+export function assessmentDraftSystemPrompt(scale: PublishedRiskScale = publishedRiskScale()): string {
+  return `${ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS}\n\n${renderRatingScaleInstruction(scale)}`;
+}
+
 export const openaiCompatibleAssessmentDraftProvider: AssessmentDraftProvider = {
   get name() { return readCsrmAiOperationConfig("assessmentDraft").providerLabel; },
   get version() { return readCsrmAiOperationConfig("assessmentDraft").model; },
   async generate({ context }) {
     try {
-      const raw = await requestJsonCompletion({
-        config: readCsrmAiOperationConfig("assessmentDraft"), systemPrompt: ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS,
+      const raw = await withProviderCallSlot(() => requestJsonCompletion({
+        config: readCsrmAiOperationConfig("assessmentDraft"), systemPrompt: assessmentDraftSystemPrompt(),
         userPrompt: context.userPrompt, schemaName: "assessment_draft_proposal", jsonSchema: assessmentDraftWireSchema(context),
-      });
+      }));
       return toAssessmentDraftProposal(raw, context);
     } catch (error) {
       if (error instanceof AssessmentDraftJobFailure) throw error;

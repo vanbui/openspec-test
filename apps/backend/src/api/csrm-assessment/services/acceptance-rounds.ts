@@ -12,6 +12,9 @@
  *   active risk's `acceptanceState` from deriveAcceptanceState (the single definition), then the notifications, one
  *   per recipient: `acceptance-requested`, or `decision-voided` for a decider whose acts were voided now, and
  *   `executive-approval-requested` per risk awaiting its executive approver. A refusal writes nothing.
+ * - Phase 22 (22-07; D-01 item 6, D-11): the submission reads the configuration once, at the start of its transaction
+ *   (round-criteria.ts's currentCriteria), re-checks readiness and sets the first states and notifications under it, and
+ *   records it on the round as `criteria`, so the round's every act evaluates as it opened.
  * - The open acceptance round fact (loadOpenAcceptanceRound, acceptance-round-fact.ts) is what the guard's loaders
  *   attach, so every analyst content mutation by any route is refused while the round is open.
  */
@@ -20,10 +23,20 @@ import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baselin
 
 import { ACTIVE_RISK_FILTER, activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { deriveAcceptanceState, standingActs, type DecisionRowFacts } from "../../../csrm/acceptance/decision-sequence";
+import {
+  criteriaAppetite,
+  criteriaBands,
+  criteriaDifferFromCurrent,
+  criteriaFor,
+  criteriaReviewPolicy,
+  currentCriteria,
+  type RoundCriteriaV1,
+} from "../../../csrm/configuration/round-criteria";
 import { projectSubmissionReadiness, type ProjectedReadiness, type ReleaseAndCloseRiskFacts } from "../../../csrm/acceptance/readiness";
 import { currentDecisionFingerprintOf } from "../../../csrm/decision-fingerprint";
 import { utcToday } from "../../../csrm/insights/utc-date";
-import { scaleLabel } from "../../../csrm/risk-scale";
+import { reviewPolicy } from "../../../csrm/review-policy";
+import { riskAppetite, riskBands, scaleLabel, type RiskAppetite } from "../../../csrm/risk-scale";
 import { parseOptionalContestText, SEND_BACK_MESSAGE_MAX_LENGTH, sendBackDecision, type ContestDecision, type ContestRefusalReason } from "../../../csrm/contest-rules";
 import { contestViewerOf, countOwnOpenPointsInRound, loadParticipantProjection } from "../../csrm-contest-point/services/contest-points";
 import { cutContestSnapshot, type ContestSnapshotValue } from "../../../csrm/contest-snapshot";
@@ -301,8 +314,14 @@ export async function submitFinalAssessment(input: {
     assessmentDocumentId,
     caller,
     act: async ({ requestDocumentId, transaction, assessment }) => {
+      const now = (input.now ?? (() => new Date()))();
+      // 22-07 (D-11): the configuration, read once; the re-check, the first states and the round's record all use it.
+      const criteria = currentCriteria(now);
+      const appetite = criteriaAppetite(criteria);
       // D-19, D-21: readiness is re-evaluated here, in the transaction, from what the locks hold.
-      const readiness = projectSubmissionReadiness(await loadSubmissionFacts(strapi, assessmentDocumentId));
+      const readiness = projectSubmissionReadiness(await loadSubmissionFacts(strapi, assessmentDocumentId), {
+        appetite, policy: criteriaReviewPolicy(criteria), bands: criteriaBands(criteria),
+      });
       if (!readiness.ready) {
         const items = outstandingItems(readiness);
         if (items.length === 1 && items[0].scope === "assessment" && items[0].key === "peerApproval") {
@@ -321,7 +340,6 @@ export async function submitFinalAssessment(input: {
         throw new AssessmentWorkflowError(409, "CSRM assessment has had its 20 acceptance rounds.", "ACCEPTANCE_ROUND_LIMIT");
       }
       const number = highest + 1;
-      const now = (input.now ?? (() => new Date()))();
       const openedAt = now.toISOString();
       /*
        * Phase 21 (D-05, D-07, D-10): the submission is the request's entry to the acceptance stage, recorded at the
@@ -335,7 +353,7 @@ export async function submitFinalAssessment(input: {
 
         // 1. The round, the submission record (G-15).
         const round = await rounds.create({ data: {
-          assessment: assessmentDocumentId, kind: ACCEPTANCE_ROUND_KIND, number, openedAt, openedBy: caller.documentId, message,
+          assessment: assessmentDocumentId, kind: ACCEPTANCE_ROUND_KIND, number, openedAt, openedBy: caller.documentId, message, criteria,
         } });
         const roundDocumentId = relationId(round.documentId);
         if (!roundDocumentId) throw new Error("CSRM acceptance round was not created.");
@@ -384,7 +402,7 @@ export async function submitFinalAssessment(input: {
             });
           }
           // 4. The cached state, from the one derivation over the rows as they now stand (D-33).
-          const state = deriveAcceptanceState({ rating, rows: own, currentFingerprint: current });
+          const state = deriveAcceptanceState({ rating, rows: own, currentFingerprint: current, appetite });
           await documents(strapi, RISK_UID).update({ documentId: riskId, data: { acceptanceState: state } });
           const awaited = state === "awaiting-executive"
             ? standingActs(own).find((act) => act.part === "risk-owner" && stillMatches(act, current)) ?? null
@@ -910,6 +928,15 @@ export type AcceptanceReadFacts = {
   /** The assessment's active risks, read with ACCEPTANCE_READ_RISK_POPULATE, in risk-number order. */
   risks: RecordValue[];
   openRoundNumber: number | null;
+  /**
+   * Phase 22 (22-07; D-11; ruling 10): the open round's criteria snapshot (round-criteria.ts's criteriaFor), null
+   * between rounds; and the appetite every acceptance projection reads: the snapshot's while a round is open, the
+   * appetite in force otherwise.
+   */
+  openRoundCriteria: RoundCriteriaV1 | null;
+  /** Whether the open round recorded its criteria (false for a round opened before Phase 22, which follows the defaults). */
+  openRoundCriteriaRecorded: boolean;
+  appetite: RiskAppetite;
   /** Today's UTC calendar date, for the review date an act would record (D-36). */
   today: string;
 };
@@ -929,6 +956,7 @@ export async function loadAcceptanceReadFacts(strapi: DocumentReader, assessment
     limit: 1_000,
   });
   const open = rounds.find((round) => round.closedAt === null || round.closedAt === undefined);
+  const openRoundCriteria = open ? criteriaFor(open) : null;
   return {
     rounds,
     rows: (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf),
@@ -936,6 +964,9 @@ export async function loadAcceptanceReadFacts(strapi: DocumentReader, assessment
     // deciders decided on; a no-op before release, when no baseline exists.
     risks: activeRisks(await overlayReleaseBaselines(strapi, assessmentDocumentId, risks)),
     openRoundNumber: open && Number.isSafeInteger(open.number) ? open.number as number : null,
+    openRoundCriteria,
+    openRoundCriteriaRecorded: open !== undefined && open.criteria !== null && open.criteria !== undefined,
+    appetite: openRoundCriteria === null ? riskAppetite() : criteriaAppetite(openRoundCriteria),
     today: utcToday(now),
   };
 }
@@ -997,8 +1028,10 @@ export async function loadAnalystAcceptanceDetail(strapi: DocumentReader, input:
   const { assessmentDocumentId, viewerId } = input;
   const context = await loadReviewContext(strapi, assessmentDocumentId);
   const facts = await loadAcceptanceReadFacts(strapi, assessmentDocumentId);
-  const submission = projectSubmissionReadiness(context.submission);
-  const forReview = projectSubmissionReadiness(context.submission, { forReview: true });
+  // 22-07 (D-11): submission readiness previews the next submission, so it reads the configuration in force, explicitly.
+  const current = { appetite: riskAppetite(), policy: reviewPolicy(), bands: riskBands() };
+  const submission = projectSubmissionReadiness(context.submission, current);
+  const forReview = projectSubmissionReadiness(context.submission, { ...current, forReview: true });
   const assessment: RecordValue = {
     ...context.assessment,
     openResponseRound: await loadOpenResponseRound(strapi, assessmentDocumentId),
@@ -1017,6 +1050,8 @@ export async function loadAnalystAcceptanceDetail(strapi: DocumentReader, input:
     openAcceptanceRoundNumber: facts.openRoundNumber,
     responseRounds: await releaseReadinessRoundFacts(strapi, assessmentDocumentId, assessment.openResponseRound as Parameters<typeof releaseReadinessRoundFacts>[2]),
     risks: releaseAndCloseRiskFactsOf(facts),
+    // 22-07 (D-11; ruling 10): the open round's snapshot during a round, the appetite in force otherwise.
+    appetite: facts.appetite,
     // Phase 17.2 (D-12): the review context's read of every contest point, the one submission readiness reads.
     openContestPoints: context.submission.openContestPoints,
   });
@@ -1049,7 +1084,12 @@ export async function loadAnalystAcceptanceDetail(strapi: DocumentReader, input:
     review: projectReviewState(context),
     submissionReadiness: submission,
     releaseReadiness: releaseAndClose,
-    acceptanceRound: projectAcceptanceRoundSummary({ rounds: facts.rounds, rows: facts.rows, risks: facts.risks }),
+    acceptanceRound: projectAcceptanceRoundSummary({
+      rounds: facts.rounds, rows: facts.rows, risks: facts.risks, appetite: facts.appetite,
+      // 22-07 (D-11; 22-UI-SPEC §6.7): the criteria the open round recorded, and whether they differ from those in force now.
+      criteria: facts.openRoundCriteriaRecorded ? facts.openRoundCriteria : null,
+      criteriaDifferFromCurrent: facts.openRoundCriteria !== null && criteriaDifferFromCurrent(facts.openRoundCriteria, new Date()),
+    }),
     actions,
     facts,
   };

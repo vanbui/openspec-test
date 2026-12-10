@@ -45,6 +45,9 @@ test("the seed plan names what each seed loads, and why one that is off is skipp
     assert.equal(lines.length, 7);
     assert.ok(lines.every((line) => line.startsWith("idambox.seed: ")));
     assert.match(lines.find((line) => line.includes("CSRM UAT fixtures"))!, /loading Riley Chen.*\(IDAMBOX_SEED_CSRM_UAT=true\)/);
+    // Phase 21 (21-18; D-28): the management metrics records load with the other CSRM UAT fixtures; Phase 22 (22-10;
+    // D-19): so do the request lists every development and browser request names.
+    assert.match(lines.find((line) => line.includes("CSRM UAT fixtures"))!, /analyst insights and risk register records, the management metrics records and the request lists \(IDAMBOX_SEED_CSRM_UAT=true\)/);
     assert.match(lines.find((line) => line.includes("LMS UAT scenario"))!, /loading a submitted Class A narrative/);
     assert.match(lines.find((line) => line.includes("IAM development"))!, /skipped \(IDAMBOX_SEED_IAM=\(unset\) with NODE_ENV=production\)/);
 

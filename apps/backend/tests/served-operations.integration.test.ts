@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readApprovedTestDetailOperation, readApprovedPhase16Operations, readApprovedPhase17Operations, readApprovedPhase17Grants, readApprovedPhase19Operations, readApprovedPhase20Operations, approvedExamOperations } from "./helpers/lms-endpoint-runtime";
+import { readApprovedTestDetailOperation, readApprovedPhase16Operations, readApprovedPhase17Operations, readApprovedPhase17Grants, readApprovedPhase19Operations, readApprovedPhase20Operations, readApprovedPhase21Operations, readServedPhase21Operations, approvedExamOperations, approvedExamMediaOperations } from "./helpers/lms-endpoint-runtime";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -57,7 +57,7 @@ lmsOperations.set(membership.operationKey, { row: "membership", method: membersh
 const testDetail = readApprovedTestDetailOperation();
 const testDetailKey = testDetail ? `${testDetail.method}:${testDetail.path}` : null;
 if (testDetail && testDetailKey) lmsOperations.set(testDetailKey, testDetail);
-for (const exam of approvedExamOperations) lmsOperations.set(`${exam.method}:${exam.path}`, exam);
+for (const exam of [...approvedExamOperations, ...approvedExamMediaOperations]) lmsOperations.set(`${exam.method}:${exam.path}`, exam);
 // lms-phase-16-student-clarity item 2: the approved practice topic catalogue, read through the same checker.
 const phase16Keys = new Set<string>();
 for (const row of readApprovedPhase16Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
@@ -67,7 +67,12 @@ for (const row of readApprovedPhase17Operations() as JsonObject[]) { const key =
 for (const row of readApprovedPhase19Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
 // lms-phase-20-families-consent items 4 and 7 to 9, read through the same checker.
 for (const row of readApprovedPhase20Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
-const examKeys = new Set(approvedExamOperations.map(exam => `${exam.method}:${exam.path}`));
+const examKeys = new Set([...approvedExamOperations, ...approvedExamMediaOperations].map(exam => `${exam.method}:${exam.path}`));
+const phase21Keys = new Set<string>();
+const phase21ServedKeys = new Set(readServedPhase21Operations().map(row => `${row.method}:${row.path}`));
+for (const row of readApprovedPhase21Operations() as JsonObject[]) {
+  const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase21Keys.add(key);
+}
 const isPublicLms = (key: string): boolean => lmsOperations.get(key)?.role.includes("public") === true;
 const HTTP_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const IAM_SCIM_RESERVATIONS = [
@@ -150,7 +155,6 @@ const UNSERVED_REASONS: Readonly<Record<string, string>> = {
   "GET:/api/v1/assessment_requests/{requestId}": "reserved request alias: served by the core route GET /api/csrm-assessment-requests/{id}",
   "PATCH:/api/v1/assessment_requests/{requestId}": "reserved request alias: served by the core route PUT /api/csrm-assessment-requests/{id}",
   "POST:/api/v1/assessment_requests/{requestId}/submit": "reserved request alias (two FunctionAPI entries): submission is the served PUT /api/csrm-assessment-requests/{id} with the submitted requestStatus intent",
-  "GET:/api/v1/assessment_requests/form_metadata": "reserved request alias: the request form's reference data is served by the /api/v1/information_{systems,assets} selectors and their /selected hydration",
   "GET:/api/v1/assessment_requests/overdue": "reserved request alias: superseded by the Phase 7 analyst dashboard and alerts",
   "GET:/api/v1/assessment_requests/status_summary": "reserved request alias: superseded by the Phase 7 analyst dashboard; the Requestor summary is the served GET /api/v1/my_requests/status_summary",
   "GET:/api/v1/assessment_requests/{requestId}/information_assets": REQUEST_RELATIONS_READ,
@@ -414,6 +418,8 @@ async function observeResponder(harness: AuthorizationHttpHarness, mountedPath: 
 function specOnlyReason(key: string, operationId: string, pluginRoutes: readonly MountedPluginRoute[]): string | null {
   if (key.includes(":/api/v1/lms/")) {
     const row = lmsOperations.get(key);
+    if (phase21Keys.has(key)) return !phase21ServedKeys.has(key) && row?.operationId === operationId
+      ? `approved Phase 21 LMS operation (ledger row ${row.row}), pending implementation by plan ${row.ownerPlan}` : null;
     if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) return null;
     return row?.operationId === operationId ? `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}` : null;
   }
@@ -707,6 +713,11 @@ function firstDifference(checkedIn: JsonObject, mountedNow: JsonObject): string 
 
 test("only approved LMS ledger operations receive a pending reason", () => {
   for (const [key, row] of lmsOperations) {
+    if (phase21Keys.has(key)) {
+      assert.equal(specOnlyReason(key, row.operationId, []), phase21ServedKeys.has(key) ? null
+        : `approved Phase 21 LMS operation (ledger row ${row.row}), pending implementation by plan ${row.ownerPlan}`);
+      assert.equal(specOnlyReason(key, "lms/unapproved", []), null); continue;
+    }
     if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) { assert.equal(specOnlyReason(key, row.operationId, []), null); continue; }
     assert.equal(specOnlyReason(key, row.operationId, []), `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}`);
     assert.equal(specOnlyReason(key, "lms/unapproved", []), null);
@@ -757,7 +768,8 @@ test("every catalogued FunctionAPI is served or recorded as unserved with its re
     }
   }
   for (const entry of inventory.unserved) assert.equal(servedUrls.has(entry.catalogueUrl), false, `UNSERVED_BUT_MOUNTED_${entry.catalogueUrl}`);
-  assert.ok(inventory.unserved.length >= 30, `UNSERVED_ROWS_${inventory.unserved.length}`);
+  // 22-10 serves the request form's metadata, the one reserved FunctionAPI it takes off the unserved list: the floor is 29.
+  assert.ok(inventory.unserved.length >= 29, `UNSERVED_ROWS_${inventory.unserved.length}`);
 });
 
 test("the two catalogue copies are byte-identical", () => {
@@ -839,7 +851,8 @@ test("IAM Function belongs only to the active IAM Application and repeated seed 
   assert.deepEqual(await snapshot(), before);
 });
 
-test("the eight administration import operations are served, documented and granted to the human Security Analyst only (D-06)", async () => {
+// 22-04 (D-02, D-06; G-B5): the import operations moved into the Admin-only manage Functions, so the Admin role alone holds them.
+test("the eight administration import operations are served, documented and granted to the Admin role only (D-06; 22-04)", async () => {
   const { inventory } = await inventoryPromise;
   assert.equal(IMPORT_OPERATIONS.length, 8);
   for (const url of IMPORT_OPERATIONS) {
@@ -848,7 +861,7 @@ test("the eight administration import operations are served, documented and gran
     assert.ok(row.specOperationId, `IMPORT_OPERATION_NOT_IN_SPEC_${url}`);
     assert.deepEqual(row.authStrategies, ["idambox-keycloak"], `IMPORT_OPERATION_NOT_TOKEN_ONLY_${url}`);
     assert.ok(row.functionApiIds.length > 0, `IMPORT_OPERATION_NOT_CATALOGUED_${url}`);
-    assert.deepEqual(row.roleIds, ["role.security_analyst"], `IMPORT_OPERATION_ROLES_${url}`);
+    assert.deepEqual(row.roleIds, ["role.admin"], `IMPORT_OPERATION_ROLES_${url}`);
     assert.deepEqual(row.webCallers, ["src/features/administration/administration-service.ts"], `IMPORT_OPERATION_WEB_CALLERS_${url}`);
   }
 });
@@ -1005,4 +1018,17 @@ test("root inventory rejects missing, duplicate, aliased and unprotected SCIM ro
   mutate(copy => { copy.rootRoutes[0].config.policies = [{ name: "global::scim-source-bearer", config: { operation: "GET:/scim/v2/Groups" } }]; }, /SCIM_SOURCE_POLICY/);
   mutate(copy => { copy.rootRoutes.pop(); }, /SCIM_REGISTRATION_COUNT/);
   mutate(copy => { copy.rootKoaLayers.push({ path: "/scim/v2/Unexpected", methods: ["GET"] }); }, /SCIM_UNDECLARED/);
+});
+
+test("import preview pins its two exact private routes while commit stays unserved", async () => {
+  const { inventory } = await inventoryPromise;
+  for (const [method, route, suffix] of [["POST", "/api/v1/lms/admin/imports/preview", "previewImport"], ["GET", "/api/v1/lms/admin/imports/{previewId}", "getImportPreview"]]) {
+    const row = inventory.lms.served.find(row => row.catalogueUrl === `${method}:${route}`);
+    assert.ok(row, `${method}:${route}`);
+    assert.equal(row.handler, `api::lms-import-preview.admin.${suffix}`);
+    assert.deepEqual(row.authStrategies, ["idambox-keycloak"]);
+    assert.deepEqual(row.functionApiIds, [`functionApi.admin.${suffix}`]);
+    assert.deepEqual(row.roleIds, ["role.lms_administrator"]);
+  }
+  assert.ok(!inventory.lms.served.some(row => row.catalogueUrl === "POST:/api/v1/lms/admin/imports/{previewId}/commit"));
 });

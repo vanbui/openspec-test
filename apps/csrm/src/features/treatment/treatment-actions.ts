@@ -36,7 +36,7 @@ const reopenInputSchema = z.object({
   riskId: riskIdSchema,
   reason: z.string().optional(),
   undo: z.literal(true).optional(),
-  base: z.object({ completedAt: z.string().min(1).max(64) }).strict(),
+  base: z.object({ completedAt: z.string().min(1).max(64).nullable() }).strict(),
 }).strict();
 
 function settle(riskId: string, result: TreatmentActResult): TreatmentActionResult {

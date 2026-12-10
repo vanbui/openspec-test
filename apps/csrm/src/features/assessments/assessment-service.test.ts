@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as service from './assessment-service';
 
 import {
+  aiPolicyStatusSchema,
   analystAssessmentDetailSchema,
   assessmentDraftJobSchema,
   questionnaireGenerationJobSchema,
@@ -25,12 +26,14 @@ import {
   releaseReadinessSchema,
 } from './assessment-schema';
 import {
+  acceptanceRoundSummarySchema,
   analystAssessmentReadSchema,
   myRiskAssessmentListResponseSchema,
   participantAssessmentDetailSchema,
   participantRiskListResponseSchema,
   releasedRiskListResponseSchema,
   releasedAssessmentDetailForActorSchema,
+  riskAuthoritySchema,
   riskDecisionViewSchema,
   viewerDecisionActSchema,
 } from './assessment-server-schema';
@@ -552,7 +555,7 @@ describe('assessment contract schemas', () => {
     const requestorView = releasedAssessmentDetailForActorSchema.parse(releasedParticipantDetail)!;
     const analystView = releasedAssessmentDetailForActorSchema.parse({
       ...analystDetail, ...responseStage, ...analystReadFacts, ...released, released: true,
-      generation: { generatedAt: timestamp, generatedBy: { documentId: 'analyst-9', displayName: 'Gen Analyst' }, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null },
+      generation: { generatedAt: timestamp, generatedBy: { documentId: 'analyst-9', displayName: 'Gen Analyst' }, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null, manualStart: null },
       generatedBy: { documentId: 'analyst-9', displayName: 'Gen Analyst' },
     })!;
     const viewKeys = ['actor', 'approvalDate', 'approvedBy', 'assessmentDate', 'assessmentNumber', 'assessmentRequest', 'assessmentStatus',
@@ -645,6 +648,7 @@ describe('assessment contract schemas', () => {
         generatedAt: timestamp, generatedBy: analyst, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1',
         // Phase 13 D-29: a note marked since this draft's run, named by identity and change only.
         aiInputsChanged: { count: 1, notes: [{ documentId: 'note-1', part: 'requestor', sequence: 1, postedAt: timestamp, change: 'marked' }], files: [] },
+        manualStart: null,
       },
       aiProvenance: { runId: 'run-1', fields: [{ field: 'summary', state: 'proposed', by: null, at: null, sources: [citation] }], adjustments: [], outstanding: 1 },
     };
@@ -715,6 +719,25 @@ describe('release readiness response boundary', () => {
     expect(releaseReadinessSchema.parse({ ready: false, requirements: [contestRequirement] })).toEqual({ ready: false, requirements: [contestRequirement] });
     expect(releaseReadinessSchema.parse({ ready: false, requirements: [release] })).toEqual({ ready: false, requirements: [release] });
     expect(releaseReadinessSchema.parse({ ready: true, requirements: [met] })).toEqual({ ready: true, requirements: [met] });
+  });
+
+  /*
+   * Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): each requirement names the setting it follows, or null; the new risk item
+   * No executive approver needed follows the risk appetite. An unknown setting is refused.
+   */
+  it('accepts the setting each requirement follows, or null, and refuses an unknown one (22-07)', () => {
+    const notNeeded = { scope: 'risk' as const, key: 'executiveApproverNotNeeded', label: 'No executive approver needed', state: 'outstanding' as const, follows: 'risk-appetite' as const, riskNumber: 'RSK-0001', destination: 'risk-risk-1' };
+    const requirements = [
+      { ...assessmentRequirement, follows: null },
+      { ...assessmentRequirement, key: 'peerApproval', label: 'Peer approval', follows: 'peer-review' as const },
+      { ...riskRequirement, key: 'ratingsFollowScale', label: 'Ratings follow the scale', follows: 'rating-bands' as const },
+      notNeeded,
+    ];
+    expect(releaseReadinessSchema.parse({ ready: false, requirements })).toEqual({ ready: false, requirements });
+    for (const follows of ['risk-scale', 'review-policy', '', 1]) {
+      expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...notNeeded, follows }] }).success, String(follows)).toBe(false);
+      expect(releaseReadinessSchema.safeParse({ ready: false, requirements: [{ ...assessmentRequirement, follows }] }).success, String(follows)).toBe(false);
+    }
   });
 
   it('rejects open points as an unknown key on a risk requirement, and malformed open points', () => {
@@ -832,13 +855,62 @@ describe('assessment generated-client service boundary', () => {
   it('parses the request generation jobs read with each job’s viewer facts', async () => {
     const failedGeneration = { jobId: 'generation-1', requestId: 'request-1', providerName: 'Configured provider', providerVersion: '1', attempt: 1, queuedAt: timestamp, startedAt: timestamp, completedAt: timestamp, status: 'failed', failureCode: 'PROVIDER_TIMEOUT', failureMessage: 'The provider timed out.', canRetry: true, initiatedBy: { documentId: 'user-2', displayName: 'Bob Doe' }, initiatedByViewer: false };
     const runningDraft = { ...job, status: 'running', startedAt: timestamp, initiatedByViewer: true };
-    const aiPolicy = { status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: null };
+    // 22-15 (D-03 item 8): the draft card's manual start state, at its lifecycle point; the questionnaire's is not.
+    const manualStart = { questionnaire: null, assessmentDraft: { available: false, reason: null, viewerMayStart: false, blockedBy: null, assignee: { documentId: 'user-2', displayName: 'Bob Doe' } } };
+    const aiPolicy = { status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: null, manualStart };
     get.mockResolvedValueOnce(response({ data: { questionnaireGeneration: { job: failedGeneration, canRetry: true }, assessmentDraft: { job: runningDraft, canRetry: false }, aiPolicy } }));
 
     await expect(service.getRequestGenerationJobs('request-1')).resolves.toEqual({
       data: { questionnaireGeneration: { job: failedGeneration, canRetry: true }, assessmentDraft: { job: runningDraft, canRetry: false }, aiPolicy },
       error: null,
     });
+  });
+
+  /*
+   * 22-15 Task 1 (D-03 item 8; D-22; 22-UI-SPEC §11.1): the policy block says, per card, whether a start without AI is
+   * available and why, whether this viewer may start it, what blocks them and who the assignee is, read closed.
+   */
+  it('parses the manual start states of the jobs read closed', () => {
+    const bob = { documentId: 'user-2', displayName: 'Bob Doe' };
+    const policy = {
+      status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Internal',
+      manualStart: {
+        questionnaire: { available: true, reason: 'AI_CLASSIFICATION_ABOVE_CEILING', viewerMayStart: false, blockedBy: 'NOT_ASSIGNED_ANALYST', assignee: bob },
+        assessmentDraft: null,
+      },
+    };
+    expect(aiPolicyStatusSchema.parse(policy)).toEqual(policy);
+    for (const blockedBy of ['OWN_REQUEST', 'REQUEST_UNASSIGNED', 'NOT_ASSIGNED_ANALYST', null]) {
+      const state = { available: true, reason: 'GENERATION_FAILED', viewerMayStart: blockedBy === null, blockedBy, assignee: blockedBy === 'REQUEST_UNASSIGNED' ? null : bob };
+      expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: null, assessmentDraft: state } }).success).toBe(true);
+    }
+    for (const reason of ['AI_POLICY_NOT_CONFIGURED', 'GENERATION_INTERRUPTED', 'CONTEXT_TOO_LARGE']) {
+      expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: { ...policy.manualStart.questionnaire, reason }, assessmentDraft: null } }).success).toBe(true);
+    }
+    const notAvailable = { available: false, reason: null, viewerMayStart: false, blockedBy: null, assignee: bob };
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: notAvailable, assessmentDraft: notAvailable } }).success).toBe(true);
+    // Closed: an unknown reason, blocker or key, a missing block, or a state with a missing key fails the read.
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: { ...policy.manualStart.questionnaire, reason: 'BY_CHOICE' }, assessmentDraft: null } }).success).toBe(false);
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: { ...policy.manualStart.questionnaire, blockedBy: 'ADMIN' }, assessmentDraft: null } }).success).toBe(false);
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: { ...policy.manualStart.questionnaire, extra: true }, assessmentDraft: null } }).success).toBe(false);
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { ...policy.manualStart, risk: null } }).success).toBe(false);
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: null } }).success).toBe(false);
+    const { manualStart: _absent, ...withoutBlock } = policy;
+    expect(aiPolicyStatusSchema.safeParse(withoutBlock).success).toBe(false);
+    const { assignee: _assignee, ...withoutAssignee } = policy.manualStart.questionnaire;
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: withoutAssignee, assessmentDraft: null } }).success).toBe(false);
+    expect(aiPolicyStatusSchema.safeParse({ ...policy, manualStart: { questionnaire: { ...policy.manualStart.questionnaire, assignee: { ...bob, email: 'bob@example.test' } }, assessmentDraft: null } }).success).toBe(false);
+  });
+
+  /* 22-15 Task 2 (D-23; X-80): the analyst detail reads how a draft began: a start without AI, with every AI fact null. */
+  it('parses the analyst detail of a draft started without AI, and of a generated one, closed', () => {
+    const manualStart = { by: { documentId: 'user-2', displayName: 'Bob Doe' }, at: timestamp, reason: 'GENERATION_FAILED' };
+    const started = { ...analystDetail, generation: { generatedAt: null, generatedBy: null, providerName: null, providerVersion: null, runId: null, aiInputsChanged: null, manualStart } };
+    expect(analystAssessmentDetailSchema.parse(started)).toEqual(started);
+    const generated = { ...analystDetail, generation: { generatedAt: timestamp, generatedBy: { documentId: 'user-2', displayName: 'Bob Doe' }, providerName: 'Configured provider', providerVersion: '1', runId: 'run-1', aiInputsChanged: null, manualStart: null } };
+    expect(analystAssessmentDetailSchema.parse(generated)).toEqual(generated);
+    expect(analystAssessmentDetailSchema.safeParse({ ...started, generation: { ...started.generation, manualStart: { ...manualStart, reason: 'BY_CHOICE' } } }).success).toBe(false);
+    expect(analystAssessmentDetailSchema.safeParse({ ...started, generation: { ...started.generation, manualStart: { ...manualStart, note: 'hidden' } } }).success).toBe(false);
   });
 
   it('routes only exact assessment, Risk, and ControlImplementation bodies', async () => {
@@ -1081,6 +1153,7 @@ describe('assessment generated-client service boundary', () => {
       contestTargetVocabulary: null,
       riskTableMode: analystAcceptanceFacts.riskTableMode,
       riskScale: publishedRiskScaleFixture,
+      executiveApproverRatings: analystAcceptanceFacts.executiveApproverRatings,
       risks: analystDetail.risks.map((risk) => ({
         ...risk, executiveApprover: null, acceptanceState: 'decided' as const, authority: participantRiskItem.authority, decisions: [decisionRow],
         decisionOutlook: { stands: false, decidedBy: analyst, roundNumber: 1 }, viewerActs: [],
@@ -1593,5 +1666,36 @@ describe('the full My risk assessments read (17-18)', () => {
   it('reads the three awaiting values from the URL and drops any other', () => {
     for (const value of ['me', 'response', 'decision'] as const) expect(service.parseMyRiskAssessmentQuery({ awaiting: value })).toEqual({ ...base, awaiting: value });
     for (const bad of ['any', 'them', 'decisions', '']) expect(service.parseMyRiskAssessmentQuery({ awaiting: bad }), bad).toEqual(base);
+  });
+});
+
+/*
+ * Phase 22 (22-07; D-11, D-14; 22-UI-SPEC §6.7): the round panel says which criteria the open round follows and whether
+ * they differ from the configuration in force, and a risk's authority serves its treatment expectation.
+ */
+describe('the round criteria and the treatment expectation (22-07)', () => {
+  const person = { documentId: 'user-1', displayName: 'Bob Analyst' };
+  const round = { number: 1, openedAt: '2026-11-09T00:00:00.000Z', openedBy: person, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
+  const summary = { current: round, latest: round, progress: { decided: 0, total: 1 }, waitingOn: [], lastDecisionId: null };
+  const criteria = { takenAt: '2026-11-09T00:00:00.000Z', scaleVersion: 0, appetiteVersion: 2, reviewPolicyVersion: 1 };
+
+  it('parses the open round’s criteria versions, or null, and whether they differ from the configuration in force, closed', () => {
+    for (const value of [{ ...summary, criteria, criteriaDifferFromCurrent: true }, { ...summary, criteria: null, criteriaDifferFromCurrent: false }]) {
+      expect(acceptanceRoundSummarySchema.parse(value)).toEqual(value);
+    }
+    const refused: Array<[string, Record<string, unknown>]> = [
+      ['CRITERIA_EXTRA', { criteria: { ...criteria, bands: {} } }],
+      ['CRITERIA_MISSING_VERSION', { criteria: { takenAt: criteria.takenAt, scaleVersion: 0, appetiteVersion: 2 } }],
+      ['NEGATIVE_VERSION', { criteria: { ...criteria, appetiteVersion: -1 } }],
+      ['NOT_AN_INSTANT', { criteria: { ...criteria, takenAt: '9 November' } }],
+      ['DIFFER_NOT_BOOLEAN', { criteria, criteriaDifferFromCurrent: 'yes' }],
+    ];
+    for (const [label, change] of refused) expect(acceptanceRoundSummarySchema.safeParse({ ...summary, criteriaDifferFromCurrent: false, ...change }).success, label).toBe(false);
+  });
+
+  it('parses the authority’s treatment expectation and refuses a non-boolean one', () => {
+    const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: true };
+    expect(riskAuthoritySchema.parse(authority)).toEqual(authority);
+    expect(riskAuthoritySchema.safeParse({ ...authority, treatmentExpected: 'yes' }).success).toBe(false);
   });
 });

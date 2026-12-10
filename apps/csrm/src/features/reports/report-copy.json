@@ -20,7 +20,7 @@
   {
     "key": "control-effectiveness",
     "title": "Control effectiveness",
-    "description": "Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.",
+    "description": "Mitigation controls on open Risks by implementation status and effectiveness rating. Released Risks only.",
     "metadataTitle": "Control Effectiveness Report | IdamBox CSRM"
   },
   {

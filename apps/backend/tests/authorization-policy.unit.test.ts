@@ -6,7 +6,7 @@ import assessmentRoutes from "../src/api/csrm-assessment/routes/csrm-assessment"
 import questionnaireRoutes from "../src/api/csrm-questionnaire/routes/csrm-questionnaire";
 import myRisksRoutes from "../src/api/csrm-risk/routes/my-risks";
 
-import csrmAuthorization, { HUMAN_ANALYST_ONLY_OPERATIONS, isHumanSecurityAnalyst, SERVICE_IDENTITY_REFUSED_OPERATIONS, type AuthorizationStrapi } from "../src/policies/csrm-authorization";
+import csrmAuthorization, { ADMIN_ONLY_OPERATIONS, HUMAN_ANALYST_ONLY_OPERATIONS, isHumanSecurityAnalyst, REFERENCE_DATA_MANAGE_OPERATIONS, SERVICE_IDENTITY_REFUSED_OPERATIONS, type AuthorizationStrapi } from "../src/policies/csrm-authorization";
 import {
   applyAssessmentRequestCollectionScope,
   AssessmentRequestQueryError,
@@ -360,7 +360,7 @@ test("Strapi uses five canonical FunctionAPI identifiers for its served assessme
 const MY_RELEASED_ASSESSMENTS = "GET:/api/v1/my_risk_assessments";
 const MY_REQUEST_STATUS_SUMMARY = "GET:/api/v1/my_requests/status_summary";
 const RELEASE_ASSESSMENT = "POST:/api/v1/risk_assessments/{assessmentId}/release";
-/** Three representative operations the catalogue grants to the explicit Security Analyst role only. */
+/** Three representative operations the catalogue grants to an explicit role only (the Risk Type create, from 22-04, to the Admin). */
 const EXPLICIT_ANALYST_OPERATIONS = [
   "GET:/api/v1/risks",
   "GET:/api/v1/risk_assessments",
@@ -1229,7 +1229,8 @@ const POST_RELEASE_TRACKING_OPERATION_URLS: readonly string[] = [
   "GET:/api/v1/my_risks/{riskId}/history",
 ];
 const REFERENCE_USAGE_REFUSED_TO_AUTOMATION = "CSRM reference record usage is refused to automation identities.";
-const REFERENCE_USAGE_REQUIRES_HUMAN = "CSRM reference record usage requires a human Security Analyst.";
+/* 22-04 (D-02, D-06): a person outside both roles is refused a reference read in the Administration read scope's sentence. */
+const REFERENCE_DATA_READ_REQUIRES_ANALYST_OR_ADMIN = "CSRM reference data requires a human Security Analyst or the Admin role.";
 const REFERENCE_USAGE_OPERATION_URLS: readonly string[] = [
   "GET:/api/v1/information_systems/{informationSystemId}/usage",
   "GET:/api/v1/information_assets/{informationAssetId}/usage",
@@ -1247,10 +1248,39 @@ const RISK_REGISTER_ACCESS_DENIED = "CSRM Risk Register access is denied.";
 const POST_RELEASE_REVIEW_REQUIRES_HUMAN = "CSRM post-release risk review requires a human Security Analyst.";
 const POST_RELEASE_REVIEW_OPERATION_URLS: readonly string[] = POST_RELEASE_TRACKING_OPERATION_URLS.slice(9, 13);
 
+/*
+ * Phase 22 (22-04; D-02, D-06; record 1): the 24 reference data writes, written out here as literals, an oracle independent
+ * of the policy's REFERENCE_DATA_MANAGE_OPERATIONS, and the five sentences the two Administration scopes refuse in.
+ */
+const REFERENCE_DATA_MANAGE_OPERATION_URLS: readonly string[] = ["risk_types/{riskTypeId}", "controls/{controlId}",
+  "information_systems/{informationSystemId}", "information_assets/{informationAssetId}"].flatMap((path) => {
+  const collection = path.slice(0, path.indexOf("/"));
+  return [
+    `POST:/api/v1/${collection}`,
+    `POST:/api/v1/${collection}/import`,
+    `POST:/api/v1/${collection}/import/preview`,
+    `GET:/api/v1/${collection}/import/template`,
+    `POST:/api/v1/${collection}/import/error_report`,
+    `PATCH:/api/v1/${path}`,
+  ];
+});
+/* 22-09 (D-18, D-03 group 3): the Admin's Risk Type retirement acts, Admin-only operations under /api/v1/risk_types. */
+const RISK_TYPE_RETIREMENT_OPERATION_URLS: readonly string[] = ["POST:/api/v1/risk_types/{riskTypeId}/retire", "POST:/api/v1/risk_types/{riskTypeId}/reinstate"];
+const REFERENCE_DATA_CHANGES_REQUIRE_ADMIN = "CSRM reference data changes require the Admin role.";
+const REFERENCE_DATA_CHANGES_REFUSED_TO_AUTOMATION = "CSRM reference data changes are refused to automation identities.";
+const ADMINISTRATION_REQUIRES_ADMIN = "CSRM administration requires the Admin role.";
+const ADMINISTRATION_REFUSED_TO_AUTOMATION = "CSRM administration is refused to automation identities.";
+
 /** The sentence the service identity is refused a SERVICE_IDENTITY_REFUSED_OPERATIONS member in: its family's own. */
 function serviceIdentityRefusal(operation: string): string {
   if (POST_RELEASE_TRACKING_OPERATION_URLS.includes(operation)) return POST_RELEASE_TRACKING_REFUSED_TO_AUTOMATION;
   if (REFERENCE_USAGE_OPERATION_URLS.includes(operation)) return REFERENCE_USAGE_REFUSED_TO_AUTOMATION;
+  // 22-04 (D-02, D-06): an Admin-only operation, in the reference data words under the four collections, else the generic ones.
+  if (ADMIN_ONLY_OPERATIONS.has(operation)) {
+    // 22-09 (D-18): retiring and reinstating a Risk Type lie under /api/v1/risk_types, so they take the reference data words.
+    return REFERENCE_DATA_MANAGE_OPERATION_URLS.includes(operation) || RISK_TYPE_RETIREMENT_OPERATION_URLS.includes(operation)
+      ? REFERENCE_DATA_CHANGES_REFUSED_TO_AUTOMATION : ADMINISTRATION_REFUSED_TO_AUTOMATION;
+  }
   if (operation === REQUEST_FIELD_SUGGESTIONS_OPERATION) return REQUEST_FIELD_SUGGESTIONS_REFUSED_TO_AUTOMATION;
   if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
   if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
@@ -1296,7 +1326,7 @@ test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATI
       if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)
         || CONTEST_POINT_OPERATION_URLS.includes(operation) || operation === ASSESSMENT_HISTORY_OPERATION
         || POST_RELEASE_TRACKING_OPERATION_URLS.includes(operation) || REFERENCE_USAGE_OPERATION_URLS.includes(operation) || operation === REQUEST_FIELD_SUGGESTIONS_OPERATION
-        || operation === REPORT_RECORDS_OPERATION || operation === RISK_HEAT_MAP_OPERATION) {
+        || operation === REPORT_RECORDS_OPERATION || operation === RISK_HEAT_MAP_OPERATION || ADMIN_ONLY_OPERATIONS.has(operation)) {
         assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
       }
     }
@@ -1391,7 +1421,6 @@ test("the notification decision is the same under the development bridge identit
 /** 20-review BX-03: the sentence a human outside the analyst role is refused a member of both sets in: its family's own. */
 function humanAnalystRefusal(operation: string): string {
   if (POST_RELEASE_REVIEW_OPERATION_URLS.includes(operation)) return POST_RELEASE_REVIEW_REQUIRES_HUMAN;
-  if (REFERENCE_USAGE_OPERATION_URLS.includes(operation)) return REFERENCE_USAGE_REQUIRES_HUMAN;
   if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
   if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
   assert.ok(operation.split("?")[0].endsWith("/export"), `NO_FAMILY_SENTENCE_KNOWN_FOR_${operation}`);
@@ -1415,7 +1444,89 @@ test("Strapi tells a human holding a human-only operation outside the Security A
     const birthright = await authorizeExport(requestor, { operation }, [operation, REGISTER_READ]);
     assert.deepEqual(birthright.forbiddenMessages, [expected], `BIRTHRIGHT_${operation}`);
   }
-  assert.deepEqual([...checked].sort(), [ANALYST_EXPORT_REQUIRES_HUMAN, POST_RELEASE_REVIEW_REQUIRES_HUMAN, REFERENCE_USAGE_REQUIRES_HUMAN, ANALYST_INSIGHTS_REQUIRE_HUMAN, RISK_REGISTER_ACCESS_DENIED].sort(), "A_FAMILY_WAS_NOT_CHECKED");
+  assert.deepEqual([...checked].sort(), [ANALYST_EXPORT_REQUIRES_HUMAN, POST_RELEASE_REVIEW_REQUIRES_HUMAN, ANALYST_INSIGHTS_REQUIRE_HUMAN, RISK_REGISTER_ACCESS_DENIED].sort(), "A_FAMILY_WAS_NOT_CHECKED");
+  // 22-04 (D-02, D-06): the reference exports and Used in reads left both sets; none of them is human-analyst-only now.
+  for (const operation of [...REFERENCE_USAGE_OPERATION_URLS, ...REFERENCE_EXPORT_OPERATION_URLS]) {
+    assert.ok(!HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `STILL_HUMAN_ANALYST_ONLY_${operation}`);
+    assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `NO_LONGER_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
+  }
+});
+
+/* 22-04 (D-02, D-06): the four reference exports, each read through the Administration read scope with its list read. */
+const REFERENCE_EXPORT_OPERATION_URLS: readonly string[] = ["risk_types", "controls", "information_systems", "information_assets"]
+  .map((collection) => `GET:/api/v1/${collection}/export?format={format}`);
+
+test("the Administration read scope admits the human Security Analyst and the Admin to a reference read and refuses a person outside both in the read sentence; its usage reads refuse a human in that sentence too (22-04; D-02, D-06)", async () => {
+  const operations = [
+    "GET:/api/v1/controls",
+    "GET:/api/v1/controls/{controlId}",
+    REFERENCE_EXPORT_OPERATION_URLS[1],
+    ...REFERENCE_USAGE_OPERATION_URLS,
+  ];
+  for (const operation of operations) {
+    const config: PolicyConfig = { operation, requireAdministrationReadScope: true };
+    const analyst: SeededIdentity = { id: 270, documentId: "read-analyst", accountStatus: "active", roles: [role("Security Analyst", [operation])] };
+    const admin: SeededIdentity = { id: 271, documentId: "read-admin", accountStatus: "active", roles: [role("Admin", [operation])] };
+    for (const [label, identity] of [["ANALYST", analyst], ["ADMIN", admin]] as const) {
+      const admitted = await authorizeExport(identity, config);
+      assert.equal(admitted.allowed, true, `${label}_REFUSED_${operation}`);
+      assert.deepEqual(admitted.forbiddenMessages, [], `${label}_${operation}`);
+      const decision = admitted.decision as Record<string, unknown> | undefined;
+      assert.equal(decision?.administrationCollectionScope, "all", `${label}_SCOPE_${operation}`);
+      assert.equal(decision?.administrationAccess, "read", `${label}_ACCESS_${operation}`);
+    }
+    // A human outside both roles (here holding the operation through another role, or the Requestor birthright).
+    const viewer: SeededIdentity = { id: 272, documentId: "read-viewer", accountStatus: "active", roles: [role("Risk Viewer", [operation])] };
+    const refused = await authorizeExport(viewer, config);
+    assert.equal(refused.allowed, false, `VIEWER_ADMITTED_${operation}`);
+    assert.deepEqual(refused.forbiddenMessages, [REFERENCE_DATA_READ_REQUIRES_ANALYST_OR_ADMIN], `VIEWER_${operation}`);
+    const requestor: SeededIdentity = { id: 273, documentId: "read-requestor", accountStatus: "active", roles: [] };
+    const birthright = await authorizeExport(requestor, config, [operation]);
+    assert.deepEqual(birthright.forbiddenMessages, [REFERENCE_DATA_READ_REQUIRES_ANALYST_OR_ADMIN], `BIRTHRIGHT_${operation}`);
+  }
+});
+
+test("the Admin scope admits the Admin alone to each reference write; the Security Analyst holding it is refused in the reference data sentence, and the service identity in the automation sentence (22-04; D-02, D-06)", async () => {
+  assert.deepEqual([...REFERENCE_DATA_MANAGE_OPERATIONS], REFERENCE_DATA_MANAGE_OPERATION_URLS, "REFERENCE_DATA_MANAGE_OPERATIONS_DRIFTED");
+  assert.deepEqual([...ADMIN_ONLY_OPERATIONS].slice(0, REFERENCE_DATA_MANAGE_OPERATION_URLS.length), REFERENCE_DATA_MANAGE_OPERATION_URLS, "ADMIN_ONLY_DOES_NOT_OPEN_WITH_THE_WRITES");
+  for (const operation of REFERENCE_DATA_MANAGE_OPERATION_URLS) {
+    assert.ok(SERVICE_IDENTITY_REFUSED_OPERATIONS.has(operation), `WRITE_NOT_REFUSED_TO_THE_SERVICE_IDENTITY_${operation}`);
+    assert.ok(!HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `WRITE_HUMAN_ANALYST_ONLY_${operation}`);
+    const config: PolicyConfig = { operation, requireAdminScope: true };
+    const admin: SeededIdentity = { id: 274, documentId: "write-admin", accountStatus: "active", roles: [role("Admin", [operation])] };
+    const admitted = await authorizeExport(admin, config);
+    assert.equal(admitted.allowed, true, `ADMIN_REFUSED_${operation}`);
+    const decision = admitted.decision as Record<string, unknown> | undefined;
+    assert.equal(decision?.administrationCollectionScope, "all", `ADMIN_SCOPE_${operation}`);
+    assert.equal(decision?.administrationAccess, "manage", `ADMIN_ACCESS_${operation}`);
+    const analyst: SeededIdentity = { id: 275, documentId: "write-analyst", accountStatus: "active", roles: [role("Security Analyst", [operation])] };
+    const refused = await authorizeExport(analyst, config);
+    assert.equal(refused.allowed, false, `ANALYST_ADMITTED_${operation}`);
+    assert.deepEqual(refused.forbiddenMessages, [REFERENCE_DATA_CHANGES_REQUIRE_ADMIN], `ANALYST_${operation}`);
+    assert.equal((refused.decision as Record<string, unknown> | undefined)?.administrationAccess, undefined, `ANALYST_ACCESS_${operation}`);
+    assert.equal((refused.decision as Record<string, unknown> | undefined)?.administrationCollectionScope, undefined, `ANALYST_SCOPE_${operation}`);
+    const agent: SeededIdentity = { id: 276, documentId: "write-agent", accountStatus: "active", roles: [role("Security Analyst Agent", [operation]), role("Admin", [operation])] };
+    const automation = await authorizeExport(agent, config);
+    assert.equal(automation.allowed, false, `AGENT_ADMITTED_${operation}`);
+    assert.deepEqual(automation.forbiddenMessages, [REFERENCE_DATA_CHANGES_REFUSED_TO_AUTOMATION], `AGENT_${operation}`);
+  }
+});
+
+test("an Admin-only operation outside the four reference collections refuses a person in the generic administration sentence (22-04; D-02)", async () => {
+  // No served Admin-only operation lies outside the four collections until a later Phase 22 plan serves one, so a
+  // stand-in operation carries the Admin scope here. The generic automation sentence (ADMINISTRATION_REFUSED_TO_AUTOMATION)
+  // is reached through ADMIN_ONLY_OPERATIONS membership, which the service identity family map above checks for every member.
+  const operation = "GET:/api/v1/administration_stand_in";
+  assert.ok(!ADMIN_ONLY_OPERATIONS.has(operation));
+  const config: PolicyConfig = { operation, requireAdminScope: true };
+  const analyst: SeededIdentity = { id: 277, documentId: "generic-analyst", accountStatus: "active", roles: [role("Security Analyst", [operation])] };
+  const refused = await authorizeExport(analyst, config);
+  assert.equal(refused.allowed, false);
+  assert.deepEqual(refused.forbiddenMessages, [ADMINISTRATION_REQUIRES_ADMIN]);
+  const admin: SeededIdentity = { id: 278, documentId: "generic-admin", accountStatus: "active", roles: [role("Admin", [operation])] };
+  const admitted = await authorizeExport(admin, config);
+  assert.equal(admitted.allowed, true);
+  assert.equal((admitted.decision as Record<string, unknown> | undefined)?.administrationAccess, "manage");
 });
 
 test("Strapi refuses the register's heat map in the register's own sentence: to the service identity, to a human outside the analyst role and to an analyst without the register read (21-12; D-02, D-25)", async () => {

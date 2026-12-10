@@ -262,7 +262,8 @@ export async function loadAssessmentContextRecords(strapi: AssessmentContextStra
   if (!request) throw new Error("CSRM assessment request was not found.");
   const systems = Array.isArray(request.informationSystems) ? request.informationSystems.filter(record) : [];
   const assets = Array.isArray(request.informationAssets) ? request.informationAssets.filter(record) : [];
-  const riskTypes = await strapi.documents("api::csrm-risk-type.csrm-risk-type").findMany({ populate: { applicableControls: true }, limit: 5_000 });
+  // Phase 22 (22-09; D-18; 12 D-09): the AI is offered the active library only, read when the job runs (12-06).
+  const riskTypes = await strapi.documents("api::csrm-risk-type.csrm-risk-type").findMany({ filters: { $or: [{ isActive: true }, { isActive: { $null: true } }] }, populate: { applicableControls: true }, limit: 5_000 });
   let answers: SubmittedQuestionAnswer[] = [];
   let controls: Row[] = [];
   if (input.operation === "assessment-draft") {

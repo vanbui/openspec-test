@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_business_units",
+  "info": {
+    "singularName": "csrm-business-unit",
+    "pluralName": "csrm-business-units",
+    "displayName": "CSRM Business Unit",
+    "description": "One business unit within a division on the Admin's request list, with its position, whether it is active and whether it was retired with its division (Phase 22, docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md); hidden from the admin panel and written only by the list operations."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "label": { "type": "string", "required": true, "maxLength": 100 },
+    "position": { "type": "integer", "required": true, "min": 0 },
+    "isActive": { "type": "boolean", "required": true, "default": true },
+    "retiredWithDivision": { "type": "boolean", "required": true, "default": false },
+    "division": { "type": "relation", "relation": "manyToOne", "target": "api::csrm-division.csrm-division" }
+  }
+}

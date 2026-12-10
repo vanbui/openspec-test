@@ -600,3 +600,43 @@ test("a request with an assessment, a note and a file reports REQUEST_HAS_ASSESS
   assert.equal(await reasonOf(refused), "REQUEST_HAS_ASSESSMENT", "UNEXPECTED_DELETE_REASON");
   assert.deepEqual(await requestAggregate(requestId, assessmentId, riskIds), before, "A_REFUSED_DELETE_CHANGED_THE_AGGREGATE");
 });
+
+test("Bob's analyst update of a request's division follows the list rule: an unchanged off-list value saves, a new value must be listed and is stored as the list's label (22-10; D-19, D-04)", async () => {
+  const harness = await harnessPromise;
+  const divisions = "/api/v1/divisions";
+  const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const division = await request(divisions, harness.identities.admin, post({ label: "Fixture Workflow Division" }));
+  assert.equal(division.status, 201, await division.clone().text());
+  const divisionId = String(((await division.json()) as { data: { id: string } }).data.id);
+  const unit = await request(`${divisions}/${encodeURIComponent(divisionId)}/business_units`, harness.identities.admin, post({ label: "Fixture Workflow Unit" }));
+  assert.equal(unit.status, 201, await unit.clone().text());
+
+  const requestId = await harness.createAssessmentRequestFixture({
+    requestNumber: "LIST-ANALYST-001", title: "An earlier request", requestStatus: "submitted", requestor: "owner",
+    submittedDate: "2026-11-02T03:04:05.000Z", division: "Fixture Legacy Ops", businessUnit: "Fixture Legacy Desk",
+  });
+  const path = `/api/csrm-assessment-requests/${encodeURIComponent(requestId)}`;
+  const stored = async () => {
+    const row = await harness.getRequest(requestId) as Record<string, unknown> | null;
+    assert.ok(row, "THE_REQUEST_IS_GONE");
+    return { title: row.title, division: row.division, businessUnit: row.businessUnit, requestStatus: row.requestStatus };
+  };
+
+  const unchanged = await request(path, harness.identities.analyst, jsonRequest("PUT", { title: "An earlier request, retitled", division: "fixture legacy ops", businessUnit: "Fixture Legacy Desk" }));
+  assert.equal(unchanged.status, 200, await unchanged.clone().text());
+  assert.deepEqual(await stored(), { title: "An earlier request, retitled", division: "Fixture Legacy Ops", businessUnit: "Fixture Legacy Desk", requestStatus: "submitted" }, "AN_UNCHANGED_VALUE_WAS_REWRITTEN");
+
+  const before = await stored();
+  const offList = await request(path, harness.identities.analyst, jsonRequest("PUT", { division: "Fixture Not Listed" }));
+  assert.equal(offList.status, 400, await offList.clone().text());
+  assert.deepEqual(((await offList.json()) as { error: { details: unknown } }).error.details, { reason: "DIVISION_NOT_ON_LIST", field: "division" }, "OFF_LIST_DETAILS");
+  // A changed division re-checks the unit the request already carries.
+  const strandedUnit = await request(path, harness.identities.analyst, jsonRequest("PUT", { division: "Fixture Workflow Division" }));
+  assert.equal(strandedUnit.status, 400, await strandedUnit.clone().text());
+  assert.deepEqual(((await strandedUnit.json()) as { error: { details: unknown } }).error.details, { reason: "BUSINESS_UNIT_NOT_ON_LIST", field: "businessUnit" }, "STRANDED_UNIT_DETAILS");
+  assert.deepEqual(await stored(), before, "A_REFUSED_UPDATE_CHANGED_THE_REQUEST");
+
+  const listed = await request(path, harness.identities.analyst, jsonRequest("PUT", { division: " FIXTURE workflow division ", businessUnit: "fixture workflow unit" }));
+  assert.equal(listed.status, 200, await listed.clone().text());
+  assert.deepEqual(await stored(), { ...before, division: "Fixture Workflow Division", businessUnit: "Fixture Workflow Unit" }, "A_LISTED_VALUE_IS_NOT_THE_LIST_LABEL");
+});

@@ -445,13 +445,13 @@ test('P20_SC6: the treatment owner cannot change the treatment, others cannot re
     }
 
     // F-W20: a value on Jane's own draft is suggested to her and never to Maya.
-    const division = `PD20 Division ${Date.now().toString(36)}`;
+    const division = 'PD20 Division';
     await signInAs(jane, 'Requestor');
     await jane.goto('/app/requests/new');
     const title = jane.getByRole('textbox', { name: 'Request title' });
     await expect(title).toBeVisible();
     await title.fill(`PD20 suggestions ${division}`, ACT);
-    await jane.getByRole('textbox', { name: 'Description' }).fill('A draft that holds a run-unique division.', ACT);
+    await jane.getByRole('textbox', { name: 'Description' }).fill('A draft that holds a listed division.', ACT);
     await jane.getByLabel('Division', { exact: true }).fill(division, ACT);
     await jane.getByRole('button', { name: 'Save draft' }).click(ACT);
     await expect(jane).toHaveURL(/\/app\/requests\/(?!new$)[^/]+$/);

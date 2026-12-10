@@ -143,6 +143,28 @@ export function laterCompletedForTarget(run: AiRunTargetFacts, runs: readonly Ai
   });
 }
 
+/**
+ * Phase 21 code review MD-04 (part): laterCompletedForTarget for every run of `runs`, from one pass that keeps the latest
+ * completed start per `(operation, target)`, so classifying n runs is linear rather than n squared. A run answers true
+ * exactly when a completed run of its operation and target started after it.
+ */
+export function laterCompletedIndex(runs: readonly AiRunTargetFacts[]): (run: AiRunTargetFacts) => boolean {
+  const latest = new Map<string, number>();
+  for (const other of runs) {
+    const started = validTime(other.startedAt);
+    if (other.status !== "completed" || other.targetDocumentId === null || started === null) continue;
+    const key = `${other.operation}\u0000${other.targetDocumentId}`;
+    const kept = latest.get(key);
+    if (kept === undefined || started > kept) latest.set(key, started);
+  }
+  return (run) => {
+    const started = validTime(run.startedAt);
+    if (run.targetDocumentId === null || started === null) return false;
+    const kept = latest.get(`${run.operation}\u0000${run.targetDocumentId}`);
+    return kept !== undefined && kept > started;
+  };
+}
+
 type DecisionSignal = "edited" | "accepted" | "dismissed-or-rejected";
 
 function decisionSignal(event: RunDecisionSignal): DecisionSignal | null {
@@ -228,6 +250,24 @@ export function foldAiHealth(runs: readonly AiHealthRun[], months: readonly Thro
     .sort((left, right) => (left.operation < right.operation ? -1 : left.operation > right.operation ? 1
       : left.providerName < right.providerName ? -1 : left.providerName > right.providerName ? 1 : 0));
   return { months: served, byOperationProvider, outcomes };
+}
+
+/** One month's exact counts, or one `(operation, providerName)` group's, as SQL counts them (MD-05). */
+export type AiHealthMonthCount = { monthStart: string; partial: boolean; runs: number; failedOrInterrupted: number };
+export type AiHealthGroupCount = { operation: string; providerName: string; runs: number; completed: number; failed: number; interrupted: number };
+
+/**
+ * Phase 21 code review MD-05 (D-26): the month and group figures from exact counts, with their failure rates and the
+ * fold's order, so each equals the runs list it opens whatever the health read's cap.
+ */
+export function aiHealthFromCounts(months: readonly AiHealthMonthCount[], groups: readonly AiHealthGroupCount[]): Pick<AiHealth, "months" | "byOperationProvider"> {
+  return {
+    months: months.map((month) => ({ ...month, failureRate: oneDecimalPercent(month.failedOrInterrupted, month.runs) })),
+    byOperationProvider: groups
+      .map((group) => ({ ...group, failureRate: oneDecimalPercent(group.failed + group.interrupted, group.runs) }))
+      .sort((left, right) => (left.operation < right.operation ? -1 : left.operation > right.operation ? 1
+        : left.providerName < right.providerName ? -1 : left.providerName > right.providerName ? 1 : 0)),
+  };
 }
 
 /**

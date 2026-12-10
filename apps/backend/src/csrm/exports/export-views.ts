@@ -34,9 +34,9 @@ import { loadLifecycleRoundFacts, roundFactsOf, type LifecycleRoundFacts } from 
 import { createReviewQueueRepository, MAX_REVIEW_QUEUE_HYDRATION } from "../../api/csrm-assessment-request/services/review-queue-repository";
 import {
   buildQuestionnaireExportQuery,
-  loadCompleteQuestionnaireScope,
   projectQuestionnaire,
   projectQuestionnaireCollection,
+  QUESTIONNAIRE_SUMMARY_PAGE_SIZE,
   QuestionnaireQueryError,
   type QuestionnaireExportQuery,
 } from "../../api/csrm-questionnaire/services/questionnaire-scope";
@@ -83,7 +83,9 @@ import { createStrapiAdministrationRepository } from "../../api/csrm-administrat
 import { assertAdministrationScope } from "../../api/csrm-administration/services/administration-workflow";
 import { ExportForbiddenError, ExportQueryError } from "./export-errors";
 import { exportLabel, exportViewColumns, exportViewMeta, type ExportColumn } from "./export-vocabulary";
+import { EXPORT_ROW_CAP } from "./run-export";
 import { listMyRisks, parseMyRisksQuery, type MyRisksQuery } from "../treatment/my-risks-repository";
+import { CHANGE_LOG_EXTRACTORS, ROLE_HOLDERS_EXTRACTORS } from "../../api/csrm-configuration-change/services/access-review";
 
 /*
  * The export view registry (19-04; D-05, D-36). A view is a thin adapter over its list: the list's own scope check,
@@ -126,10 +128,18 @@ export type ListExportView<P, R> = {
   describe(parsed: P): Promise<ExportQueryDescription>;
   count(parsed: P, today: string): Promise<number>;
   selectIds(parsed: P, limit: number, today: string): Promise<readonly string[]>;
-  /** The documents of `ids`, in the order of `ids`, with only the relations the chosen columns read. */
-  hydrate(ids: readonly string[], columns: readonly ExportColumn[]): Promise<readonly Document[]>;
+  /**
+   * The documents of `ids`, in the order of `ids`, with only the relations the chosen columns read, as at the pipeline's
+   * one `today` (a view whose hydration reads the date, as the review queue's time in stage does, counts to it; LW-05).
+   */
+  hydrate(ids: readonly string[], columns: readonly ExportColumn[], today?: string): Promise<readonly Document[]>;
   project(document: Document, today: string): R;
   readonly extractors: Readonly<Record<string, (row: R) => ExportCellValue>>;
+  /**
+   * A cap below EXPORT_ROW_CAP that this view counts against (BE1-09's questionnaire view, lowered only by its test
+   * bounds). The pipeline takes the lower of the two, so a view can never raise the cap.
+   */
+  readonly rowCap?: number;
 };
 
 /** A register row: the list's own projection, and the hydrated document for the columns the list does not show. */
@@ -503,11 +513,12 @@ export function requestsExportView(strapi: unknown): ListExportView<AnalystRevie
       if (read.kind === "outside-queue") return [];
       return repository.selectPage({ ...read, pagination: { page: 1, pageSize: limit } }, activeIds(read.bucket), today);
     },
-    async hydrate(ids) {
-      // The queue's own hydration (people as a documentId and a display name alone), in the batches it allows.
+    async hydrate(ids, _columns, today) {
+      // The queue's own hydration (people as a documentId and a display name alone), in the batches it allows, each row's
+      // time in stage counted to the pipeline's one today (LW-05).
       const documents: Document[] = [];
       for (let start = 0; start < ids.length; start += MAX_REVIEW_QUEUE_HYDRATION) {
-        documents.push(...await repository.hydrate(ids.slice(start, start + MAX_REVIEW_QUEUE_HYDRATION)));
+        documents.push(...await repository.hydrate(ids.slice(start, start + MAX_REVIEW_QUEUE_HYDRATION), today));
       }
       return documents;
     },
@@ -670,33 +681,64 @@ function questionnaireSortKeys(sort: readonly string[]): SortKey[] {
 }
 
 /**
+ * The questionnaire export views' bounds (BE1-09): the cap the status count keeps to, and the page it reads the scope
+ * in. Production uses EXPORT_ROW_CAP and QUESTIONNAIRE_SUMMARY_PAGE_SIZE; a test may only lower them, and may observe
+ * how many documents the view holds as it reads each page.
+ */
+export type QuestionnaireExportBounds = {
+  readonly rowCap?: number;
+  readonly pageSize?: number;
+  /** Called once per page read with the documents held while it is filtered: the matches kept so far and the page. */
+  readonly observeHeld?: (held: number) => void;
+};
+
+function lowered(value: number | undefined, ceiling: number): number {
+  return value !== undefined && Number.isInteger(value) && value >= 1 && value <= ceiling ? value : ceiling;
+}
+
+/**
  * A questionnaire list's export view (19-08; D-04, D-05, D-07). The list reads its whole scope (the policy's decision:
  * the analyst review scope, or the caller's own questionnaires) and derives each questionnaire's state in memory, so
  * its status filter and its sort run on the projection (projectQuestionnaireCollection). The export reads that scope
- * the same way, once, through the list's own complete-scope read, and so holds exactly the list's rows in its order.
- * Without a status filter the scope's count is read first, so a scope above the cap is refused before it is loaded.
- * No answer, question or description is ever a column, and no Risk is read.
+ * the same way, through the list's own page read (the same findMany, page size and `documentId:asc`), and so holds
+ * exactly the list's rows in its order. Without a status filter the scope's count is read first, so a scope above the
+ * cap is refused before it is loaded. With one (BE1-09; 22-12), each page is filtered by the projection as it is read:
+ * every match is counted exactly, and at most the cap of them is kept, so at most the cap plus one page is ever held
+ * and a status export over the cap is refused before anything is hydrated. No answer, question or description is ever
+ * a column, and no Risk is read.
  */
 function questionnaireListExportView(
   strapi: unknown,
   viewKey: "questionnaires" | "my-questionnaires",
   assertScope: (state: unknown) => void,
   extractors: Readonly<Record<string, (row: QuestionnaireListExportRow) => ExportCellValue>>,
+  bounds: QuestionnaireExportBounds = {},
 ): ListExportView<QuestionnaireExportQuery, QuestionnaireListExportRow> {
   const meta = exportViewMeta(viewKey);
+  const rowCap = lowered(bounds.rowCap, EXPORT_ROW_CAP);
+  const pageSize = lowered(bounds.pageSize, QUESTIONNAIRE_SUMMARY_PAGE_SIZE);
   const documents = () => (strapi as { documents: (uid: string) => unknown }).documents(QUESTIONNAIRE_UID) as QuestionnaireDocuments;
   // The pipeline parses once and then counts, reads ids and hydrates the same query: the scope is read once.
-  let ordered: Promise<readonly Document[]> | null = null;
-  const read = (parsed: QuestionnaireExportQuery): Promise<readonly Document[]> => {
-    ordered ??= (async () => {
-      const scope = await loadCompleteQuestionnaireScope((query) => documents().findMany(query), parsed.dataQuery);
-      const byId = new Map(scope.map((document) => [String(document.documentId), document]));
-      return projectQuestionnaireCollection(scope, parsed.status, parsed.sort).flatMap((row) => {
-        const document = byId.get(String(row.documentId));
-        return document ? [document] : [];
-      });
+  let matched: Promise<{ readonly total: number; readonly kept: readonly Document[] }> | null = null;
+  const read = (parsed: QuestionnaireExportQuery) => {
+    matched ??= (async () => {
+      let total = 0;
+      const kept: Document[] = [];
+      // With a status the count is this read's, so the cap is kept. Without one the count was the database's, read
+      // before; the cap plus one is kept, so a scope that grew past the cap meanwhile is refused, never cut.
+      const keep = parsed.status === undefined ? rowCap + 1 : rowCap;
+      for (let start = 0; ; start += pageSize) {
+        const page = await documents().findMany({ ...parsed.dataQuery, sort: ["documentId:asc"], start, limit: pageSize });
+        bounds.observeHeld?.(kept.length + page.length);
+        // The list's own status filter, the projection's, applied to the page alone.
+        const matching = new Set(projectQuestionnaireCollection(page, parsed.status, parsed.sort).map((row) => String(row.documentId)));
+        const matches = page.filter((document) => matching.has(String(document.documentId)));
+        total += matches.length;
+        for (const document of matches) if (kept.length < keep) kept.push(document);
+        if (page.length < pageSize) return { total, kept };
+      }
     })();
-    return ordered;
+    return matched;
   };
   let hydrated: ReadonlyMap<string, Document> | null = null;
   return {
@@ -727,12 +769,17 @@ function questionnaireListExportView(
     },
     async count(parsed) {
       if (parsed.status === undefined) return documents().count(parsed.countQuery);
-      return (await read(parsed)).length;
+      return (await read(parsed)).total;
     },
     async selectIds(parsed, limit) {
-      const rows = await read(parsed);
-      hydrated = new Map(rows.map((document) => [String(document.documentId), document]));
-      return rows.slice(0, limit).map((document) => String(document.documentId));
+      const { kept } = await read(parsed);
+      const byId = new Map(kept.map((document) => [String(document.documentId), document]));
+      const ordered = projectQuestionnaireCollection(kept, parsed.status, parsed.sort).flatMap((row) => {
+        const document = byId.get(String(row.documentId));
+        return document ? [document] : [];
+      });
+      hydrated = new Map(ordered.map((document) => [String(document.documentId), document]));
+      return ordered.slice(0, limit).map((document) => String(document.documentId));
     },
     async hydrate(ids) {
       if (!hydrated) throw new TypeError(`CSRM ${viewKey} export hydrated before its ids were read.`);
@@ -745,6 +792,7 @@ function questionnaireListExportView(
     // The list's own projection, as projectQuestionnaireCollection writes each row.
     project: (document) => projectQuestionnaire(document),
     extractors,
+    ...(rowCap < EXPORT_ROW_CAP ? { rowCap } : {}),
   };
 }
 
@@ -758,8 +806,8 @@ function assertQuestionnaireReviewScope(state: unknown): void {
  * The analyst questionnaire review list's export view (19-08; D-04, D-05, D-13): Bob's whole review list, every
  * questionnaire in the analyst review scope, released or not, through the list's own parser, read and projection.
  */
-export function questionnairesExportView(strapi: unknown): ListExportView<QuestionnaireExportQuery, QuestionnaireListExportRow> {
-  return questionnaireListExportView(strapi, "questionnaires", assertQuestionnaireReviewScope, QUESTIONNAIRES_EXTRACTORS);
+export function questionnairesExportView(strapi: unknown, bounds?: QuestionnaireExportBounds): ListExportView<QuestionnaireExportQuery, QuestionnaireListExportRow> {
+  return questionnaireListExportView(strapi, "questionnaires", assertQuestionnaireReviewScope, QUESTIONNAIRES_EXTRACTORS, bounds);
 }
 
 /** The owner scope the policy sets on every My list route: the caller's own numeric user id (T-19-26). */
@@ -773,8 +821,8 @@ function assertOwnQuestionnaireScope(state: unknown): void {
  * the questionnaires of requests they raised, through the owner scope the policy resolved (never a query value) and the
  * list's own parser, read and projection; a Requestor's list holds only released questionnaires, and so does the file.
  */
-export function myQuestionnairesExportView(strapi: unknown): ListExportView<QuestionnaireExportQuery, QuestionnaireListExportRow> {
-  return questionnaireListExportView(strapi, "my-questionnaires", assertOwnQuestionnaireScope, MY_QUESTIONNAIRES_EXTRACTORS);
+export function myQuestionnairesExportView(strapi: unknown, bounds?: QuestionnaireExportBounds): ListExportView<QuestionnaireExportQuery, QuestionnaireListExportRow> {
+  return questionnaireListExportView(strapi, "my-questionnaires", assertOwnQuestionnaireScope, MY_QUESTIONNAIRES_EXTRACTORS, bounds);
 }
 
 /** The Alerts extractors, one per vocabulary column, each from the alert list's own projection (projectAlertRow). */
@@ -1184,7 +1232,12 @@ export type ReferenceListExportRow = Readonly<Record<string, unknown>>;
 function referenceListExtractors(kind: AdministrationKind): Readonly<Record<string, (row: ReferenceListExportRow) => ExportCellValue>> {
   const extractors: Record<string, (row: ReferenceListExportRow) => ExportCellValue> = {};
   for (const column of exportViewColumns(kind)) {
-    if (column.key === "owner") extractors.owner = (row) => textOrNull(row.ownerName);
+    // An Information System serves its owner's name; an Information Asset serves its owner as an object (22-08; D-21).
+    if (column.key === "owner") {
+      extractors.owner = kind === "information-assets"
+        ? (row) => textOrNull(typeof row.owner === "object" && row.owner !== null ? (row.owner as { displayName?: unknown }).displayName : null)
+        : (row) => textOrNull(row.ownerName);
+    }
     else if (column.key === "applicableControls") extractors.applicableControls = (row) => (Array.isArray(row.applicableControls) ? row.applicableControls.length : 0);
     else {
       const key = column.key;
@@ -1366,5 +1419,8 @@ export function registeredExportViews(): readonly { readonly key: string; readon
     { key: "my-risks", extractors: Object.keys(MY_RISKS_EXTRACTORS) },
     // 19-14: the four reference lists.
     ...REFERENCE_LIST_KINDS.map((kind) => ({ key: kind, extractors: Object.keys(referenceListExtractors(kind)) })),
+    // 22-12 (D-07, D-12; decision 12): the access review exports.
+    { key: "role-holders", extractors: Object.keys(ROLE_HOLDERS_EXTRACTORS) },
+    { key: "change-log", extractors: Object.keys(CHANGE_LOG_EXTRACTORS) },
   ];
 }

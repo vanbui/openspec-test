@@ -1,3 +1,5 @@
+import test from "node:test";
+import { registerFamilyDatabaseGuard } from "../src/lms/model/family";
 import assert from "node:assert/strict";
 import path from "node:path";
 
@@ -58,6 +60,21 @@ for (const enabled of ["true", "false"]) {
         await assert.rejects(docs(LINK).delete({ documentId: active.documentId }), hasCode("LMS_FAMILY_ACTION_REQUIRED"));
       });
 
+      await t.test("database, bulk and relation-only writes cannot bypass family actions", async () => {
+        const deny = hasCode("LMS_FAMILY_ACTION_REQUIRED");
+        await assert.rejects(strapi.db.query(LINK as never).create({ data: { guardian: parent.id, student: child.id, relationship: "PARENT", source: "CENTRE", linkedAt: now, status: "ACTIVE" } }), deny);
+        await assert.rejects(strapi.db.query(LINK as never).update({ where: { documentId: active.documentId }, data: { relationship: "CARER" } }), deny);
+        await assert.rejects(strapi.db.query(LINK as never).delete({ where: { documentId: active.documentId } }), deny);
+        await assert.rejects(strapi.db.query(CONSENT as never).create({ data: { student: child.id, kind: "MEDIA", status: "GIVEN", recordedVia: "CENTRE", recordedAt: now } }), deny);
+        const manager = strapi.db.entityManager as any;
+        for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
+          await assert.rejects(manager[method](LINK, active.id, { guardian: { set: [{ id: other.id }] } }), deny);
+          await assert.rejects(manager[method](CONSENT, 1, { student: { set: [{ id: sibling.id }] } }), deny);
+        }
+        await assert.rejects(strapi.db.query(LINK as never).updateMany({ where: { documentId: active.documentId }, data: { status: "REVOKED", revokedAt: now } }), /LMS_(?:FAMILY_ACTION_REQUIRED|BULK_WRITE_FORBIDDEN)/);
+
+      });
+
       await t.test("guardian link invariants", async () => {
         await assert.rejects(link(), hasCode("LMS_DUPLICATE_KEY"));
         await assert.rejects(trustedFor(child, () => docs(LINK).create({ data: { guardian: child.documentId, student: child.documentId, relationship: "PARENT", source: "CENTRE", linkedAt: now } })),
@@ -88,6 +105,11 @@ for (const enabled of ["true", "false"]) {
         await assert.rejects(docs(CONSENT).create({ data: { student: child.documentId, kind: "AI_MARKING", status: "GIVEN", recordedVia: "PARENT", recordedAt: now } }),
           hasCode("LMS_FAMILY_ACTION_REQUIRED"));
         const given = await consent();
+        await assert.rejects(strapi.db.query(CONSENT as never).update({ where: { documentId: given.documentId }, data: { status: "WITHDRAWN" } }), hasCode("LMS_FAMILY_ACTION_REQUIRED"));
+        await assert.rejects(strapi.db.query(CONSENT as never).delete({ where: { documentId: given.documentId } }), hasCode("LMS_FAMILY_ACTION_REQUIRED"));
+        for (const data of [{ student: { set: [sibling.documentId] } }, { recordedBy: { disconnect: [parent.documentId] } }]) {
+          await assert.rejects(docs(CONSENT).update({ documentId: given.documentId, data }), hasCode("LMS_FAMILY_ACTION_REQUIRED"));
+        }
         await assert.rejects(consent({ status: "WITHDRAWN" }), hasCode("LMS_DUPLICATE_KEY"));
         await assert.rejects(consent({ kind: "UNKNOWN" }), (error: unknown) => error instanceof Error);
         await consent({ kind: "MEDIA" });
@@ -123,3 +145,20 @@ for (const enabled of ["true", "false"]) {
     }
   });
 }
+
+test("family relation guard skips unregistered models and caches metadata; inverse nested edits refuse", async () => {
+  let reads = 0, hasChecks = 0, calls = 0;
+  const manager: any = Object.fromEntries(["attachRelations", "updateRelations", "deleteRelations"].map(method => [method, async () => { calls++; }]));
+  const host: any = { db: { entityManager: manager, lifecycles: { subscribe: () => {} }, metadata: {
+    has: (uid: string) => { hasChecks++; return uid === "test::inverse"; },
+    get: () => { reads++; return { attributes: { links: { type: "relation", target: LINK } } }; },
+  } } };
+  registerFamilyDatabaseGuard(host, error => error);
+  for (let index = 0; index < 3; index++) await manager.updateRelations("plugin::upload.file", 1, { unrelated: [] });
+  assert.equal(reads, 0); assert.equal(hasChecks, 1); assert.equal(calls, 3);
+  for (const value of [{ connect: ["a".repeat(24)] }, { disconnect: ["a".repeat(24)] }, { set: [] }, null]) {
+    await assert.rejects(manager.updateRelations("test::inverse", 1, { links: value }), { code: "LMS_FAMILY_ACTION_REQUIRED" });
+  }
+  await assert.rejects(manager.deleteRelations("test::inverse", 1), { code: "LMS_FAMILY_ACTION_REQUIRED" });
+  assert.equal(reads, 1); assert.equal(hasChecks, 2);
+});

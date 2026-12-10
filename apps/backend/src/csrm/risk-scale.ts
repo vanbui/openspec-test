@@ -1,3 +1,5 @@
+import { storedSettingValue } from "./configuration/configuration-store";
+import type { RiskAppetiteBands, RiskScaleSettingValue } from "./configuration/configuration-settings";
 import { addUtcMonths } from "./insights/utc-date";
 
 // Decision 8 owns this vocabulary and derivation. Phase 18 applies it to risk
@@ -34,11 +36,29 @@ export function riskScore(likelihood: Likelihood, consequence: Consequence): num
   return likelihoodScore(likelihood) * consequenceScore(consequence);
 }
 
-export function deriveRating(likelihood: Likelihood, consequence: Consequence): RiskRating {
+/**
+ * The upper bound of the Low, Moderate and High bands; Critical holds every product above `highMax`. Each bound is a
+ * product of a likelihood score and a consequence score (22-02's setting parser holds a stored value to that).
+ */
+export type RiskBands = Readonly<{ lowMax: number; moderateMax: number; highMax: number }>;
+
+/** Decision 8's bands: Low to 4, Moderate to 9, High to 16, Critical above. */
+export const DEFAULT_RISK_BANDS: RiskBands = Object.freeze({ lowMax: 4, moderateMax: 9, highMax: 16 });
+
+/**
+ * Phase 22 (D-10, D-13): the bands in force, the Admin's committed `risk-scale` bands (22-05's store) or the default.
+ * Read at each act, so a band change applies from the next derivation; nothing stored is re-derived by it.
+ */
+export function riskBands(): RiskBands {
+  return storedSettingValue("risk-scale")?.bands ?? DEFAULT_RISK_BANDS;
+}
+
+/** The rating a likelihood and consequence derive under `bands` (the bands in force unless a snapshot is passed). */
+export function deriveRating(likelihood: Likelihood, consequence: Consequence, bands: RiskBands = riskBands()): RiskRating {
   const score = riskScore(likelihood, consequence);
-  if (score <= 4) return "Low";
-  if (score <= 9) return "Moderate";
-  if (score <= 16) return "High";
+  if (score <= bands.lowMax) return "Low";
+  if (score <= bands.moderateMax) return "Moderate";
+  if (score <= bands.highMax) return "High";
   return "Critical";
 }
 
@@ -54,8 +74,8 @@ export type ConsequenceDescriptions = Readonly<{
 
 /*
  * Phase 18 (D-20, D-27; docs/contract-gaps/phase-18-risk-scales-and-rating-override.md "Default Scale Descriptions"):
- * decision 8's default descriptions, copied verbatim from the approved record (35 texts). Phase 22 replaces their source
- * behind publishedRiskScale() (17.1 D-58); until then they are fixed.
+ * decision 8's default descriptions, copied verbatim from the approved record (35 texts). Phase 22 (D-13): they are the
+ * code default behind publishedRiskScale(); the Admin's committed `risk-scale` descriptions replace them.
  */
 export const RISK_SCALE_DESCRIPTIONS = Object.freeze({
   likelihood: Object.freeze({
@@ -117,24 +137,47 @@ export type PublishedRiskScale = Readonly<{
   bands: ReadonlyArray<Readonly<{ rating: RiskRating; minScore: number; maxScore: number }>>;
 }>;
 
-/** Each rating's band of likelihood score times consequence score (deriveRating's thresholds; nothing falls in 17 to 19). */
-const RATING_BANDS: PublishedRiskScale["bands"] = Object.freeze([
-  Object.freeze({ rating: "Low" as const, minScore: 1, maxScore: 4 }),
-  Object.freeze({ rating: "Moderate" as const, minScore: 5, maxScore: 9 }),
-  Object.freeze({ rating: "High" as const, minScore: 10, maxScore: 16 }),
-  Object.freeze({ rating: "Critical" as const, minScore: 20, maxScore: 25 }),
-]);
+/** The fourteen distinct products of a likelihood score and a consequence score, ascending (1 to 25). */
+const SCORE_PRODUCTS: readonly number[] = Object.freeze(
+  [...new Set(LIKELIHOODS.flatMap((likelihood) => CONSEQUENCES.map((consequence) => riskScore(likelihood, consequence))))].sort((left, right) => left - right),
+);
+
+/**
+ * Each rating's published band of likelihood score times consequence score (B-W3): a band's `minScore` is the smallest
+ * product above the previous band's bound (Low from 1), its `maxScore` the largest product at or below its own bound,
+ * Critical ending at 25. Built from DEFAULT_RISK_BANDS it is Low 1-4, Moderate 5-9, High 10-16, Critical 20-25.
+ */
+function publishedBands(bands: RiskBands): PublishedRiskScale["bands"] {
+  const bounds = [bands.lowMax, bands.moderateMax, bands.highMax, SCORE_PRODUCTS[SCORE_PRODUCTS.length - 1]];
+  let previous = 0;
+  return Object.freeze(RISK_RATINGS.map((rating, index) => {
+    const bound = bounds[index];
+    const minScore = SCORE_PRODUCTS.find((product) => product > previous) ?? bound;
+    const maxScore = [...SCORE_PRODUCTS].reverse().find((product) => product <= bound) ?? bound;
+    previous = bound;
+    return Object.freeze({ rating, minScore, maxScore });
+  }));
+}
 
 /**
  * Phase 18 (D-20, D-27): the scale in use, published on the analyst assessment detail so the web labels and derives only
- * from it. Phase 22 replaces the source behind this one function with the Admin's configuration (17.1 D-58).
+ * from it. Phase 22 (D-13): its descriptions and bands are the Admin's committed `risk-scale`, else decision 8's.
  */
 export function publishedRiskScale(): PublishedRiskScale {
+  const stored: RiskScaleSettingValue | undefined = storedSettingValue("risk-scale");
   return {
     schemaVersion: 1,
-    likelihoods: LIKELIHOODS.map((label) => ({ label, score: likelihoodScore(label), description: RISK_SCALE_DESCRIPTIONS.likelihood[label] })),
-    consequences: CONSEQUENCES.map((label) => ({ label, score: consequenceScore(label), descriptions: RISK_SCALE_DESCRIPTIONS.consequence[label] })),
-    bands: RATING_BANDS,
+    likelihoods: LIKELIHOODS.map((label) => ({
+      label,
+      score: likelihoodScore(label),
+      description: stored?.likelihoodDescriptions[label] ?? RISK_SCALE_DESCRIPTIONS.likelihood[label],
+    })),
+    consequences: CONSEQUENCES.map((label) => ({
+      label,
+      score: consequenceScore(label),
+      descriptions: stored?.consequenceDescriptions[label] ?? RISK_SCALE_DESCRIPTIONS.consequence[label],
+    })),
+    bands: publishedBands(stored?.bands ?? DEFAULT_RISK_BANDS),
   };
 }
 
@@ -146,8 +189,15 @@ export function highestRating(ratings: readonly RiskRating[]): RiskRating | null
   return ratings.reduce<RiskRating | null>((highest, rating) => highest === null || compareRiskRatings(rating, highest) > 0 ? rating : highest, null);
 }
 
-export function acceptProposalAllowed(rating: RiskRating): boolean {
-  return compareRiskRatings(rating, "Moderate") <= 0;
+/**
+ * Whether the AI may propose Accept for a risk at this rating (12 D-11; Phase 22 D-14): only Low or Moderate, and only
+ * when the appetite gives that rating to the risk owner alone with no treatment expected. The appetite can only narrow
+ * decision 8's limit: a widened High or Critical never lets the AI propose Accept.
+ */
+export function acceptProposalAllowed(rating: RiskRating, appetite: RiskAppetite = riskAppetite()): boolean {
+  if (compareRiskRatings(rating, "Moderate") > 0) return false;
+  const entry = appetiteEntry(rating, appetite);
+  return entry.authority === "risk-owner" && !entry.treatmentExpected;
 }
 
 /*
@@ -385,9 +435,11 @@ export type RatingStageScaleState = Readonly<{
 /**
  * Whether a risk's stored ratings follow the scale (D-21; 17.1's submission readiness key `ratingsFollowScale`): no
  * stage holds a value off the scale, and no stage's stored rating departs from the derived one without a reason. An
- * empty value is not outstanding here; 17.1's own readiness keys ask for the values themselves.
+ * empty value is not outstanding here; 17.1's own readiness keys ask for the values themselves. Phase 22 (22-07; D-11):
+ * the matrix derives under `bands`, the bands in force unless a caller passes others (submission passes the snapshot it
+ * records on the round; the analyst read passes the bands in force explicitly).
  */
-export function ratingsFollowScale(values: Readonly<Record<string, unknown>>): {
+export function ratingsFollowScale(values: Readonly<Record<string, unknown>>, bands: RiskBands = riskBands()): {
   follows: boolean;
   stages: RatingStageScaleState[];
 } {
@@ -400,7 +452,7 @@ export function ratingsFollowScale(values: Readonly<Record<string, unknown>>): {
       .filter(([, reading]) => reading.state === "off-scale")
       .map(([field]) => field);
     const derived = likelihood.state === "on-scale" && consequence.state === "on-scale"
-      ? deriveRating(likelihood.label as Likelihood, consequence.label as Consequence)
+      ? deriveRating(likelihood.label as Likelihood, consequence.label as Consequence, bands)
       : null;
     const reason = storedValue(values[fields.overrideReason]);
     const overriddenWithoutReason = derived !== null && rating.state === "on-scale" && rating.label !== derived && typeof reason !== "string";
@@ -415,6 +467,10 @@ export function ratingsFollowScale(values: Readonly<Record<string, unknown>>): {
  * its optional last argument, so Phase 22 replaces only the getter's body with the Admin's value and no caller
  * changes. The default ships in code; no environment variable reads it. acceptProposalAllowed above stays its own
  * rule: widening an owner's authority must never let the AI propose Accept for a higher rating.
+ *
+ * Phase 22 (D-14; ruling 7, option a): an entry also carries `treatmentExpected`; the Admin stores each rating's
+ * authority, treatment expectation and review interval, and `exception` and `executiveApproverRequired` are derived
+ * from the authority, never stored.
  */
 export type AcceptanceAuthority = "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
 
@@ -423,21 +479,50 @@ export type RiskAppetiteEntry = Readonly<{
   reviewIntervalMonths: number;
   exception: boolean;
   executiveApproverRequired: boolean;
+  treatmentExpected: boolean;
 }>;
 
 export type RiskAppetite = Readonly<Record<RiskRating, RiskAppetiteEntry>>;
 
 /** Decision 8's table. A recorded decision keeps the authority, rating and review date it was made under. */
 export const DEFAULT_RISK_APPETITE: RiskAppetite = Object.freeze({
-  Low: Object.freeze({ authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false }),
-  Moderate: Object.freeze({ authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false }),
-  High: Object.freeze({ authority: "risk-owner-with-executive-approval", reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true }),
-  Critical: Object.freeze({ authority: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true }),
+  Low: Object.freeze({ authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false }),
+  Moderate: Object.freeze({ authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false }),
+  High: Object.freeze({ authority: "risk-owner-with-executive-approval", reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: true }),
+  Critical: Object.freeze({ authority: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true }),
 });
 
-/** The appetite in force. Phase 22 replaces this body with the Admin-maintained value. */
+/** Each stored appetite read once: the same committed value always reads as the same frozen appetite. */
+const appetiteReads = new WeakMap<RiskAppetiteBands, RiskAppetite>();
+
+/**
+ * A stored per-rating appetite as entries, with ruling 7's derivation of `exception` and the executive approver. Phase 22
+ * (22-07): exported so an acceptance round's criteria snapshot (round-criteria.ts) derives its appetite by this one rule.
+ */
+export function riskAppetiteFrom(bands: RiskAppetiteBands): RiskAppetite {
+  const read = appetiteReads.get(bands);
+  if (read !== undefined) return read;
+  const entries = {} as Record<RiskRating, RiskAppetiteEntry>;
+  for (const rating of RISK_RATINGS) {
+    const band = bands[rating];
+    const authority = band.authority;
+    entries[rating] = Object.freeze({
+      authority,
+      reviewIntervalMonths: band.reviewIntervalMonths,
+      exception: authority === "executive-exception",
+      executiveApproverRequired: authority !== "risk-owner",
+      treatmentExpected: band.treatmentExpected,
+    });
+  }
+  const appetite: RiskAppetite = Object.freeze(entries);
+  appetiteReads.set(bands, appetite);
+  return appetite;
+}
+
+/** The appetite in force (D-10, D-14): the Admin's committed `risk-appetite` (22-05's store), else decision 8's table. */
 export function riskAppetite(): RiskAppetite {
-  return DEFAULT_RISK_APPETITE;
+  const stored = storedSettingValue("risk-appetite");
+  return stored === undefined ? DEFAULT_RISK_APPETITE : riskAppetiteFrom(stored.bands);
 }
 
 function appetiteEntry(rating: RiskRating, appetite: RiskAppetite): RiskAppetiteEntry {
@@ -462,6 +547,11 @@ export function isException(rating: RiskRating, appetite: RiskAppetite = riskApp
 /** Whether a risk at this rating needs a named executive approver (D-17). */
 export function executiveApproverRequired(rating: RiskRating, appetite: RiskAppetite = riskAppetite()): boolean {
   return appetiteEntry(rating, appetite).executiveApproverRequired;
+}
+
+/** Whether the appetite expects a risk at this rating to be treated rather than accepted as it stands (D-14). */
+export function treatmentExpected(rating: RiskRating, appetite: RiskAppetite = riskAppetite()): boolean {
+  return appetiteEntry(rating, appetite).treatmentExpected;
 }
 
 /**

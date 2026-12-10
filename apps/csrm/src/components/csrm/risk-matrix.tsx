@@ -71,6 +71,13 @@ function offScaleName(count: number, side: RiskMatrixProps['side'], axis: 'likel
 
 const headClassName = 'px-1 py-2 text-xs font-medium text-foreground-secondary';
 
+/*
+ * Direction §4 Print: the band tints print as exact colour, as badges and chart marks do, so the matrix keeps its
+ * shading under the browser's default of no background graphics (21-UI-REVIEW UI-1). A utility on the cell, because
+ * globals.css takes no new rule in this phase.
+ */
+const printExactColorClassName = 'print:[-webkit-print-color-adjust:exact] print:[print-color-adjust:exact]';
+
 function MatrixCell({ cell }: { cell: RiskMatrixCell | undefined }) {
   const count = cell?.count ?? 0;
   const band = cell ? bandClassNames[cell.band] : null;
@@ -83,6 +90,7 @@ function MatrixCell({ cell }: { cell: RiskMatrixCell | undefined }) {
       className={cn(
         'relative h-11 p-2 align-top',
         band ? band.cell : 'bg-surface',
+        printExactColorClassName,
         linked && 'focus-within:ring-2 focus-within:ring-ring',
       )}
     >

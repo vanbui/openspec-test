@@ -54,7 +54,7 @@ type Harness = {
 };
 
 /** Fake dependencies: the stage before and after the act, the latest row, and every call in order. */
-function fakes(options: { inTransaction?: boolean; before: RequestStage | null; after: RequestStage | null; latest?: LatestStageRow | null }): Harness {
+function fakes(options: { inTransaction?: boolean; before: RequestStage | null; after: RequestStage | null; latest?: LatestStageRow | null; locked?: boolean; atLatestSequence?: number }): Harness {
   const calls: string[] = [];
   const appended: StageRowData[] = [];
   let reads = 0;
@@ -66,19 +66,24 @@ function fakes(options: { inTransaction?: boolean; before: RequestStage | null; 
         calls.push("inTransaction");
         return options.inTransaction ?? true;
       },
-      lockRequest: async (requestDocumentId) => {
+      lockRequest: async (requestDocumentId: string) => {
         calls.push(`lock:${requestDocumentId}`);
+        return options.locked ?? true;
       },
-      loadFacts: async (requestDocumentId) => {
+      loadFacts: async (requestDocumentId: string) => {
         reads += 1;
         calls.push(`facts:${requestDocumentId}`);
         return factsFor(reads === 1 ? options.before : options.after);
       },
-      readLatest: async (requestDocumentId) => {
+      readLatest: async (requestDocumentId: string) => {
         calls.push(`latest:${requestDocumentId}`);
         return options.latest ?? null;
       },
-      append: async (data) => {
+      countAtSequence: async (requestDocumentId: string, sequence: number) => {
+        calls.push(`count:${requestDocumentId}:${sequence}`);
+        return options.atLatestSequence ?? 1;
+      },
+      append: async (data: StageRowData) => {
         calls.push("append");
         appended.push(data);
         return data;
@@ -105,7 +110,7 @@ test("outside a transaction the recorder refuses and runs nothing", async () => 
 
 test("an unknown cause or an invalid instant is refused before anything runs", async () => {
   for (const bad of [
-    input({ cause: "manual-start" as never }),
+    input({ cause: "manual-started" as never }),
     input({ cause: undefined as never }),
     input({ at: new Date(Number.NaN) }),
     input({ at: "2026-11-20T03:04:05.678Z" as never }),
@@ -193,4 +198,57 @@ test("a failed act appends nothing and its error propagates", async () => {
   await assert.rejects(createStageRecorder(fake.dependencies)(input(), async () => { throw failure; }), (error: unknown) => error === failure);
   assert.deepEqual(fake.appended, [], "APPENDED");
   assert.deepEqual(fake.calls, ["inTransaction", `lock:${REQUEST}`, `facts:${REQUEST}`], "NOTHING_AFTER_THE_FAILED_ACT");
+});
+
+/*
+ * Phase 21 code review MD-01: the recorder never appends a row whose entry precedes the latest row's. An act whose
+ * instant lags the latest row (a draft persist stamped before a return that committed while its job ran) is clamped to
+ * the latest row's entry, so every episode is non-negative and the rows' entries never decrease by sequence.
+ */
+test("an act whose instant precedes the latest row's entry appends at the latest row's entry, never before it (MD-01)", async () => {
+  const later = new Date(AT.getTime() + 90_000);
+  const fake = fakes({ before: "questionnaire", after: "drafting", latest: { stage: "questionnaire", sequence: 3, enteredAt: later } });
+  await createStageRecorder(fake.dependencies)(input({ cause: "assessment-drafted" }), async () => undefined);
+  assert.equal(fake.appended.length, 1, "ONE_ROW");
+  assert.equal(fake.appended[0].enteredAt, later.toISOString(), "CLAMPED_TO_THE_LATEST_ENTRY");
+  assert.equal(fake.appended[0].sequence, 4, "SEQUENCE");
+});
+
+test("an act whose instant follows the latest row's entry appends at its own instant (MD-01)", async () => {
+  const earlier = new Date(AT.getTime() - 90_000);
+  const fake = fakes({ before: "questionnaire", after: "drafting", latest: { stage: "questionnaire", sequence: 3, enteredAt: earlier } });
+  await createStageRecorder(fake.dependencies)(input({ cause: "assessment-drafted" }), async () => undefined);
+  assert.equal(fake.appended[0].enteredAt, AT.toISOString(), "THE_ACT'S_INSTANT");
+});
+
+/*
+ * Phase 22 (22-14; the pilot's ruling P22-E1 item 8; LW-08's recorder guard, code only): the recorder refuses, before the
+ * act runs, a request row its lock did not find, and refuses, appending nothing, a history whose latest sequence two rows
+ * hold. No index or migration backs either: the unique (request, sequence) index stays deferred to R-08-37's owner.
+ */
+test("a request row the lock does not find is refused before the act runs, and nothing is appended (P22-E1 item 8)", async () => {
+  const fake = fakes({ before: null, after: "intake", locked: false });
+  let ran = false;
+  await assert.rejects(
+    createStageRecorder(fake.dependencies)(input(), async () => { ran = true; }),
+    (error: unknown) => error instanceof StageRecordingError && error.message === "CSRM stage recording needs the request.",
+  );
+  assert.equal(ran, false, "WORK_RAN");
+  assert.deepEqual(fake.calls, ["inTransaction", `lock:${REQUEST}`], "NOTHING_AFTER_THE_LOCK");
+  assert.deepEqual(fake.appended, [], "APPENDED");
+});
+
+test("two rows at the latest sequence are refused, appending nothing; one row there records as before (P22-E1 item 8)", async () => {
+  const fake = fakes({ before: "questionnaire", after: "drafting", latest: { stage: "questionnaire", sequence: 3, enteredAt: AT }, atLatestSequence: 2 });
+  await assert.rejects(
+    createStageRecorder(fake.dependencies)(input({ cause: "assessment-drafted" }), async () => undefined),
+    (error: unknown) => error instanceof StageRecordingError && error.message === "CSRM stage history has two rows at one sequence.",
+  );
+  assert.deepEqual(fake.appended, [], "APPENDED");
+  assert.deepEqual(fake.calls.slice(-2), [`latest:${REQUEST}`, `count:${REQUEST}:3`], "THE_COUNT_FOLLOWS_THE_LATEST_READ");
+
+  const single = fakes({ before: "questionnaire", after: "drafting", latest: { stage: "questionnaire", sequence: 3, enteredAt: AT } });
+  await createStageRecorder(single.dependencies)(input({ cause: "assessment-drafted" }), async () => undefined);
+  assert.equal(single.appended.length, 1, "ONE_ROW");
+  assert.equal(single.appended[0].sequence, 4, "SEQUENCE");
 });

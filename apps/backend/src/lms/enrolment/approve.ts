@@ -41,6 +41,16 @@ async function provisionEnrolmentUser(host: Core.Strapi, lead: LockedEnrolment, 
   } finally { cap.active = false; }
 }
 
+/** Administrative provisioning consumes the same locked-lead identity capability as the retained wrapper. */
+export async function provisionAdminEnrolmentUser(host: Core.Strapi, actor: import("../audit/admin-context").AdminActor, lead: LockedEnrolment, trx: Knex.Transaction) {
+  const { requireAdminActor, assertNoSelfAdministration } = await import("../audit/admin-context");
+  const stored = await requireAdminActor(host, actor);
+  if (actor.operation !== "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve" || !host.db.inTransaction()
+    || (await host.db.transaction()).get() !== trx) throw new Error("IAM_IDENTITY_FORBIDDEN");
+  assertNoSelfAdministration(stored, { applicantEmail: lead.contactEmail });
+  return provisionEnrolmentUser(host, lead, trx);
+}
+
 /** In-process test transport only; no request field can select or bypass the identity boundary. */
 export function setEnrolmentProvisionerForTests(host: Core.Strapi, provision: EnrolmentProvisioner): () => void {
   if (process.env.NODE_ENV !== "test") throw new Error("LMS_TEST_PROVISIONER_FORBIDDEN");
@@ -93,8 +103,8 @@ export async function consumeEnrolmentApprovalWrite(host: Core.Strapi, event: {
     || event.params.data !== cap.data || Object.keys(event.params.where ?? {}).length !== 1
     || event.params.where?.id !== cap.lead.id || !host.db.inTransaction()
     || (await host.db.transaction()).get() !== cap.trx) return false;
-  if (Object.keys(cap.data).some(key => !["enrolmentStatus", "provisionedUser", "updatedAt"].includes(key))
-    || cap.data.enrolmentStatus !== "APPROVED" || cap.data.provisionedUser !== cap.userId) return false;
+  if (Object.keys(cap.data).some(key => !["enrolmentStatus", "provisionedUser", "lifecycleStatus", "updatedAt"].includes(key))
+    || cap.data.lifecycleStatus !== null || cap.data.enrolmentStatus !== "APPROVED" || cap.data.provisionedUser !== cap.userId) return false;
   const current = await host.db.query(LEAD).findOne({ where: { id: cap.lead.id }, populate: ["provisionedUser"] });
   if (!current || current.enrolmentStatus !== "PENDING" || current.provisionedUser
     || !await host.db.query("admin::user").findOne({ where: { id: cap.adminId, isActive: true } })) return false;
@@ -104,7 +114,7 @@ export async function consumeEnrolmentApprovalWrite(host: Core.Strapi, event: {
 
 type ApprovalInput = { params?: unknown; query?: unknown; body?: unknown; querystring?: string };
 export async function approveEnrolment(host: Core.Strapi, adminId: number, input: ApprovalInput) {
-  const valid = validateLmsInput("lms/admin-approve-enrolment", input);
+  const valid = validateLmsInput("lms/legacy-admin-approve-enrolment", input);
   if (!isApplicationEnabled("lms")) return fail(403, "LMS application behavior is disabled.");
   const { enrolmentId } = valid.params as { enrolmentId: string };
   let remoteSubject: string | null = null;
@@ -140,7 +150,8 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
       remoteSubject = userRef.externalSubject ?? null;
       const user = await host.db.query(USER).findOne({ where: { documentId: userRef.documentId } });
       if (!user) return fail(409, "LMS_ENROLMENT_ADMIN_RESOLUTION_REQUIRED: provisioned user is unavailable.");
-      const data = { enrolmentStatus: "APPROVED", provisionedUser: user.id };
+      // Legacy approval has no recorded placement decision; retain a review-needed null lifecycle.
+      const data = { enrolmentStatus: "APPROVED", provisionedUser: user.id, lifecycleStatus: null };
       const cap: Capability = { host, trx, lead, adminId, userId: user.id, data, active: true, consumed: false };
       try {
         await transition.run(cap, () => host.db.query(LEAD).update({ where: { id: lead.id }, data }));
@@ -178,8 +189,12 @@ export async function approveEnrolment(host: Core.Strapi, adminId: number, input
  * provision the guardian by email, merge the LMS Parent Role, create the ACTIVE link and store the child's consents.
  * Returns the guardian's password-setup target when this approval created the guardian.
  */
-async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transaction, lead: LmsRow, learner: string, enrolmentId: string, adminId: number) {
+export async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transaction, lead: LmsRow, learner: string, enrolmentId: string, actor: number | import("../audit/admin-context").AdminActor) {
+  if (typeof actor !== "number") await (await import("../audit/admin-context")).requireAdminActor(host, actor);
   const family = lead.familyEnrolment as LmsRow;
+  const meta = host.db.metadata.get("api::lms-family-enrolment.lms-family-enrolment");
+  const column = (meta.attributes.documentId as { columnName: string }).columnName;
+  await host.db.getConnection(meta.tableName).transacting(trx).where(column, family.documentId).update({ [column]: trx.ref(column) });
   const email = String(family.guardianEmail ?? "").trim().toLowerCase();
   let guardian = await host.db.query(USER).findOne({ where: { $or: [{ email: { $eqi: email } }, { username: { $eqi: email } }] } }) as LmsRow | null;
   let created: { userDocumentId: string; externalSubject: string | null } | undefined;
@@ -196,9 +211,14 @@ async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transaction, l
   if (guardian.documentId === learner) {
     throw Object.assign(new Error("LMS_GUARDIAN_IS_LEARNER: the guardian email is the learner's own."), { status: 409, code: "LMS_GUARDIAN_IS_LEARNER", name: "ConflictError", expose: true });
   }
+  if (typeof actor !== "number") {
+    const context = await import("../audit/admin-context");
+    context.assertNoSelfAdministration(await context.requireAdminActor(host, actor), { personDocumentIds: [guardian.documentId] });
+  }
   await assignParentRole(host, guardian.documentId);
   await linkGuardian(host, { guardian: guardian.documentId, student: learner, relationship: family.relationship as "PARENT" | "GUARDIAN" | "CARER",
-    source: "ENROLMENT", actorDocumentId: null, actorRole: "Admin", adminUserId: adminId });
+    source: "ENROLMENT", actorDocumentId: typeof actor === "number" ? null : actor.documentId,
+    actorRole: typeof actor === "number" ? "Admin" : "LMS Administrator", ...(typeof actor === "number" ? { adminUserId: actor } : {}) });
   const requested = (lead.requestedConsents ?? {}) as Record<string, unknown>;
   for (const kind of LMS_CONSENT_KINDS) {
     // An unticked box is "not given" (no row), never "withdrawn": nothing was given to withdraw.
@@ -207,4 +227,11 @@ async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transaction, l
       actorDocumentId: guardian.documentId, actorRole: "Parent" });
   }
   return created;
+}
+
+/** Relation persistence belonging to the already consumed legacy approval only. */
+export async function approvalRelationWrite(host: Core.Strapi, id: unknown): Promise<boolean> {
+  const cap = transition.getStore();
+  return !!cap && cap.active && cap.consumed && cap.host === host && cap.lead.id === id
+    && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx;
 }

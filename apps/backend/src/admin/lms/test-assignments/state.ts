@@ -10,7 +10,7 @@ export type PendingAction = { kind: "send" | "revoke"; row: AssignmentRow } | { 
 export const isDocumentId = (value: string) => /^[a-z0-9]{24}$/.test(value.trim());
 
 export function listPath(filter: Filter, page: number): string {
-  return `/lms/test-assignments?${filter.kind === "test" ? "testDocumentId" : "studentDocumentId"}=${encodeURIComponent(filter.documentId.trim())}&page=${page}`;
+  return `/lms/module-test-assignments?${filter.kind === "test" ? "testDocumentId" : "studentDocumentId"}=${encodeURIComponent(filter.documentId.trim())}&page=${page}`;
 }
 
 export function recipient(person: AssignmentPerson): string {
@@ -24,8 +24,8 @@ export function deliveryStatus(row: AssignmentRow): string {
   return row.sendCount > 0 ? "Link sent" : "Not sent";
 }
 
-export const canSend = (row: AssignmentRow) => !row.revokedAt && row.attempt !== "SUBMITTED";
-export const canRevoke = (row: AssignmentRow) => !row.revokedAt;
+export const canSend = (row: AssignmentRow) => row.test.testType === "MODULE" && !row.revokedAt && row.attempt !== "SUBMITTED";
+export const canRevoke = (row: AssignmentRow) => row.test.testType === "MODULE" && !row.revokedAt;
 
 /** The confirmation names the recipient, so a link is never sent to the wrong person by a stray click. */
 export function confirmationText(action: Exclude<PendingAction, null>): { title: string; body: string } {

@@ -317,6 +317,7 @@ describe('the Requestor’s questionnaire reads carry no AI internals (CR-401)',
     runId: 'run-1',
     // Phase 13 D-29: the AI-inputs signal is analyst-only, so the Requestor's reads drop it with the rest of the facts.
     aiInputsChanged: { count: 1, notes: [{ documentId: 'note-1', part: 'requestor', sequence: 1, postedAt: '2026-10-06T00:00:00.000Z', change: 'marked' }], files: [] },
+    manualStart: null,
   };
   const assisted = { ...questionnaire, aiAssisted: true };
   const aiQuestion = { ...question, aiOrigin: 'generated', answered: true };

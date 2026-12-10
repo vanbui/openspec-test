@@ -3,6 +3,7 @@ import {
   ACCEPTANCE_STATES,
   allowedActFor,
   completesAuthority,
+  requireAppetite,
   standingActs,
   type AcceptanceState,
   type DecisionBecause,
@@ -18,8 +19,11 @@ import {
   scaleLabel,
   reviewDateFor,
   reviewIntervalMonths,
+  treatmentExpected,
   type AcceptanceAuthority,
+  type RiskAppetite,
 } from "../../../csrm/risk-scale";
+import type { RoundCriteriaV1 } from "../../../csrm/configuration/round-criteria";
 import { compareSnapshot, normaliseDecisionSnapshot, type DecisionSnapshotLabels, type SnapshotComparison } from "../../../csrm/snapshot-comparison";
 import { PARTICIPANT_PARTS, type ParticipantPart } from "./assessment-participation";
 import { instant, personOf, relationId } from "./response-stage-helpers";
@@ -335,29 +339,40 @@ export function projectDecisionComparisons(input: {
  * read these, so the reads never disagree with each other or with the acceptance read. Every predicate is the operation's
  * own (allowedActFor, standingActs, the appetite's getters): the UI never offers what Strapi refuses (UX-06 criterion 1;
  * D-58: the web computes no authority, interval, date or threshold).
+ *
+ * Phase 22 (22-07; D-11; ruling 10; G-B11): the projector reads no configuration of its own. Every function below takes
+ * the appetite it projects under from its caller: the open round's criteria snapshot while a round is open
+ * (acceptance-rounds.ts's AcceptanceReadFacts), the appetite in force between rounds and on the register.
  * ------------------------------------------------------------------------------------------------------------------- */
 
 /** A decision row with the rules' facts beside it (acceptance-rounds.ts's decisionRowFactsOf output). */
 export type DecisionRowInput = DecisionRowFacts & { riskId: string; row: RecordValue };
 
-/** RiskAuthority: what the risk's residual rating needs under the appetite in force (D-26, D-36). */
+/** RiskAuthority: what the risk's residual rating needs under the appetite passed (D-26, D-36; 22-07 D-11). */
 export type RiskAuthorityView = {
   kind: AcceptanceAuthority;
   reviewIntervalMonths: number;
   exception: boolean;
   executiveApproverRequired: boolean;
+  /** Phase 22 (D-14): whether the appetite expects the rating treated rather than accepted (the Accept rationale's rule). */
+  treatmentExpected: boolean;
 };
 
-/** The authority a rating needs, or null for a risk with no residual rating. */
-export function projectRiskAuthority(stored: unknown): RiskAuthorityView | null {
+/**
+ * The authority a rating needs under `appetite` (the open round's snapshot during a round, the appetite in force
+ * otherwise), or null for a risk with no residual rating.
+ */
+export function projectRiskAuthority(stored: unknown, appetite: RiskAppetite): RiskAuthorityView | null {
+  const passed = requireAppetite(appetite);
   // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
   const rating = scaleLabel("rating", stored);
   if (rating === null) return null;
   return {
-    kind: acceptanceAuthority(rating),
-    reviewIntervalMonths: reviewIntervalMonths(rating),
-    exception: isException(rating),
-    executiveApproverRequired: executiveApproverRequired(rating),
+    kind: acceptanceAuthority(rating, passed),
+    reviewIntervalMonths: reviewIntervalMonths(rating, passed),
+    exception: isException(rating, passed),
+    executiveApproverRequired: executiveApproverRequired(rating, passed),
+    treatmentExpected: treatmentExpected(rating, passed),
   };
 }
 
@@ -419,7 +434,8 @@ export function acceptanceStateOf(risk: RecordValue): AcceptanceState | null {
  * takes at the risk's rating, allowed or refused by allowedActFor exactly as the decision operation decides it. None
  * while no acceptance round is open (the operation refuses ACCEPTANCE_ROUND_NOT_OPEN), on a withdrawn risk, or on a
  * risk with no residual rating. `risk` carries riskOwner, executiveApprover, residualRating, acceptanceState and its
- * control implementations with their controls; `rows` are the risk's decision rows; `today` is the UTC calendar date.
+ * control implementations with their controls; `rows` are the risk's decision rows; `today` is the UTC calendar date;
+ * `appetite` the open round's criteria snapshot (22-07, ruling 10).
  */
 export function projectViewerActs(input: {
   viewerId: string | null;
@@ -427,14 +443,16 @@ export function projectViewerActs(input: {
   rows: readonly DecisionRowInput[];
   openRoundNumber: number | null;
   today: string;
+  appetite: RiskAppetite;
 }): ViewerActView[] {
   const { risk, viewerId, openRoundNumber } = input;
+  const appetite = requireAppetite(input.appetite);
   // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
   const rating = scaleLabel("rating", risk.residualRating);
   if (viewerId === null || openRoundNumber === null || !isActiveRisk(risk) || rating === null) return [];
   const actor = { isOwner: relationId(risk.riskOwner) === viewerId, isExecutive: relationId(risk.executiveApprover) === viewerId };
   if (!actor.isOwner && !actor.isExecutive) return [];
-  const authority = acceptanceAuthority(rating);
+  const authority = acceptanceAuthority(rating, appetite);
   const standing = standingActs(input.rows);
   const state = acceptanceStateOf(risk);
   const awaited: DecisionPart | null = state === "awaiting-owner" ? "risk-owner" : state === "awaiting-executive" ? "executive-approver" : null;
@@ -444,7 +462,7 @@ export function projectViewerActs(input: {
     if ((part === "risk-owner" && !actor.isOwner) || (part === "executive-approver" && !actor.isExecutive)) continue;
     const act = PART_ACTS[authority][part];
     if (act === null) continue;
-    const allowed = allowedActFor({ rating, standing, actor, act, roundNumber: openRoundNumber });
+    const allowed = allowedActFor({ rating, standing, actor, act, roundNumber: openRoundNumber, appetite });
     const own = standing.find((row) => row.part === part && row.act === act) ?? null;
     const approves = act === "approve" ? standing.find((row) => row.part === "risk-owner" && row.act === "decide") ?? null : null;
     acts.push({
@@ -453,7 +471,7 @@ export function projectViewerActs(input: {
       allowed: allowed.allowed,
       pending: allowed.allowed && awaited === part,
       because: allowed.allowed || allowed.reason !== "DECISION_NOT_AVAILABLE" ? null : allowed.because,
-      previewReviewDate: allowed.allowed && completesAuthority(authority, part, act) ? reviewDateFor(rating, input.today) : null,
+      previewReviewDate: allowed.allowed && completesAuthority(authority, part, act) ? reviewDateFor(rating, input.today, appetite) : null,
       acceptAvailable: act !== "approve" && !planned.planned,
       plannedControlLabel: act === "approve" ? null : planned.label,
       revisesDecisionId: own?.id ?? null,
@@ -478,7 +496,8 @@ export type RiskDecisionBlock = {
  * authority its rating needs, its decision rows oldest first (a participant's without a withdrawal's void or the acts it
  * cancelled, D-39) and
  * the viewer's own acts. `risk` is read with its riskOwner, executiveApprover (named), residualRating, acceptanceState,
- * withdrawnAt and control implementations with their controls.
+ * withdrawnAt and control implementations with their controls. `appetite` is the open round's criteria snapshot during
+ * a round and the appetite in force otherwise (acceptance-rounds.ts's AcceptanceReadFacts; 22-07, ruling 10).
  */
 export function projectRiskDecisionBlock(input: {
   viewer: AcceptanceViewer;
@@ -487,13 +506,14 @@ export function projectRiskDecisionBlock(input: {
   rows: readonly DecisionRowInput[];
   openRoundNumber: number | null;
   today: string;
+  appetite: RiskAppetite;
 }): RiskDecisionBlock {
   const { risk } = input;
   const visible = input.viewer === "analyst" ? input.rows : withoutWithdrawals(input.rows, (row) => row.row);
   return {
     executiveApprover: personOf(risk.executiveApprover),
     acceptanceState: acceptanceStateOf(risk),
-    authority: projectRiskAuthority(risk.residualRating),
+    authority: projectRiskAuthority(risk.residualRating, input.appetite),
     decisions: visible.map((row) => projectRiskDecision(row.row)).sort(byRecordedAt),
     viewerActs: projectViewerActs(input),
   };
@@ -554,6 +574,9 @@ export function projectParticipantAcceptanceRound(rounds: readonly RecordValue[]
   };
 }
 
+/** Phase 22 (22-07; D-11): the criteria versions an open round recorded at submission. */
+export type AcceptanceRoundCriteriaView = { takenAt: string; scaleVersion: number; appetiteVersion: number; reviewPolicyVersion: number };
+
 /** AcceptanceRoundSummary: the analyst's round panel (D-41, D-48; 17.1-UI-SPEC §5.1). */
 export type AcceptanceRoundSummaryView = {
   current: AcceptanceRoundView | null;
@@ -561,6 +584,10 @@ export type AcceptanceRoundSummaryView = {
   progress: { decided: number; total: number };
   waitingOn: Array<{ person: { documentId: string; displayName: string }; toDecide: number; toApprove: number }>;
   lastDecisionId: string | null;
+  /** Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): the open round's recorded criteria versions, null with none open or none recorded. */
+  criteria: AcceptanceRoundCriteriaView | null;
+  /** Whether the open round's criteria now evaluate differently from the configuration in force; false with none open. */
+  criteriaDifferFromCurrent: boolean;
 };
 
 /**
@@ -568,13 +595,21 @@ export type AcceptanceRoundSummaryView = {
  * are decided of how many; while a round is open, who each undecided risk waits on, with how many they decide and how
  * many they approve (a High risk's executive approver approves; a Critical risk's decides); and the newest decision
  * row of the current or latest round (release and close's `lastDecisionId`, record 3). `risks` are the assessment's
- * active risks with their riskOwner and executiveApprover named; `rows` every decision row.
+ * active risks with their riskOwner and executiveApprover named; `rows` every decision row; `appetite` the open round's
+ * criteria snapshot, which decides whether its executive approver approves or decides (22-07, ruling 10). Phase 22
+ * (22-07; D-11; §6.7): `criteria` is the open round's recorded snapshot (null for a round opened before Phase 22) and
+ * `criteriaDifferFromCurrent` the caller's comparison of the criteria it follows with the configuration in force; both
+ * are served only while the round is open.
  */
 export function projectAcceptanceRoundSummary(input: {
   rounds: readonly RecordValue[];
   rows: readonly DecisionRowInput[];
   risks: readonly RecordValue[];
+  appetite: RiskAppetite;
+  criteria: RoundCriteriaV1 | null;
+  criteriaDifferFromCurrent: boolean;
 }): AcceptanceRoundSummaryView {
+  const appetite = requireAppetite(input.appetite);
   const rounds = input.rounds.map(projectAcceptanceRound).sort((left, right) => right.number - left.number);
   const latest = rounds[0] ?? null;
   const current = latest !== null && latest.closedAt === null ? latest : null;
@@ -588,7 +623,7 @@ export function projectAcceptanceRoundSummary(input: {
       if (person === null) continue;
       const entry = waiting.get(person.documentId) ?? { person, toDecide: 0, toApprove: 0 };
       const rating = scaleLabel("rating", risk.residualRating);
-      const approves = state === "awaiting-executive" && rating !== null && PART_ACTS[acceptanceAuthority(rating)]["executive-approver"] === "approve";
+      const approves = state === "awaiting-executive" && rating !== null && PART_ACTS[acceptanceAuthority(rating, appetite)]["executive-approver"] === "approve";
       if (approves) entry.toApprove += 1;
       else entry.toDecide += 1;
       waiting.set(person.documentId, entry);
@@ -603,6 +638,13 @@ export function projectAcceptanceRoundSummary(input: {
     waitingOn: [...waiting.values()].sort((left, right) => WAITING_ON_ORDER.compare(left.person.displayName, right.person.displayName)
       || (left.person.documentId < right.person.documentId ? -1 : left.person.documentId > right.person.documentId ? 1 : 0)),
     lastDecisionId: newestId,
+    criteria: current === null || input.criteria === null ? null : {
+      takenAt: input.criteria.takenAt,
+      scaleVersion: input.criteria.scale.version,
+      appetiteVersion: input.criteria.appetite.version,
+      reviewPolicyVersion: input.criteria.reviewPolicy.version,
+    },
+    criteriaDifferFromCurrent: current !== null && input.criteriaDifferFromCurrent === true,
   };
 }
 

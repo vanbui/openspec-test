@@ -14,6 +14,10 @@ import { utcToday } from "../../../csrm/insights/utc-date";
  * Phase 13 (D-15; T-13-46): the review queue's own counts are the viewer's,
  * the IdamBox User the policy resolved (`csrmAuthorization.viewerId`); a
  * caller without one is refused before any read, never counted as nobody.
+ *
+ * Phase 21 (21-15; D-02, D-21, D-25; T-21-34): the viewer carries whether the
+ * granted state holds the AI run read (21-09's analystInsightRunRead); only
+ * then are the failed AI runs computed.
  */
 
 type RecordValue = Record<string, unknown>;
@@ -25,12 +29,12 @@ function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The policy's viewer: a positive whole IdamBox User id, or a refusal. */
-function summaryViewer(state: unknown): { id: number; humanAnalyst: boolean } {
+/** The policy's viewer: a positive whole IdamBox User id, or a refusal, with its run read (never assumed). */
+function summaryViewer(state: unknown): { id: number; humanAnalyst: boolean; runRead: boolean } {
   const facts = isRecord(state) && isRecord(state.csrmAuthorization) ? state.csrmAuthorization : null;
   const id = facts?.viewerId;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw new AnalystInsightError(403, ANALYST_INSIGHT_DENIED);
-  return { id, humanAnalyst: facts?.humanAnalyst === true };
+  return { id, humanAnalyst: facts?.humanAnalyst === true, runRead: facts?.analystInsightRunRead === true };
 }
 
 function safeError(ctx: RecordValue, status: 400 | 403 | 404, message: string): unknown {

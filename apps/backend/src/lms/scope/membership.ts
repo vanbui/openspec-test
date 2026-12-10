@@ -38,6 +38,7 @@ type ScopeRow = { id: number; documentId: string; [attribute: string]: unknown }
 export type LmsScopeReader = {
   /** One row by documentId with the given relations populated, or null. */
   find: (uid: string, documentId: string, populate?: Record<string, unknown>) => Promise<ScopeRow | null>;
+  findMany?: (uid: string, where: Record<string, unknown>, populate?: Record<string, unknown>) => Promise<ScopeRow[]>;
   /** The first row matching a where clause, or null. */
   findFirst: (uid: string, where: Record<string, unknown>, populate?: Record<string, unknown>) => Promise<ScopeRow | null>;
 };
@@ -45,15 +46,16 @@ export type LmsScopeReader = {
 export function strapiScopeReader(strapi: MembershipHost): LmsScopeReader {
   const query = (uid: string) => strapi.db.query(uid as UID.ContentType);
   return {
+    findMany: async (uid, where, populate) => await query(uid).findMany({ where, ...(populate ? { populate } : {}) }) as ScopeRow[],
     find: async (uid, documentId, populate) => await query(uid).findOne({ where: { documentId }, ...(populate ? { populate } : {}) }) as ScopeRow | null,
     findFirst: async (uid, where, populate) => await query(uid).findOne({ where, ...(populate ? { populate } : {}) }) as ScopeRow | null,
   };
 }
 
 /** Membership of an identity the grant gate admitted; an unknown identity has no classes. */
-export async function resolveLmsMembership(strapi: MembershipHost, identity: { documentId: string }, options: { children?: boolean } = {}): Promise<LmsMembership> {
+export async function resolveLmsMembership(strapi: MembershipHost, identity: { documentId: string }, options: { children?: boolean; adminOnly?: boolean } = {}): Promise<LmsMembership> {
   const user = await strapi.db.query(USER as UID.ContentType).findOne({ where: { documentId: identity.documentId }, select: ["id", "documentId"] }) as { id: number } | null;
-  if (!user) return { userDocumentId: identity.documentId, studentClassIds: new Set(), tutorClassIds: new Set(), entranceTestIds: new Set(), childStudentIds: new Set() };
+  if (!user || options.adminOnly) return { userDocumentId: identity.documentId, studentClassIds: new Set(), tutorClassIds: new Set(), entranceTestIds: new Set(), childStudentIds: new Set() };
   const [studentClassIds, tutorClassIds, assignments, links] = await Promise.all([
     classIds(strapi, "students", user.id), classIds(strapi, "tutors", user.id),
     strapi.db.query(ASSIGNMENT as UID.ContentType).findMany({ where: { student: { id: user.id }, revokedAt: { $null: true } }, populate: { onlineTest: true } }) as Promise<{ onlineTest?: { documentId: string; testType?: string } | null }[]>,

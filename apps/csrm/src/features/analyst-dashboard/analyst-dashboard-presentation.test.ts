@@ -21,6 +21,7 @@ import {
   analystDashboardCopy,
   analystHomePermissionAction,
   dashboardKpiTiles,
+  dashboardQueueAgeingView,
   dashboardWidgetCopy,
   dashboardWidgetOrder,
   emptyAnalystDashboard,
@@ -28,12 +29,13 @@ import {
   highCriticalRiskRows,
   recentActivityNote,
   reviewQueueGroups,
+  reviewsDueRows,
   riskExposureListLabel,
   riskExposureRows,
   riskExposureUnit,
   underAssessmentRow,
 } from './analyst-dashboard-presentation';
-import { activityKinds, type ActivityItem, type DashboardSummary } from './analyst-dashboard-schema';
+import { activityItemSchema, activityKinds, type ActivityItem, type DashboardSummary } from './analyst-dashboard-schema';
 
 const reviewQueue: DashboardSummary['reviewQueue'] = {
   requiresAttention: 2,
@@ -144,7 +146,11 @@ describe('dashboard widgets', () => {
   it('leads with the queue, then deadlines and alerts, then exposure and activity (D-18, UI-SPEC §5.3)', () => {
     expect(dashboardWidgetOrder).toEqual([
       'reviewQueue',
+      // Phase 21 (21-15; 21-UI-SPEC §8): Queue ageing follows Review queue, its 1440 pair.
+      'queueAgeing',
       'treatmentsDue',
+      // Phase 21 (21-15; 21-UI-SPEC §8): Reviews due follows Treatments due, its 1440 pair.
+      'reviewsDue',
       'upcomingDueDates',
       'topAlerts',
       'riskExposure',
@@ -164,6 +170,16 @@ describe('dashboard widgets', () => {
       errorNoun: 'the review queue',
       empty: null,
       links: [],
+    });
+    // Phase 21 (21-15; 21-UI-SPEC §8): the team's and the viewer's open requests by stage and working days.
+    expect(copy.queueAgeing).toEqual({
+      heading: 'Queue ageing',
+      headingId: 'analyst-dashboard-queue-ageing-heading',
+      icon: TimerIcon,
+      description: 'Open requests by stage and working days in it. Drafts aren’t counted.',
+      errorNoun: 'queue ageing',
+      empty: { noun: 'open requests', description: 'Submitted requests appear here by stage.' },
+      links: [{ label: 'Open cycle times', href: '/app/reports/cycle-times' }],
     });
     expect(copy.riskExposure).toEqual({
       heading: 'Risk exposure',
@@ -198,6 +214,16 @@ describe('dashboard widgets', () => {
         { label: 'View overdue treatments', href: '/app/alerts?kind=risk-treatment-overdue' },
         { label: 'View treatments due soon', href: '/app/alerts?kind=risk-treatment-due-soon' },
       ],
+    });
+    // Phase 21 (21-15; D-20; 21-UI-SPEC §8): the acceptances whose decision review needs attention, released only.
+    expect(copy.reviewsDue).toEqual({
+      heading: 'Reviews due',
+      headingId: 'analyst-dashboard-reviews-due-heading',
+      icon: CalendarClockIcon,
+      description: 'Accepted risks and exceptions whose review is overdue, due soon or not confirmed. Released Risks only.',
+      errorNoun: 'reviews due',
+      empty: { noun: 'reviews due', description: 'Accepted risks appear here as their review date nears.' },
+      links: [],
     });
     expect(copy.upcomingDueDates).toEqual({
       heading: 'Upcoming due dates',
@@ -352,7 +378,9 @@ describe('riskExposureRows', () => {
     expect(rows.map((row) => [row.key, row.value])).toEqual([['Critical', 0], ['High', 1], ['Moderate', 0], ['Low', 0]]);
   });
 
-  it('follows a row whose accepted figure is above zero with an accepted link to its accepted released list (D-41, UI-D34)', () => {
+  // Phase 21 (21-15 Task 4; the follow-up amendment's item 1, ruling 17): the link opens the confirmed acceptances, the
+  // Accepted risks view's own filter, which the summary's figure now counts.
+  it('follows a row whose accepted figure is above zero with an accepted link to its confirmed accepted released list (D-41, UI-D34; item 1)', () => {
     const rows = riskExposureRows({
       released: { Critical: 2, High: 0, Moderate: 3, Low: 1, notRated: 2, total: 8 },
       releasedAccepted: { Critical: 1, High: 0, Moderate: 2, Low: 0, notRated: 1, total: 4 },
@@ -361,20 +389,20 @@ describe('riskExposureRows', () => {
     expect(rows.map((row) => [row.key, row.accepted ?? null])).toEqual([
       ['Critical', {
         label: '1 accepted',
-        href: '/app/risks?residualRating=Critical&state=open&stage=released&treatmentAction=Accept',
+        href: '/app/risks?residualRating=Critical&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed',
         accessibleName: '1 accepted Critical Risk',
       }],
       ['High', null],
       ['Moderate', {
         label: '2 accepted',
-        href: '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept',
+        href: '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed',
         accessibleName: '2 accepted Moderate Risks',
       }],
       // An accepted figure of zero shows no link (UI-SPEC UI Considerations, analyst Home partial).
       ['Low', null],
       ['notRated', {
         label: '1 accepted',
-        href: '/app/risks?residualRating=none&state=open&stage=released&treatmentAction=Accept',
+        href: '/app/risks?residualRating=none&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed',
         accessibleName: '1 accepted Not rated Risk',
       }],
     ]);
@@ -425,15 +453,17 @@ describe('underAssessmentRow', () => {
 describe('highCriticalRiskRows', () => {
   const highCritical: DashboardSummary['highCriticalRisks'] = {
     rows: [
-      { documentId: 'risk-c1', riskNumber: 'RSK-2026-C1', riskStatement: 'Payroll servers are unpatched.', residualRating: 'Critical', targetDate: '2026-10-30', treatmentDueState: 'later' },
-      { documentId: 'risk/h1', riskNumber: 'RSK-2026-H1', riskStatement: null, residualRating: 'High', targetDate: '2026-09-12', treatmentDueState: 'overdue' },
-      { documentId: 'risk-h2', riskNumber: 'RSK-2026-H2', riskStatement: 'Backups are not tested.', residualRating: 'High', targetDate: null, treatmentDueState: 'no-target-date' },
+      { documentId: 'risk-c1', riskNumber: 'RSK-2026-C1', riskStatement: 'Payroll servers are unpatched.', residualRating: 'Critical', targetDate: '2026-10-30', treatmentDueState: 'later', governingDate: '2026-10-15' },
+      { documentId: 'risk/h1', riskNumber: 'RSK-2026-H1', riskStatement: null, residualRating: 'High', targetDate: '2026-09-12', treatmentDueState: 'overdue', governingDate: '2026-09-12' },
+      { documentId: 'risk-h2', riskNumber: 'RSK-2026-H2', riskStatement: 'Backups are not tested.', residualRating: 'High', targetDate: null, treatmentDueState: 'no-target-date', governingDate: null },
     ],
     total: 3,
     truncated: false,
   };
 
-  it('keeps the server order and marks overdue exactly when the server’s due state says so', () => {
+  // Phase 21 (21-15 Task 4; item 2, WA-07 option (a); 21-UI-SPEC pilot amendment item 3): each row reads its governing
+  // date, `Resolve by {date}` or `No resolve date`, never the target date.
+  it('keeps the server order, reads each row’s governing date, and marks overdue exactly when the server’s due state says so', () => {
     expect(highCriticalRiskRows(highCritical)).toEqual([
       {
         documentId: 'risk-c1',
@@ -441,7 +471,7 @@ describe('highCriticalRiskRows', () => {
         href: '/app/risks/risk-c1',
         statement: 'Payroll servers are unpatched.',
         rating: 'Critical',
-        targetDate: { kind: 'dated', lead: 'Target date', text: '30 Oct 2026', dateTime: '2026-10-30' },
+        resolveDate: { kind: 'dated', lead: 'Resolve by', text: '15 Oct 2026', dateTime: '2026-10-15' },
         overdue: false,
       },
       {
@@ -450,7 +480,7 @@ describe('highCriticalRiskRows', () => {
         href: '/app/risks/risk%2Fh1',
         statement: null,
         rating: 'High',
-        targetDate: { kind: 'dated', lead: 'Target date', text: '12 Sept 2026', dateTime: '2026-09-12' },
+        resolveDate: { kind: 'dated', lead: 'Resolve by', text: '12 Sept 2026', dateTime: '2026-09-12' },
         overdue: true,
       },
       {
@@ -459,10 +489,16 @@ describe('highCriticalRiskRows', () => {
         href: '/app/risks/risk-h2',
         statement: 'Backups are not tested.',
         rating: 'High',
-        targetDate: { kind: 'undated', text: 'No target date' },
+        resolveDate: { kind: 'undated', text: 'No resolve date' },
         overdue: false,
       },
     ]);
+  });
+
+  it('states no date for a row an earlier server served without its governing date, never the target date as a resolve date', () => {
+    const { governingDate: _omitted, ...served } = highCritical.rows[0]!;
+    const [row] = highCriticalRiskRows({ rows: [served], total: 1, truncated: false });
+    expect(row?.resolveDate).toBeNull();
   });
 
   it('notes a truncated list only when the server marks it truncated', () => {
@@ -484,6 +520,8 @@ describe('recent activity', () => {
     ['request-submitted', 'submitted by Jane Doe'],
     ['request-returned-to-draft', 'returned to draft by Jane Doe'],
     ['questionnaire-generated', 'draft generated for Security Analyst review'],
+    // 22-15 Task 3 (P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11).
+    ['questionnaire-started', 'started without AI by Jane Doe'],
     ['questionnaire-released', 'released to the Requestor by Jane Doe'],
     ['questionnaire-returned-to-draft', 'returned to draft by Jane Doe'],
     ['assessment-draft-generated', 'draft generated for Security Analyst review'],
@@ -495,6 +533,7 @@ describe('recent activity', () => {
   it('omits " by {name}" when the event records no actor, and never invents one', () => {
     expect(activityPhrase(activityOf({ kind: 'request-submitted', actorDisplayName: null }))).toBe('submitted');
     expect(activityPhrase(activityOf({ kind: 'request-returned-to-draft', actorDisplayName: null }))).toBe('returned to draft');
+    expect(activityPhrase(activityOf({ kind: 'questionnaire-started', actorDisplayName: null }))).toBe('started without AI');
     expect(activityPhrase(activityOf({ kind: 'questionnaire-released', actorDisplayName: null }))).toBe('released to the Requestor');
     expect(activityPhrase(activityOf({ kind: 'assessment-released', actorDisplayName: null }))).toBe('released');
   });
@@ -505,7 +544,15 @@ describe('recent activity', () => {
       expect(phrase).toBe('draft generated for Security Analyst review');
       expect(phrase).not.toMatch(/approved|released|final|Bob Doe/i);
     }
-    expect(activityKinds).toHaveLength(7);
+    expect(activityKinds).toHaveLength(8);
+  });
+
+  it('parses a questionnaire started without AI as its own kind and refuses an unknown kind (P22-E1 item 6)', () => {
+    const started = activityOf({ kind: 'questionnaire-started', recordType: 'questionnaire', documentId: 'ques-9', actorDisplayName: 'Bob Doe' });
+    expect(activityItemSchema.safeParse(started).success).toBe(true);
+    expect(activityItemSchema.safeParse({ ...started, kind: 'questionnaire-begun' }).success).toBe(false);
+    expect(activityPhrase(started)).toBe('started without AI by Bob Doe');
+    expect(activityPhrase(started)).not.toMatch(/generated/i);
   });
 
   it('links each event to the analyst route for its record and keeps its instant for the viewer’s zone (D-55)', () => {
@@ -594,6 +641,9 @@ describe('emptyAnalystDashboard', () => {
             underAssessment: { Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 },
           },
         },
+        // Phase 21 (21-15): no open request, and no stage history yet.
+        queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } } },
+        reviewsDue: { status: 'ready', data: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 } },
         highCritical: { status: 'ready', data: { rows: [], total: 0, truncated: false } },
         treatmentsDue: { status: 'ready', data: { rows: [], total: 0 } },
         upcomingDueDates: { status: 'ready', data: { rows: [], total: 0 } },
@@ -601,5 +651,45 @@ describe('emptyAnalystDashboard', () => {
         recentActivity: { status: 'ready', data: { rows: [], truncated: false } },
       },
     });
+  });
+});
+
+/* Phase 21 (21-15 Task 2; D-12, D-26; 21-UI-SPEC §8, §10): queue ageing on Home, 21-08's views of the summary's tables. */
+describe('dashboardQueueAgeingView', () => {
+  const ageing = {
+    recordedFrom: '2026-09-01',
+    predatingOpen: 1,
+    team: { rows: [{ stage: 'intake' as const, bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
+    yours: { rows: [{ stage: 'drafting' as const, bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1 },
+  };
+
+  it('links each non-zero cell to the open queue with its stage and band, Yours assigned to the viewer, and states the history', () => {
+    const view = dashboardQueueAgeingView(ageing);
+    expect(view.history).toMatch(/^Stage history recorded from .+2026\. 1 open request began its stage earlier and isn’t timed\.$/);
+    const intake = view.team.rows[0];
+    expect(intake.label).toBe('Intake');
+    expect(intake.cells.map((cell) => cell.link?.href ?? null)).toEqual([
+      '/app/review/requests?queue=open&stage=intake&ageBand=0-2', null, null, '/app/review/requests?queue=open&stage=intake&ageBand=over-10', null,
+    ]);
+    // The request whose stage began before the history sits in Not recorded, opening the queue by its band alone.
+    expect(view.team.rows[1].cells.find((cell) => cell.band === 'not-recorded')?.link?.href).toBe('/app/review/requests?queue=open&ageBand=not-recorded');
+    expect(view.yours.rows[0].cells[1].link).toEqual({ href: '/app/review/requests?queue=open&stage=drafting&ageBand=3-5&assignee=me', accessibleName: '1 open request in Drafting, 3 to 5 days, assigned to you' });
+    expect(view.team.total).toBe(4);
+  });
+
+  it('states no history line before the stage history starts', () => {
+    expect(dashboardQueueAgeingView({ ...ageing, recordedFrom: null }).history).toBeNull();
+  });
+});
+
+/* Phase 21 (21-15 Task 3; D-18, D-20, D-26; 21-UI-SPEC §8, §10): Reviews due on Home, each row the register's review state. */
+describe('reviewsDueRows', () => {
+  it('lists Overdue, Due soon, Not confirmed and Reviewer needed, zero included, each opening the released open acceptances in its state', () => {
+    expect(reviewsDueRows({ overdue: 2, dueSoon: 1, notConfirmed: 0, reviewerMissing: 1_250 })).toEqual([
+      { key: 'overdue', label: 'Overdue', count: 2, countText: '2', href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue', accessibleName: 'Overdue: 2 reviews' },
+      { key: 'due-soon', label: 'Due soon', count: 1, countText: '1', href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=due-soon', accessibleName: 'Due soon: 1 review' },
+      { key: 'not-confirmed', label: 'Not confirmed', count: 0, countText: '0', href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=not-confirmed', accessibleName: 'Not confirmed: 0 reviews' },
+      { key: 'reviewer-missing', label: 'Reviewer needed', count: 1_250, countText: '1,250', href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=reviewer-missing', accessibleName: 'Reviewer needed: 1,250 reviews' },
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import type { UID } from "@strapi/strapi";
 import { bothEngines } from "./helpers/lms-domain-runtime";
@@ -21,11 +22,11 @@ bothEngines("writing feedback completion serializes with relevant LMS mutations"
     type Mutation = { name: string; reason: string; run: (s: Awaited<ReturnType<typeof f.scenario>>) => Promise<unknown>; undo?: () => Promise<unknown> };
     const mutations: Mutation[] = [
       { name: "Tutor removed from the class", reason: "not-tutor",
-        run: () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { tutors: { disconnect: [f.tutor.documentId] } } }),
-        undo: () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { tutors: { connect: [f.tutor.documentId] } } }) },
+        run: () => seedMemberships(host, () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { tutors: { disconnect: [f.tutor.documentId] } } })),
+        undo: () => seedMemberships(host, () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { tutors: { connect: [f.tutor.documentId] } } })) },
       { name: "Student removed from the class", reason: "student-not-member",
-        run: () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { students: { disconnect: [f.student.documentId] } } }),
-        undo: () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { students: { connect: [f.student.documentId] } } }) },
+        run: () => seedMemberships(host, () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { students: { disconnect: [f.student.documentId] } } })),
+        undo: () => seedMemberships(host, () => f.docs(CLASS).update({ documentId: f.classA.documentId, data: { students: { connect: [f.student.documentId] } } })) },
       { name: "task text edited", reason: "input-changed", run: s => f.docs(HOMEWORK).update({ documentId: s.homework.documentId, data: { promptText: "A different task." } }) },
       { name: "tier descriptor edited", reason: "input-changed",
         run: s => f.docs(CRITERION).update({ documentId: s.criteria[1]!.documentId, data: { tiers: [{ points: 0, description: "None" }, { points: 3, description: "Clear and varied" }] } }) },

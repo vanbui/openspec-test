@@ -11,6 +11,7 @@ import {
   type RiskTableViewKey,
 } from "../../../csrm/risk-table/risk-table-view";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
+import { writeConfigurationChanges } from "../../csrm-configuration-change/services/change-log";
 import {
   FILTER_AND_SORT_KEYS,
   parseRiskRegisterExportQuery,
@@ -92,6 +93,9 @@ export type SavedViewStrapi = {
   db: {
     dialect: { client: string };
     transaction: <T>(work: (context: { trx: SavedViewTransaction }) => Promise<T>) => Promise<T>;
+    /** The change log's writer refuses outside a transaction (22-05). */
+    inTransaction: () => boolean;
+    query: (uid: string) => unknown;
   };
 };
 
@@ -107,41 +111,69 @@ const OWNER_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('csrm.save
 
 const ownerQueues = new WeakMap<object, Map<string, Promise<void>>>();
 
+/** The transaction a locked write runs in: its raw statements, and the handle a row lock binds with `.transacting`. */
+export type SavedViewLockContext = { trx: SavedViewTransaction };
+
 /*
- * One owner's view writes, one at a time (the assessment mutations' pattern, assessment-workflow.ts): queued in this
- * process, then one transaction whose first statement takes the owner's advisory lock, so the name and count checks and
+ * The owners' view writes, one at a time (the assessment mutations' pattern, assessment-workflow.ts): queued in this
+ * process, then one transaction whose first statements take each owner's advisory lock, so the name and count checks and
  * the write they guard are one step in every process. Another owner's writes never wait.
+ *
+ * Phase 22 (22-13; ruling 20; C-B5): an act may touch more than one owner (a shared view's transfer touches its owner
+ * and the new owner). Every touched owner is locked in one fixed order, ascending by documentId, once each: their queue
+ * slots are taken together in that order, then the advisory locks are the transaction's first statements in that order,
+ * so two acts over the same owners never wait on each other in a cycle. With one owner this is Phase 18's lock exactly.
  */
-async function withOwnerLock<T>(strapi: SavedViewStrapi, ownerDocumentId: string, work: () => Promise<T>): Promise<T> {
+export async function withOwnerLocks<T>(
+  strapi: SavedViewStrapi,
+  ownerDocumentIds: readonly string[],
+  work: (context: SavedViewLockContext) => Promise<T>,
+): Promise<T> {
+  const owners = [...new Set(ownerDocumentIds)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  if (owners.length === 0 || owners.some((owner) => typeof owner !== "string" || owner.length === 0)) {
+    throw new Error("CSRM saved view writes need at least one owner to lock.");
+  }
   const key = strapi as object;
   const queues = ownerQueues.get(key) ?? new Map<string, Promise<void>>();
   ownerQueues.set(key, queues);
-  const previous = queues.get(ownerDocumentId) ?? Promise.resolve();
-  let release: (() => void) | undefined;
-  const current = new Promise<void>((resolve) => { release = resolve; });
-  queues.set(ownerDocumentId, current);
-  await previous;
+  const slots = owners.map((owner) => {
+    const previous = queues.get(owner) ?? Promise.resolve();
+    let release: (() => void) | undefined;
+    const current = new Promise<void>((resolve) => { release = resolve; });
+    queues.set(owner, current);
+    return { owner, previous, current, release: () => release?.() };
+  });
   try {
+    for (const slot of slots) await slot.previous;
     return await strapi.db.transaction(async ({ trx }) => {
-      if (strapi.db.dialect.client === "postgres") await trx.raw(OWNER_LOCK_SQL, [ownerDocumentId]);
-      return work();
+      if (strapi.db.dialect.client === "postgres") {
+        for (const owner of owners) await trx.raw(OWNER_LOCK_SQL, [owner]);
+      }
+      return work({ trx });
     });
   } finally {
-    release?.();
-    if (queues.get(ownerDocumentId) === current) queues.delete(ownerDocumentId);
+    for (const slot of slots) {
+      slot.release();
+      if (queues.get(slot.owner) === slot.current) queues.delete(slot.owner);
+    }
   }
 }
 
-function views(strapi: SavedViewStrapi): SavedViewDocuments {
+/** One owner's view writes: `withOwnerLocks` over that owner alone (Phase 18's lock). */
+function withOwnerLock<T>(strapi: SavedViewStrapi, ownerDocumentId: string, work: (context: SavedViewLockContext) => Promise<T>): Promise<T> {
+  return withOwnerLocks(strapi, [ownerDocumentId], work);
+}
+
+export function views(strapi: SavedViewStrapi): SavedViewDocuments {
   return strapi.documents(SAVED_VIEW_UID) as SavedViewDocuments;
 }
 
-function isRecord(value: unknown): value is RecordValue {
+export function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Only the owner's documentId and display name are read: never an email, a username or a role. */
-const OWNER_POPULATE = { owner: { fields: ["documentId", "displayName"] } } as const;
+export const OWNER_POPULATE = { owner: { fields: ["documentId", "displayName"] } } as const;
 
 /*
  * Phase 18 (D-09; decision 1, "shared register views"): who may share a view with the analysts. Today every human
@@ -205,11 +237,11 @@ function parseDefinitionFor(viewKey: RiskTableViewKey, raw: unknown): RiskTableV
 }
 
 /** The comparison form of a name: trimmed, NFC, lower case (the uniqueness rule's "ignoring case"). */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   return name.trim().normalize("NFC").toLowerCase();
 }
 
-function compareText(left: string, right: string): number {
+export function compareText(left: string, right: string): number {
   const a = nameKey(left);
   const b = nameKey(right);
   if (a !== b) return a < b ? -1 : 1;
@@ -217,7 +249,7 @@ function compareText(left: string, right: string): number {
 }
 
 /** A name trimmed to 1 to 80 characters, or null. */
-function parseName(value: unknown): string | null {
+export function parseName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const name = value.trim();
   return name.length >= 1 && name.length <= SAVED_VIEW_NAME_MAX_LENGTH ? name : null;
@@ -252,13 +284,13 @@ function storedDefinition(definition: RiskTableViewDefinition): RecordValue {
   return JSON.parse(serialiseRiskTableViewDefinition(definition)) as RecordValue;
 }
 
-function ownerOf(row: RecordValue): SavedViewOwner | null {
+export function ownerOf(row: RecordValue): SavedViewOwner | null {
   const owner = row.owner;
   if (!isRecord(owner) || typeof owner.documentId !== "string" || owner.documentId.length === 0) return null;
   return { documentId: owner.documentId, displayName: typeof owner.displayName === "string" ? owner.displayName : "" };
 }
 
-function instant(value: unknown): string {
+export function instant(value: unknown): string {
   const date = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
 }
@@ -280,7 +312,7 @@ function project(row: unknown, actor: SavedViewActor): SavedViewProjection | nul
   };
 }
 
-async function ownViews(strapi: SavedViewStrapi, ownerDocumentId: string, viewKey: RiskTableViewKey): Promise<RecordValue[]> {
+export async function ownViews(strapi: SavedViewStrapi, ownerDocumentId: string, viewKey: RiskTableViewKey): Promise<RecordValue[]> {
   const rows = await views(strapi).findMany({
     filters: { viewKey, owner: { documentId: ownerDocumentId } },
     populate: OWNER_POPULATE,
@@ -319,7 +351,7 @@ const invalid = () => new SavedViewError(400, INVALID, "SAVED_VIEW_INVALID");
 const notFound = () => new SavedViewError(404, NOT_FOUND);
 
 /** A view id as the route names it: a documentId of 1 to 255 characters, else not found. */
-function viewIdOf(value: unknown): string {
+export function viewIdOf(value: unknown): string {
   if (typeof value !== "string" || value.length === 0 || value.length > 255) throw notFound();
   return value;
 }
@@ -342,19 +374,52 @@ export async function createSavedView(strapi: SavedViewStrapi, input: { actor: S
   return withOwnerLock(strapi, actor.documentId, async () => {
     const own = await ownViews(strapi, actor.documentId, viewKey);
     assertNameFree(own, name, null);
-    if (own.length >= SAVED_VIEWS_PER_OWNER_AND_KEY) throw new SavedViewError(409, LIMIT, "SAVED_VIEW_LIMIT");
+    assertRoomForAnother(own);
     const created = await views(strapi).create({
       data: { owner: actor.documentId, viewKey, name, visibility, definition: storedDefinition(definition) },
       populate: OWNER_POPULATE,
     });
     const view = project(created, actor);
     if (view === null) throw new Error("CSRM saved view could not be read back.");
+    if (view.visibility === "analysts") await recordSharing(strapi, actor, { documentId: view.id, name: view.name }, "shared", { before: null, after: "analysts" });
     return view;
   });
 }
 
+/*
+ * Phase 22 (22-13; D-12, D-20; 18 D-09): the owner's own sharing of a view is recorded, so a view's sharing time is known
+ * (the Admin's `sharedAt`) and every change to the shared set is in the change log. A create with `analysts`, and a change
+ * of `visibility`, write a `shared` or `unshared` row; deleting a shared view writes `deleted`; a personal view's create,
+ * rename, change or delete writes nothing. The owner is the actor, and the row is written through the change log's one
+ * writer inside the owner's lock transaction, so the view's change and its row land together or not at all. Who may
+ * share is unchanged (`savedViewSharePolicy`).
+ */
+async function recordSharing(
+  strapi: SavedViewStrapi,
+  actor: SavedViewActor,
+  view: { documentId: string; name: string },
+  action: "shared" | "unshared" | "deleted",
+  visibility: { before: SavedViewVisibility | null; after: SavedViewVisibility | null },
+): Promise<void> {
+  await writeConfigurationChanges(strapi, [{
+    area: "shared-views",
+    subjectType: "shared-view",
+    subjectRef: view.documentId,
+    subjectLabel: view.name,
+    action,
+    fields: [{ field: "visibility", before: visibility.before, after: visibility.after }],
+    origin: "csrm",
+    actorDocumentId: actor.documentId,
+  }]);
+}
+
+/** 409 SAVED_VIEW_LIMIT when the owner already keeps the most views of the table one person may (`own` is that list). */
+export function assertRoomForAnother(own: readonly RecordValue[]): void {
+  if (own.length >= SAVED_VIEWS_PER_OWNER_AND_KEY) throw new SavedViewError(409, LIMIT, "SAVED_VIEW_LIMIT");
+}
+
 /** 409 SAVED_VIEW_NAME_TAKEN when another of the owner's views of the table has the name, ignoring case. */
-function assertNameFree(own: readonly RecordValue[], name: string, exceptDocumentId: string | null): void {
+export function assertNameFree(own: readonly RecordValue[], name: string, exceptDocumentId: string | null): void {
   const wanted = nameKey(name);
   if (own.some((row) => row.documentId !== exceptDocumentId && typeof row.name === "string" && nameKey(row.name) === wanted)) {
     throw new SavedViewError(409, NAME_TAKEN, "SAVED_VIEW_NAME_TAKEN");
@@ -409,6 +474,9 @@ export async function updateSavedView(strapi: SavedViewStrapi, input: { actor: S
     const updated = await views(strapi).update({ documentId: viewId, data, populate: OWNER_POPULATE });
     const view = project(updated, actor);
     if (view === null) throw new Error("CSRM saved view could not be read back.");
+    if (isVisibility(data.visibility) && isVisibility(row.visibility) && data.visibility !== row.visibility) {
+      await recordSharing(strapi, actor, { documentId: view.id, name: view.name }, data.visibility === "analysts" ? "shared" : "unshared", { before: row.visibility, after: data.visibility });
+    }
     return view;
   });
 }
@@ -417,7 +485,10 @@ export async function updateSavedView(strapi: SavedViewStrapi, input: { actor: S
 export async function deleteSavedView(strapi: SavedViewStrapi, input: { actor: SavedViewActor; viewId: unknown }): Promise<void> {
   const viewId = viewIdOf(input.viewId);
   await withOwnerLock(strapi, input.actor.documentId, async () => {
-    await viewToChange(strapi, input.actor, viewId);
+    const row = await viewToChange(strapi, input.actor, viewId);
     await views(strapi).delete({ documentId: viewId });
+    if (row.visibility === "analysts") {
+      await recordSharing(strapi, input.actor, { documentId: viewId, name: String(row.name) }, "deleted", { before: "analysts", after: null });
+    }
   });
 }

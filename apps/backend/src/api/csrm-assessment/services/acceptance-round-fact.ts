@@ -15,8 +15,13 @@ const ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round";
 /** The round entity's kind for an acceptance round (record 2, "Rounds"). */
 export const ACCEPTANCE_ROUND_KIND = "acceptance";
 
-/** The open acceptance round of an assessment: at most one round of either kind is open at a time (D-22). */
-export type OpenAcceptanceRound = { documentId: string; number: number };
+/**
+ * The open acceptance round of an assessment: at most one round of either kind is open at a time (D-22). Phase 22
+ * (22-07; D-11): with its stored `criteria`, as written, which every in-round act reads through round-criteria.ts's
+ * criteriaFor (null for a round opened before Phase 22). A fact built without reading them (a guard's own fixture) has
+ * none, and criteriaFor refuses it rather than read it as a pre-Phase 22 round.
+ */
+export type OpenAcceptanceRound = { documentId: string; number: number; criteria?: unknown };
 
 function isId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 255;
@@ -30,7 +35,7 @@ function isId(value: unknown): value is string {
 export async function loadOpenAcceptanceRound(strapi: DocumentReader, assessmentDocumentId: string): Promise<OpenAcceptanceRound | null> {
   const rows = await (strapi.documents(ROUND_UID) as Documents).findMany({
     filters: { assessment: { documentId: { $eq: assessmentDocumentId } }, kind: { $eq: ACCEPTANCE_ROUND_KIND }, closedAt: { $null: true } },
-    fields: ["documentId", "number"],
+    fields: ["documentId", "number", "criteria"],
     sort: ["number:desc"],
     limit: 1,
   });
@@ -39,5 +44,5 @@ export async function loadOpenAcceptanceRound(strapi: DocumentReader, assessment
   if (!isId(row.documentId) || !Number.isSafeInteger(row.number) || (row.number as number) < 1) {
     throw new Error("CSRM acceptance round state is malformed.");
   }
-  return { documentId: row.documentId, number: row.number as number };
+  return { documentId: row.documentId, number: row.number as number, criteria: row.criteria ?? null };
 }

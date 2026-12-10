@@ -29,8 +29,8 @@ import type { AdministrationFixtureKind, AuthorizationHttpHarness } from "../hel
  * Phase 17 (D-66, D-75): `riskOwner` is the seventh caller, a risk owner who is not the Requestor (17-02's persona). On
  * every route it takes the other Requestor's outcome, except the participant reads it is admitted to from the gate on.
  */
-export type MatrixActor = "owner" | "other" | "riskOwner" | "analyst" | "serviceAgent" | "noIdentity" | "noToken";
-export const MATRIX_ACTORS: readonly MatrixActor[] = ["owner", "other", "riskOwner", "analyst", "serviceAgent", "noIdentity", "noToken"];
+export type MatrixActor = "owner" | "other" | "riskOwner" | "analyst" | "serviceAgent" | "noIdentity" | "noToken" | "admin";
+export const MATRIX_ACTORS: readonly MatrixActor[] = ["owner", "other", "riskOwner", "analyst", "serviceAgent", "noIdentity", "noToken", "admin"];
 
 export type MatrixFamily =
   | "assessment-requests"
@@ -45,6 +45,8 @@ export type MatrixFamily =
   | "notifications"
   /* Phase 18 (18-10; D-09): a human Security Analyst's own saved views of a table. */
   | "saved-views"
+  /* Phase 22 (22-05; D-02, D-10): the Admin's configuration settings. */
+  | "configuration"
   | "identity-provisioning"
   | "plugin";
 
@@ -138,12 +140,8 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: readonly string[] = [
   // 19-10: the analyst Risk assessments list's export. The released assessment's export and My risk assessments' are
   // reachable through the Requestor's grants (the released row's other is 404), so neither is listed here.
   "GET:/api/v1/risk_assessments/export",
-  // 19-14: the four reference-list exports, through the Administration Functions. The templates and error reports are
-  // human-only through the Administration scope, as every Administration operation is, so they are not listed here.
-  "GET:/api/v1/risk_types/export?format={format}",
-  "GET:/api/v1/controls/export?format={format}",
-  "GET:/api/v1/information_systems/export?format={format}",
-  "GET:/api/v1/information_assets/export?format={format}",
+  // 22-04 (D-02, D-06): 19-14's four reference-list exports left this list. The human Security Analyst and the Admin read
+  // them through the Administration read scope; SERVICE_IDENTITY_REFUSED_OPERATIONS still refuses the service identity.
   // Phase 17 (D-17, D-64; 17-05): naming the owners of an assessment's Risks is human analyst work.
   "PUT:/api/v1/risk_assessments/{assessmentId}/risk_owners",
   // Phase 17 (D-09, D-12, D-64; 17-09): releasing an assessment for response and closing its round are human analyst work.
@@ -188,13 +186,12 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: readonly string[] = [
   "POST:/api/v1/risks/{riskId}/reopen",
   "POST:/api/v1/risks/{riskId}/residual_reviews",
   "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
-  // Phase 20 (20-12): the Used in reads.
-  "GET:/api/v1/information_systems/{informationSystemId}/usage",
-  "GET:/api/v1/information_assets/{informationAssetId}/usage",
-  "GET:/api/v1/controls/{controlId}/usage",
-  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  // 22-04 (D-02, D-06): Phase 20's four Used in reads (20-12) left this list, read through the Administration read scope.
   // Phase 21 (21-12; D-02, D-25): the register's heat map.
   "GET:/api/v1/risk_heat_map",
+  // Phase 22 (22-14; D-02, D-22): the two starts without AI (MANUAL_START_OPERATIONS).
+  "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+  "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
 ];
 
 /*
@@ -291,6 +288,71 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: readonly string[] = [
   "GET:/api/v1/reports/{reportKey}/records",
   // Phase 21 (21-12; D-02, D-25): the register's heat map, in the register's own sentence.
   "GET:/api/v1/risk_heat_map",
+  // Phase 22 (22-04; D-02, D-06): the 24 reference data writes (REFERENCE_DATA_MANAGE_OPERATIONS, which opens
+  // ADMIN_ONLY_OPERATIONS), each kind's six in its manage Function's order, refused in the reference data words.
+  "POST:/api/v1/risk_types",
+  "POST:/api/v1/risk_types/import",
+  "POST:/api/v1/risk_types/import/preview",
+  "GET:/api/v1/risk_types/import/template",
+  "POST:/api/v1/risk_types/import/error_report",
+  "PATCH:/api/v1/risk_types/{riskTypeId}",
+  "POST:/api/v1/controls",
+  "POST:/api/v1/controls/import",
+  "POST:/api/v1/controls/import/preview",
+  "GET:/api/v1/controls/import/template",
+  "POST:/api/v1/controls/import/error_report",
+  "PATCH:/api/v1/controls/{controlId}",
+  "POST:/api/v1/information_systems",
+  "POST:/api/v1/information_systems/import",
+  "POST:/api/v1/information_systems/import/preview",
+  "GET:/api/v1/information_systems/import/template",
+  "POST:/api/v1/information_systems/import/error_report",
+  "PATCH:/api/v1/information_systems/{informationSystemId}",
+  "POST:/api/v1/information_assets",
+  "POST:/api/v1/information_assets/import",
+  "POST:/api/v1/information_assets/import/preview",
+  "GET:/api/v1/information_assets/import/template",
+  "POST:/api/v1/information_assets/import/error_report",
+  "PATCH:/api/v1/information_assets/{informationAssetId}",
+  // Phase 22 (22-05; D-02, D-10): the three configuration settings operations (ADMIN_ONLY_OPERATIONS after the reference
+  // writes), refused in the administration words.
+  "GET:/api/v1/configuration_settings",
+  "GET:/api/v1/configuration_settings/{settingKey}",
+  "PUT:/api/v1/configuration_settings/{settingKey}",
+  // Phase 22 (22-09; D-18, D-03 group 3): retiring and reinstating a Risk Type (ADMIN_ONLY_OPERATIONS after 22-05's),
+  // refused in the reference data words.
+  "POST:/api/v1/risk_types/{riskTypeId}/retire",
+  "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+  // Phase 22 (22-10; D-19, D-03 group 2): the division and business unit lists (ADMIN_ONLY_OPERATIONS after 22-09's),
+  // refused in the administration words.
+  "GET:/api/v1/divisions",
+  "POST:/api/v1/divisions",
+  "POST:/api/v1/divisions/{divisionId}/business_units",
+  "PATCH:/api/v1/divisions/{divisionId}",
+  "POST:/api/v1/divisions/{divisionId}/retire",
+  "POST:/api/v1/divisions/{divisionId}/reinstate",
+  "PATCH:/api/v1/business_units/{businessUnitId}",
+  "POST:/api/v1/business_units/{businessUnitId}/retire",
+  "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+  // Phase 22 (22-12; D-07, D-03 group 5): the role holders read (ADMIN_ONLY_OPERATIONS after 22-10's), refused in the
+  // administration words.
+  "GET:/api/v1/role_holders",
+  // Phase 22 (22-12; D-12, D-03 group 6): the change log read, beside it.
+  "GET:/api/v1/configuration_changes",
+  // Phase 22 (22-12; D-07, D-12; decision 12): both access review exports, refused to automation identities as every export is.
+  "GET:/api/v1/role_holders/export",
+  "GET:/api/v1/configuration_changes/export",
+  // Phase 22 (22-13; D-20, D-03 group 7): the shared-view list and the transfer (ADMIN_ONLY_OPERATIONS after 22-12's),
+  // refused in the administration words.
+  "GET:/api/v1/shared_views",
+  "POST:/api/v1/shared_views/{viewId}/transfer",
+  // Phase 22 (22-13 Task 2; D-20): rename, unshare and restore sharing, beside them.
+  "PATCH:/api/v1/shared_views/{viewId}",
+  "POST:/api/v1/shared_views/{viewId}/unshare",
+  "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+  // Phase 22 (22-14; D-02, D-22): the two starts without AI (MANUAL_START_OPERATIONS), refused in their own sentence.
+  "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+  "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
 ];
 
 /** Seeded titles and values no denial may echo (the alerts-test pattern, widened to every fixture family). */
@@ -387,6 +449,11 @@ export type MatrixExpectation = {
   serviceAgent: number;
   noIdentity: number;
   /**
+   * Phase 22 (22-04; D-02, D-05): the Admin, the eighth caller, a human holding the Admin role and the Requestor
+   * birthright and no Security Analyst grant. Required, so every row states its outcome.
+   */
+  admin: number;
+  /**
    * A served row leaves this out and takes MISSING_TOKEN_STATUS_BY_FAMILY for
    * the route's token family; a plugin row records what it observed.
    */
@@ -459,7 +526,7 @@ const PARTICIPANT_LIST_PROOF = "participant-read.integration.test.ts › partici
  * Jane and the risk owner as participants, the analysts by grant; Maya gets the missing record's 404. The reads are
  * side-effect free, so the matrix issues every success itself.
  */
-const PARTICIPANT_READERS: MatrixExpectation = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403 };
+const PARTICIPANT_READERS: MatrixExpectation = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 404 };
 
 const NOTIFICATION_SUMMARY_PROOF = "notifications.integration.test.ts › mounted: each person's GET /api/v1/notifications/summary counts only their own unread notifications, and the service identity is refused (D-03, D-36)";
 const NOTIFICATION_LIST_PROOF = "notifications.integration.test.ts › mounted: Jane lists her own notifications newest first, worded and linked, paged, and the unread view totals her unread count (D-03, D-16, D-17)";
@@ -486,40 +553,50 @@ const encode = encodeURIComponent;
 
 /** Every identity holds the birthright: only a missing identity is refused. */
 function everyIdentity(status: number): MatrixExpectation {
-  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: status, noIdentity: 403 };
+  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: status, noIdentity: 403, admin: status };
 }
 /** Every person (the three human callers); the service identity is refused whatever it holds (Phase 19.1 G-1). */
 function everyPerson(status: number): MatrixExpectation {
-  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: 403, noIdentity: 403 };
+  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: 403, noIdentity: 403, admin: status };
 }
 /** The human Security Analyst alone. */
 function humanAnalystOnly(status: number): MatrixExpectation {
-  return { owner: 403, other: 403, riskOwner: 403, analyst: status, serviceAgent: 403, noIdentity: 403 };
+  return { owner: 403, other: 403, riskOwner: 403, analyst: status, serviceAgent: 403, noIdentity: 403, admin: 403 };
+}
+/** Phase 22 (22-04; D-02, D-06): the 16 Administration reads, held by the human Security Analyst and the Admin. */
+function humanAnalystOrAdmin(status: number): MatrixExpectation {
+  return { owner: 403, other: 403, riskOwner: 403, analyst: status, serviceAgent: 403, noIdentity: 403, admin: status };
+}
+/** Phase 22 (22-04; D-02, D-06): an Admin-only operation (the 24 Administration writes first), the Admin's alone. */
+function adminOnly(status: number): MatrixExpectation {
+  return { owner: 403, other: 403, riskOwner: 403, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: status };
 }
 /** The explicit analyst grant, held by the human analyst and the service agent. */
 function analystAndAgent(status: number): MatrixExpectation {
-  return { owner: 403, other: 403, riskOwner: 403, analyst: status, serviceAgent: status, noIdentity: 403 };
+  return { owner: 403, other: 403, riskOwner: 403, analyst: status, serviceAgent: status, noIdentity: 403, admin: 403 };
 }
 /** An unmounted path answers every caller alike: 404 for a GET, 405 for a mutation (strapi-http-hardening.md). */
 function unmountedRoute(status: 404 | 405): MatrixExpectation {
-  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: status, noIdentity: status, noToken: status };
+  return { owner: status, other: status, riskOwner: status, analyst: status, serviceAgent: status, noIdentity: status, noToken: status, admin: status };
 }
 /** A plugin route sees two callers: everyone carrying the bearer credential, and nobody at all. */
 function pluginRoute(tokenHolder: number, anonymous: number): MatrixExpectation {
-  return { owner: tokenHolder, other: tokenHolder, riskOwner: tokenHolder, analyst: tokenHolder, serviceAgent: tokenHolder, noIdentity: tokenHolder, noToken: anonymous };
+  return { owner: tokenHolder, other: tokenHolder, riskOwner: tokenHolder, analyst: tokenHolder, serviceAgent: tokenHolder, noIdentity: tokenHolder, noToken: anonymous, admin: tokenHolder };
 }
 /** Everyone but the owner is refused Jane's record: the owner sees it, the analysts read it by grant. */
-const OWNER_READ_OTHER_DENIED_403: MatrixExpectation = { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 200, noIdentity: 403 };
+const OWNER_READ_OTHER_DENIED_403: MatrixExpectation = { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 403 };
 /**
  * Jane's request: the owner and the human analyst reach it. Phase 12 D-33 (R-08-42) withdrew the service
  * agent's request grants, so the agent, holding only the birthright, is refused another's request.
  */
-const OWNER_REQUEST_AGENT_DENIED_403: MatrixExpectation = { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403 };
+const OWNER_REQUEST_AGENT_DENIED_403: MatrixExpectation = { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 403 };
 const requestOutsider = (actor: MatrixActor) => outsider(actor) || actor === "serviceAgent";
 
 const notOwner = (actor: MatrixActor) => actor !== "owner";
-const outsider = (actor: MatrixActor) => actor === "other" || actor === "riskOwner" || actor === "noIdentity" || actor === "noToken";
+const outsider = (actor: MatrixActor) => actor === "other" || actor === "riskOwner" || actor === "noIdentity" || actor === "noToken" || actor === "admin";
 const notHumanAnalyst = (actor: MatrixActor) => actor !== "analyst";
+/* Phase 22 (22-04): everyone but the two readers of the reference data. */
+const notReferenceReader = (actor: MatrixActor) => actor !== "analyst" && actor !== "admin";
 /*
  * Phase 17 review TE-02 (D-26, CONTEXT N5): on the participant fixture's request the risk owner is a real participant,
  * the named owner of an active Risk of its shared assessment, and still reads nothing of the request: 403 at the request
@@ -561,14 +638,16 @@ const ADMINISTRATION_KINDS: ReadonlyArray<{
     files: { template: "GET:/api/v1/information_assets/import/template", errorReport: "POST:/api/v1/information_assets/import/error_report", exportList: "GET:/api/v1/information_assets/export" } },
 ];
 
+/* Phase 22 (22-04; D-05): the Admin's Requestor birthright, proven for the Admin over HTTP. */
+const ADMIN_BIRTHRIGHT_PROOF = "administration-admin-role.integration.test.ts › the Admin uses the Requestor birthright as any Requestor: raises a draft request of its own and exports its own requests, questionnaires and risk assessments, none of another person's (D-05)";
 const ADMINISTRATION_CRUD_PROOF = "administration.integration.test.ts › ADMIN-01 ADMIN-02 ADMIN-03 mounted CRUD is closed, normalized, paginated, and delete-free";
 const ADMINISTRATION_IMPORT_PROOF = "administration.integration.test.ts › ADMIN-04 applies five-state imports for every remaining Administration collection";
 /* 19-14 (D-31 to D-33): the templates, the error reports and the reference-list exports, proven for the analyst over HTTP. */
 const ADMINISTRATION_TEMPLATE_PROOF = "administration.integration.test.ts › CSV-02 D-31 every collection's template carries its import labels and its reserved example row";
 const ADMINISTRATION_ERROR_REPORT_PROOF = "administration.integration.test.ts › CSV-02 D-32 the error report at Review is the rejected and similar rows as typed, the header as typed, and an Issues column, with a BOM and no event";
-const ADMINISTRATION_ERROR_REPORT_REFUSAL_PROOF = "administration.integration.test.ts › CSV-02 D-32 error report refusals: another analyst's or collection's token, a different file, both or neither token and a client's issues";
+const ADMINISTRATION_ERROR_REPORT_REFUSAL_PROOF = "administration.integration.test.ts › CSV-02 D-32 error report refusals: another person's or collection's token, a different file, both or neither token and a client's issues";
 const REFERENCE_EXPORT_PROOF = "exports.integration.test.ts › reference-lists: each reference list exports as a BOM-led CSV with its import columns then its read-only columns, the leading-zero control number as text, and one export.completed line each";
-const REFERENCE_EXPORT_DENIAL_PROOF = "exports.integration.test.ts › reference-lists: Jane, the service agent (even when its role is granted the Function), Jane mis-granted the Function, Bob without the list read and no identity are 403 in the exports' words at all four exports, and no token is 401";
+const REFERENCE_EXPORT_DENIAL_PROOF = "exports.integration.test.ts › reference-lists: Jane, the service agent (even when its role is granted the Function), Jane mis-granted the Function, Bob without the list read and no identity are 403 at all four exports, each in its own words, and no token is 401";
 const CANONICAL_ADMINISTRATION_QUERY = "?q=&sort=name%3Aasc&page=1&pageSize=25";
 const PICKER_PROOF = "authorization.integration.test.ts › single-owner picker routes keep the legacy envelope and deny canonical Administration queries to agents";
 const SELECTOR_PROOF = "authorization.integration.test.ts › Requestor selector routes return bounded summaries and reject invalid inventory input";
@@ -590,7 +669,7 @@ const REQUEST_NOTES_REFUSAL_PROOF = "request-notes.integration.test.ts › anoth
  * Phase 13 (D-23): the request's requestor and every human Security Analyst use its notes; everyone else, the other
  * Requestor and the service agent on Jane's request included, gets the refusal a missing record gets (404).
  */
-const REQUEST_NOTES_READERS: MatrixExpectation = { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 404, noIdentity: 403 };
+const REQUEST_NOTES_READERS: MatrixExpectation = { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 404, noIdentity: 403, admin: 404 };
 /* WR-204: the whole database's note, read-state and orphaned-note counts join each snapshot, so no refused write hides. */
 const requestNotesPersistence = (f: MatrixFixtures) => f.harness.snapshot([
   () => f.harness.listRequestNotes(f.workflow.requests.submitted),
@@ -651,33 +730,34 @@ function administrationRows(): MatrixRow[] {
       operation: `GET:/api/v1/${path}/{${idParameter(path)}}`,
       family: "administration",
       request: (f) => ({ path: `/api/v1/${path}/${encode(fixture(f).unchanged)}` }),
-      expect: humanAnalystOnly(200),
+      expect: humanAnalystOrAdmin(200),
       exercisesAllowed: true,
-      mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [fixture(f).unchanged, title] : []),
+      mustNotDisclose: (f, actor) => (notReferenceReader(actor) ? [fixture(f).unchanged, title] : []),
     },
     {
       operation: `POST:/api/v1/${path}`,
       family: "administration",
       request: (f, actor) => ({ path: `/api/v1/${path}`, init: json("POST", { name: `Matrix ${path} ${actor}` }) }),
-      expect: humanAnalystOnly(201),
+      expect: adminOnly(201),
       persistence: (f) => f.harness.snapshot([() => f.harness.countAdministrationRecords(kind)]),
-      provenBy: { analyst: [ADMINISTRATION_CRUD_PROOF] },
+      provenBy: { admin: [ADMINISTRATION_CRUD_PROOF] },
     },
     {
       operation: `PATCH:/api/v1/${path}/{${idParameter(path)}}`,
       family: "administration",
       request: (f) => ({ path: `/api/v1/${path}/${encode(fixture(f).unchanged)}`, init: json("PATCH", { description: "Matrix edit" }) }),
-      expect: humanAnalystOnly(200),
+      expect: adminOnly(200),
       persistence: (f) => f.harness.snapshot([() => f.harness.getAdministrationRecord(kind, fixture(f).unchanged)]),
-      provenBy: { analyst: [ADMINISTRATION_CRUD_PROOF] },
-      mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [fixture(f).unchanged, title] : []),
+      provenBy: { admin: [ADMINISTRATION_CRUD_PROOF] },
+      mustNotDisclose: (f, actor) => (actor === "admin" ? [] : [fixture(f).unchanged, title]),
     },
     {
       operation: `POST:/api/v1/${path}/import/preview`,
       family: "administration",
       request: () => ({ path: `/api/v1/${path}/import/preview`, init: emptyMultipart() }),
-      // The analyst reaches the handler, which refuses a multipart body carrying no file (400).
-      expect: humanAnalystOnly(400),
+      // 22-04: the Admin reaches the handler, which refuses a multipart body carrying no file (400); every other caller is
+      // refused before the handler reads the body.
+      expect: adminOnly(400),
       persistence: (f) => f.harness.snapshot([() => f.harness.countAdministrationRecords(kind)]),
       seeAlso: [ADMINISTRATION_IMPORT_PROOF],
     },
@@ -685,7 +765,7 @@ function administrationRows(): MatrixRow[] {
       operation: `POST:/api/v1/${path}/import`,
       family: "administration",
       request: () => ({ path: `/api/v1/${path}/import`, init: emptyMultipart() }),
-      expect: humanAnalystOnly(400),
+      expect: adminOnly(400),
       persistence: (f) => f.harness.snapshot([() => f.harness.countAdministrationRecords(kind)]),
       seeAlso: [ADMINISTRATION_IMPORT_PROOF],
     },
@@ -694,19 +774,19 @@ function administrationRows(): MatrixRow[] {
       operation: files.template,
       family: "administration",
       request: () => ({ path: `/api/v1/${path}/import/template?format=csv` }),
-      expect: humanAnalystOnly(200),
+      expect: adminOnly(200),
       exercisesAllowed: true,
       seeAlso: [ADMINISTRATION_TEMPLATE_PROOF],
     },
     {
-      // 19-14 (D-32): the error report. The analyst's report needs a reviewed file and its token, so the analyst's 200 is
-      // proven by the administration file; every other caller is refused before the body is read.
+      // 19-14 (D-32): the error report. From 22-04 it is the Admin's alone. The Admin's report needs a reviewed file and its
+      // token, so its 200 is proven by the administration file; every other caller is refused before the body is read.
       operation: files.errorReport,
       family: "administration",
       request: () => ({ path: `/api/v1/${path}/import/error_report`, init: emptyMultipart() }),
-      expect: humanAnalystOnly(200),
+      expect: adminOnly(200),
       persistence: (f) => f.harness.snapshot([() => f.harness.countAdministrationRecords(kind)]),
-      provenBy: { analyst: [ADMINISTRATION_ERROR_REPORT_PROOF] },
+      provenBy: { admin: [ADMINISTRATION_ERROR_REPORT_PROOF] },
       seeAlso: [ADMINISTRATION_ERROR_REPORT_REFUSAL_PROOF],
     },
     {
@@ -716,10 +796,10 @@ function administrationRows(): MatrixRow[] {
       operation: files.exportList,
       family: "administration",
       request: () => ({ path: `/api/v1/${path}/export?format=csv` }),
-      expect: humanAnalystOnly(200),
-      provenBy: { analyst: [REFERENCE_EXPORT_PROOF] },
+      expect: humanAnalystOrAdmin(200),
+      provenBy: { analyst: [REFERENCE_EXPORT_PROOF], admin: [REFERENCE_EXPORT_PROOF] },
       seeAlso: [REFERENCE_EXPORT_DENIAL_PROOF],
-      mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [title] : []),
+      mustNotDisclose: (f, actor) => (notReferenceReader(actor) ? [title] : []),
     },
   ]);
 }
@@ -1218,6 +1298,441 @@ function savedViewRows(): MatrixRow[] {
   ];
 }
 
+/** Every setting row and change row, in id order: no call the matrix issues may write either. */
+function configurationPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([() => f.harness.withBackendFixture(async (backend) => {
+    const query = (uid: string) => (backend.db as unknown as { query: (uid: string) => { findMany: (query: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> } }).query(uid);
+    const settings = await query("api::csrm-configuration-setting.csrm-configuration-setting").findMany({ orderBy: { id: "asc" } });
+    const changes = await query("api::csrm-configuration-change.csrm-configuration-change").findMany({ orderBy: { id: "asc" } });
+    return [settings.map((row) => [row.key, row.value, row.version, String(row.changedAt)]), changes.map((row) => [row.documentId, row.subjectRef, row.changes])];
+  })]);
+}
+
+/*
+ * Phase 22 (22-05; D-02, D-10, D-27; docs/contract-gaps/phase-22-configuration-and-change-log.md): the three
+ * configuration settings operations, the Admin's alone (function.configuration.settings_api, ADMIN_ONLY_OPERATIONS). Each
+ * row states all eight callers: every person but the Admin, the service identity and an identity no IdamBox User resolves
+ * are 403 from the grant, before a key or a body is read; no token is the keycloak family's 401. The two reads are issued.
+ * The change is issued too without spending the shared fixture: it sends record-retention its default at version 0,
+ * which the unchanged-value path answers 200 writing nothing; its variant names a version the setting never had, which the
+ * Admin's handler answers 409 CONFIGURATION_CHANGED. The read's variant names a key that is not a setting: 404 for the
+ * Admin, 403 for everyone else.
+ */
+function configurationSettingRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...adminOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const unchanged = (expectedVersion: number) => json("PUT", { value: { schemaVersion: 1, years: 7 }, expectedVersion, reason: "Matrix: the records retention setting kept at its default" });
+  const common = {
+    family: "configuration" as const,
+    persistence: configurationPersistence,
+    mustNotDisclose: (_f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : ["schemaVersion", "peerApproval", "years"]),
+  };
+  return [
+    {
+      ...common,
+      operation: "GET:/api/v1/configuration_settings",
+      request: () => ({ path: "/api/v1/configuration_settings" }),
+      expect: expect(200),
+      exercisesAllowed: true,
+    },
+    {
+      ...common,
+      operation: "GET:/api/v1/configuration_settings/{settingKey}",
+      request: () => ({ path: "/api/v1/configuration_settings/review-policy" }),
+      expect: expect(200),
+      exercisesAllowed: true,
+      variants: [{
+        label: "a key that is not a setting",
+        request: () => ({ path: "/api/v1/configuration_settings/no-such-setting" }),
+        expect: expect(404),
+      }],
+    },
+    {
+      ...common,
+      operation: "PUT:/api/v1/configuration_settings/{settingKey}",
+      request: () => ({ path: "/api/v1/configuration_settings/record-retention", init: unchanged(0) }),
+      expect: expect(200),
+      exercisesAllowed: true,
+      variants: [{
+        label: "a version the setting never had",
+        request: () => ({ path: "/api/v1/configuration_settings/record-retention", init: unchanged(5) }),
+        expect: expect(409),
+      }],
+    },
+  ];
+}
+
+/** The Risk Type the retirement rows name, as stored, and every change row about it: a denial may change neither. */
+function riskTypeRetirementPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  const riskTypeId = f.administration.riskTypes.unchanged;
+  return f.harness.snapshot([
+    () => f.harness.getAdministrationRecord("risk-types", riskTypeId),
+    () => f.harness.withBackendFixture(async (backend) => {
+      const changes = await (backend.db as unknown as { query: (uid: string) => { findMany: (query: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> } })
+        .query("api::csrm-configuration-change.csrm-configuration-change").findMany({ where: { subjectRef: riskTypeId }, orderBy: { id: "asc" } });
+      return changes.map((row) => [row.documentId, row.action, row.changes]);
+    }),
+  ]);
+}
+
+/*
+ * Phase 22 (22-09; D-18, D-03 group 3; function.administration.risk_types_manage_api .api.07 and .api.08): retiring and
+ * reinstating a Risk Type, the Admin's alone (ADMIN_ONLY_OPERATIONS). Every person but the Admin, the service identity
+ * and an identity no IdamBox User resolves are 403 from the grant, before the body is read; no token is the keycloak
+ * family's 401. The Admin's 200 is issued on the seeded unchanged Risk Type: the retire row retires it and the reinstate
+ * row, which runs next, reinstates it, so the fixture ends active (a reinstate of an active type is a 200 that writes
+ * nothing). Each denial leaves the type and its change rows deep-equal.
+ */
+function riskTypeRetirementRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...adminOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const common = {
+    family: "administration" as const,
+    persistence: riskTypeRetirementPersistence,
+    exercisesAllowed: true,
+    mustNotDisclose: (f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : [f.administration.riskTypes.unchanged, "Administration import unchanged fixture"]),
+  };
+  return [
+    {
+      ...common,
+      operation: "POST:/api/v1/risk_types/{riskTypeId}/retire",
+      request: (f) => ({ path: `/api/v1/risk_types/${encode(f.administration.riskTypes.unchanged)}/retire`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a Risk Type that does not exist",
+        request: () => ({ path: "/api/v1/risk_types/no-such-risk-type/retire", init: json("POST", {}) }),
+        expect: expect(404),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+      request: (f) => ({ path: `/api/v1/risk_types/${encode(f.administration.riskTypes.unchanged)}/reinstate`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a body that is not empty",
+        request: (f) => ({ path: `/api/v1/risk_types/${encode(f.administration.riskTypes.unchanged)}/reinstate`, init: json("POST", { isActive: true }) }),
+        expect: expect(400),
+      }],
+    },
+  ];
+}
+
+/*
+ * Phase 22 (22-12; D-02, D-07, D-12, D-03 groups 5 and 6; function.access_review.role_holders_api and
+ * function.access_review.change_log_api): the access review reads, the Admin's alone (ADMIN_ONLY_OPERATIONS). Every
+ * person but the Admin (Jane, Other, the risk owner, Bob), the service identity and an identity no IdamBox User resolves
+ * are 403 from the grant, before anything is read; no token is the keycloak family's 401. The Admin's reads are issued.
+ * Each read only reads, so no persistence snapshot is needed; a refusal may disclose no holder's email and no shape.
+ */
+function accessReviewRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...adminOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const common = {
+    family: "configuration" as const,
+    exercisesAllowed: true,
+    mustNotDisclose: (_f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : ["bob.doe@idambox.com", "recordingStartedAt", "reviewNotes"]),
+  };
+  return [
+    {
+      ...common,
+      operation: "GET:/api/v1/role_holders",
+      request: () => ({ path: "/api/v1/role_holders" }),
+      expect: expect(200),
+      variants: [{
+        label: "a page size the read does not take",
+        request: () => ({ path: "/api/v1/role_holders?pageSize=7" }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "GET:/api/v1/configuration_changes",
+      request: () => ({ path: "/api/v1/configuration_changes" }),
+      expect: expect(200),
+      mustNotDisclose: (_f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : ["subjectLabel", "actorLabel", "changedBy"]),
+      variants: [{
+        label: "a subject type without its reference",
+        request: () => ({ path: "/api/v1/configuration_changes?subjectType=setting" }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "GET:/api/v1/role_holders/export",
+      request: () => ({ path: "/api/v1/role_holders/export?format=csv" }),
+      expect: expect(200),
+      variants: [{
+        label: "a page the export does not take",
+        request: () => ({ path: "/api/v1/role_holders/export?format=csv&page=2" }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "GET:/api/v1/configuration_changes/export",
+      request: () => ({ path: "/api/v1/configuration_changes/export?format=csv" }),
+      expect: expect(200),
+      mustNotDisclose: (_f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : ["Changed by", "Import batch"]),
+      variants: [{
+        label: "a subject type without its reference",
+        request: () => ({ path: "/api/v1/configuration_changes/export?format=csv&subjectType=setting" }),
+        expect: expect(400),
+      }],
+    },
+  ];
+}
+
+/** Every stored saved view and every shared-view change row, in id order: a denied governance act may change none. */
+function sharedViewGovernancePersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([() => f.harness.withBackendFixture(async (backend) => {
+    const query = (uid: string) => (backend.db as unknown as { query: (uid: string) => { findMany: (query: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> } }).query(uid);
+    const views = await query("api::csrm-saved-view.csrm-saved-view").findMany({ populate: { owner: { select: ["documentId"] } }, orderBy: { id: "asc" } });
+    const changes = await query("api::csrm-configuration-change.csrm-configuration-change").findMany({ where: { area: "shared-views" }, orderBy: { id: "asc" } });
+    return [
+      views.map((row) => [row.documentId, row.viewKey, row.name, row.visibility, row.definition, (row.owner as Record<string, unknown> | null)?.documentId ?? null, String(row.updatedAt)]),
+      changes.map((row) => [row.documentId, row.subjectRef, row.action, row.changes]),
+    ];
+  })]);
+}
+
+const SHARED_VIEW_TRANSFER_PROOF = "shared-view-governance.integration.test.ts › the Admin lists a leaver's shared view as needing a new owner while it keeps serving the team, and hands it to Bob under both owners' locks with one transferred row (D-20; ruling 20)";
+const SHARED_VIEW_RENAME_PROOF = "shared-view-governance.integration.test.ts › the Admin renames a shared view with one renamed row; a stale rename is SHARED_VIEW_CHANGED, a name its owner already uses for the table is SAVED_VIEW_NAME_TAKEN, and the definition never changes (D-20; 22-UI-SPEC §8)";
+const SHARED_VIEW_UNSHARE_PROOF = "shared-view-governance.integration.test.ts › the Admin stops sharing a view, which is its owner's personal view again and gone from Bob's list, and restores it exactly once with the unshared row's id (D-20; 22-UI-SPEC §8)";
+const SHARED_VIEW_GOVERNANCE_DENIAL_PROOF = "shared-view-governance.integration.test.ts › only the Admin reaches the shared-view governance operations: Bob, Jane, the risk owner and the service identity are 403 at the list and the transfer, and nothing changes (D-02; SC4)";
+/** A version no stored view holds: a governance act naming it would be stale for the Admin, and is refused before any read for anyone else. */
+const MATRIX_STALE_VERSION = "2000-01-01T00:00:00.000Z";
+
+/*
+ * Phase 22 (22-13; D-20, D-03 group 7, D-02; function.saved_views.governance_api): shared-view governance, the Admin's
+ * alone (ADMIN_ONLY_OPERATIONS). Every person but the Admin (Jane, Other, the risk owner, Bob), the service identity and
+ * an identity no IdamBox User resolves are 403 from the grant, before any view is read; no token is the keycloak family's
+ * 401. The Admin's list is issued. A governance act would spend the shared fixture (Bob's shared view, which the saved
+ * view rows name), so the Admin's success is cited from the mounted file; its variants are issued: an id that names no
+ * view is 404, a body without its version is 400. Each denial leaves every view and every shared-view change row
+ * deep-equal.
+ */
+function sharedViewGovernanceRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...adminOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const viewPath = (f: MatrixFixtures, act: string) => `/api/v1/shared_views/${encode(f.savedViews.shared)}${act}`;
+  const common = {
+    family: "configuration" as const,
+    persistence: sharedViewGovernancePersistence,
+    seeAlso: [SHARED_VIEW_GOVERNANCE_DENIAL_PROOF],
+    mustNotDisclose: (f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : [f.savedViews.shared, MATRIX_SHARED_VIEW_NAME, "ownerNeedsReplacing"]),
+  };
+  return [
+    {
+      ...common,
+      operation: "GET:/api/v1/shared_views",
+      request: () => ({ path: "/api/v1/shared_views" }),
+      expect: expect(200),
+      exercisesAllowed: true,
+      variants: [{
+        label: "a page size the read does not take",
+        request: () => ({ path: "/api/v1/shared_views?pageSize=7" }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/shared_views/{viewId}/transfer",
+      request: (f) => ({ path: viewPath(f, "/transfer"), init: json("POST", { ownerId: f.harness.users.secondAnalyst, expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+      expect: expect(200),
+      provenBy: { admin: [SHARED_VIEW_TRANSFER_PROOF] },
+      variants: [{
+        label: "an id that names no view",
+        request: (f) => ({ path: "/api/v1/shared_views/no-such-view/transfer", init: json("POST", { ownerId: f.harness.users.secondAnalyst, expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+        expect: expect(404),
+      }, {
+        label: "a body without the version the page loaded",
+        request: (f) => ({ path: viewPath(f, "/transfer"), init: json("POST", { ownerId: f.harness.users.secondAnalyst }) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "PATCH:/api/v1/shared_views/{viewId}",
+      request: (f) => ({ path: viewPath(f, ""), init: json("PATCH", { name: "Matrix governed name", expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+      expect: expect(200),
+      provenBy: { admin: [SHARED_VIEW_RENAME_PROOF] },
+      variants: [{
+        label: "an id that names no view",
+        request: () => ({ path: "/api/v1/shared_views/no-such-view", init: json("PATCH", { name: "Matrix governed name", expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+        expect: expect(404),
+      }, {
+        label: "a blank name",
+        request: (f) => ({ path: viewPath(f, ""), init: json("PATCH", { name: "   ", expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/shared_views/{viewId}/unshare",
+      request: (f) => ({ path: viewPath(f, "/unshare"), init: json("POST", { expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+      expect: expect(200),
+      provenBy: { admin: [SHARED_VIEW_UNSHARE_PROOF] },
+      variants: [{
+        label: "an id that names no view",
+        request: () => ({ path: "/api/v1/shared_views/no-such-view/unshare", init: json("POST", { expectedUpdatedAt: MATRIX_STALE_VERSION }) }),
+        expect: expect(404),
+      }, {
+        label: "a body without the version the page loaded",
+        request: (f) => ({ path: viewPath(f, "/unshare"), init: json("POST", {}) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+      request: (f) => ({ path: viewPath(f, "/restore_sharing"), init: json("POST", { undoOf: "matrix-no-such-change" }) }),
+      expect: expect(200),
+      provenBy: { admin: [SHARED_VIEW_UNSHARE_PROOF] },
+      variants: [{
+        label: "an id that names no view",
+        request: () => ({ path: "/api/v1/shared_views/no-such-view/restore_sharing", init: json("POST", { undoOf: "matrix-no-such-change" }) }),
+        expect: expect(404),
+      }, {
+        label: "a body without the change it undoes",
+        request: (f) => ({ path: viewPath(f, "/restore_sharing"), init: json("POST", {}) }),
+        expect: expect(400),
+      }],
+    },
+  ];
+}
+
+/** Every division, business unit and request list change row, as stored: a denied list act may change none of them. */
+function requestListPersistence(f: MatrixFixtures): Promise<unknown[]> {
+  return f.harness.snapshot([() => f.harness.withBackendFixture(async (backend) => {
+    const query = (uid: string) => (backend.db as unknown as { query: (uid: string) => { findMany: (query: Record<string, unknown>) => Promise<Array<Record<string, unknown>>> } }).query(uid);
+    const divisions = await query("api::csrm-division.csrm-division").findMany({ orderBy: { id: "asc" } });
+    const units = await query("api::csrm-business-unit.csrm-business-unit").findMany({ populate: { division: { select: ["documentId"] } }, orderBy: { id: "asc" } });
+    const changes = await query("api::csrm-configuration-change.csrm-configuration-change").findMany({ where: { area: "request-lists" }, orderBy: { id: "asc" } });
+    return [
+      divisions.map((row) => [row.documentId, row.label, row.position, row.isActive]),
+      units.map((row) => [row.documentId, row.label, row.position, row.isActive, row.retiredWithDivision, (row.division as Record<string, unknown> | null)?.documentId ?? null]),
+      changes.map((row) => [row.documentId, row.subjectRef, row.action, row.changes]),
+    ];
+  })]);
+}
+
+/*
+ * Phase 22 (22-10; D-02, D-03 group 2, D-19; function.configuration.request_lists_api): the division and business unit
+ * lists, the Admin's alone (ADMIN_ONLY_OPERATIONS). Every person but the Admin, the service identity and an identity no
+ * IdamBox User resolves are 403 from the grant, before a body is read; no token is the keycloak family's 401. The Admin's
+ * successes are issued on `Fixture Matrix …` entries: the read lists them, a create adds a new division, and a unit is
+ * added to the harness's matrix division. Each denial leaves the lists and the change log deep-equal.
+ */
+function requestListRows(): MatrixRow[] {
+  const expect = (status: number): MatrixExpectation => ({ ...adminOnly(status), noToken: MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"] });
+  const common = {
+    family: "configuration" as const,
+    persistence: requestListPersistence,
+    exercisesAllowed: true,
+    mustNotDisclose: (_f: MatrixFixtures, actor: MatrixActor) => (actor === "admin" ? [] : ["Fixture Matrix Division", "Fixture Matrix Unit"]),
+  };
+  return [
+    {
+      ...common,
+      operation: "GET:/api/v1/divisions",
+      request: () => ({ path: "/api/v1/divisions" }),
+      expect: expect(200),
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/divisions",
+      request: () => ({ path: "/api/v1/divisions", init: json("POST", { label: "Fixture Matrix Added Division" }) }),
+      expect: expect(201),
+      variants: [{
+        label: "a blank label",
+        request: () => ({ path: "/api/v1/divisions", init: json("POST", { label: "   " }) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/divisions/{divisionId}/business_units",
+      request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}/business_units`, init: json("POST", { label: "Fixture Matrix Added Unit" }) }),
+      expect: expect(201),
+      variants: [{
+        label: "a division that does not exist",
+        request: () => ({ path: "/api/v1/divisions/no-such-division/business_units", init: json("POST", { label: "Fixture Matrix Orphan Unit" }) }),
+        expect: expect(404),
+      }],
+    },
+    // Task 2's six acts. The Admin's successes are idempotent on the matrix entries, so the rows hold in any order: an
+    // update to the label the entry already holds is 200 with no row, and a repeat retire or reinstate is 200 with no
+    // row; each reinstate row follows its retire row, so the matrix division and unit end active.
+    {
+      ...common,
+      operation: "PATCH:/api/v1/divisions/{divisionId}",
+      request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}`, init: json("PATCH", { label: "Fixture Matrix Division" }) }),
+      expect: expect(200),
+      variants: [{
+        label: "a body with both label and position",
+        request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}`, init: json("PATCH", { label: "Fixture Matrix Division", position: 0 }) }),
+        expect: expect(400),
+      }, {
+        label: "a division that does not exist",
+        request: () => ({ path: "/api/v1/divisions/no-such-division", init: json("PATCH", { label: "Fixture Matrix Missing" }) }),
+        expect: expect(404),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/divisions/{divisionId}/retire",
+      request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}/retire`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a body that is not empty",
+        request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}/retire`, init: json("POST", { isActive: false }) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/divisions/{divisionId}/reinstate",
+      request: (f) => ({ path: `/api/v1/divisions/${encode(f.administration.requestLists.division)}/reinstate`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a division that does not exist",
+        request: () => ({ path: "/api/v1/divisions/no-such-division/reinstate", init: json("POST", {}) }),
+        expect: expect(404),
+      }],
+    },
+    {
+      ...common,
+      operation: "PATCH:/api/v1/business_units/{businessUnitId}",
+      request: (f) => ({ path: `/api/v1/business_units/${encode(f.administration.requestLists.businessUnit)}`, init: json("PATCH", { label: "Fixture Matrix Unit" }) }),
+      expect: expect(200),
+      variants: [{
+        label: "a body with neither label nor position",
+        request: (f) => ({ path: `/api/v1/business_units/${encode(f.administration.requestLists.businessUnit)}`, init: json("PATCH", {}) }),
+        expect: expect(400),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/business_units/{businessUnitId}/retire",
+      request: (f) => ({ path: `/api/v1/business_units/${encode(f.administration.requestLists.businessUnit)}/retire`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a business unit that does not exist",
+        request: () => ({ path: "/api/v1/business_units/no-such-unit/retire", init: json("POST", {}) }),
+        expect: expect(404),
+      }],
+    },
+    {
+      ...common,
+      operation: "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+      request: (f) => ({ path: `/api/v1/business_units/${encode(f.administration.requestLists.businessUnit)}/reinstate`, init: json("POST", {}) }),
+      expect: expect(200),
+      variants: [{
+        label: "a body that is not empty",
+        request: (f) => ({ path: `/api/v1/business_units/${encode(f.administration.requestLists.businessUnit)}/reinstate`, init: json("POST", { isActive: true }) }),
+        expect: expect(400),
+      }],
+    },
+  ];
+}
+
 const RISK_IMPORT_PROOF = "risk-import.integration.test.ts › a human Security Analyst imports, and so does a second human Security Analyst on the same assessment: preview, commit, template and error report (D-25; F-W7)";
 
 /*
@@ -1529,7 +2044,7 @@ function evidenceUploadForm(): FormData {
 /** The four treatment evidence rows (20-07), over the seven callers. */
 function treatmentEvidenceRows(): MatrixRow[] {
   const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
-  const readers = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const readers = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken, admin: 404 };
   const evidence = (f: MatrixFixtures, suffix = "") => `/api/v1/risks/${encode(f.tracking.risk)}/evidence${suffix}`;
   return [
     {
@@ -1623,7 +2138,7 @@ function postReleaseRows(): MatrixRow[] {
       family: "risks",
       request: (f) => ({ path: `/api/v1/risks/${encode(f.tracking.acceptRisk)}/decision_reviews`, init: json("POST", { outcome: "confirmed", rationale: "Matrix review.", base: { reviewDate: null } }) }),
       // The risk owner reviews the Moderate acceptance; Jane and Bob are readers who are not its reviewer.
-      expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken },
+      expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken, admin: 404 },
       persistence: acceptPersistence,
       provenBy: { riskOwner: [DECISION_REVIEW_PROOF] },
     },
@@ -1633,11 +2148,11 @@ function postReleaseRows(): MatrixRow[] {
 /** The five owner read rows (20-09): each caller reads only the risks they hold a part on; the matrix issues every read. */
 function ownerReadRows(): MatrixRow[] {
   const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
-  const lists = { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const lists = { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken, admin: 200 };
   // Bob holds no part on the tracking risk, so he is refused it as a reader without a part; Maya cannot read it at all.
-  const one = { owner: 200, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const one = { owner: 200, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken, admin: 404 };
   // The list names each risk by its documentId and its number; a file names it by its number alone (T-20-23).
-  const notJanes = (f: MatrixFixtures, actor: MatrixActor) => (actor === "other" ? [f.tracking.risk, f.tracking.acceptRisk, ...f.tracking.riskNumbers] : []);
+  const notJanes = (f: MatrixFixtures, actor: MatrixActor) => (actor === "other" || actor === "admin" ? [f.tracking.risk, f.tracking.acceptRisk, ...f.tracking.riskNumbers] : []);
   return [
     { operation: "GET:/api/v1/my_risks", family: "risks", request: () => ({ path: "/api/v1/my_risks" }), expect: lists, exercisesAllowed: true, mustNotDisclose: notJanes },
     { operation: "GET:/api/v1/my_risks/summary", family: "risks", request: () => ({ path: "/api/v1/my_risks/summary" }), expect: lists, exercisesAllowed: true },
@@ -1653,7 +2168,7 @@ function ownerReadRows(): MatrixRow[] {
  */
 function referenceUsageRows(): MatrixRow[] {
   const noToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
-  const usage = { ...humanAnalystOnly(200), noToken };
+  const usage = { ...humanAnalystOrAdmin(200), noToken };
   return [
     { operation: "GET:/api/v1/information_systems/{informationSystemId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/information_systems/${encode(f.administration.informationSystems.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
     { operation: "GET:/api/v1/information_assets/{informationAssetId}/usage", family: "administration", request: (f) => ({ path: `/api/v1/information_assets/${encode(f.administration.informationAssets.unchanged)}/usage` }), expect: usage, exercisesAllowed: true },
@@ -1666,7 +2181,7 @@ function referenceUsageRows(): MatrixRow[] {
 /** The five treatment act rows (20-06), over the seven callers. */
 function treatmentActRows(): MatrixRow[] {
   const keycloakNoToken = MISSING_TOKEN_STATUS_BY_FAMILY["idambox-keycloak"];
-  const worker = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken };
+  const worker = { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, noToken: keycloakNoToken, admin: 404 };
   const path = (f: MatrixFixtures, suffix: string) => `/api/v1/risks/${encode(f.tracking.risk)}/treatment${suffix}`;
   return [
     {
@@ -1724,7 +2239,7 @@ const SCIM_SOURCE_SCOPE_PROOF = "iam-scim-security.integration.test.ts › human
  * CSRM policy runs, and no SCIM write is attempted.
  */
 function scimRows(): MatrixRow[] {
-  const refused: MatrixExpectation = { owner: 401, other: 401, riskOwner: 401, analyst: 401, serviceAgent: 401, noIdentity: 401, noToken: 401 };
+  const refused: MatrixExpectation = { owner: 401, other: 401, riskOwner: 401, analyst: 401, serviceAgent: 401, noIdentity: 401, noToken: 401, admin: 401 };
   const body = (method: string): RequestInit => ({ method, headers: { "content-type": "application/scim+json" }, body: "{}" });
   const operations: ReadonlyArray<[string, string, RequestInit | undefined]> = [
     ["GET", "/scim/v2/ServiceProviderConfig", undefined],
@@ -1797,6 +2312,7 @@ export const matrixRows: readonly MatrixRow[] = [
       other: [REQUEST_WRITES_PROOF],
       analyst: [REQUEST_WRITES_PROOF, REQUEST_CREATE_OWNER_BOUND_PROOF, OWN_REQUEST_LISTED_PROOF],
       serviceAgent: [REQUEST_WRITES_PROOF, REQUEST_CREATE_OWNER_BOUND_PROOF, OWN_REQUEST_LISTED_PROOF],
+      admin: [ADMIN_BIRTHRIGHT_PROOF],
     },
   },
   {
@@ -1836,7 +2352,7 @@ export const matrixRows: readonly MatrixRow[] = [
     expect: humanAnalystOnly(204),
     persistence: (f) => f.harness.snapshot([() => f.harness.getRequest(f.requests.owner)]),
     provenBy: { analyst: [REQUEST_DELETE_PROOF] },
-    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? [f.requests.owner, "Owner request"] : []),
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? [f.requests.owner, "Owner request"] : []),
   },
   {
     operation: "GET:/api/v1/assessment_requests",
@@ -1852,7 +2368,7 @@ export const matrixRows: readonly MatrixRow[] = [
     family: "assessment-requests",
     request: (f) => ({ path: `/api/v1/assessment_requests/${encode(f.workflow.requests.submitted)}/revert_to_draft`, init: json("POST", { reason: "Matrix revert" }) }),
     // Granted to the Requestor birthright and the human analyst: the service agent holds neither the explicit grant nor the record.
-    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 403 },
     persistence: (f) => f.harness.snapshot([() => f.harness.getRequest(f.workflow.requests.submitted)]),
     provenBy: { owner: [REQUEST_REVERT_PROOF], analyst: [REQUEST_REVERT_PROOF] },
     mustNotDisclose: (f, actor) => (actor === "owner" || actor === "analyst" ? [] : [f.workflow.requests.submitted, "Submitted request"]),
@@ -1969,7 +2485,7 @@ export const matrixRows: readonly MatrixRow[] = [
     request: (f, actor) => ({ path: `/api/v1/assessment_requests/${encode(f.attachments.draft)}/attachments`, init: attachmentUpload(actor) }),
     // Phase 14 (D-16, D-18): Jane adds to her draft (proven mounted); a Security Analyst does not work on a draft (409
     // REQUEST_NOT_SUBMITTED, nothing written); the other Requestor and the service agent learn only 404.
-    expect: { owner: 201, other: 404, riskOwner: 404, analyst: 409, serviceAgent: 404, noIdentity: 403 },
+    expect: { owner: 201, other: 404, riskOwner: 404, analyst: 409, serviceAgent: 404, noIdentity: 403, admin: 404 },
     persistence: requestAttachmentsPersistence,
     provenBy: { owner: [REQUEST_ATTACHMENT_UPLOAD_PROOF] },
     seeAlso: [REQUEST_ATTACHMENT_REFUSAL_PROOF],
@@ -1996,7 +2512,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 14 (D-16, D-18 to D-20): Jane removes her own draft's file (proven mounted, so the download row keeps its file);
     // a Security Analyst does not work on a draft (409 REQUEST_NOT_SUBMITTED, nothing written); the other Requestor and the
     // service agent learn only 404.
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 409, serviceAgent: 404, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 409, serviceAgent: 404, noIdentity: 403, admin: 404 },
     persistence: requestAttachmentsPersistence,
     provenBy: { owner: [REQUEST_ATTACHMENT_REMOVAL_PROOF] },
     seeAlso: [REQUEST_ATTACHMENT_REMOVAL_REFUSAL_PROOF],
@@ -2037,6 +2553,16 @@ export const matrixRows: readonly MatrixRow[] = [
     exercisesAllowed: true,
     seeAlso: ["request-status-summary.integration.test.ts › mounted request status summary counts only the caller's own requests, for every actor"],
     ownedRecordTotal: ownedByRequestorsOnly,
+  },
+  {
+    // Phase 22 (22-10; D-19, D-02): the request form's lists, read through the Requestor birthright by every identity,
+    // the Admin and the service identity included, as its own requests are; it discloses only the lists every active
+    // user reads.
+    operation: "GET:/api/v1/assessment_requests/form_metadata",
+    family: "assessment-requests",
+    request: () => ({ path: "/api/v1/assessment_requests/form_metadata" }),
+    expect: everyIdentity(200),
+    exercisesAllowed: true,
   },
   {
     operation: "GET:/api/v1/my_requests",
@@ -2106,8 +2632,8 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/my_questionnaires/export",
     family: "questionnaires",
     request: () => ({ path: "/api/v1/my_questionnaires/export?format=csv" }),
-    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
-    provenBy: { owner: [MY_QUESTIONNAIRES_EXPORT_PROOF], other: [MY_QUESTIONNAIRES_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF], analyst: [MY_QUESTIONNAIRES_EXPORT_PROOF] },
+    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 200 },
+    provenBy: { owner: [MY_QUESTIONNAIRES_EXPORT_PROOF], other: [MY_QUESTIONNAIRES_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF], analyst: [MY_QUESTIONNAIRES_EXPORT_PROOF], admin: [ADMIN_BIRTHRIGHT_PROOF] },
     seeAlso: [MY_QUESTIONNAIRES_EXPORT_DENIAL_PROOF, QUESTIONNAIRE_AND_ALERT_EXPORT_QUERY_PROOF],
   },
   {
@@ -2159,7 +2685,7 @@ export const matrixRows: readonly MatrixRow[] = [
       init: json("PATCH", { answers: [{ questionKey: "owner-draft", value: "forged by the matrix" }] }),
     }),
     // Granted to the Requestor birthright only: the analysts hold no explicit grant and own no questionnaire.
-    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 403 },
     persistence: (f) => f.harness.snapshot([
       () => f.harness.getQuestionnaire(f.questionnaires.questionnaires.ownerDraft),
       () => f.harness.getQuestion(f.questionnaires.questions.ownerDraft),
@@ -2171,7 +2697,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "POST:/api/v1/questionnaires/{questionnaireId}/submit",
     family: "questionnaires",
     request: (f) => ({ path: `/api/v1/questionnaires/${encode(f.questionnaires.questionnaires.ownerDraft)}/submit`, init: { method: "POST" } }),
-    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 403 },
     persistence: (f) => f.harness.snapshot([
       () => f.harness.getQuestionnaire(f.questionnaires.questionnaires.ownerDraft),
       () => f.harness.getQuestion(f.questionnaires.questions.ownerDraft),
@@ -2183,7 +2709,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "POST:/api/v1/questionnaires/{questionnaireId}/revert_to_draft",
     family: "questionnaires",
     request: (f) => ({ path: `/api/v1/questionnaires/${encode(f.questionnaires.questionnaires.ownerSubmitted)}/revert_to_draft`, init: json("POST", { reason: "Matrix revert" }) }),
-    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 403, riskOwner: 403, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 403 },
     persistence: (f) => f.harness.snapshot([
       () => f.harness.getQuestionnaire(f.questionnaires.questionnaires.ownerSubmitted),
       () => f.harness.getQuestion(f.questionnaires.questions.ownerSubmitted),
@@ -2258,6 +2784,19 @@ export const matrixRows: readonly MatrixRow[] = [
     mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.workflow.requests.submitted, "Submitted request"] : []),
   },
   {
+    operation: "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+    family: "questionnaires",
+    request: (f) => ({ path: `/api/v1/assessment_requests/${encode(f.workflow.requests.submitted)}/start_questionnaire_without_ai`, init: json("POST", {}) }),
+    // Phase 22 (22-14; G-20; D-02, D-22): the assigned human Security Analyst alone, and only while generation is refused
+    // or unavailable. Generation is allowed for this shared request, so the analyst's start is refused with
+    // MANUAL_START_NOT_AVAILABLE (or REQUEST_UNASSIGNED before the assignee row), writing nothing; every other caller is
+    // refused before the request is read.
+    expect: humanAnalystOnly(409),
+    persistence: (f) => f.harness.snapshot([() => f.harness.getRequest(f.workflow.requests.submitted)]),
+    seeAlso: ["manual-start.integration.test.ts › Bob, the assignee, starts a questionnaire without AI after the Admin's ceiling refuses generation: an empty questionnaire with the internal started-without-ai entry, no run, no stage row and the request still submitted (G-20; D-22, D-23; P22-E1 item 6)"],
+    mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.workflow.requests.submitted, "Submitted request"] : []),
+  },
+  {
     operation: "GET:/api/v1/questionnaire_generation_jobs/{jobId}",
     family: "questionnaires",
     request: () => ({ path: "/api/v1/questionnaire_generation_jobs/matrix-unknown-job" }),
@@ -2300,9 +2839,21 @@ export const matrixRows: readonly MatrixRow[] = [
     provenBy: {
       analyst: ["authorization.integration.test.ts › mounted route requires a token before IdamBox authorization", DRAFT_GENERATION_PROOF],
     },
-    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken"
+    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" || actor === "admin"
       ? [f.questionnaires.questionnaires.ownerSubmitted, "Owner submitted questionnaire"]
       : []),
+  },
+  {
+    operation: "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+    family: "questionnaires",
+    request: (f) => ({ path: `/api/v1/questionnaires/${encode(f.questionnaires.questionnaires.ownerSubmitted)}/start_assessment_without_ai`, init: json("POST", {}) }),
+    // Phase 22 (22-14; G-20; D-02, D-22): the assigned human Security Analyst alone, and only while draft generation is
+    // refused or unavailable. The shared questionnaire's draft is allowed (or already queued), so the analyst's start is
+    // refused with a 409, writing nothing; every other caller is refused before the questionnaire is read.
+    expect: humanAnalystOnly(409),
+    persistence: (f) => f.harness.snapshot([() => f.harness.getQuestionnaire(f.questionnaires.questionnaires.ownerSubmitted)]),
+    seeAlso: ["manual-start.integration.test.ts › Bob, the assignee, starts an assessment draft without AI after the latest draft run failed: an empty draft with the manual start member, the request risk-assessment-drafted, no new run and no stage row (G-20; D-22, D-23; ruling 21)"],
+    mustNotDisclose: (f, actor) => (notHumanAnalyst(actor) ? [f.questionnaires.questionnaires.ownerSubmitted, "Owner submitted questionnaire"] : []),
   },
   // ---------------------------------------------------------------- assessments and draft jobs
   {
@@ -2326,7 +2877,7 @@ export const matrixRows: readonly MatrixRow[] = [
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.assessments.releaseFacts.complete)}` }),
     // An unauthorised assessment read is 404 by design: the other Requestor learns nothing of the record's existence.
     // The legacy released record (no gate): its Requestor reads it, and a risk owner named on none of it does not (D-23).
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: ["assessment-workflow.integration.test.ts › mounted Requestor reads require owner scope and the complete release aggregate", PARTICIPANT_DETAIL_PROOF],
     variants: [{
@@ -2347,7 +2898,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/risk_assessments/{assessmentId}/export",
     family: "assessments",
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.assessments.releaseFacts.complete)}/export?format=xlsx` }),
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     provenBy: { owner: [RELEASED_EXPORT_PROOF, RELEASED_EXPORT_TABLE_PROOF], analyst: [RELEASED_EXPORT_SAME_TABLES_PROOF, RELEASED_EXPORT_TABLE_PROOF] },
     seeAlso: [RELEASED_EXPORT_NOT_FOUND_PROOF, RELEASED_EXPORT_NOT_RELEASED_PROOF, RELEASED_EXPORT_DENIAL_PROOF, PARTICIPANT_EXPORT_PROOF],
     // Phase 17 (17-08; D-29, D-75; T-17-21): the export follows the participant read. Before release every reader of the
@@ -2356,7 +2907,7 @@ export const matrixRows: readonly MatrixRow[] = [
     variants: [{
       label: "participant assessment released for response",
       request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.participant.assessment)}/export?format=xlsx` }),
-      expect: { owner: 409, other: 404, riskOwner: 409, analyst: 409, serviceAgent: 403, noIdentity: 403 },
+      expect: { owner: 409, other: 404, riskOwner: 409, analyst: 409, serviceAgent: 403, noIdentity: 403, admin: 404 },
     }],
     mustNotDisclose: (f, actor) => (outsider(actor)
       ? [f.assessments.releaseFacts.complete, "ASM-2026-FULL07", "Assessment release fixture FULL07"]
@@ -2380,15 +2931,15 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/my_risk_assessments/export",
     family: "assessments",
     request: () => ({ path: "/api/v1/my_risk_assessments/export?format=csv" }),
-    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
-    provenBy: { owner: [MY_RISK_ASSESSMENTS_EXPORT_PROOF], other: [MY_RISK_ASSESSMENTS_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF, RISK_OWNER_MY_EXPORT_PROOF], analyst: [MY_RISK_ASSESSMENTS_EXPORT_PROOF] },
+    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 200 },
+    provenBy: { owner: [MY_RISK_ASSESSMENTS_EXPORT_PROOF], other: [MY_RISK_ASSESSMENTS_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF, RISK_OWNER_MY_EXPORT_PROOF], analyst: [MY_RISK_ASSESSMENTS_EXPORT_PROOF], admin: [ADMIN_BIRTHRIGHT_PROOF] },
     seeAlso: [MY_RISK_ASSESSMENTS_EXPORT_DENIAL_PROOF],
   },
   {
     operation: "GET:/api/v1/risk_assessments/{assessmentId}/risks",
     family: "assessments",
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.assessments.releaseFacts.complete)}/risks` }),
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [PARTICIPANT_LIST_PROOF],
     variants: [{
@@ -2420,7 +2971,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // are refused by the policy (403, never a 404 here); the service agent by the human-analyst guard (403); a caller
     // with no identity or no token is 403; and the assigned analyst is refused by release and close's own rules (409:
     // the fixture has no open acceptance round, so nothing is decided).
-    expect: { owner: 403, other: 403, riskOwner: 403, analyst: 409, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 403, riskOwner: 403, analyst: 409, serviceAgent: 403, noIdentity: 403, admin: 403 },
     persistence: (f) => f.harness.snapshot([
       () => f.harness.getAssessment(f.assessments.releaseFacts.unreleased),
       () => f.harness.getRequest(f.assessments.requests.complete),
@@ -2544,7 +3095,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/my_risk_assessments",
     family: "assessments",
     request: () => ({ path: "/api/v1/my_risk_assessments" }),
-    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 200 },
     exercisesAllowed: true,
     seeAlso: ["assessment-workflow.integration.test.ts › mounted Requestor reads require owner scope and the complete release aggregate", MY_LIST_PARTICIPATION_PROOF],
     mustNotDisclose: (f, actor) => (actor === "owner"
@@ -2561,7 +3112,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/my_risk_assessments/rating_summary",
     family: "assessments",
     request: () => ({ path: "/api/v1/my_risk_assessments/rating_summary" }),
-    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 200 },
     exercisesAllowed: true,
     ownedRecordTotal: (actor) => (actor === "riskOwner" ? "some" : ownedByRequestorsOnly(actor)),
   },
@@ -2569,7 +3120,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/risks/{riskId}/control_implementations",
     family: "assessments",
     request: (f) => ({ path: `/api/v1/risks/${encode(f.assessments.aggregate.risk)}/control_implementations` }),
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [PARTICIPANT_LIST_PROOF],
     variants: [{
@@ -2581,7 +3132,7 @@ export const matrixRows: readonly MatrixRow[] = [
       // Phase 16 D-08: a participant never learns a withdrawn Risk exists; the analysts still read its history.
       label: "participant assessment withdrawn risk",
       request: (f) => ({ path: `/api/v1/risks/${encode(f.participant.risks.withdrawn)}/control_implementations` }),
-      expect: { owner: 404, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403 },
+      expect: { owner: 404, other: 404, riskOwner: 404, analyst: 200, serviceAgent: 200, noIdentity: 403, admin: 404 },
       exercisesAllowed: true,
     }],
     mustNotDisclose: (f, actor) => (outsider(actor) ? [f.assessments.aggregate.controlImplementation, "Mounted aggregate evidence"] : []),
@@ -2613,7 +3164,7 @@ export const matrixRows: readonly MatrixRow[] = [
     expect: analystAndAgent(409),
     persistence: (f) => f.harness.snapshot([() => f.harness.getRisk(f.assessments.aggregate.risk)]),
     seeAlso: ["assessment-workflow.integration.test.ts › mounted contextual Risk routes cover the frozen writable surface and bounded references"],
-    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "noIdentity" || actor === "noToken" ? [f.assessments.aggregate.risk, "Mounted aggregate risk"] : []),
+    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? [f.assessments.aggregate.risk, "Mounted aggregate risk"] : []),
     // Phase 17.1 code review BA-01 (D-15, D-59): naming the executive approver is human-only on this route as on the
     // batch. The service identity's field refusal (403) answers before the lock; the analyst keeps release immutability.
     variants: [{
@@ -2840,7 +3391,7 @@ export const matrixRows: readonly MatrixRow[] = [
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.participant.assessment)}/response_rounds` }),
     // Phase 17 (D-36; 17-11): the participants and every human Security Analyst read the rounds; another Requestor gets
     // the missing record's 404 and the service identity the responses' refusal. A read, so every answer is issued.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [ROUNDS_READ_PROOF, RESPONSE_REFUSAL_PROOF],
   },
@@ -2851,7 +3402,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.1 (D-22, D-47 as amended, D-59; 17.1-07): the participants and every human Security Analyst read the
     // acceptance rounds; another Requestor gets the missing record's 404 and the service identity the risk acceptance
     // refusal. A read, so every answer is issued.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [ACCEPTANCE_READ_PROOF],
   },
@@ -2866,7 +3417,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // DECISION_NOT_PERMITTED); Bob, the assigned analyst named on nothing, is 403 NOT_A_PARTICIPANT though the birthright
     // admits him to the route; another Requestor gets the missing record's 404 and the service identity the risk
     // acceptance refusal.
-    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     persistence: riskDecisionPersistence,
     seeAlso: [RISK_DECISION_PROOF],
@@ -2881,7 +3432,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // the Requestor included, though she owns no risk; Bob, the assigned analyst taking no part, is 403
     // NOT_A_PARTICIPANT though the birthright admits him to the route; another Requestor gets the missing record's 404
     // and the service identity the contest points' refusal. Each success adds one point to the fixture's round.
-    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     persistence: contestPersistence,
     seeAlso: [CONTEST_RAISE_PROOF, CONTEST_RAISE_DENIAL_PROOF],
@@ -2893,10 +3444,10 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-05, D-16, D-19, D-22; 17.2-04): the participants and every human Security Analyst list the points;
     // another Requestor gets the missing record's 404 and the service identity the contest points' refusal. A read, so
     // every answer is issued.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [CONTEST_LIST_PROOF, CONTEST_OUTSIDERS_PROOF],
-    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? ["Matrix contest point"] : []),
   },
   {
     operation: "GET:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}",
@@ -2905,10 +3456,10 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-05, D-14, D-16, D-19, D-22; 17.2-04): the risk owner's point, read with its thread by the
     // participants and every human Security Analyst; another Requestor gets the missing record's 404 and the service
     // identity the contest points' refusal. A read, so every answer is issued.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [CONTEST_READ_PROOF, CONTEST_OUTSIDERS_PROOF],
-    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? ["Matrix contest point"] : []),
   },
   {
     operation: "POST:/api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies",
@@ -2919,7 +3470,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-07, D-19, D-22; 17.2-04): the participants and every human Security Analyst reply; a reply would
     // spend the point's sequence another caller's request names, so their successes are cited. Another Requestor gets
     // the missing record's 404 and the service identity the contest points' refusal.
-    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 201, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 201, other: 404, riskOwner: 201, analyst: 201, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: contestPersistence,
     provenBy: { owner: [CONTEST_REPLY_PROOF], riskOwner: [CONTEST_REPLY_PROOF], analyst: [CONTEST_REPLY_PROOF] },
     seeAlso: [CONTEST_OUTSIDERS_PROOF],
@@ -2946,7 +3497,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // point is open, so the risk owner is 409 CONTEST_POINT_NOT_ANSWERED; Jane, a participant who did not raise it, 403
     // CONTEST_POINT_NOT_RAISER; Bob, taking no part, 403 NOT_A_PARTICIPANT; another Requestor the missing record's 404
     // and the service identity the contest points' refusal. Every answer is a refusal, so every one is issued.
-    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: contestPersistence,
     seeAlso: [CONTEST_CLOSING_PROOF, CONTEST_RELEASED_PROOF],
   },
@@ -2957,7 +3508,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-06, D-09, D-19, D-22; 17.2-04): only the raiser withdraws; the risk owner's success would close the
     // shared point, so it is cited. Jane is 403 CONTEST_POINT_NOT_RAISER, Bob 403 NOT_A_PARTICIPANT, another Requestor
     // 404 and the service identity the contest points' refusal.
-    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: contestPersistence,
     provenBy: { riskOwner: [CONTEST_CLOSING_PROOF] },
     seeAlso: [CONTEST_UNDO_PROOF, CONTEST_RELEASED_PROOF],
@@ -2969,7 +3520,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-09, D-19, D-22; 17.2-04): only the raiser undoes their own last resolution or withdrawal; the risk
     // owner's point has no entry to undo, so the risk owner is 409 UNDO_NOT_AVAILABLE; Jane 403 CONTEST_POINT_NOT_RAISER,
     // Bob 403 NOT_A_PARTICIPANT, another Requestor 404 and the service identity the contest points' refusal.
-    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: contestPersistence,
     seeAlso: [CONTEST_CLOSING_PROOF, CONTEST_UNDO_PROOF],
   },
@@ -2984,7 +3535,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // cited. Jane, the Requestor who owns and approves no risk, is 403 SEND_BACK_NOT_PERMITTED; Bob, the assigned
     // analyst taking no part, 403 NOT_A_PARTICIPANT though the birthright admits him to the route; another Requestor
     // the missing record's 404 and the service identity the contest points' refusal.
-    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 403, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: contestPersistence,
     provenBy: { riskOwner: [SEND_BACK_PROOF] },
     seeAlso: [SEND_BACK_DENIAL_PROOF],
@@ -2996,10 +3547,10 @@ export const matrixRows: readonly MatrixRow[] = [
     // Phase 17.2 (D-15, D-19, D-20, D-22; 17.2-08): the participants (Jane the Requestor and the risk owner) and every
     // human Security Analyst read the history of the fixture's open round; another Requestor gets the missing record's
     // 404 and the service identity the history's own refusal. A read, so every answer is issued.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [HISTORY_PROOF],
-    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" ? ["Matrix contest point"] : []),
+    mustNotDisclose: (f, actor) => (actor === "other" || actor === "serviceAgent" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? ["Matrix contest point"] : []),
   },
   {
     operation: "GET:/api/v1/risk_assessments/{assessmentId}/my_response",
@@ -3007,7 +3558,7 @@ export const matrixRows: readonly MatrixRow[] = [
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.participant.assessment)}/my_response` }),
     // Phase 17 (D-31, D-37; 17-11): each participant reads their own response; Bob takes no part in the fixture, so he
     // is refused for what he is, 403 NOT_A_PARTICIPANT, though the Requestor birthright admits him to the route.
-    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     seeAlso: [RESPONSE_SAVE_PROOF, RESPONSE_REFUSAL_PROOF],
   },
@@ -3024,7 +3575,7 @@ export const matrixRows: readonly MatrixRow[] = [
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.participant.assessment)}/my_response`, init: json("PUT", {
       expectedSavedAt: PARTICIPANT_OWNER_SAVED_AT, draft: { schemaVersion: 1, nothingToAdd: false, risks: [] },
     }) }),
-    expect: { owner: 409, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 409, other: 404, riskOwner: 200, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     exercisesAllowed: true,
     persistence: responsePersistence,
     seeAlso: [RESPONSE_SAVE_PROOF, RESPONSE_REFUSAL_PROOF],
@@ -3039,7 +3590,7 @@ export const matrixRows: readonly MatrixRow[] = [
     // and Bob's are as the save row says. The reasons are proven in responses.integration.test.ts (RESPONSE_SAVE_PROOF,
     // RESPONSE_REFUSAL_PROOF).
     request: (f) => ({ path: `/api/v1/risk_assessments/${encode(f.participant.assessment)}/my_response/submit`, init: json("POST", { expectedSavedAt: PARTICIPANT_OWNER_SAVED_AT }) }),
-    expect: { owner: 409, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 409, other: 404, riskOwner: 409, analyst: 403, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: responsePersistence,
     seeAlso: [RESPONSE_SAVE_PROOF, RESPONSE_REFUSAL_PROOF],
   },
@@ -3091,8 +3642,8 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "GET:/api/v1/my_requests/export",
     family: "assessment-requests",
     request: () => ({ path: "/api/v1/my_requests/export?format=csv" }),
-    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403 },
-    provenBy: { owner: [MY_REQUESTS_EXPORT_PROOF], other: [MY_REQUESTS_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF], analyst: [MY_REQUESTS_EXPORT_PROOF] },
+    expect: { owner: 200, other: 200, riskOwner: 200, analyst: 200, serviceAgent: 403, noIdentity: 403, admin: 200 },
+    provenBy: { owner: [MY_REQUESTS_EXPORT_PROOF], other: [MY_REQUESTS_EXPORT_PROOF], riskOwner: [RISK_OWNER_BIRTHRIGHT_PROOF], analyst: [MY_REQUESTS_EXPORT_PROOF], admin: [ADMIN_BIRTHRIGHT_PROOF] },
     seeAlso: [MY_REQUESTS_EXPORT_DENIAL_PROOF],
   },
   /*
@@ -3194,7 +3745,7 @@ export const matrixRows: readonly MatrixRow[] = [
     variants: [{
       label: "canonical Administration list query",
       request: () => ({ path: `/api/v1/risk_types${CANONICAL_ADMINISTRATION_QUERY}` }),
-      expect: humanAnalystOnly(200),
+      expect: humanAnalystOrAdmin(200),
       exercisesAllowed: true,
       seeAlso: [PICKER_PROOF],
     }],
@@ -3208,7 +3759,7 @@ export const matrixRows: readonly MatrixRow[] = [
     variants: [{
       label: "canonical Administration list query",
       request: () => ({ path: `/api/v1/controls${CANONICAL_ADMINISTRATION_QUERY}` }),
-      expect: humanAnalystOnly(200),
+      expect: humanAnalystOrAdmin(200),
       exercisesAllowed: true,
       seeAlso: [PICKER_PROOF],
     }],
@@ -3239,7 +3790,7 @@ export const matrixRows: readonly MatrixRow[] = [
     expect: analystAndAgent(409),
     persistence: (f) => f.harness.snapshot([() => f.harness.getControlImplementation(f.assessments.aggregate.controlImplementation)]),
     seeAlso: ["assessment-workflow.integration.test.ts › mounted contextual ControlImplementation routes cover every frozen writable field and exact Risk parent"],
-    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "noIdentity" || actor === "noToken" ? [f.assessments.aggregate.controlImplementation, "Mounted aggregate evidence"] : []),
+    mustNotDisclose: (f, actor) => (actor === "owner" || actor === "other" || actor === "noIdentity" || actor === "noToken" || actor === "admin" ? [f.assessments.aggregate.controlImplementation, "Mounted aggregate evidence"] : []),
   },
   {
     operation: "DELETE:/api/v1/control_implementations/{implementationId}",
@@ -3261,7 +3812,7 @@ export const matrixRows: readonly MatrixRow[] = [
     variants: [{
       label: "canonical Administration list query",
       request: () => ({ path: `/api/v1/information_systems${CANONICAL_ADMINISTRATION_QUERY}` }),
-      expect: humanAnalystOnly(200),
+      expect: humanAnalystOrAdmin(200),
       exercisesAllowed: true,
     }],
   },
@@ -3275,7 +3826,7 @@ export const matrixRows: readonly MatrixRow[] = [
     variants: [{
       label: "canonical Administration list query",
       request: () => ({ path: `/api/v1/information_assets${CANONICAL_ADMINISTRATION_QUERY}` }),
-      expect: humanAnalystOnly(200),
+      expect: humanAnalystOrAdmin(200),
       exercisesAllowed: true,
     }],
   },
@@ -3324,7 +3875,7 @@ export const matrixRows: readonly MatrixRow[] = [
     operation: "POST:/api/v1/notifications/read",
     family: "notifications",
     request: (f) => ({ path: "/api/v1/notifications/read", init: json("POST", { data: { ids: [f.notifications.owner], read: true } }) }),
-    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 404, serviceAgent: 403, noIdentity: 403 },
+    expect: { owner: 200, other: 404, riskOwner: 404, analyst: 404, serviceAgent: 403, noIdentity: 403, admin: 404 },
     persistence: notificationReadPersistence,
     provenBy: { owner: [NOTIFICATION_MARK_PROOF] },
     seeAlso: [NOTIFICATION_ISOLATION_PROOF],
@@ -3332,6 +3883,16 @@ export const matrixRows: readonly MatrixRow[] = [
   },
   // ---------------------------------------------------------------- saved views (human analyst only, changed by their owner)
   ...savedViewRows(),
+  // ---------------------------------------------------------------- configuration settings (the Admin's alone)
+  ...configurationSettingRows(),
+  // ---------------------------------------------------------------- Risk Type retirement (the Admin's alone)
+  ...riskTypeRetirementRows(),
+  // ---------------------------------------------------------------- request lists (the Admin's alone)
+  ...requestListRows(),
+  // ---------------------------------------------------------------- the access review (the Admin's alone)
+  ...accessReviewRows(),
+  // ---------------------------------------------------------------- shared-view governance (the Admin's alone)
+  ...sharedViewGovernanceRows(),
   // ---------------------------------------------------------------- current user (every identity, own access only)
   {
     operation: "GET:/api/v1/me/access",

@@ -184,8 +184,11 @@ export function CompletionForm({ base, evidenceRoom, onCancel, onCompleted, onFi
 }
 
 export function ReopenForm({ completedAt, onCancel, onReopened, onStale, riskId, riskNumber }: {
-  /** The completion the base names: the panel's current facts, so a retry after a stale base sends the current one. */
-  completedAt: string;
+  /**
+   * The completion the base names: the panel's current facts, so a retry after a stale base sends the current one; null
+   * when no completion is served (an earlier release stored Complete).
+   */
+  completedAt: string | null;
   riskId: string;
   riskNumber: string;
   onCancel: () => void;

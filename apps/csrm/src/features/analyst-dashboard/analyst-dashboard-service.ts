@@ -15,6 +15,9 @@ import type { ContractResponseParser } from '../assessments/assessment-service';
 import {
   dashboardSummaryResponseSchema,
   parseDashboardSummaryPayload,
+  type DashboardFailedAiRuns,
+  type DashboardQueueAgeing,
+  type DashboardReviewsDue,
   type DashboardReviewQueue,
   type DashboardSummary,
 } from './analyst-dashboard-schema';
@@ -92,6 +95,15 @@ export type DashboardKpiCounts = { needsYourAction: number; overdue: number; due
 export type AnalystDashboardUnits = {
   kpi: DashboardUnit<DashboardKpiCounts>;
   reviewQueue: DashboardUnit<DashboardReviewQueue>;
+  /**
+   * Phase 21 (21-15; D-18, D-21): the Review queue's Failed in the last 7 days row, its own unit so it fails alone. Absent
+   * when the summary omits the figure (a viewer without the AI run read); unavailable when the summary serves null.
+   */
+  failedAiRuns?: DashboardUnit<DashboardFailedAiRuns>;
+  /** Phase 21 (21-15; D-12, D-18): queue ageing, the team's and the viewer's; unavailable when the summary serves null. */
+  queueAgeing: DashboardUnit<DashboardQueueAgeing>;
+  /** Phase 21 (21-15; D-18, D-20): reviews due by decision review state; unavailable when the summary serves null. */
+  reviewsDue: DashboardUnit<DashboardReviewsDue>;
   riskExposure: DashboardUnit<DashboardSummary['riskExposure']>;
   /** Phase 20 (20-11, 20-19; D-22): released open Risks by assessment type, from the same summary. */
   exposureByType?: DashboardUnit<DashboardSummary['exposureByAssessmentType']>;
@@ -180,6 +192,9 @@ export async function getAnalystDashboard(): Promise<AnalystDashboardState> {
         units: {
           kpi: kpiCounts(figures, alertSummary),
           reviewQueue: ready(figures.reviewQueue),
+          ...(figures.failedAiRuns === undefined ? {} : { failedAiRuns: figures.failedAiRuns === null ? unavailable : ready(figures.failedAiRuns) }),
+          queueAgeing: figures.queueAgeing === null ? unavailable : ready(figures.queueAgeing),
+          reviewsDue: figures.reviewsDue === null ? unavailable : ready(figures.reviewsDue),
           riskExposure: ready(figures.riskExposure),
           exposureByType: ready(figures.exposureByAssessmentType),
           highCritical: ready(figures.highCriticalRisks),

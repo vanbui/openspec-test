@@ -4,7 +4,7 @@ import type { Knex } from "knex";
 
 const TOKEN = "api::lms-exam-attempt-token.lms-exam-attempt-token";
 const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
-export type ExamWritePurpose = "token-create" | "token-expire" | "token-redeem" | "assignment-send" | "assignment-revoke";
+export type ExamWritePurpose = "token-create" | "token-expire" | "token-redeem" | "assignment-send" | "assignment-placement-send" | "assignment-revoke" | "assignment-withdraw" | "assignment-placement-revoke";
 export type ExamWriteBinding = Readonly<{
   host: Core.Strapi; trx: Knex.Transaction; assignmentId: number; purpose: ExamWritePurpose; targetId?: number;
 }>;
@@ -14,7 +14,9 @@ const store = new AsyncLocalStorage<Capability>();
 const fields: Record<ExamWritePurpose, readonly string[]> = {
   "token-create": ["documentId", "tokenHash", "expiresAt", "usedAt", "assignment"],
   "token-expire": ["expiresAt"], "token-redeem": ["expiresAt", "usedAt"],
+  "assignment-placement-send": ["sentAt", "sendCount"],
   "assignment-send": ["sentAt", "sendCount", "lastSentBy"], "assignment-revoke": ["revokedAt", "revokedBy"],
+  "assignment-withdraw": ["revokedAt"], "assignment-placement-revoke": ["revokedAt"],
 };
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 const timestamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -28,7 +30,10 @@ function valid(binding: ExamWriteBinding, data: Data): boolean {
       && data.assignment === binding.assignmentId && data.usedAt === null && binding.targetId === undefined;
     case "token-redeem": return timestamp(data.usedAt) && positive(binding.targetId);
     case "token-expire": return positive(binding.targetId);
+    case "assignment-placement-send": return positive(data.sendCount) && binding.targetId === binding.assignmentId;
     case "assignment-send": return positive(data.sendCount) && positive(data.lastSentBy) && binding.targetId === binding.assignmentId;
+    case "assignment-placement-revoke":
+    case "assignment-withdraw": return binding.targetId === binding.assignmentId;
     case "assignment-revoke": return positive(data.revokedBy) && binding.targetId === binding.assignmentId;
   }
 }

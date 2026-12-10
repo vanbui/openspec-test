@@ -30,7 +30,16 @@ export async function bootExamRuntime(label: string, dialect: "sqlite" | "postgr
     };
     const module = await docs("api::lms-module.lms-module").create({ data: { title: "Exam module", moduleType: "TEST", orderIndex: 1, lmsClass: lmsClass.documentId } });
     let count = 0;
+    let placement: Awaited<ReturnType<typeof import("./lms-admin-exam-fixture").adminExamFixture>> | undefined;
+    const placementAssignments = new Map<string, { documentId: string; updatedAt: string }>();
     const make = async (type: "MODULE" | "ENTRANCE" = "MODULE", durationSeconds: number | null = 3600) => {
+      if (type === "ENTRANCE") {
+        placement ??= await (await import("./lms-admin-exam-fixture")).adminExamFixture(host);
+        const target = await placement.make();
+        await docs(TEST).update({ documentId: target.exam.documentId, data: { durationSeconds } });
+        placementAssignments.set(target.assignment.documentId, target.assignment);
+        return { test: target.exam as ExamRow, question: target.question as ExamRow, assignment: target.assignment as ExamRow };
+      }
       const test = await docs(TEST).create({ data: { title: `Link test ${++count}`, testType: type, deliveryMode: "ONLINE", durationSeconds,
         ...(type === "MODULE" ? { module: module.documentId } : { subjectLevel: (lmsClass.subjectLevel as ExamRow).documentId }) } });
       const question = await docs("api::lms-online-test-question.lms-online-test-question").create({ data: {
@@ -41,6 +50,8 @@ export async function bootExamRuntime(label: string, dialect: "sqlite" | "postgr
       return { test, question, assignment };
     };
     const issue = async (assignmentId: string) => {
+      const target = placementAssignments.get(assignmentId);
+      if (target) return placement!.issue(target);
       let token = "";
       const mailer = { send: async (message: { text?: string }) => {
         token = message.text!.match(/\/exam\/([A-Za-z0-9_-]{43})/)![1]; return { ok: true, provider: "stub" };
@@ -56,6 +67,8 @@ export async function bootExamRuntime(label: string, dialect: "sqlite" | "postgr
       const body = await response.json(); assert.equal(response.status, 200, JSON.stringify(body));
       assertExamSafe(body); validateLmsValue({ $ref: `#/components/schemas/${schema}` }, body); return body as { data: Record<string, any> };
     };
-    return { ...runtime, host, service, student, make, issue, request, httpRequest: runtime.request, ok, docs };
+    // One lifecycle fixture per runtime (fixed reference keys): ENTRANCE issuance and lifecycle cases share it.
+    const lifecycle = async () => (placement ??= await (await import("./lms-admin-exam-fixture")).adminExamFixture(host)).lifecycleFixture;
+    return { ...runtime, lifecycle, close: async () => { placement?.restore(); await runtime.close(); }, host, service, student, make, issue, request, httpRequest: runtime.request, ok, docs };
   } catch (error) { await runtime.close(); throw error; }
 }

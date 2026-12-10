@@ -40,16 +40,22 @@ function service(strapi: Core.Strapi, uid: string): SeedDocumentService {
 export async function seedAssessmentWorkflow(strapi: Core.Strapi): Promise<void> {
   if (!csrmUatFixturesEnabled()) return;
 
-  await reconcileAssessmentRiskTypes(strapi);
+  // Phase 22 (22-08; D-04, D-06; ruling 8): csrm's development seed creates a missing Risk Type and never overwrites one.
+  await reconcileAssessmentRiskTypes(strapi, { createOnly: true });
   strapi.log.info("CSRM assessment workflow RiskType fixtures reconciled.");
 }
 
 /**
  * Creates or updates the Risk Types the deterministic assessment draft provider proposes Risks for, each linked to its
  * applicable controls. Unguarded: the development seed above and the Demo bootstrap (`demo:bootstrap reference-data`)
- * both call it. Returns how many Risk Types it reconciled.
+ * both call it. Returns how many Risk Types it reconciled (the seeded name count, in both modes). With `createOnly`
+ * (csrm's seed, 22-08; ruling 8) it creates only the missing names and changes nothing stored; without it (demo's
+ * reference load) it also updates each stored one, as before. It writes no change row.
  */
-export async function reconcileAssessmentRiskTypes(strapi: Core.Strapi): Promise<number> {
+export async function reconcileAssessmentRiskTypes(
+  strapi: Core.Strapi,
+  options: { readonly createOnly?: boolean } = {},
+): Promise<number> {
   const riskTypeService = service(strapi, "api::csrm-risk-type.csrm-risk-type");
   const controlService = service(strapi, "api::csrm-control.csrm-control");
   const requiredControlNumbers = [...new Set(DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES
@@ -82,8 +88,9 @@ export async function reconcileAssessmentRiskTypes(strapi: Core.Strapi): Promise
       applicableControls: [...seed.controlNumbers].sort().map((controlNumber) => controlsByNumber.get(controlNumber)?.documentId),
     };
     const existing = existingByName.get(name);
-    if (existing) await riskTypeService.update({ documentId: existing.documentId, data });
-    else await riskTypeService.create({ data });
+    if (existing) {
+      if (!options.createOnly) await riskTypeService.update({ documentId: existing.documentId, data });
+    } else await riskTypeService.create({ data });
   }
   return DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES.length;
 }

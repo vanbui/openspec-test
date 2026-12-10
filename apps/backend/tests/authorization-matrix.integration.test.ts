@@ -304,6 +304,8 @@ function callerOf(harness: AuthorizationHttpHarness, actor: MatrixActor): { iden
     case "serviceAgent": return { identity: harness.identities.serviceAnalystAgent };
     case "noIdentity": return {};
     case "noToken": return { identity: harness.identities.analyst, omitApiToken: true };
+    // Phase 22 (22-04; D-02, D-05): the Admin, the eighth caller.
+    case "admin": return { identity: harness.identities.admin };
   }
 }
 
@@ -371,7 +373,9 @@ test("every human-analyst-only operation is served and its row denies the owner,
   // 20-08 to 66 (closing a released risk) and to 69 (reopening it, its residual review and control delivery).
   // 20-12 to 70 (an information system's usage) and to 73 (the asset, control and Risk Type usage reads).
   // 21-12 to 74 (the Risk register heat map).
-  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 74 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
+  // 22-04 to 66 (the four reference exports and four usage reads move to the Administration read scope, granted to the human Security Analyst and the Admin).
+  // 22-14 to 68 (the two starts without AI).
+  assert.equal(HUMAN_ANALYST_ONLY_OPERATIONS.length, 68 + insightOperations.size, "HUMAN_ANALYST_ONLY_COUNT");
   for (const operation of HUMAN_ANALYST_ONLY_OPERATIONS) {
     if (!insightOperations.has(operation)) {
       assert.ok(policySource.includes(`"${operation}"`), `HUMAN_ANALYST_GUARD_LITERAL_MISSING_${operation}`);
@@ -385,6 +389,8 @@ test("every human-analyst-only operation is served and its row denies the owner,
     assert.equal(row.expect.owner, 403, `HUMAN_ANALYST_ONLY_OWNER_NOT_DENIED_${operation}`);
     assert.equal(row.expect.other, 403, `HUMAN_ANALYST_ONLY_OTHER_NOT_DENIED_${operation}`);
     assert.equal(row.expect.riskOwner, 403, `HUMAN_ANALYST_ONLY_RISK_OWNER_NOT_DENIED_${operation}`);
+    // Phase 22 (22-04; D-05): the Admin holds no Security Analyst grant.
+    assert.equal(row.expect.admin, 403, `HUMAN_ANALYST_ONLY_ADMIN_NOT_DENIED_${operation}`);
   }
 });
 

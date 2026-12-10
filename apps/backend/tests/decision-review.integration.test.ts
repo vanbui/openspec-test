@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test, { after } from "node:test";
 
 import { seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness, type ReleasedTrackedAssessment } from "./helpers/strapi-http-harness";
@@ -243,4 +244,160 @@ test("BX-02: a decision review on a risk not yet released is 409 RISK_NOT_RELEAS
   const before = await reviewState(h, riskId);
   expectRefusal(await send(h, h.identities.riskOwner, riskId, { outcome: "confirmed", rationale: "Too early.", base: { reviewDate: due } }), 409, "RISK_NOT_RELEASED", "UNRELEASED");
   assert.deepEqual(await reviewState(h, riskId), before, "UNRELEASED_REFUSAL_WROTE");
+});
+
+/*
+ * 22-26 (ruling 11; follow-up item 4; 20 D-17; 22-UI-SPEC pilot amendment 1): both decision reviews, the owner read and
+ * the register's risk detail, serve who reviews now: reviewerPart and reviewerName, the first person the act admits under
+ * the current appetite and the part they hold, or both null when nobody can. The web derives no reviewer from a rating.
+ * A test that changes the Admin's appetite restores it in its teardown (the setting and change rows deleted and the
+ * mounted store emptied).
+ */
+const SETTING_UID = "api::csrm-configuration-setting.csrm-configuration-setting";
+const CHANGE_UID = "api::csrm-configuration-change.csrm-configuration-change";
+// Tests compile into `.tmp/tests-dist/tests`; three parents resolve apps/backend, whose `dist` Strapi mounts.
+const backendDir = path.resolve(__dirname, "..", "..", "..");
+
+async function restoreConfiguration(h: Harness): Promise<void> {
+  await h.withBackendFixture(async (backend) => {
+    const rows = (uid: string) => (backend as unknown as { db: { query: (uid: string) => { deleteMany: (q: Json) => Promise<unknown> } } }).db.query(uid);
+    await rows(CHANGE_UID).deleteMany({ where: {} });
+    await rows(SETTING_UID).deleteMany({ where: {} });
+  });
+  (require(path.join(backendDir, "dist", "src", "csrm", "configuration", "configuration-store.js")) as { resetConfigurationStore: () => void }).resetConfigurationStore();
+}
+
+/** The Admin changes the risk appetite from its current read, with a reason. */
+async function changeAppetite(h: Harness, change: (value: Json) => Json): Promise<void> {
+  const settingPath = "/api/v1/configuration_settings/risk-appetite";
+  const read = await h.request({ path: settingPath, identity: h.identities.admin });
+  const readText = await read.text();
+  assert.equal(read.status, 200, `READ_APPETITE ${readText.slice(0, 300)}`);
+  const current = (JSON.parse(readText) as Json).data as Json;
+  const response = await h.request({
+    path: settingPath, identity: h.identities.admin,
+    init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value: change(JSON.parse(JSON.stringify(current.value)) as Json), expectedVersion: current.version, reason: "Risk Committee 2026-12-06: the served reviewer" }) },
+  });
+  assert.equal(response.status, 200, `CHANGE_APPETITE ${(await response.text()).slice(0, 300)}`);
+}
+
+/** The decision review each read serves: the owner read as `identity`, and the register's risk detail as Bob. */
+async function servedReviews(h: Harness, identity: string, riskId: string): Promise<{ owner: Json; register: Json }> {
+  const owner = await ownerRead(h, identity, riskId);
+  assert.equal(owner.status, 200, `OWNER_READ ${owner.text.slice(0, 300)}`);
+  const response = await h.request({ path: `/api/v1/risks/${riskId}`, identity: h.identities.analyst });
+  const text = await response.text();
+  assert.equal(response.status, 200, `REGISTER_DETAIL ${text.slice(0, 300)}`);
+  return { owner: (owner.body.data as Json).decisionReview as Json, register: ((JSON.parse(text) as Json).data as Json).decisionReview as Json };
+}
+
+function expectReviewer(reviews: { owner: Json; register: Json }, part: string | null, name: string | null, label: string): void {
+  for (const [read, review] of Object.entries(reviews)) {
+    assert.ok(review, `${label}_${read}_NO_REVIEW`);
+    assert.deepEqual([review.reviewerPart, review.reviewerName], [part, name], `${label}_${read} ${JSON.stringify(review)}`);
+  }
+}
+
+test("22-26: both decision reviews serve the risk owner of a Moderate acceptance, and the executive approver once the Admin's appetite gives Moderate an executive approval, with no write to the risk (ruling 11; D-11; 20 D-17)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  await setRisk(h, f.acceptRiskId, { decisionReviewDate: utcDate(30), executiveApprover: h.users.executiveApprover });
+  try {
+    expectReviewer(await servedReviews(h, h.identities.riskOwner, f.acceptRiskId), "risk-owner", "Risk Owner", "MODERATE_DEFAULT");
+    const before = await storedRisk(h, f.acceptRiskId);
+    await changeAppetite(h, (value) => {
+      (value.bands as Json).Moderate = { ...((value.bands as Json).Moderate as Json), authority: "risk-owner-with-executive-approval" };
+      return value;
+    });
+    expectReviewer(await servedReviews(h, h.identities.riskOwner, f.acceptRiskId), "executive-approver", "Executive Approver", "MODERATE_APPROVAL");
+    assert.deepEqual(await storedRisk(h, f.acceptRiskId), before, "THE_APPETITE_CHANGE_WROTE_THE_RISK");
+  } finally {
+    await restoreConfiguration(h);
+  }
+  expectReviewer(await servedReviews(h, h.identities.riskOwner, f.acceptRiskId), "risk-owner", "Risk Owner", "MODERATE_RESTORED");
+});
+
+test("22-26: a Low acceptance whose risk owner is deactivated serves its eligible executive approver, the person the act admits (20 D-17; T-22-26a)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  const due = utcDate(2);
+  await setRisk(h, f.acceptRiskId, { residualRating: "Low", riskOwner: h.users.inactiveAnalyst, executiveApprover: h.users.executiveApprover, decisionReviewDate: due });
+  expectReviewer(await servedReviews(h, h.identities.executiveApprover, f.acceptRiskId), "executive-approver", "Executive Approver", "LOW_INACTIVE_OWNER");
+  const confirmed = await send(h, h.identities.executiveApprover, f.acceptRiskId, { outcome: "confirmed", rationale: "Still within appetite.", base: { reviewDate: due } });
+  assert.equal(confirmed.status, 200, `THE_SERVED_REVIEWER_IS_REFUSED: ${confirmed.text.slice(0, 300)}`);
+});
+
+test("22-26: a High acceptance with no executive approver serves no reviewer, and its state is reviewer-missing on both reads (20 §5)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  await setRisk(h, f.acceptRiskId, { residualRating: "High", executiveApprover: null, decisionReviewDate: utcDate(30) });
+  const reviews = await servedReviews(h, h.identities.riskOwner, f.acceptRiskId);
+  expectReviewer(reviews, null, null, "HIGH_NO_APPROVER");
+  assert.deepEqual([reviews.owner.state, reviews.register.state], ["reviewer-missing", "reviewer-missing"], "HIGH_NO_APPROVER_STATE");
+});
+
+/*
+ * 22-09 (ruling 12; follow-up item 7): both decision reviews serve the risk's earlier reviews, every decision-reviewed row
+ * after the latest (which stays lastConfirmation), newest first and at most 50, with the count of all of them. An entry
+ * is the outcome, whether it renewed an exception (the row moved the exemption review date), the reviewer and the part
+ * they reviewed as, the time and the rationale.
+ */
+const EARLIER_REVIEW_KEYS = ["exception", "outcome", "part", "rationale", "reviewedAt", "reviewer"];
+
+test("22-09: after a renewal, a non-confirmation and a confirmation, both decision reviews serve the two earlier reviews newest first with the renewal flagged, and the count 2 (ruling 12; follow-up item 7)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  const reviewOnce = async (data: Json, outcome: "confirmed" | "not-confirmed", rationale: string) => {
+    const due = utcDate(1);
+    await setRisk(h, f.acceptRiskId, { ...data, decisionReviewDate: due });
+    const reply = await send(h, h.identities.riskOwner, f.acceptRiskId, { outcome, rationale, base: { reviewDate: due } });
+    assert.equal(reply.status, 200, `${outcome}: ${reply.text.slice(0, 400)}`);
+  };
+  await reviewOnce({ isExempted: true, exemptionReviewDate: `${utcDate(1)}T00:00:00.000Z` }, "confirmed", "The exception still holds.");
+  await reviewOnce({ isExempted: false, exemptionReviewDate: null }, "not-confirmed", "The shared account is back in use.");
+  await reviewOnce({}, "confirmed", "The shared account is retired again.");
+  assert.equal((await reviewRows(h, f.acceptRiskId)).length, 3, "THREE_REVIEWS");
+
+  const reviews = await servedReviews(h, h.identities.riskOwner, f.acceptRiskId);
+  for (const [read, review] of Object.entries(reviews)) {
+    assert.equal(review.earlierReviewCount, 2, `${read}_COUNT`);
+    const earlier = review.earlierReviews as Json[];
+    for (const entry of earlier) assert.deepEqual(Object.keys(entry).sort(), EARLIER_REVIEW_KEYS, `${read}_ENTRY_KEYS`);
+    assert.deepEqual(earlier.map((entry) => [entry.outcome, entry.exception, entry.part, entry.rationale]), [
+      ["not-confirmed", false, "risk-owner", "The shared account is back in use."],
+      ["confirmed", true, "risk-owner", "The exception still holds."],
+    ], `${read}_EARLIER ${JSON.stringify(earlier)}`);
+    for (const entry of earlier) assert.deepEqual(entry.reviewer, { documentId: h.users.riskOwner, displayName: "Risk Owner" }, `${read}_REVIEWER`);
+    assert.ok(Date.parse(String(earlier[0].reviewedAt)) >= Date.parse(String(earlier[1].reviewedAt)), `${read}_NEWEST_FIRST`);
+    const last = review.lastConfirmation as Json;
+    assert.equal(last.outcome, "confirmed", `${read}_LATEST_IS_THE_LAST_CONFIRMATION`);
+    assert.ok(Date.parse(String(last.at)) >= Date.parse(String(earlier[0].reviewedAt)), `${read}_LATEST_NOT_LISTED`);
+  }
+});
+
+test("22-09: with 52 earlier reviews both decision reviews list the newest 50 and count 52; a risk never reviewed lists none (ruling 12; follow-up item 7)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  await setRisk(h, f.acceptRiskId, { decisionReviewDate: utcDate(60) });
+  const none = await servedReviews(h, h.identities.riskOwner, f.acceptRiskId);
+  for (const [read, review] of Object.entries(none)) {
+    assert.deepEqual([review.earlierReviewCount, review.earlierReviews, review.lastConfirmation], [0, [], null], `${read}_NONE`);
+  }
+  // 53 rows as the act writes them, a minute apart: the newest is the last confirmation, the 52 before it are earlier.
+  const start = Date.UTC(2026, 0, 1);
+  for (let index = 0; index < 53; index += 1) {
+    await h.writeRawHistoryRowFixture({
+      kind: "decision-reviewed", sourceKind: "post-release", risk: f.acceptRiskId, assessment: f.assessmentId, actor: h.users.riskOwner,
+      occurredAt: new Date(start + index * 60_000).toISOString(), reason: `Review ${index}`, undo: false,
+      changes: { schemaVersion: 1, fields: [{ field: "decisionReviewOutcome", from: null, to: index % 2 === 0 ? "confirmed" : "not-confirmed" }], actorPart: "risk-owner" },
+    });
+  }
+  const bounded = await servedReviews(h, h.identities.riskOwner, f.acceptRiskId);
+  for (const [read, review] of Object.entries(bounded)) {
+    assert.equal(review.earlierReviewCount, 52, `${read}_COUNT`);
+    const earlier = review.earlierReviews as Json[];
+    assert.equal(earlier.length, 50, `${read}_BOUND`);
+    assert.deepEqual([earlier[0].rationale, earlier.at(-1)?.rationale], ["Review 51", "Review 2"], `${read}_NEWEST_FIRST`);
+    assert.equal((review.lastConfirmation as Json).at, new Date(start + 52 * 60_000).toISOString(), `${read}_LATEST`);
+  }
 });

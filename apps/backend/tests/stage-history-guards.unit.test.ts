@@ -199,7 +199,7 @@ const readSite = (site: string) => readFileSync(path.join(repositoryDir, site), 
 
 test("static: every act STAGE_CAUSE_ACTS names records its cause through withStageRecording, recall and send back through the shared close (D-07; F-I4)", () => {
   assert.deepEqual(Object.keys(STAGE_CAUSE_ACTS).sort(), [...STAGE_CAUSES].sort(), "THE_TABLE_NAMES_EVERY_CAUSE");
-  assert.equal(STAGE_CAUSES.length, 13, "THIRTEEN_CAUSES");
+  assert.equal(STAGE_CAUSES.length, 14, "FOURTEEN_CAUSES");
   assert.deepEqual(unrecordedActs(STAGE_CAUSE_ACTS, readSite), [], "AN_ACT_DOES_NOT_RECORD");
 });
 

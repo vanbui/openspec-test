@@ -122,6 +122,8 @@ export const requestAttachmentAiPolicySchema = z.object({
 export const requestAttachmentListMetaSchema = z.object({
   total: z.number().int().min(0),
   removed: z.number().int().min(0),
+  /** Phase 22 (D-17): the years the files are kept after the request closes, the Admin's records retention. */
+  retentionYears: z.number().int().min(1).max(99),
   add: requestAttachmentAddFactsSchema,
   /** Absent for a Requestor: only a human Security Analyst is served the section's AI policy. */
   aiPolicy: requestAttachmentAiPolicySchema.optional(),

@@ -48,7 +48,7 @@ export function describeSeedPlan(env: NodeJS.ProcessEnv = process.env): string[]
     { name: "IAM development Identity Source", enabled: env.NODE_ENV === "development" && on("IDAMBOX_SEED_IAM"),
       loads: "the midPoint (dev) Identity Source", skipped: `${flag("IDAMBOX_SEED_IAM")} with NODE_ENV=${env.NODE_ENV ?? "(unset)"}` },
     { name: "CSRM UAT fixtures", enabled: csrmUatFixturesEnabled(env),
-      loads: `Riley Chen, Maya Requestor and Sam Analyst, and Jane's and Bob's requests, files, questionnaires, assessments, analyst insights and risk register records (${csrmFixtures})`,
+      loads: `Riley Chen, Maya Requestor and Sam Analyst, and Jane's and Bob's requests, files, questionnaires, assessments, analyst insights and risk register records, the management metrics records and the request lists (${csrmFixtures})`,
       skipped: !on("IDAMBOX_SEED_CSRM") ? flag("IDAMBOX_SEED_CSRM")
         : on("IDAMBOX_SEED_CSRM_UAT") ? `NODE_ENV=production outside the showcase and Demo stacks (IDAMBOX_STACK=${env.IDAMBOX_STACK ?? "(unset)"})`
           : `${flag("IDAMBOX_SEED_CSRM_UAT")} and the development identity is off` },

@@ -43,7 +43,7 @@ export function ApproverCoverageLine({ allowed, onOpen, overlay, pending, risks 
 export function ApproverAction({ onOpen }: Pick<CoverageProps, 'onOpen'>) {
   return (
     <Button className="h-auto whitespace-normal py-1.5 text-left max-md:min-h-11" onClick={() => onOpen('every', [])} size="sm" type="button" variant="outline">
-      <StampIcon aria-hidden="true" />Set one executive approver for every High and Critical risk
+      <StampIcon aria-hidden="true" />Set one executive approver for every risk that needs one
     </Button>
   );
 }

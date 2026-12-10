@@ -56,6 +56,9 @@ function columnShare(value: number, scaleMax: number): string | null {
   return `${Math.round(Math.min(value / scaleMax, 1) * 10_000) / 100}%`;
 }
 
+/* Direction §4 Print: chart marks keep their tints in print (21-UI-REVIEW UI-1), without a new rule in globals.css. */
+const printExactColorClassName = 'print:[-webkit-print-color-adjust:exact] print:[print-color-adjust:exact]';
+
 /**
  * A 32px sparkline of square columns, hidden from assistive technology: the tile's value and delta are its words. The
  * last column is the partial mark when asked. Columns never animate.
@@ -74,7 +77,7 @@ export function KpiTileSparkline({ partialLast = false, scaleMax, tone, values }
           <span className="flex h-full min-w-0 flex-1 items-end" data-slot="kpi-tile-sparkline-column" key={index}>
             {share ? (
               <span
-                className={cn('block w-full min-h-chart-bar-min-length', partial ? barChartPartialMarkClassName : barChartToneFillClassNames[tone])}
+                className={cn('block w-full min-h-chart-bar-min-length', partial ? barChartPartialMarkClassName : barChartToneFillClassNames[tone], printExactColorClassName)}
                 data-slot="kpi-tile-sparkline-mark"
                 style={{ blockSize: share }}
               />

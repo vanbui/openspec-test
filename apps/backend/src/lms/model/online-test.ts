@@ -11,6 +11,16 @@ const SUBJECT_LEVEL = "api::lms-subject-level.lms-subject-level";
 
 const CONTENT_ACTIONS = new Set(["create", "update", "clone"]);
 
+/** MODULE never acquires placement authority; historical ENTRANCE assignments can retain a null purpose. */
+export function assertAssignmentPurpose(testType: unknown, purpose: unknown, enrolment: readonly string[]): void {
+  if ((testType === "MODULE" && (purpose != null || enrolment.length > 0))
+    || (purpose != null && !["ENTRANCE", "PLACEMENT"].includes(String(purpose)))
+    || (purpose === "PLACEMENT" && (testType !== "ENTRANCE" || enrolment.length !== 1))
+    || (enrolment.length > 0 && purpose !== "PLACEMENT")) {
+    throw new LmsDomainError("LMS_RELATION_MISMATCH", "Assignment purpose and enrolment must match its test.");
+  }
+}
+
 /** Fields whose interpretation is fixed by the first persisted attempt. */
 export function changesOnlineTestDefinition(action: string, data: Record<string, unknown>): boolean {
   return action.startsWith("delete") || ["durationSeconds", "testType", "deliveryMode", "questions", "passages", "attempts"]

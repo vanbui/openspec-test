@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
@@ -144,7 +145,7 @@ test("Student definition HTTP admission, current scope and submission-independen
       }
     });
     await t.test("enrolled Tutor reads only the Student definition in a different class", async () => {
-      await strapi.documents(CLASS).update({ documentId: classB.documentId, data: { students: { connect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classB.documentId, data: { students: { connect: [tutor.documentId] } } }));
       const ownModule = await strapi.documents(MODULE).create({ data: { title: "Tutor enrolment", moduleType: "LESSON", orderIndex: 103, lmsClass: classB.documentId } });
       const own = await make({ module: ownModule.documentId }); await read(own.documentId, tutorToken);
       await refuse(() => get(target.documentId, tutorToken));
@@ -172,7 +173,7 @@ test("Student definition HTTP admission, current scope and submission-independen
       try { await refuse(() => get()); } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
     });
     await t.test("revoked class membership is checked again on the next request", async () => {
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } }));
       await refuse(() => get());
     });
   } finally { await runtime.close(); }

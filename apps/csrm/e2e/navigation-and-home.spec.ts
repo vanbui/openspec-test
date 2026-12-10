@@ -137,6 +137,23 @@ test.describe('Home and navigation @journey', () => {
     expect(headingBox, 'the Review queue heading has a box').not.toBeNull();
     expect(regionBox!.y, `UX08_ANALYST_PHONE_FIRST_SCREEN: the Review queue starts within the first ${height}px screen`).toBeLessThan(height);
     expect(headingBox!.y + headingBox!.height, `UX08_ANALYST_PHONE_FIRST_SCREEN: its heading reads on the first ${height}px screen`).toBeLessThanOrEqual(height);
+
+    /*
+     * Phase 21 (21-18; D-18; 21-UI-SPEC §8): Queue ageing follows Review queue, and Reviews due follows Treatments due.
+     * At 375 every widget is full width in that order, each below the one before.
+     */
+    const widgets = await headings.allTextContents();
+    expect(widgets.indexOf('Queue ageing'), 'Queue ageing follows Review queue').toBe(widgets.indexOf('Review queue') + 1);
+    expect(widgets.indexOf('Reviews due'), 'Reviews due follows Treatments due').toBe(widgets.indexOf('Treatments due') + 1);
+    if (width < 768) {
+      const order = ['Review queue', 'Queue ageing', 'Treatments due', 'Reviews due'];
+      const boxes = await Promise.all(order.map((name) => page.getByRole('region', { name, exact: true }).boundingBox()));
+      for (const [index, box] of boxes.entries()) {
+        expect(box, `${order[index]} has a box at ${width}px`).not.toBeNull();
+        expect(box!.width, `${order[index]} is full width at ${width}px`).toBeGreaterThanOrEqual(width * 0.8);
+        if (index > 0) expect(box!.y, `${order[index]} sits below ${order[index - 1]} at ${width}px`).toBeGreaterThan(boxes[index - 1]!.y);
+      }
+    }
   });
 
   /*

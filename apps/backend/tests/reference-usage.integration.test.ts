@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
+import csrmAuthorization from "../src/policies/csrm-authorization";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -62,6 +63,10 @@ test("a system's and an asset's Used in figures equal the queue and register lis
     }
     assert.equal(data.underAssessment, await total(`/api/v1/risks?stage=under-assessment&state=open&${registerKey}=${id}`), `USAGE_UNDER_ASSESSMENT_${kind}`);
   }
+  // 22-04 (D-02, D-06): the Admin reads the same figures through the Administration read scope.
+  const asAdmin = await read(`/api/v1/information_systems/${system}/usage`, harness.identities.admin);
+  assert.equal(asAdmin.status, 200, "USAGE_ADMIN_REFUSED");
+  assert.deepEqual(asAdmin.body, (await read(`/api/v1/information_systems/${system}/usage`)).body, "USAGE_ADMIN_READS_OTHER_FIGURES");
   assert.equal((await read(`/api/v1/information_systems/${system}/usage`, harness.identities.owner)).status, 403, "USAGE_REQUESTOR_NOT_REFUSED");
   assert.equal((await read(`/api/v1/information_systems/${system}/usage`, harness.identities.serviceAnalystAgent)).status, 403, "USAGE_SERVICE_NOT_REFUSED");
   assert.equal((await read("/api/v1/information_systems/missing-system/usage")).status, 404, "USAGE_MISSING_NOT_404");
@@ -94,6 +99,64 @@ test("a control's and a Risk Type's Used in figures equal the register lists the
   }
   assert.ok(typeData.openRisksByResidualRating.critical >= 1, "RISK_TYPE_USAGE_COUNTED");
   assert.equal((await read(`/api/v1/controls/${control}/usage`, harness.identities.owner)).status, 403, "CONTROL_USAGE_REQUESTOR_NOT_REFUSED");
+  // 22-04 (D-02, D-06): the Admin reads both usage reads as Bob does.
+  for (const usage of [`/api/v1/controls/${control}/usage`, `/api/v1/risk_types/${riskType}/usage`]) {
+    const asAdmin = await read(usage, harness.identities.admin);
+    assert.equal(asAdmin.status, 200, `USAGE_ADMIN_REFUSED_${usage}`);
+    assert.deepEqual(asAdmin.body, (await read(usage)).body, `USAGE_ADMIN_READS_OTHER_FIGURES_${usage}`);
+  }
+});
+
+/*
+ * 22-04 (D-02, D-06): the usage reads take the Administration read scope. A person who holds a usage read through any
+ * role but the human Security Analyst's or the Admin's (a mis-grant to the Requestor birthright) is refused in the
+ * reference data read sentence; the service identity keeps the usage family's own sentence.
+ */
+test("a usage read mis-granted to the Requestor refuses Jane in the reference data read sentence, and the service identity in the usage sentence (22-04)", async () => {
+  const harness = await harnessPromise;
+  const administration = await harness.seedAdministrationFixtures();
+  type PolicyConfig = Parameters<typeof csrmAuthorization>[1];
+  type Router = { routes: Array<{ method: string; path: string; config?: { policies?: unknown[] } }> };
+  const config = await harness.withBackendFixture(async (backend) => {
+    const routers = (backend as unknown as { apis: Record<string, { routes: Record<string, Router> }> }).apis["csrm-administration"]?.routes ?? {};
+    const route = Object.values(routers).flatMap((router) => router.routes).find((candidate) => candidate.method === "GET" && candidate.path === "/v1/controls/:controlId/usage");
+    const policy = route?.config?.policies?.find((entry) => typeof entry === "object" && entry !== null && (entry as { name?: string }).name === "global::csrm-authorization");
+    assert.ok(policy, "USAGE_ROUTE_POLICY_MISSING");
+    return (policy as { config: PolicyConfig }).config;
+  });
+  assert.equal((config as { requireAdministrationReadScope?: boolean }).requireAdministrationReadScope, true, "USAGE_ROUTE_NOT_READ_SCOPED");
+  const refusal = (userDocumentId: string) => harness.withBackendFixture(async (backend) => {
+    let message: string | null = null;
+    const allowed = await csrmAuthorization({ state: { idamboxUser: { documentId: userDocumentId } }, params: {}, query: {}, forbidden: (text: string) => { message = text; } },
+      config, { strapi: backend });
+    return allowed ? null : message ?? "REFUSED_WITHOUT_A_MESSAGE";
+  });
+  assert.equal(await refusal(harness.users.analyst), null, "USAGE_BOB_REFUSED");
+  assert.equal(await refusal(harness.users.admin), null, "USAGE_ADMIN_REFUSED");
+  type RoleService = {
+    findMany: (query: Json) => Promise<Array<{ documentId: string; functions?: Array<{ documentId: string }> }>>;
+    update: (query: { documentId: string; data: Json }) => Promise<unknown>;
+  };
+  const withGranted = async (roleName: string, action: () => Promise<void>) => {
+    const { role, grant } = await harness.withBackendFixture(async (backend) => {
+      const [found] = await (backend.documents("api::role.role") as unknown as RoleService).findMany({ filters: { name: { $eq: roleName } }, populate: { functions: true }, limit: 1 });
+      const [held] = await (backend.documents("api::function.function") as unknown as RoleService).findMany({ filters: { name: { $eq: "Control Details" } }, limit: 1 });
+      assert.ok(found && held, `USAGE_GRANT_FIXTURE_MISSING_${roleName}`);
+      return { role: found, grant: held };
+    });
+    const before = (role.functions ?? []).map((entry) => entry.documentId);
+    const update = (functions: string[]) => harness.withBackendFixture(async (backend) =>
+      (backend.documents("api::role.role") as unknown as RoleService).update({ documentId: role.documentId, data: { functions } }));
+    await update([...before, grant.documentId]);
+    try { await action(); } finally { await update(before); }
+  };
+  await withGranted("Requestor", async () => {
+    assert.equal(await refusal(harness.users.owner), "CSRM reference data requires a human Security Analyst or the Admin role.", "USAGE_MIS_GRANTED_JANE_WORDING");
+  });
+  await withGranted("Security Analyst Agent", async () => {
+    assert.equal(await refusal(harness.users.serviceAnalystAgent), "CSRM reference record usage is refused to automation identities.", "USAGE_AGENT_WORDING");
+  });
+  assert.ok(administration.controls.unchanged, "USAGE_FIXTURE");
 });
 
 test("the administration lists carry each row's usage, equal to its usage read, and the selectors and pickers never do (Phase 20 D-24; F-W8)", async () => {

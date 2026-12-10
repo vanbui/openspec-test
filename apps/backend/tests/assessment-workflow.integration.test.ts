@@ -552,6 +552,8 @@ test("mounted analyst assessment metadata routes are bounded and transition the 
     "riskTableMode",
     // 18-06 (D-20, D-27): the scale in use.
     "riskScale",
+    // 22-26 Task 2 (ruling 11; 17.1 WD-11): the residual ratings the current appetite gives an executive approver.
+    "executiveApproverRatings",
   ].sort());
   assert.deepEqual(detail.riskTableMode, { editable: true, reason: null, roundNumber: null }, "A_DRAFT_RISK_TABLE_NOT_EDITABLE");
   assert.equal(detail.released, false, "A_DRAFT_READS_AS_RELEASED");
@@ -888,7 +890,7 @@ test("mounted picker Risk Type list names each Risk Type's applicable controls f
   const harness = await harnessPromise;
   const fixtures = await harness.seedAssessmentWorkflowFixtures();
   const name = `Mounted applicable picker ${process.pid}`;
-  const created = await request("/api/v1/risk_types", harness.identities.analyst, {
+  const created = await request("/api/v1/risk_types", harness.identities.admin, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name, description: "Risk Type whose applicable control leads the control picker", applicableControls: [fixtures.aggregate.control] }),
@@ -2466,7 +2468,7 @@ test("mounted released risk list carries each Risk's treatment and ownership for
   const releasedDecisionFacts = { recommendation: null, executiveApprover: null, acceptanceState: null, decisions: [], viewerActs: [] };
   const participantFacts = [
     { issueStatement: "Analyst-only issue statement", riskCause: "Analyst-only risk cause", potentialImpact: null, inherentRatingRationale: "Analyst-only rating rationale", residualRatingRationale: null, beingPrepared: false,
-      ...releasedDecisionFacts, authority: { kind: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false } },
+      ...releasedDecisionFacts, authority: { kind: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false } },
     { issueStatement: null, riskCause: null, potentialImpact: null, inherentRatingRationale: null, residualRatingRationale: null, beingPrepared: false, ...releasedDecisionFacts, authority: null },
   ];
   for (const [identity, rows, analystOnly] of [
@@ -3193,4 +3195,80 @@ test("mounted release and assessment draft answer exactly as before, while the r
   const held = (await harness.getNotifications(harness.users.analyst)).find((notification) => notification.documentId === submission);
   assert.ok(held, "SUBMISSION_NOTIFICATION_MISSING");
   assert.notEqual(held.readAt ?? null, null, "PERSISTED_DRAFT_DID_NOT_READ_THE_SUBMISSION");
+});
+
+/*
+ * Phase 22 (22-14 Task 4; ruling 17; 10 W-1): generate assessment's and retry's 409s name their reason, so the client
+ * can say why. A refused draft writes nothing: no job, no run, the request unchanged.
+ */
+async function seedDraftReasonFixture(key: string, options: { requestStatus?: string; answerState?: "submitted" | "draft"; withAssessment?: boolean } = {}): Promise<{ requestId: string; questionnaireId: string }> {
+  const harness = await harnessPromise;
+  const at = "2026-10-01T00:00:00.000Z";
+  const requestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+    requestNumber: `REQ-${key}`, title: `Draft reason ${key}`, requestStatus: options.requestStatus ?? "questionnaire-in-progress", requestor: harness.users.owner,
+  });
+  const questionnaireId = await harness.createFixtureDocument("api::csrm-questionnaire.csrm-questionnaire", {
+    questionnaireNumber: `QUES-${key}`, title: `Draft reason questionnaire ${key}`, assessmentRequest: requestId,
+    releasedAt: at, releasedBy: harness.users.analyst, governanceLog: [{ schemaVersion: 1, kind: "released", at, by: harness.users.analyst }],
+  });
+  const submitted = (options.answerState ?? "submitted") === "submitted";
+  await harness.createFixtureDocument("api::csrm-question.csrm-question", {
+    questionText: "Is the service reachable from the internet?", answerType: "Boolean", questionnaire: questionnaireId,
+    options: { schemaVersion: 1, questionKey: "internet-facing", section: { key: "hosting", title: "Hosting", order: 1 }, order: 1, required: true },
+    answer: submitted
+      ? { schemaVersion: 1, value: true, state: "submitted", updatedAt: at, submittedAt: at }
+      : { schemaVersion: 1, value: true, state: "draft", updatedAt: at },
+  });
+  if (options.withAssessment) {
+    await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", { assessmentNumber: `RA-${key}`, assessmentStatus: "draft", assessmentRequest: requestId });
+  }
+  return { requestId, questionnaireId };
+}
+
+function refusalReason(body: { error?: unknown }): unknown {
+  const error = body.error as { details?: { reason?: unknown } } | undefined;
+  return error?.details?.reason;
+}
+
+test("generate assessment's 409 names its reason: QUESTIONNAIRE_NOT_SUBMITTED, REQUEST_NOT_ELIGIBLE and ASSESSMENT_STARTED, each writing nothing (22-14; ruling 17)", async () => {
+  const harness = await harnessPromise;
+  await harness.seedAssessmentWorkflowFixtures();
+  const cases: Array<[string, Parameters<typeof seedDraftReasonFixture>[1], string]> = [
+    ["DRAFT-REASON-UNSUBMITTED", { answerState: "draft" }, "QUESTIONNAIRE_NOT_SUBMITTED"],
+    ["DRAFT-REASON-INELIGIBLE", { requestStatus: "submitted" }, "REQUEST_NOT_ELIGIBLE"],
+    ["DRAFT-REASON-STARTED", { requestStatus: "under-review", withAssessment: true }, "ASSESSMENT_STARTED"],
+  ];
+  for (const [key, options, reason] of cases) {
+    const { requestId, questionnaireId } = await seedDraftReasonFixture(key, options);
+    const before = { request: await harness.getRequest(requestId), runs: await harness.listAiRunsForRequest(requestId) };
+    const response = await request(`/api/v1/questionnaires/${encodeURIComponent(questionnaireId)}/generate_assessment`, harness.identities.analyst, { method: "POST" });
+    assert.equal(response.status, 409, `${reason}_NOT_409`);
+    const body = await payload(response);
+    assert.equal(refusalReason(body), reason, `${reason}_NOT_NAMED`);
+    assert.equal(body.data ?? null, null, `${reason}_SERVED_A_JOB`);
+    assert.deepEqual({ request: await harness.getRequest(requestId), runs: await harness.listAiRunsForRequest(requestId) }, before, `${reason}_WROTE`);
+  }
+});
+
+test("retry's 409 names its reason: a queued or running job ASSESSMENT_DRAFT_IN_PROGRESS, a completed one ASSESSMENT_STARTED (22-14; ruling 17)", async () => {
+  const harness = await harnessPromise;
+  await harness.seedAssessmentWorkflowFixtures();
+  const { questionnaireId } = await seedDraftReasonFixture("RETRY-REASONS");
+  let jobId = "";
+  await harness.withHeldAssessmentDraftProvider(async (reached) => {
+    const queued = await request(`/api/v1/questionnaires/${encodeURIComponent(questionnaireId)}/generate_assessment`, harness.identities.analyst, { method: "POST" });
+    assert.equal(queued.status, 202, "DRAFT_NOT_QUEUED");
+    jobId = String(((await payload(queued)).data as Record<string, unknown>).jobId);
+    const early = await request(`/api/v1/assessment_draft_jobs/${encodeURIComponent(jobId)}/retry`, harness.identities.analyst, { method: "POST" });
+    assert.equal(early.status, 409, "QUEUED_RETRY_NOT_409");
+    assert.equal(refusalReason(await payload(early)), "ASSESSMENT_DRAFT_IN_PROGRESS", "QUEUED_RETRY_REASON");
+    await reached;
+    const running = await request(`/api/v1/assessment_draft_jobs/${encodeURIComponent(jobId)}/retry`, harness.identities.analyst, { method: "POST" });
+    assert.equal(running.status, 409, "RUNNING_RETRY_NOT_409");
+    assert.equal(refusalReason(await payload(running)), "ASSESSMENT_DRAFT_IN_PROGRESS", "RUNNING_RETRY_REASON");
+  });
+  await waitForJob(jobId, "completed");
+  const completed = await request(`/api/v1/assessment_draft_jobs/${encodeURIComponent(jobId)}/retry`, harness.identities.analyst, { method: "POST" });
+  assert.equal(completed.status, 409, "COMPLETED_RETRY_NOT_409");
+  assert.equal(refusalReason(await payload(completed)), "ASSESSMENT_STARTED", "COMPLETED_RETRY_REASON");
 });

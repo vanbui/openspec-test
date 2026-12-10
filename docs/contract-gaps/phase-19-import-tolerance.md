@@ -269,3 +269,22 @@ Decided in Phase 18 (18-CONTEXT D-23; ASSESS-19; UAT-050) on 2026-10-01 and writ
 - **Backward compatibility:** additive. The reference-list imports, their operations, row states, reasons, templates and events are unchanged; the named-sheet read is an option those imports never pass. Only `csrm` reads anything this amendment adds.
 
 Phase 18 amendment status: **approved by the pilot on 2026-11-19** (G-6). The pilot checked the two assessment tables, their row states and the all-or-nothing commit with `RISK_IMPORT_DRIFTED`.
+
+## Phase 22 amendment (2026-12-06): reference imports are the Admin's
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The Admin role is in `docs/contract-gaps/phase-22-admin-role-and-access-review.md` (record 1) and the `Active` column in `docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md` (record 3). This record's own text above is unchanged except as this section states.
+
+- **The tolerant import's reference flows** (Risk Types, controls, information systems, information assets: preview, apply, template, error report) run under `requireAdminScope`, through the Admin's manage Functions; a Security Analyst is refused 403.
+- **The `Active` column** on the Risk Type import, with this record's flag values: `No` retires, `Yes` reinstates, each a change row.
+- **Owners are not importable:** the asset owner is set through the people search only (names are ambiguous).
+- **The lists:** Phase 22's configurable lists reach the allowed values with no template change, as this record foresaw; the risk import refuses a retired Risk Type (`RISK_TYPE_RETIRED`).
+- **Change rows:** one per created or updated record, with one `batchId` per apply (record 2).
+- **The Security Analyst Agent** (D-09): the agent's explicit grants this record names are withdrawn by 22-16 (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** the grant on existing operations and one column; no URL or reason another workstream reads changes.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

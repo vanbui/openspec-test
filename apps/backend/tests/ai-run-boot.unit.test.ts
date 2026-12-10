@@ -12,6 +12,7 @@ import * as applicationRoleMigration from "../src/bootstrap/migrate-application-
 import * as roleInvariants from "../src/platform/register-role-invariants";
 import * as lmsRegister from "../src/lms/register";
 import * as lmsDatabaseInvariants from "../src/lms/model/database-invariants";
+import * as enrolmentBackfill from "../src/lms/enrolment/backfill";
 import * as lmsIndexes from "../src/bootstrap/ensure-lms-indexes";
 
 /*
@@ -40,6 +41,7 @@ mock.method(applicationRoleMigration, "backfillGrantsGeneration", async () => 0)
 mock.method(lmsRegister, "registerLmsModel", () => undefined);
 mock.method(lmsDatabaseInvariants, "ensureLmsDatabaseInvariants", async () => undefined);
 mock.method(lmsIndexes, "ensureLmsIndexes", async () => undefined);
+mock.method(enrolmentBackfill, "backfillLmsEnrolments", async () => ({APPLICANT: 0, REJECTED: 0, ENROLLED: 0, REVIEW: 0, UNCHANGED: 0}));
 
 const BOOT_ENV_KEYS = [
   "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "IDAMBOX_SEED_CORE", "IDAMBOX_SEED_CSRM", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN",

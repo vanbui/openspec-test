@@ -42,6 +42,21 @@ const EXECUTIVE_APPROVER_PERSONA = {
   displayName: "Morgan Lee",
   accountStatus: "active",
 } as const;
+/**
+ * Phase 22 (D-26): the Admin to sign in as, for development and E2E only, so the reference data and configuration can
+ * be maintained by a real person. It holds the Admin role and the Requestor birthright, and no Security Analyst grant.
+ * It has a fixed Keycloak subject with the matching user in the local realm import (ADR 0004), so it is seeded with
+ * the same claimed-fixture logic, its one explicit role written with it.
+ */
+export const ADMIN_PERSONA_EMAIL = "avery.quinn@idambox.com";
+const ADMIN_PERSONA = {
+  email: ADMIN_PERSONA_EMAIL,
+  username: "avery.quinn",
+  firstName: "Avery",
+  lastName: "Quinn",
+  displayName: "Avery Quinn",
+  accountStatus: "active",
+} as const;
 type ClaimedFixturePersona = {
   readonly email: keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS;
   readonly username: string;
@@ -51,6 +66,7 @@ type ClaimedFixturePersona = {
   readonly accountStatus: "active";
 };
 const SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
+const ADMIN_ROLE_NAME = "Admin";
 
 export const ASSESSMENT_NAVIGATION_LIFECYCLE_FIXTURE = {
   analystAssessmentNumber: "ASM-E2E-NAV-ANALYST-001",
@@ -105,9 +121,14 @@ async function reconcile(
 /*
  * Jane's claimed-fixture logic (seed-csrm-data.ts): an identity source may move the email and the username, and the
  * fixed subject still names the same person; two matches are a conflict the seed never resolves by picking one; and a
- * user an identity source claims keeps its HR-owned values on every reseed.
+ * user an identity source claims keeps its HR-owned values on every reseed. `roles` (role document ids, none by default)
+ * are written with the persona's values on its create and its unclaimed update (Phase 22: the Admin persona's role).
  */
-async function seedClaimedFixturePersona(userService: SeedDocumentService, persona: ClaimedFixturePersona): Promise<void> {
+async function seedClaimedFixturePersona(
+  userService: SeedDocumentService,
+  persona: ClaimedFixturePersona,
+  roles: readonly string[] = [],
+): Promise<void> {
   const existing = await userService.findMany({
     populate: { identitySource: { fields: ["documentId"] } },
     filters: { $or: [
@@ -125,7 +146,7 @@ async function seedClaimedFixturePersona(userService: SeedDocumentService, perso
         ...developmentFixtureSubject(persona.email),
         protected: false,
         grantsGeneration: 0,
-        roles: [],
+        roles: [...roles],
       },
     });
   } else if (!existing[0].identitySource) {
@@ -134,7 +155,7 @@ async function seedClaimedFixturePersona(userService: SeedDocumentService, perso
       data: {
         ...persona,
         ...developmentFixtureSubject(persona.email),
-        roles: [],
+        roles: [...roles],
       },
     });
   }
@@ -168,6 +189,7 @@ export async function seedAssessmentNavigationLifecycle(strapi: Core.Strapi): Pr
   });
   await seedClaimedFixturePersona(userService, RISK_OWNER_PERSONA);
   await seedClaimedFixturePersona(userService, EXECUTIVE_APPROVER_PERSONA);
+  await seedClaimedFixturePersona(userService, ADMIN_PERSONA, [(await requiredRole(service(strapi, "api::role.role"), ADMIN_ROLE_NAME)).documentId]);
   const [owner, analyst] = await Promise.all([
     requiredUser(userService, OWNER_EMAIL),
     requiredUser(userService, ANALYST_EMAIL),

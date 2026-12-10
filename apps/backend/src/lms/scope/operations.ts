@@ -5,7 +5,7 @@
  */
 export type LmsScopeKind = "self" | "collection" | "entity" | "create" | "write" | "action" | "aggregate";
 export type LmsScopeResource =
-  | "membership" | "access" | "learner-profile" | "class" | "announcement" | "material" | "file" | "writing-homework" | "writing-submission"
+  | "enrolment" | "placement" | "import-preview" | "export" | "event-log" | "membership" | "access" | "learner-profile" | "class" | "announcement" | "material" | "file" | "writing-homework" | "writing-submission"
   | "module" | "class-recording" | "homework-video" | "online-test" | "attempt" | "question-set" | "practice-attempt" | "progress" | "job" | "session" | "attendance" | "child";
 
 export type LmsOperationDescriptor = {
@@ -17,6 +17,8 @@ export type LmsOperationDescriptor = {
   tutor?: string;
   /** lms-phase-20-families-consent item 6: the Parent branch, admitted by an ACTIVE guardian link. */
   parent?: string;
+  /** Dedicated whole-centre branch; exact explicit Administrator Role and operation required. */
+  admin?: string;
   /** Fields a caller may write, for write kinds; the controller copies only these. */
   writable?: readonly string[];
 };
@@ -30,6 +32,55 @@ const TEST = ["testId"] as const;
 const ATTEMPT = ["testId", "attemptId"] as const;
 
 export const LMS_SCOPE_OPERATIONS: Readonly<Record<string, LmsOperationDescriptor>> = Object.freeze({
+  "GET:/api/v1/lms/admin/enrolments": d({"resource":"enrolment","kind":"collection","params":[],"admin":"admin-enrolments","writable":[]}),
+  "GET:/api/v1/lms/admin/enrolments/{enrolmentId}": d({"resource":"enrolment","kind":"entity","params":["enrolmentId"],"admin":"admin-enrolments","writable":[]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","destination","classId","subjectLevelId","academicPeriodId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reject": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/place": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","classId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","sessionId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial_outcome": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","outcome","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/withdraw": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reenrol": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","targetClassId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/transfer": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","targetClassId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/family_contact": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId","decisionEventId","channel","contactedAt","outcome","sendReference"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/password_setup": d({"resource":"enrolment","kind":"action","params":["enrolmentId"],"admin":"admin-enrolments","writable":["expectedUpdatedAt","requestId"]}),
+  "GET:/api/v1/lms/admin/people": d({"resource":"learner-profile","kind":"collection","params":[],"admin":"admin-people","writable":[]}),
+  "GET:/api/v1/lms/admin/people/{personId}": d({"resource":"learner-profile","kind":"entity","params":["personId"],"admin":"admin-people","writable":[]}),
+  "PUT:/api/v1/lms/admin/people/{personId}/learner_profile": d({"resource":"learner-profile","kind":"action","params":["personId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","profile"]}),
+  "GET:/api/v1/lms/admin/people/{personId}/family": d({"resource":"learner-profile","kind":"entity","params":["personId"],"admin":"admin-people","writable":[]}),
+  "POST:/api/v1/lms/admin/people/{personId}/guardians": d({"resource":"learner-profile","kind":"action","params":["personId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","guardianEmail","relationship","reason"]}),
+  "POST:/api/v1/lms/admin/guardian_links/{linkId}/revoke": d({"resource":"learner-profile","kind":"action","params":["linkId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "POST:/api/v1/lms/admin/people/{personId}/consents": d({"resource":"learner-profile","kind":"action","params":["personId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","kind","status","reason"]}),
+  "POST:/api/v1/lms/admin/people/{personId}/tutor_role": d({"resource":"learner-profile","kind":"action","params":["personId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "POST:/api/v1/lms/admin/people/{personId}/tutor_role/revoke": d({"resource":"learner-profile","kind":"action","params":["personId"],"admin":"admin-people","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "GET:/api/v1/lms/admin/people/{personId}/history": d({"resource":"learner-profile","kind":"entity","params":["personId"],"admin":"admin-people","writable":[]}),
+  "GET:/api/v1/lms/admin/classes": d({"resource":"class","kind":"collection","params":[],"admin":"admin-classes","writable":[]}),
+  "GET:/api/v1/lms/admin/classes/{classId}": d({"resource":"class","kind":"entity","params":["classId"],"admin":"admin-classes","writable":[]}),
+  "POST:/api/v1/lms/admin/classes": d({"resource":"class","kind":"create","params":[],"admin":"admin-classes","writable":["requestId","className","subjectLevelId","academicPeriodId","campusId","description","startDate","endDate","classDayTime","zoomLink"]}),
+  "PUT:/api/v1/lms/admin/classes/{classId}": d({"resource":"class","kind":"action","params":["classId"],"admin":"admin-classes","writable":["expectedUpdatedAt","requestId","className","subjectLevelId","academicPeriodId","campusId","description","startDate","endDate","classDayTime","zoomLink"]}),
+  "PUT:/api/v1/lms/admin/classes/{classId}/tutors": d({"resource":"class","kind":"action","params":["classId"],"admin":"admin-classes","writable":["expectedUpdatedAt","requestId","tutorIds","reason"]}),
+  "GET:/api/v1/lms/admin/classes/{classId}/roster": d({"resource":"class","kind":"entity","params":["classId"],"admin":"admin-classes","writable":[]}),
+  "GET:/api/v1/lms/admin/references": d({"resource":"class","kind":"collection","params":[],"admin":"admin-classes","writable":[]}),
+  "GET:/api/v1/lms/admin/sessions": d({"resource":"session","kind":"collection","params":[],"admin":"admin-timetable","writable":[]}),
+  "POST:/api/v1/lms/admin/classes/{classId}/sessions/generate": d({"resource":"session","kind":"action","params":["classId"],"admin":"admin-timetable","writable":["expectedUpdatedAt","requestId","weekday","startTime","durationMinutes","campusId","room","onlineLink","reason"]}),
+  "POST:/api/v1/lms/admin/sessions/{sessionId}/cancel": d({"resource":"session","kind":"action","params":["sessionId"],"admin":"admin-timetable","writable":["expectedUpdatedAt","requestId","changeNote","reason"]}),
+  "POST:/api/v1/lms/admin/sessions/{sessionId}/move": d({"resource":"session","kind":"action","params":["sessionId"],"admin":"admin-timetable","writable":["expectedUpdatedAt","requestId","startsAt","endsAt","campusId","room","onlineLink","changeNote","reason"]}),
+  "POST:/api/v1/lms/admin/sessions/{sessionId}/make_up": d({"resource":"session","kind":"action","params":["sessionId"],"admin":"admin-timetable","writable":["expectedUpdatedAt","requestId","startsAt","endsAt","campusId","room","onlineLink","changeNote","reason"]}),
+  "GET:/api/v1/lms/admin/sessions/{sessionId}/roll": d({"resource":"session","kind":"entity","params":["sessionId"],"admin":"admin-timetable","writable":[]}),
+  "PUT:/api/v1/lms/admin/sessions/{sessionId}/roll": d({"resource":"session","kind":"action","params":["sessionId"],"admin":"admin-timetable","writable":["expectedUpdatedAt","requestId","entries","reason"]}),
+  "GET:/api/v1/lms/admin/placement_tests": d({"resource":"placement","kind":"collection","params":[],"admin":"admin-placement","writable":[]}),
+  "GET:/api/v1/lms/admin/placement_assignments": d({"resource":"placement","kind":"collection","params":[],"admin":"admin-placement","writable":[]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_assignments": d({"resource":"placement","kind":"action","params":["enrolmentId"],"admin":"admin-placement","writable":["expectedUpdatedAt","requestId","testId","reason"]}),
+  "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/exam_link": d({"resource":"placement","kind":"action","params":["assignmentId"],"admin":"admin-placement","writable":["expectedUpdatedAt","requestId"]}),
+  "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/revoke": d({"resource":"placement","kind":"action","params":["assignmentId"],"admin":"admin-placement","writable":["expectedUpdatedAt","requestId","reason"]}),
+  "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_complete": d({"resource":"placement","kind":"action","params":["enrolmentId"],"admin":"admin-placement","writable":["expectedUpdatedAt","requestId","assignmentId","reason"]}),
+  "POST:/api/v1/lms/admin/imports/preview": d({"resource":"import-preview","kind":"create","params":[],"admin":"admin-import","writable":["requestId","kind"]}),
+  "GET:/api/v1/lms/admin/imports/{previewId}": d({"resource":"import-preview","kind":"entity","params":["previewId"],"admin":"admin-import","writable":[]}),
+  "POST:/api/v1/lms/admin/imports/{previewId}/commit": d({"resource":"import-preview","kind":"action","params":["previewId"],"admin":"admin-import","writable":["expectedUpdatedAt","requestId","digest"]}),
+  "POST:/api/v1/lms/admin/exports/roster": d({"resource":"export","kind":"create","params":[],"admin":"admin-export","writable":["requestId","classId","format"]}),
+  "POST:/api/v1/lms/admin/exports/gradebook": d({"resource":"export","kind":"create","params":[],"admin":"admin-export","writable":["requestId","classId","format"]}),
+  "POST:/api/v1/lms/admin/exports/results": d({"resource":"export","kind":"create","params":[],"admin":"admin-export","writable":["requestId","classId","academicPeriodId","format"]}),
+  "GET:/api/v1/lms/admin/audit_events": d({"resource":"event-log","kind":"collection","params":[],"admin":"admin-audit","writable":[]}),
   "GET:/api/v1/lms/me/membership": d({ resource: "membership", kind: "self", params: [], student: "self", tutor: "self" }),
   "GET:/api/v1/me/access": d({ resource: "access", kind: "self", params: [], student: "self", tutor: "self" }),
   "GET:/api/v1/lms/me/profile": d({ resource: "learner-profile", kind: "self", params: [], student: "self", tutor: "self" }),
@@ -99,11 +150,11 @@ export const LMS_SCOPE_OPERATIONS: Readonly<Record<string, LmsOperationDescripto
   "PUT:/api/v1/lms/children/{studentId}/consents": d({ resource: "child", kind: "action", params: ["studentId"], parent: "linked-child" }),
 });
 
-/** Resources no human caller reaches through any operation (record): enrolment, event log, AI settings, exam tokens. */
+/** Raw generated resources remain denied; enrolments/events have only explicit reviewed Administrator operations. */
 export const LMS_DENIED_RESOURCES = Object.freeze(["lms-enrolment", "lms-event-log", "lms-writing-ai-settings", "lms-exam-attempt-token"] as const);
 
 export function lmsOperationDescriptor(operation: unknown): LmsOperationDescriptor | null {
   if (typeof operation !== "string" || !Object.prototype.hasOwnProperty.call(LMS_SCOPE_OPERATIONS, operation)) return null;
   const descriptor = LMS_SCOPE_OPERATIONS[operation];
-  return descriptor.student || descriptor.tutor || descriptor.parent ? descriptor : null;
+  return descriptor.student || descriptor.tutor || descriptor.parent || descriptor.admin ? descriptor : null;
 }

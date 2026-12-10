@@ -164,6 +164,30 @@ export function whereAgeBand<T extends QueryBuilder>(query: T, band: AgeBand, to
   }
 }
 
+/**
+ * Phase 21 code review MD-04 (part): whereAgeBand's five bands as count columns of one grouped read, each
+ * `COUNT(DISTINCT CASE WHEN <the band's predicate> THEN <idColumn> END)` under the band's own name (`0-2`, `3-5`, `6-10`,
+ * `over-10`, `not-recorded`), with the same cut-offs bound as `Date`s; grouped by the latest row's stage, each count
+ * equals whereAgeBand's for that stage.
+ */
+export function ageBandCountColumns(connection: Knex, today: string, idColumn: string, alias = "ls") {
+  const name = checkedAlias(alias);
+  const { c2, c5, c10 } = ageBandCutoffs(today);
+  const [at2, at5, at10] = [utcDateToInstant(c2), utcDateToInstant(c5), utcDateToInstant(c10)];
+  const request = `${name}.request_id`;
+  const entered = `${name}.entered_at`;
+  const count = (condition: string, bindings: unknown[], band: AgeBand) => connection.raw(
+    `COUNT(DISTINCT CASE WHEN ${condition} THEN ?? END) AS ??`, [...bindings, idColumn, band],
+  );
+  return [
+    count("?? IS NOT NULL AND ?? >= ?", [request, entered, at2], "0-2"),
+    count("?? IS NOT NULL AND ?? >= ? AND ?? < ?", [request, entered, at5, entered, at2], "3-5"),
+    count("?? IS NOT NULL AND ?? >= ? AND ?? < ?", [request, entered, at10, entered, at5], "6-10"),
+    count("?? IS NOT NULL AND ?? < ?", [request, entered, at10], "over-10"),
+    count("?? IS NULL", [request], "not-recorded"),
+  ];
+}
+
 /** The review scope's statuses: a request now back in draft drops out of every stage figure (D-25). */
 const IN_SCOPE_REQUEST_STATUSES = Object.freeze([...REVIEWABLE_REQUEST_STATUSES, ...RELEASED_REQUEST_STATUSES]);
 
@@ -242,12 +266,17 @@ export async function readStageEpisodes(connection: Knex, input: StageEpisodeRea
 /**
  * Each request's first `intake` row (D-11): `MIN(entered_at)` of its `intake` rows grouped by request, columns
  * `request_id` and `first_intake`, for a left join under time to release.
+ *
+ * Phase 21 code review LW-02: only a request whose history begins with its submission (its sequence-1 row is `intake`)
+ * has a first intake. A request submitted before the history began has no row for its submission; an `intake` row it
+ * gains later (a questionnaire returned to review) is not its submission, so it reads its `submittedDate` instead.
  */
 export function firstIntakeSubquery(connection: Knex): QueryBuilder {
   return connection.queryBuilder()
     .from(`${STAGE_TABLE} as fi_st`)
     .join(`${STAGE_REQUEST_LINK} as fi_link`, "fi_link.csrm_stage_transition_id", "fi_st.id")
     .where("fi_st.stage", "intake")
+    .where("fi_st.sequence", 1)
     .groupBy("fi_link.csrm_assessment_request_id")
     .select("fi_link.csrm_assessment_request_id as request_id")
     .min({ first_intake: "fi_st.entered_at" });

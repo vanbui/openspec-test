@@ -343,6 +343,24 @@ export const CONFLICT_REASONS = Object.freeze([
   "REQUEST_HAS_STAGE_HISTORY",
   "REPORT_RECORDS_QUERY_INVALID",
   "LIST_FILTER_INVALID",
+  /*
+   * Phase 22 (D-03 item 9; the approved records docs/contract-gaps/phase-22-configuration-and-change-log.md,
+   * phase-22-lists-risk-types-and-asset-owner.md and phase-22-manual-start.md, "Operations, Functions, Reasons and
+   * Bounds"): the Admin configuration, list, Risk Type, shared-view and manual-start refusals, added in one contract change
+   * ahead of the plans that throw them, closing the list. 409 CONFIGURATION_CHANGED, 400 CONFIGURATION_INVALID,
+   * 400 DIVISION_NOT_ON_LIST, 400 BUSINESS_UNIT_NOT_ON_LIST, 409 LIST_LABEL_IN_USE, 409 LIST_LABEL_TAKEN,
+   * 409 RISK_TYPE_RETIRED, 409 VIEW_OWNER_NOT_ELIGIBLE, 409 SHARED_VIEW_CHANGED and 409 MANUAL_START_NOT_AVAILABLE.
+   */
+  "CONFIGURATION_CHANGED",
+  "CONFIGURATION_INVALID",
+  "DIVISION_NOT_ON_LIST",
+  "BUSINESS_UNIT_NOT_ON_LIST",
+  "LIST_LABEL_IN_USE",
+  "LIST_LABEL_TAKEN",
+  "RISK_TYPE_RETIRED",
+  "VIEW_OWNER_NOT_ELIGIBLE",
+  "SHARED_VIEW_CHANGED",
+  "MANUAL_START_NOT_AVAILABLE",
 ] as const);
 
 /** Phase 13 (D-10): nobody holds the request, a record-state refusal (409); request-assignment-policy.ts re-exports it. */

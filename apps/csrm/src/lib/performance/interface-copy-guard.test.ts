@@ -82,6 +82,8 @@ export const copyTerms: readonly string[] = [...internalTerms, ...aiAssistanceTe
  */
 export const sanctionedCopy: Readonly<Record<string, readonly string[]>> = {
   'run record': ['No AI run record'],
+  // Phase 21 (21-17): the Reports index description, exactly as 21-UI-SPEC §3.1 (approved at P21-E1) writes it.
+  'authorised scope': ['Read-only, from recorded history in your authorised scope.'],
 };
 
 /*
@@ -300,6 +302,10 @@ export const guardedFiles = [...new Set([
   'src/features/reports/assessment-throughput-report.tsx',
   'src/features/reports/control-effectiveness-report.tsx',
   'src/features/reports/cycle-times-report.tsx',
+  // Phase 21 (21-17; 21-UI-SPEC §3; F-B14): the leadership view and its server skeleton.
+  'src/features/reports/leadership-view-skeleton.tsx',
+  'src/features/reports/leadership-view.tsx',
+  'src/features/reports/print-button.tsx',
   'src/features/reports/queue-ageing.tsx',
   'src/features/reports/report-access.ts',
   'src/features/reports/report-copy.ts',
@@ -355,6 +361,11 @@ export const guardedFiles = [...new Set([
   'src/features/risks/risk-details.tsx',
   'src/features/risks/risk-register-filters.tsx',
   'src/features/risks/risk-register.tsx',
+  // Phase 21 (21-UI-SPEC §2.2, §6; plan 21-13; F-B14): the register's heat-map display.
+  'src/features/risks/risk-heat-map.tsx',
+  // Phase 21 (21-UI-SPEC §6; plan 21-13; F-W2): the position and exception filters, and the domain's words for them.
+  'src/features/risks/risk-register-more-filters.tsx',
+  'src/features/risks/risk-domain.ts',
   'src/lib/api/refusal-copy.ts',
   // Phase 21 (21-UI-SPEC §11 Z1, pilot amendment 8; plan 21-07): family Z in its own module.
   'src/lib/api/report-refusal-copy.ts',
@@ -816,7 +827,7 @@ const phase17Contract = readFileSync(resolve(phase19ContractRoot, '17-UI-SPEC.md
 const phase18Contract = readFileSync(resolve(phase19ContractRoot, '18-UI-SPEC.md'), 'utf8');
 /* Phase 20 (20-16; F-W15): 20-UI-SPEC as the pilot approved it, pilot amendments 1 to 14 included; its strings join the approved set. */
 const phase20Contract = readFileSync(resolve(phase19ContractRoot, '20-UI-SPEC.md'), 'utf8');
-/* Phase 21 (21-04; F-B14, ruling 19): 21-UI-SPEC as the pilot approved it, pilot amendments 1 to 11 included; its strings join the approved set. */
+/* Phase 21 (21-04; F-B14, ruling 19): 21-UI-SPEC as the pilot approved it, pilot amendments 1 to 14 included (12 to 14 at P21-E10); its strings join the approved set. */
 const phase21Contract = readFileSync(resolve(phase19ContractRoot, '21-UI-SPEC.md'), 'utf8');
 const supersededContracts = ['10-UI-SPEC.md', '06-UI-SPEC.md'].map((path) => readFileSync(resolve(phase19ContractRoot, path), 'utf8'));
 

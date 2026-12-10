@@ -386,6 +386,21 @@ const SEED_REQUEST_DETAILS = {
 
 export type SeedRequestNumber = keyof typeof SEED_REQUEST_DETAILS;
 
+export type SeedRequestListPair = { readonly division: string; readonly businessUnit: string };
+
+/**
+ * Phase 22 (22-10; D-19; ruling 8): the distinct division and business unit pairs of the development requests, in
+ * first-seen order, derived from the record above so the request lists the seed builds always hold what these requests
+ * name.
+ */
+export const SEED_REQUEST_LIST_PAIRS: readonly SeedRequestListPair[] = Object.freeze(
+  Object.values(SEED_REQUEST_DETAILS as Record<string, SeedRequestDetails>).reduce<SeedRequestListPair[]>((pairs, details) => (
+    pairs.some((pair) => pair.division === details.division && pair.businessUnit === details.businessUnit)
+      ? pairs
+      : [...pairs, Object.freeze({ division: details.division, businessUnit: details.businessUnit })]
+  ), []),
+);
+
 export function seedRequestDetails(requestNumber: SeedRequestNumber): SeedRequestDetails {
   return SEED_REQUEST_DETAILS[requestNumber];
 }

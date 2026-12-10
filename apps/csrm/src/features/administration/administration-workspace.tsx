@@ -43,9 +43,11 @@ type Pagination = { page: number; pageSize: number; pageCount: number; total: nu
 type AdministrationWorkspaceRecord = Pick<RiskTypeAdministrationRecord, 'documentId' | 'name' | 'description'> & Partial<
   Omit<RiskTypeAdministrationRecord, 'documentId' | 'name' | 'description'>
   & Omit<ControlAdministrationRecord, 'documentId' | 'name' | 'description'>
-  & Omit<InformationSystemAdministrationRecord, 'documentId' | 'name' | 'description'>
-  & Omit<InformationAssetAdministrationRecord, 'documentId' | 'name' | 'description'>
+  & Omit<InformationSystemAdministrationRecord, 'documentId' | 'name' | 'description' | 'owner'>
+  & Omit<InformationAssetAdministrationRecord, 'documentId' | 'name' | 'description' | 'owner'>
 > & {
+  /** The system's owner is a documentId (D-37); the asset's is the person (22-08; D-21), which this list does not show. */
+  owner?: InformationSystemAdministrationRecord['owner'] | InformationAssetAdministrationRecord['owner'];
   /** 20-21 (20-12; D-24): the list read's usage counts, on the administration list only. */
   usage?: { requests?: number; openRisks: number } | null;
 };

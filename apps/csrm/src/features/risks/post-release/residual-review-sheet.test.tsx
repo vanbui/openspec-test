@@ -134,7 +134,7 @@ describe('the residual review sheet (20-UI-SPEC §7.1)', () => {
   it('says an accepted risk raised to High with no executive approver can’t have its acceptance reviewed', async () => {
     const user = userEvent.setup();
     // Strapi serves reviewer-missing on a Moderate risk only when no executive approver who can act is named either (WT-15).
-    const decisionReview = { date: '2027-03-01', state: 'reviewer-missing' as const, outcome: null, opensOn: null, intervalMonths: 12, lastConfirmation: null };
+    const decisionReview = { date: '2027-03-01', state: 'reviewer-missing' as const, outcome: null, opensOn: null, intervalMonths: 12, lastConfirmation: null, reviewerPart: null, reviewerName: null, earlierReviews: [], earlierReviewCount: 0 };
     const { dialog } = sheet({ treatmentAction: 'Accept', residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate', decisionReview });
     await pick(user, dialog, /^Likelihood Possible, consequence Major/);
     expect(within(dialog).getByText('No one will be able to review its acceptance until it’s reassessed, because it has no executive approver.')).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe('the residual review sheet (20-UI-SPEC §7.1)', () => {
   it('never claims there is no executive approver where the detail can’t know it (WT-15)', async () => {
     const user = userEvent.setup();
     // A Moderate risk accepted by its risk owner, whose review has a reviewer: the risk may well have an executive approver.
-    const decisionReview = { date: '2027-03-01', state: 'later' as const, outcome: null, opensOn: null, intervalMonths: 12, lastConfirmation: null };
+    const decisionReview = { date: '2027-03-01', state: 'later' as const, outcome: null, opensOn: null, intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner' as const, reviewerName: 'Ruth Owner', earlierReviews: [], earlierReviewCount: 0 };
     const { dialog } = sheet({ treatmentAction: 'Accept', residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate', decisionReview });
     await pick(user, dialog, /^Likelihood Possible, consequence Major/);
     expect(within(dialog).queryByText(/because it has no executive approver/)).toBeNull();

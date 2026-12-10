@@ -10,6 +10,7 @@ import {
   GovernanceLogError,
   GOVERNANCE_LOG_MAX_ENTRIES,
   GOVERNANCE_EVENT_KINDS,
+  isServedGovernanceEvent,
   parseGovernanceEvent,
   parseGovernanceLog,
   projectGovernanceEventsForRequestor,
@@ -19,6 +20,7 @@ import {
 } from "./questionnaire-governance-log";
 import { loadAiInputsChanged, type AiInputsChanged, type AiInputsSignalStrapi } from "../../../csrm/ai/ai-inputs-signal";
 import type { RequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
+import { isManualStartReason, type ManualStartReason } from "../../../csrm/generation/manual-start-reasons";
 
 export type QuestionnaireActor = "requestor" | "analyst";
 type CollectionScope = "own" | "all";
@@ -312,8 +314,9 @@ function projectableGovernanceEvents(document: RecordValue): GovernanceEvent[] {
       return [];
     }
   }
+  // Phase 22 (22-14; 22-RESEARCH Pitfall 4): an internal entry (started-without-ai) is never projected.
   return events
-    .filter((event) => (GOVERNANCE_EVENT_KINDS as readonly string[]).includes(event.kind))
+    .filter((event) => (GOVERNANCE_EVENT_KINDS as readonly string[]).includes(event.kind) && isServedGovernanceEvent(event))
     .slice(0, GOVERNANCE_LOG_MAX_ENTRIES);
 }
 
@@ -505,6 +508,36 @@ export function isAiAssistedQuestionnaire(document: RecordValue): boolean {
   return generated && typeof document.providerName === "string" && document.providerName.trim().length > 0;
 }
 
+/**
+ * 22-15 (D-23; X-80): how a record began without AI, on the analyst's generation facts: the analyst who started it, named
+ * while their account is active as the generator is (else null), the start's instant and its closed reason.
+ */
+export type ManualStartFactView = { by: { documentId: string; displayName: string } | null; at: string; reason: ManualStartReason };
+
+/** The internal started-without-ai entry, read from the governance log with 22-14's parser. */
+export type ManualStartEntry = { by: string; at: string; reason: ManualStartReason };
+
+/*
+ * 22-15 (D-23; P22-E1 item 6): the newest started-without-ai entry of a questionnaire nobody generated, or null. A
+ * questionnaire with a generation date was generated (a later generation replaced the start), and a log that cannot be
+ * read names no start, as it names no origins (Pitfall 12).
+ */
+export function questionnaireManualStartEntry(document: RecordValue): ManualStartEntry | null {
+  const generated = document.generatedDate instanceof Date || (typeof document.generatedDate === "string" && document.generatedDate.length > 0);
+  if (generated) return null;
+  let events: GovernanceEvent[];
+  try {
+    events = parseGovernanceLog(document.governanceLog);
+  } catch (error) {
+    if (error instanceof GovernanceLogError) return null;
+    throw error;
+  }
+  const entry = [...events].reverse().find((event) => event.kind === "started-without-ai");
+  return entry && typeof entry.by === "string" && entry.by.length > 0 && isManualStartReason(entry.reason)
+    ? { by: entry.by, at: entry.at, reason: entry.reason }
+    : null;
+}
+
 export type AiGenerationFacts = {
   generatedAt: string | null;
   generatedBy: { documentId: string; displayName: string } | null;
@@ -521,6 +554,8 @@ export type AiGenerationFacts = {
    * request; null otherwise. Absent from every other record's generation facts.
    */
   openProposals?: number | null;
+  /** 22-15 (D-23): how a questionnaire nobody generated began; null for a generated one. */
+  manualStart: ManualStartFactView | null;
 };
 
 /*
@@ -559,15 +594,27 @@ export async function latestCompletedQuestionnaireContextRun(
   return run && typeof run.documentId === "string" ? { documentId: run.documentId } : null;
 }
 
-/* The analyst header's generation facts (D-23); null when the questionnaire was never generated. */
+/*
+ * The analyst header's generation facts (D-23); null when the questionnaire was neither generated nor started without
+ * AI. 22-15 (D-23): a questionnaire started without AI reads its `manualStart`, with every AI fact null (no run, no
+ * provider, no AI-inputs baseline); a generated one reads `manualStart: null`.
+ */
 export function projectAiGenerationFacts(
   document: RecordValue,
   run: { documentId: string } | null,
   generatorName: string | null,
   aiInputs: AiInputsChanged | null = null,
   openProposals?: number | null,
+  manualStart: ManualStartFactView | null = null,
 ): AiGenerationFacts | null {
-  if (!isAiAssistedQuestionnaire(document)) return null;
+  if (!isAiAssistedQuestionnaire(document)) {
+    if (manualStart === null) return null;
+    return {
+      generatedAt: null, generatedBy: null, providerName: null, providerVersion: null, runId: null, aiInputsChanged: null,
+      ...(openProposals !== undefined ? { openProposals } : {}),
+      manualStart,
+    };
+  }
   const generatedAt = document.generatedDate instanceof Date ? document.generatedDate.toISOString() : String(document.generatedDate);
   const generator = isRecord(document.generatedBy) && typeof document.generatedBy.documentId === "string" ? document.generatedBy.documentId : null;
   return {
@@ -578,6 +625,7 @@ export function projectAiGenerationFacts(
     runId: run?.documentId ?? null,
     aiInputsChanged: aiInputs,
     ...(openProposals !== undefined ? { openProposals } : {}),
+    manualStart: null,
   };
 }
 

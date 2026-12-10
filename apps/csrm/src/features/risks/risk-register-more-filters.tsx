@@ -7,6 +7,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
 import {
+  exceptionFilterOptions,
+  positionFilterOptions,
   riskRegisterAssessmentTypeLabels,
   riskRegisterAssessmentTypes,
   riskRegisterDecisionReviewFilters,
@@ -25,7 +27,9 @@ import {
   riskTreatmentActions,
   riskTreatmentDueStateLabels,
   riskTreatmentDueStates,
+  type RegisterScaleLevels,
   type RiskPickerOption,
+  type RiskRegisterPositionFilterKey,
 } from './risk-domain';
 import type { RiskRegisterQuery } from './risk-schema';
 import { RelationCombobox, relationSelectClassName as selectClassName, type RelationSearch } from './risk-relation-combobox';
@@ -33,7 +37,8 @@ import { RelationCombobox, relationSelectClassName as selectClassName, type Rela
 /*
  * The Risk register's further filters (11-UI-SPEC §9.5; 20-UI-SPEC §6.2; 20-21, F-B19): the relation pickers, the closed
  * selects and the target date range, then Phase 20's Assessment type, Division and Business unit (X-67 suggestion fields,
- * exact match), Control and Risk Type (record pickers), Progress and Decision review. The filter bar loads this module
+ * exact match), Control and Risk Type (record pickers), Progress and Decision review, then Phase 21's position and
+ * exception filters (21-13; D-03 item 5; 21-UI-SPEC §6; F-W2). The filter bar loads this module
  * through next/dynamic when More filters or the phone sheet opens, so the register's first load carries only the chips.
  * Each control writes one address parameter; Strapi applies every filter.
  */
@@ -44,6 +49,8 @@ export type RiskRegisterMoreFilterOptions = {
   assets: readonly RiskPickerOption[];
   controls: readonly RiskPickerOption[];
   riskTypes: readonly RiskPickerOption[];
+  /** Phase 21 (21-13; F-W2): the served scale (the register's meta.scale), whose labels the position filters offer. */
+  scale?: RegisterScaleLevels;
 };
 
 export type MoreFilterFieldsProps = {
@@ -72,6 +79,27 @@ function ScopeFields({ disabled, onChange, query }: Pick<MoreFilterFieldsProps, 
       </fieldset>
       <button className="sr-only" type="submit">Apply filters</button>
     </form>
+  );
+}
+
+/*
+ * Phase 21 (21-13; D-03 item 5; F-W2): a position filter offers All, the served scale's labels lowest score first, and
+ * Not on the scale, which means a missing or off-scale value alike. No scale label is spelled here (17.1 D-58).
+ */
+function PositionFilter({ axis, disabled, filter, label, onChange, query, scale }: Pick<MoreFilterFieldsProps, 'disabled' | 'onChange' | 'query'> & {
+  axis: 'likelihood' | 'consequence';
+  filter: RiskRegisterPositionFilterKey;
+  label: string;
+  scale: RegisterScaleLevels | undefined;
+}) {
+  return (
+    <label className="grid gap-1.5 text-sm font-medium text-foreground">
+      {label}
+      <select aria-label={label} className={selectClassName} disabled={disabled} value={query[filter] ?? ''} onChange={(event) => onChange({ [filter]: event.target.value || undefined })}>
+        <option value="">All</option>
+        {positionFilterOptions(scale, axis).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -154,6 +182,17 @@ export function MoreFilterFields({ disabled, onChange, pickerOptions, query, sea
         <select aria-label="Decision review" className={selectClassName} disabled={disabled} value={query.decisionReview ?? ''} onChange={(event) => onChange({ decisionReview: event.target.value ? event.target.value as RiskRegisterQuery['decisionReview'] : undefined })}>
           <option value="">All</option>
           {riskRegisterDecisionReviewFilters.map((review) => <option key={review} value={review}>{riskRegisterDecisionReviewLabels[review]}</option>)}
+        </select>
+      </label>
+      <PositionFilter axis="likelihood" disabled={disabled} filter="inherentLikelihood" label="Inherent likelihood" onChange={onChange} query={query} scale={pickerOptions.scale} />
+      <PositionFilter axis="consequence" disabled={disabled} filter="inherentConsequence" label="Inherent consequence" onChange={onChange} query={query} scale={pickerOptions.scale} />
+      <PositionFilter axis="likelihood" disabled={disabled} filter="residualLikelihood" label="Residual likelihood" onChange={onChange} query={query} scale={pickerOptions.scale} />
+      <PositionFilter axis="consequence" disabled={disabled} filter="residualConsequence" label="Residual consequence" onChange={onChange} query={query} scale={pickerOptions.scale} />
+      <label className="grid gap-1.5 text-sm font-medium text-foreground">
+        Exception
+        <select aria-label="Exception" className={selectClassName} disabled={disabled} value={query.exception ?? ''} onChange={(event) => onChange({ exception: event.target.value ? event.target.value as RiskRegisterQuery['exception'] : undefined })}>
+          <option value="">All</option>
+          {exceptionFilterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </label>
       <fieldset className="grid gap-2 border-0 p-0">

@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { BarChart } from '@/components/csrm/bar-chart';
 import { AlertRow } from '../alerts/alert-row';
 import {
+  dueByTreatmentOwnerDescription,
+  dueByTreatmentOwnerNotes,
+  dueByTreatmentOwnerRows,
   dueStateRows,
   hasOpenTreatmentRisks,
   mostOverdueNote,
@@ -60,6 +63,7 @@ export function TreatmentPerformanceReportView({ report }: { report: TreatmentPe
   const openRisks = hasOpenTreatmentRisks(report) ? undefined : reportEmptyStates.openRisks;
   const dueStates = dueStateRows(report);
   const statuses = treatmentStatusRows(report.treatmentStatus);
+  const owners = dueByTreatmentOwnerRows(report.dueByTreatmentOwner);
 
   return (
     <>
@@ -87,6 +91,15 @@ export function TreatmentPerformanceReportView({ report }: { report: TreatmentPe
       >
         <MostOverdueTreatments mostOverdue={report.mostOverdue} />
       </ReportSection>
+      {/* Phase 21 (21-16; D-20, D-26; G-16; 21-UI-SPEC §4.4): released tracked treatments late or due soon, by owner, last. */}
+      <ReportSection
+        caption={copy.dueByTreatmentOwner.caption}
+        description={dueByTreatmentOwnerDescription(report.dueWindowDays)}
+        empty={owners.length > 0 ? undefined : reportEmptyStates.treatmentsDueByOwner}
+        id="treatment-performance-due-by-owner"
+        notes={dueByTreatmentOwnerNotes(report.dueByTreatmentOwner)}
+        table={owners.length > 0 ? <ReportTable caption={copy.dueByTreatmentOwner.caption} columns={copy.dueByTreatmentOwner.columns} rowHeader={copy.dueByTreatmentOwner.rowHeader} rows={owners} /> : undefined}
+      />
     </>
   );
 }

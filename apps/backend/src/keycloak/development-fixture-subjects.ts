@@ -3,7 +3,7 @@ import { developmentIdentityEnabled } from "../utils/development-identity-enable
 
 /*
  * The fixed Keycloak user ids that docker/keycloak/import/idambox-realm.json gives
- * the local fixture people (Jane, Bob, Riley and Morgan for CSRM, four LMS people for D-27 and five Phase 20 personas), so a local Keycloak sign-in resolves to the
+ * the local fixture people (Jane, Bob, Riley and Morgan for CSRM, four LMS people for D-27, five Phase 20 personas and two Phase 21 Administrators), so a local Keycloak sign-in resolves to the
  * seeded IdamBox User through externalSubject (docs/adr/0004). The two files
  * must change together.
  *
@@ -16,6 +16,7 @@ export const DEVELOPMENT_FIXTURE_SUBJECTS = Object.freeze({
   "bob.doe@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02",
   "riley.chen@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03",
   "morgan.lee@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e04",
+  "avery.quinn@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e05",
   "lms.student.one@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e11",
   "lms.student.two@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e12",
   "lms.tutor@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e13",
@@ -26,6 +27,9 @@ export const DEVELOPMENT_FIXTURE_SUBJECTS = Object.freeze({
   "lms.tutor.two@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e17",
   "lms.parent@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e18",
   "lms.student.new@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e19",
+  // lms Phase 21 (21-07): the two development Administrators.
+  "lms.admin.one@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e1a",
+  "lms.admin.two@idambox.com": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e1b",
 } as const);
 
 export function developmentFixtureSubject(email: keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS): { externalSubject?: string } {

@@ -1,6 +1,6 @@
 import { usageCountsFor } from "./reference-usage";
 import { readFile, stat } from "node:fs/promises";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 
 import { logSecurityEvent, type SecurityEventLogger } from "../../../csrm/audit/security-event-log";
@@ -21,7 +21,10 @@ import {
 import { sanitizeSpreadsheetCell, stripNeutraliserMark } from "../../../csrm/spreadsheets/neutralise";
 import { writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell } from "../../../csrm/spreadsheets/xlsx-writer";
 
-import type { AdministrationKind } from "./administration-config";
+import { writeConfigurationChanges, type ConfigurationChangeInput } from "../../csrm-configuration-change/services/change-log";
+import type { ChangeValue } from "../../../csrm/configuration/change-entry";
+
+import { administrationConfig, type AdministrationKind } from "./administration-config";
 import {
   normalizeAdministrationNaturalKey,
   ADMINISTRATION_MAX_RECORDS,
@@ -29,6 +32,7 @@ import {
   parseAdministrationMutation,
   parseAdministrationQuery,
   projectAdministrationRecord,
+  type AdministrationQuery,
 } from "./administration-query";
 import { createStrapiAdministrationRepository, type AdministrationRepository } from "./administration-repository";
 import {
@@ -107,15 +111,139 @@ async function assertNaturalKeyAvailable(
     && normalizeAdministrationNaturalKey(record[naturalKey] as string) === normalized)) conflict(kind);
 }
 
-async function resolveMutationRelations(repository: AdministrationRepository, mutation: RecordValue): Promise<RecordValue> {
+/** Phase 22 (22-08; D-21): an Information Asset owner who is not an eligible person; the refusal names the field. */
+function ineligibleOwner(): never {
+  throw new AdministrationWorkflowError(400, "CSRM Administration record is invalid.", "INVALID_ADMINISTRATION_DATA", "owner");
+}
+
+async function resolveMutationRelations(repository: AdministrationRepository, kind: AdministrationKind, mutation: RecordValue): Promise<RecordValue> {
+  let resolved = mutation;
+  // The asset owner (D-21) is any person isEligiblePerson accepts (19.1 D-07); the system owner keeps D-37's active-user rule.
+  if (kind === "information-assets" && typeof resolved.owner === "string") {
+    try {
+      resolved = { ...resolved, owner: await repository.resolveEligiblePerson(resolved.owner) };
+    } catch {
+      ineligibleOwner();
+    }
+  }
   try {
-    let resolved = mutation;
     if ("applicableControls" in resolved) resolved = { ...resolved, applicableControls: await repository.resolveApplicableControls(resolved.applicableControls as string[]) };
-    if ("owner" in resolved && typeof resolved.owner === "string") resolved = { ...resolved, owner: await repository.resolveActiveUser(resolved.owner) };
+    if (kind !== "information-assets" && "owner" in resolved && typeof resolved.owner === "string") resolved = { ...resolved, owner: await repository.resolveActiveUser(resolved.owner) };
     return resolved;
   } catch {
     invalid();
   }
+}
+
+// The reference change log (22-08; D-06, D-12; record 2, "The Change Log").
+
+/** A reference change as the change log records it, before its origin and actor are added. */
+export type ReferenceChangeEntry = Pick<ConfigurationChangeInput, "area" | "subjectType" | "subjectRef" | "subjectLabel" | "action" | "fields"> & { batchId?: string };
+
+const REFERENCE_CHANGE_SUBJECTS: Readonly<Record<AdministrationKind, Pick<ReferenceChangeEntry, "area" | "subjectType">>> = Object.freeze({
+  "risk-types": { area: "risk-types", subjectType: "risk-type" },
+  controls: { area: "controls", subjectType: "control" },
+  "information-systems": { area: "information-systems", subjectType: "information-system" },
+  "information-assets": { area: "information-assets", subjectType: "information-asset" },
+});
+
+function changeText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/**
+ * A field's value as a change row names it: a relation as its display value (an owner's display name, else its
+ * documentId; applicable controls as their control numbers, sorted), an empty text or list as null.
+ */
+function referenceChangeValue(field: string, value: unknown): ChangeValue {
+  if (field === "owner") {
+    if (isRecord(value)) return changeText(typeof value.displayName === "string" ? value.displayName.trim() : null) ?? changeText(value.documentId);
+    return changeText(value);
+  }
+  if (field === "applicableControls") {
+    if (!Array.isArray(value)) return null;
+    const numbers = value
+      .map((entry) => (isRecord(entry) ? changeText(entry.controlNumber) ?? changeText(entry.documentId) : changeText(entry)))
+      .filter((entry): entry is string => entry !== null)
+      .sort((left, right) => left.localeCompare(right, "en-AU", { numeric: true }));
+    return numbers.length > 0 ? numbers : null;
+  }
+  if (typeof value === "boolean" || typeof value === "number") return value;
+  return changeText(value);
+}
+
+function sameChangeValue(left: ChangeValue, right: ChangeValue): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** A Risk Type stored before the flag existed is active (its default). */
+function activeOf(record: RecordValue): boolean {
+  return record.isActive !== false;
+}
+
+function referenceSubjectLabel(kind: AdministrationKind, record: RecordValue): string {
+  const name = typeof record.name === "string" ? record.name : "";
+  return kind === "controls" && typeof record.controlNumber === "string" ? `${record.controlNumber} ${name}`.trim() : name;
+}
+
+/**
+ * The one builder of every reference change entry (22-08; P22-E1 item 7): the change from `before` to `after`, each the
+ * record as the repository's detail read returns it (null before a create; null after a delete). A create is `created`
+ * with every set field from null, an update `updated` with the changed fields only, a delete `deleted` with every field
+ * to null; with `imported`, a create or update is `imported`, and every entry carries the apply's `batchId`. A Risk
+ * Type whose active flag changes adds a `retired` or `reinstated` entry (the Active column). Nothing changed, no entry.
+ * The entries carry no origin or actor: the operations add the Admin, and 22-11's admin-panel recorder the operator.
+ */
+export function referenceChangeEntries(
+  kind: AdministrationKind,
+  before: RecordValue | null,
+  after: RecordValue | null,
+  options: { imported?: boolean; batchId?: string } = {},
+): ReferenceChangeEntry[] {
+  const subject = after ?? before;
+  if (subject === null) return [];
+  const base = {
+    ...REFERENCE_CHANGE_SUBJECTS[kind],
+    subjectRef: String(subject.documentId),
+    subjectLabel: referenceSubjectLabel(kind, subject),
+    ...(options.batchId ? { batchId: options.batchId } : {}),
+  };
+  const tracksActive = kind === "risk-types";
+  const fields: Array<{ field: string; before: ChangeValue; after: ChangeValue }> = [];
+  for (const field of administrationConfig(kind).writableFields) {
+    const previous = before ? referenceChangeValue(field, before[field]) : null;
+    const next = after ? referenceChangeValue(field, after[field]) : null;
+    if (!sameChangeValue(previous, next)) fields.push({ field, before: previous, after: next });
+  }
+  if (before === null || after === null) {
+    if (tracksActive) fields.push({ field: "isActive", before: before ? activeOf(before) : null, after: after ? activeOf(after) : null });
+    const action = before === null ? (options.imported ? "imported" : "created") : "deleted";
+    return fields.length > 0 ? [{ ...base, action, fields }] : [];
+  }
+  const entries: ReferenceChangeEntry[] = [];
+  if (fields.length > 0) entries.push({ ...base, action: options.imported ? "imported" : "updated", fields });
+  if (tracksActive && activeOf(before) !== activeOf(after)) {
+    entries.push({ ...base, action: activeOf(after) ? "reinstated" : "retired", fields: [{ field: "isActive", before: activeOf(before), after: activeOf(after) }] });
+  }
+  return entries;
+}
+
+/** Writes a reference write's change entries, as the Admin's, inside the write's own transaction (D-12). */
+async function recordReferenceChanges(repository: AdministrationRepository, actorDocumentId: string, entries: readonly ReferenceChangeEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  await writeConfigurationChanges(repository.changeLog, entries.map((entry) => ({ ...entry, origin: "csrm" as const, actorDocumentId })));
+}
+
+/*
+ * An import row's values as a write (22-08; D-18): a Risk Type's Active cell is not an Administration field, so it is set
+ * beside the parsed fields. A blank or #CLEAR Active cell keeps the stored state, and a row that only sets Active parses
+ * to no other field.
+ */
+function importMutation(kind: AdministrationKind, values: RecordValue, mode: "create" | "update"): RecordValue {
+  if (kind !== "risk-types" || !("isActive" in values)) return parseAdministrationMutation(kind, values, mode);
+  const { isActive, ...rest } = values;
+  const parsed = mode === "update" && Object.keys(rest).length === 0 ? {} : parseAdministrationMutation(kind, rest, mode);
+  return typeof isActive === "boolean" ? { ...parsed, isActive } : parsed;
 }
 
 const mutationQueues = new Map<AdministrationKind, Promise<void>>();
@@ -498,6 +626,8 @@ export async function commitAdministrationImport(input: {
   previewRecords.delete(input.previewDigest);
 
   return serialized(input.kind, async () => {
+    // One batch id per apply (D-12): every change row this apply writes carries it, each in its row's own transaction.
+    const batchId = randomUUID();
     const existing = await input.repository.findNaturalKeyRecords();
     const authoritative = await readImport(input.kind, upload, existing);
     assertImportRecordCapacity(existing, authoritative.rows);
@@ -558,17 +688,24 @@ export async function commitAdministrationImport(input: {
           continue;
         }
         const documentId = await input.repository.transaction(async () => {
-          const mutation = parseAdministrationMutation(input.kind, values, row.state === "create" ? "create" : "update");
+          const mutation = importMutation(input.kind, values, row.state === "create" ? "create" : "update");
           if (row.state === "create") {
             createdKey = normalizeAdministrationNaturalKey(String(mutation[naturalKey]));
             if ((existingByKey.get(createdKey) ?? []).length > 0) conflict(input.kind);
             const created = await input.repository.create(mutation);
             if (typeof created.documentId !== "string") invalid();
             createdRecord = { ...mutation, ...created, documentId: created.documentId };
+            const reloaded = await input.repository.findOne(created.documentId);
+            if (!reloaded) unavailable(input.kind);
+            await recordReferenceChanges(input.repository, actorDocumentId, referenceChangeEntries(input.kind, null, reloaded, { imported: true, batchId }));
             return created.documentId;
           }
-          if (!row.matchedDocumentId || !await input.repository.findOne(row.matchedDocumentId)) unavailable(input.kind);
-          await input.repository.update(row.matchedDocumentId, mutation);
+          const before = row.matchedDocumentId ? await input.repository.findOne(row.matchedDocumentId) : null;
+          if (!row.matchedDocumentId || !before) unavailable(input.kind);
+          if (Object.keys(mutation).length > 0) await input.repository.update(row.matchedDocumentId, mutation);
+          const after = await input.repository.findOne(row.matchedDocumentId);
+          if (!after) unavailable(input.kind);
+          await recordReferenceChanges(input.repository, actorDocumentId, referenceChangeEntries(input.kind, before, after, { imported: true, batchId }));
           return row.matchedDocumentId;
         });
         if (createdKey && createdRecord) existingByKey.set(createdKey, [createdRecord]);
@@ -646,15 +783,28 @@ export async function listAdministration(input: {
 }): Promise<RecordValue> {
   assertAdministrationScope(input.state);
   const parsed = parseAdministrationQuery(input.kind, input.query);
-  const [total, ids] = await Promise.all([input.repository.count(parsed), input.repository.selectPage(parsed)]);
+  const [total, ids, statusCounts] = await Promise.all([input.repository.count(parsed), input.repository.selectPage(parsed), riskTypeStatusCounts(input.repository, input.kind, parsed)]);
   const documents = ids.length > 0 ? await input.repository.hydrate(ids) : [];
   const byId = new Map(documents.map((document) => [document.documentId, document]));
   const ordered = ids.map((id) => byId.get(id));
   if (ordered.some((document) => document === undefined)) invalid();
   return {
     data: await withUsage(ordered.map((document) => projectAdministrationRecord(input.kind, document!)), input.usage),
-    meta: { pagination: { page: parsed.page, pageSize: parsed.pageSize, pageCount: Math.ceil(total / parsed.pageSize), total } },
+    meta: {
+      pagination: { page: parsed.page, pageSize: parsed.pageSize, pageCount: Math.ceil(total / parsed.pageSize), total },
+      ...(statusCounts === null ? {} : { statusCounts }),
+    },
   };
+}
+
+/*
+ * Phase 22 (22-09; D-18): the Risk Type list counts the active and the retired types its search finds, whichever status
+ * it shows, so the status filter can say how many each choice holds. Other kinds have no status and count nothing.
+ */
+async function riskTypeStatusCounts(repository: AdministrationRepository, kind: AdministrationKind, query: AdministrationQuery): Promise<{ active: number; retired: number } | null> {
+  if (kind !== "risk-types") return null;
+  const [active, retired] = await Promise.all([repository.count({ ...query, status: "active" }), repository.count({ ...query, status: "retired" })]);
+  return { active, retired };
 }
 
 /** Phase 20 (D-24): the administration list rows with their usage counts, when the caller reads them. */
@@ -684,15 +834,18 @@ export async function createAdministration(input: {
   body: unknown;
 }): Promise<RecordValue> {
   assertAdministrationScope(input.state);
+  const actorDocumentId = administrationActorDocumentId(input.state);
   const mutation = parseAdministrationMutation(input.kind, input.body, "create");
   return serialized(input.kind, () => input.repository.transaction(async () => {
     await assertNaturalKeyAvailable(input.repository, input.kind, String(mutation[input.kind === "controls" ? "controlNumber" : "name"]));
-    const resolved = await resolveMutationRelations(input.repository, mutation);
+    const resolved = await resolveMutationRelations(input.repository, input.kind, mutation);
     try {
       const created = await input.repository.create(resolved);
       if (typeof created.documentId !== "string") invalid();
       const reloaded = await input.repository.findOne(created.documentId);
       if (!reloaded) invalid();
+      // The record and its change row land together or not at all (D-12).
+      await recordReferenceChanges(input.repository, actorDocumentId, referenceChangeEntries(input.kind, null, reloaded));
       return projectAdministrationRecord(input.kind, reloaded);
     } catch (error) {
       if (isUniqueConstraintError(error)) conflict(input.kind);
@@ -710,24 +863,75 @@ export async function updateAdministration(input: {
 }): Promise<RecordValue> {
   assertAdministrationScope(input.state);
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(input.documentId)) unavailable(input.kind);
+  const actorDocumentId = administrationActorDocumentId(input.state);
   const mutation = parseAdministrationMutation(input.kind, input.body, "update");
   return serialized(input.kind, () => input.repository.transaction(async () => {
-    if (!await input.repository.findOne(input.documentId)) unavailable(input.kind);
+    const before = await input.repository.findOne(input.documentId);
+    if (!before) unavailable(input.kind);
     const naturalKey = input.kind === "controls" ? "controlNumber" : "name";
     if (typeof mutation[naturalKey] === "string") {
       await assertNaturalKeyAvailable(input.repository, input.kind, mutation[naturalKey] as string, input.documentId);
     }
-    const resolved = await resolveMutationRelations(input.repository, mutation);
+    const resolved = await resolveMutationRelations(input.repository, input.kind, mutation);
     try {
       await input.repository.update(input.documentId, resolved);
       const reloaded = await input.repository.findOne(input.documentId);
       if (!reloaded) unavailable(input.kind);
+      // The changed fields only, in the update's own transaction; an update that changes nothing writes no row (D-12).
+      await recordReferenceChanges(input.repository, actorDocumentId, referenceChangeEntries(input.kind, before, reloaded));
       return projectAdministrationRecord(input.kind, reloaded);
     } catch (error) {
       if (isUniqueConstraintError(error)) conflict(input.kind);
       throw error;
     }
   }));
+}
+
+// Risk Type retirement (22-09; D-18, D-03 group 3, D-12; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md).
+
+/** Retire and reinstate take an empty object: the act is the route, so any field, array or value is refused (400). */
+function assertEmptyActBody(body: unknown): void {
+  if (body === undefined) return;
+  if (!isRecord(body) || Object.keys(body).length > 0) invalid();
+}
+
+/*
+ * Sets a Risk Type's active flag as the Admin's own act: the type and its `retired` or `reinstated` change row are written
+ * in one transaction, serialized with the kind's other writes (D-12). A type already in that state answers its read and
+ * writes nothing; nothing is ever deleted, and every risk that holds the type keeps it (D-18).
+ */
+async function setRiskTypeActive(input: {
+  repository: AdministrationRepository;
+  state: unknown;
+  documentId: string;
+  body: unknown;
+}, active: boolean): Promise<RecordValue> {
+  const kind: AdministrationKind = "risk-types";
+  assertAdministrationScope(input.state);
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(input.documentId)) unavailable(kind);
+  const actorDocumentId = administrationActorDocumentId(input.state);
+  assertEmptyActBody(input.body);
+  return serialized(kind, () => input.repository.transaction(async () => {
+    const before = await input.repository.findOne(input.documentId);
+    if (!before) unavailable(kind);
+    if (activeOf(before) === active) return projectAdministrationRecord(kind, before);
+    await input.repository.update(input.documentId, { isActive: active });
+    const reloaded = await input.repository.findOne(input.documentId);
+    if (!reloaded) unavailable(kind);
+    // Only the active flag changed, so the one entry is the act's `retired` or `reinstated` row.
+    await recordReferenceChanges(input.repository, actorDocumentId, referenceChangeEntries(kind, before, reloaded));
+    return projectAdministrationRecord(kind, reloaded);
+  }));
+}
+
+/** POST /api/v1/risk_types/{riskTypeId}/retire: the type is no longer offered for new choices or to the AI. */
+export function retireRiskType(input: { repository: AdministrationRepository; state: unknown; documentId: string; body: unknown }): Promise<RecordValue> {
+  return setRiskTypeActive(input, false);
+}
+
+/** POST /api/v1/risk_types/{riskTypeId}/reinstate: a retired type is offered again. */
+export function reinstateRiskType(input: { repository: AdministrationRepository; state: unknown; documentId: string; body: unknown }): Promise<RecordValue> {
+  return setRiskTypeActive(input, true);
 }
 
 // Import templates (19-14; D-31, D-12; phase-19-import-tolerance.md "Templates").
@@ -763,7 +967,9 @@ function templateRules(singular: string): readonly string[] {
 /** What a blank cell does in a column (phase-19-import-tolerance.md "Values"): unchanged on an update, the default on a create. */
 function blankCellNote(column: ImportColumnSpec, singular: string): string {
   if (column.required) return "Not allowed. A row without a value here isn’t imported.";
-  const created = column.kind === "boolean" ? `a new ${singular} gets No` : `a new ${singular} leaves it empty`;
+  // A Risk Type's Active flag is the one flag a new record sets to Yes (22-08; D-18).
+  const created = column.field === "isActive" ? `a new ${singular} gets Yes`
+    : column.kind === "boolean" ? `a new ${singular} gets No` : `a new ${singular} leaves it empty`;
   return `Keeps the current value when a row updates an existing ${singular}; ${created}.`;
 }
 

@@ -8,8 +8,8 @@ const row: AssignmentRow = { documentId: "a".repeat(24), assignedAt: "2026-11-15
   test: { documentId: "t".repeat(24), title: "Algebra", testType: "MODULE", target: "Class A · Module 1" } };
 
 test("assignment page state: status, allowed actions and a confirmation that names the recipient", () => {
-  assert.equal(listPath({ kind: "test", documentId: ` ${"t".repeat(24)} ` }, 2), `/lms/test-assignments?testDocumentId=${"t".repeat(24)}&page=2`);
-  assert.equal(listPath({ kind: "student", documentId: "s".repeat(24) }, 1), `/lms/test-assignments?studentDocumentId=${"s".repeat(24)}&page=1`);
+  assert.equal(listPath({ kind: "test", documentId: ` ${"t".repeat(24)} ` }, 2), `/lms/module-test-assignments?testDocumentId=${"t".repeat(24)}&page=2`);
+  assert.equal(listPath({ kind: "student", documentId: "s".repeat(24) }, 1), `/lms/module-test-assignments?studentDocumentId=${"s".repeat(24)}&page=1`);
   assert.equal(deliveryStatus(row), "Not sent");
   assert.equal(deliveryStatus({ ...row, sendCount: 2 }), "Link sent");
   assert.equal(deliveryStatus({ ...row, attempt: "SUBMITTED" }), "Submitted");
@@ -23,4 +23,10 @@ test("assignment page state: status, allowed actions and a confirmation that nam
   assert.equal(confirmationText({ kind: "send", row }).body.includes("earlier link"), false);
   assert.match(confirmationText({ kind: "revoke", row }).body, /^Ada Lovelace \(ada@example.test\) loses access/);
   assert.equal(confirmationText({ kind: "assign", count: 1 }).body, "Assign the test to 1 Student. No link is sent until you send it.");
+});
+
+test("cached ENTRANCE rows can never offer residual MODULE send or revoke", () => {
+  const entrance = { ...row, test: { ...row.test, testType: "ENTRANCE" as const } };
+  assert.equal(canSend(entrance), false); assert.equal(canRevoke(entrance), false);
+  assert.equal(canRevoke(row), true);
 });

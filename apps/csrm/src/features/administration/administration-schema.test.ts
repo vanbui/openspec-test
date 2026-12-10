@@ -87,6 +87,24 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 Administration canonical schemas', () => {
     ]) expect(() => schema.parseAdministrationListPayload('risk-types', hostile)).toThrow();
   });
 
+  // Phase 22 (22-09; D-18): the Risk Type list counts its active and retired types beside the page.
+  it('accepts the Risk Type list status counts, closed and non-negative, and only on the Risk Type list', async () => {
+    const schema = await loadSchema();
+    const item = { documentId: 'type-1', name: 'Credential misuse', description: null, isActive: false };
+    const pagination = { page: 1, pageSize: 25, pageCount: 1, total: 1 };
+    const list = { data: [item], meta: { pagination, statusCounts: { active: 3, retired: 1 } } };
+    expect(schema.parseAdministrationListPayload('risk-types', list)).toEqual(list);
+    for (const hostile of [
+      { ...list, meta: { pagination, statusCounts: { active: -1, retired: 1 } } },
+      { ...list, meta: { pagination, statusCounts: { active: 1.5, retired: 1 } } },
+      { ...list, meta: { pagination, statusCounts: { active: 3 } } },
+      { ...list, meta: { pagination, statusCounts: { active: 3, retired: 1, all: 4 } } },
+    ]) expect(() => schema.parseAdministrationListPayload('risk-types', hostile)).toThrow();
+    const control = { documentId: 'control-1', controlNumber: 'C-1', name: 'Control', description: null, controlType: null, controlReference: null, framework: 'Framework', frameworkVersion: null, frameworkSource: null };
+    expect(schema.parseAdministrationListPayload('controls', { data: [control], meta: { pagination } })).toEqual({ data: [control], meta: { pagination } });
+    expect(() => schema.parseAdministrationListPayload('controls', { data: [control], meta: { pagination, statusCounts: { active: 1, retired: 0 } } })).toThrow();
+  });
+
   it('accepts exact frozen Control field caps and rejects cap plus one', async () => {
     const schema = await loadSchema();
     const exact = {
@@ -108,6 +126,37 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 Administration canonical schemas', () => {
         documentId: 'boundary-control', description: null, controlType: null, ...exact, [field]: value,
       })).toThrow();
     }
+  });
+
+  /*
+   * Phase 22 (22-08; D-21, D-18): an Information Asset record serves its owner as the person, or null, and a Risk Type
+   * record serves whether it is active. The asset's create and edit inputs take the owner's documentId or null.
+   */
+  it('accepts the Information Asset owner, a null owner and the Risk Type isActive, and refuses a malformed owner (22-08)', async () => {
+    const schema = await loadSchema();
+    const asset = {
+      documentId: 'asset-1', name: 'Customer records', description: null, location: null, type: null, dataClassification: null,
+      confidentialityRating: null, integrityRating: null, availabilityRating: null, containsPersonalData: true, containsLegalData: false,
+      containsCreditCardData: false, comments: null, updatedAt: '2026-12-06T00:00:00.000Z',
+    };
+    const owner = { documentId: 'jane-doe', displayName: 'Jane Doe', accountStatus: 'active' };
+    expect(schema.parseAdministrationDetailPayload('information-assets', { data: { ...asset, owner } })).toEqual({ data: { ...asset, owner } });
+    expect(schema.parseAdministrationDetailPayload('information-assets', { data: { ...asset, owner: null } })).toEqual({ data: { ...asset, owner: null } });
+    expect(schema.parseAdministrationDetailPayload('information-assets', { data: { ...asset, owner: { ...owner, displayName: null, accountStatus: 'inactive' } } }))
+      .toEqual({ data: { ...asset, owner: { ...owner, displayName: null, accountStatus: 'inactive' } } });
+    const list = { data: [{ ...asset, owner }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } };
+    expect(schema.parseAdministrationListPayload('information-assets', list)).toEqual(list);
+    for (const malformed of [{ documentId: 'jane-doe', displayName: 'Jane Doe' }, { ...owner, accountStatus: 'suspended' }, { ...owner, email: 'jane@example.test' }, 'jane-doe']) {
+      expect(() => schema.parseAdministrationDetailPayload('information-assets', { data: { ...asset, owner: malformed } })).toThrow();
+    }
+    expect(schema.informationAssetCreateInputSchema.parse({ name: 'Owned asset', owner: 'jane-doe' })).toEqual({ name: 'Owned asset', owner: 'jane-doe' });
+    expect(schema.informationAssetCreateInputSchema.parse({ name: 'Owned asset', owner: null })).toEqual({ name: 'Owned asset', owner: null });
+    expect(schema.informationAssetCreateInputSchema.safeParse({ name: 'Owned asset', owner: 'not an id' }).success).toBe(false);
+
+    const riskType = { documentId: 'type-1', name: 'Credential misuse', description: null, isActive: true };
+    expect(schema.parseAdministrationDetailPayload('risk-types', { data: riskType })).toEqual({ data: riskType });
+    expect(schema.parseAdministrationDetailPayload('risk-types', { data: { ...riskType, isActive: false } })).toEqual({ data: { ...riskType, isActive: false } });
+    expect(() => schema.parseAdministrationDetailPayload('risk-types', { data: { ...riskType, isActive: 'yes' } })).toThrow();
   });
 
   // The contract bounds a served description at 10,000 characters, so a longer one is a server defect

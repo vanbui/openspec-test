@@ -1,11 +1,11 @@
 import { isActiveRisk } from "../../../csrm/active-risk";
 import type { PeerApprovalState } from "../../../csrm/acceptance/review-currency";
 import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
-import { questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
+import { questionnaireManualStartEntry, questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { projectRequestRelationships, requestActorFacts } from "./relationship-scope";
 
 type RecordValue = Record<string, unknown>;
-export type LifecycleKey = typeof REQUEST_LIFECYCLE_STEPS[number]["key"] | typeof LEGACY_RELEASED_STEP["key"];
+export type LifecycleKey = typeof REQUEST_LIFECYCLE_STEPS[number]["key"] | typeof LEGACY_RELEASED_STEP["key"] | typeof QUESTIONNAIRE_STARTED_STEP["key"];
 /** Phase 17 D-07 (X-41): `skipped` is a step a request never used, read as "Not used" (the response or acceptance step). */
 type LifecycleState = "completed" | "current" | "future" | "skipped";
 type RequestActor = "requestor" | "analyst";
@@ -35,9 +35,22 @@ export const REQUEST_LIFECYCLE_STEPS = Object.freeze([
 /** The tenth step of a request released before this flow (D-53): "Assessment released", never "Closed". */
 export const LEGACY_RELEASED_STEP = Object.freeze({ key: "assessment-released", label: "Assessment released" } as const);
 
-/** Every step key the lifecycle serves: the ten steps and the legacy tenth (MyRequestItem.stage.key's enum). */
-export const REQUEST_LIFECYCLE_KEYS: readonly LifecycleKey[] = Object.freeze([...REQUEST_LIFECYCLE_STEPS.map(({ key }) => key), LEGACY_RELEASED_STEP.key]);
+/*
+ * 22-15 Task 3 (P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11; INT-06): the third step of a request whose
+ * questionnaire the analyst started without AI (22-14), in "Questionnaire generated"'s place, so a questionnaire nobody
+ * generated is never called generated and every request still reads ten steps.
+ */
+export const QUESTIONNAIRE_STARTED_STEP = Object.freeze({ key: "questionnaire-started", label: "Questionnaire started" } as const);
 
+/**
+ * Every step key the lifecycle serves (MyRequestItem.stage.key's enum): the ten steps with the started third step right
+ * after the generated one, and the legacy tenth.
+ */
+export const REQUEST_LIFECYCLE_KEYS: readonly LifecycleKey[] = Object.freeze(REQUEST_LIFECYCLE_STEPS.flatMap(({ key }): LifecycleKey[] => (
+  key === "questionnaire-generated" ? [key, QUESTIONNAIRE_STARTED_STEP.key] : [key]
+)).concat(LEGACY_RELEASED_STEP.key));
+
+const GENERATED_STEP = 2;
 const DRAFTED_STEP = 5;
 const RESPONSE_STEP = 6;
 const REVIEWED_STEP = 7;
@@ -129,6 +142,8 @@ export function reviewIsCurrent(review: LifecycleReviewFacts | undefined): boole
 export type RequestLifecycleFacts = {
   requestStatus: unknown; questionnaireExists: boolean; questionnaireReleased: boolean; questionnaireSubmitted: boolean;
   assessmentExists: boolean; reviewCurrent: boolean; assessmentReleased: boolean; responseRounds?: LifecycleRoundFacts;
+  /** 22-15 Task 3: the questionnaire was started without AI and never generated (questionnaireStartedWithoutAi); absent reads false. */
+  questionnaireStartedWithoutAi?: boolean;
 };
 type NextAction = { actor: RequestActor | "none"; holder: RequestHolder; summary: string; href?: string };
 /** The served lifecycle (AssessmentRequestLifecycle): exactly the published keys. */
@@ -147,7 +162,7 @@ export type RequestLifecycle = ServedRequestLifecycle & { readonly holder: Reque
  * its equivalence test reads it.
  */
 const REQUEST_HOLDERS: Readonly<Record<LifecycleKey, RequestHolder>> = Object.freeze({
-  draft: "requestor", submitted: "analyst", "questionnaire-generated": "analyst", "questionnaire-released": "requestor",
+  draft: "requestor", submitted: "analyst", "questionnaire-generated": "analyst", "questionnaire-started": "analyst", "questionnaire-released": "requestor",
   "questionnaire-submitted": "analyst", "assessment-drafted": "analyst", "released-for-response": "analyst", "assessment-reviewed": "analyst",
   "awaiting-acceptance": "participants", closed: "none", "assessment-released": "none",
 });
@@ -191,7 +206,7 @@ function highestMatchingStep(facts: RequestLifecycleFacts): number {
   if (facts.assessmentExists) return DRAFTED_STEP;
   if (facts.questionnaireSubmitted) return 4;
   if (facts.questionnaireReleased) return 3;
-  if (facts.questionnaireExists) return 2;
+  if (facts.questionnaireExists) return GENERATED_STEP;
   return facts.requestStatus === "draft" ? 0 : 1;
 }
 
@@ -221,9 +236,13 @@ export function deriveRequestLifecycle(facts: RequestLifecycleFacts): RequestLif
     : roundOpen ? RESPONSE_STEP
       : roundClosed && beforeTheEnd ? Math.max(highest, REVIEWED_STEP) : highest;
   const legacyRelease = !terminal && facts.assessmentReleased;
-  const steps: readonly { key: LifecycleKey; label: string }[] = legacyRelease
+  const tenSteps: readonly { key: LifecycleKey; label: string }[] = legacyRelease
     ? [...REQUEST_LIFECYCLE_STEPS.slice(0, LAST_STEP), LEGACY_RELEASED_STEP]
     : REQUEST_LIFECYCLE_STEPS;
+  // 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire started without AI reads its step as started, never generated.
+  const steps = facts.questionnaireStartedWithoutAi === true
+    ? tenSteps.map((step, index) => (index === GENERATED_STEP ? QUESTIONNAIRE_STARTED_STEP : step))
+    : tenSteps;
   const current = steps[currentIndex];
   const stateOf = (index: number): LifecycleState => {
     if (index === RESPONSE_STEP && !roundOpen) {
@@ -250,7 +269,7 @@ export function deriveRequestLifecycle(facts: RequestLifecycleFacts): RequestLif
  */
 export type RequestLifecycleOptions = { assigneeName?: string | null; responseRounds: LifecycleRoundFacts };
 
-type AnalystHeldStep = "submitted" | "questionnaire-generated" | "questionnaire-submitted" | "assessment-drafted" | "assessment-reviewed" | "release-and-close";
+type AnalystHeldStep = "submitted" | "questionnaire-generated" | "questionnaire-started" | "questionnaire-submitted" | "assessment-drafted" | "assessment-reviewed" | "release-and-close";
 
 /*
  * 13-UI-SPEC §12.1 (D-17): while a Security Analyst holds the work, the Requestor reads the assigned analyst's display
@@ -267,6 +286,11 @@ const REQUESTOR_WAITING_SENTENCES: Readonly<Record<AnalystHeldStep, { named: (na
   "questionnaire-generated": {
     named: (name) => `${name} is checking your questionnaire before sending it to you.`,
     unassigned: "A Security Analyst is checking your questionnaire before sending it to you.",
+  },
+  // 22-15 Task 3 (22-UI-SPEC pilot amendment 11, option (a)): the analyst writes a started questionnaire's questions.
+  "questionnaire-started": {
+    named: (name) => `${name} is preparing your questionnaire before sending it to you.`,
+    unassigned: "A Security Analyst is preparing your questionnaire before sending it to you.",
   },
   "questionnaire-submitted": {
     named: (name) => `${name} is reviewing your answers to assess the request’s risk.`,
@@ -453,6 +477,7 @@ function actionFor(lifecycle: RequestLifecycle, actor: RequestActor, request: Re
     draft: { requestor: "Complete and submit this request.", analyst: "The Requestor hasn’t submitted this request yet.", href: actor === "requestor" ? requestHref : undefined },
     submitted: { requestor: waiting("submitted"), analyst: "Generate the questionnaire.", href: actor === "analyst" ? requestHref : undefined },
     "questionnaire-generated": { requestor: waiting("questionnaire-generated"), analyst: "Review and release the questionnaire.", href: actor === "analyst" ? questionnaireHref : undefined },
+    "questionnaire-started": { requestor: waiting("questionnaire-started"), analyst: "Add questions, then release the questionnaire.", href: actor === "analyst" ? questionnaireHref : undefined },
     "questionnaire-released": { requestor: "Answer and submit the questionnaire.", analyst: "The Requestor is answering the questionnaire.", href: actor === "requestor" ? questionnaireHref : undefined },
     "questionnaire-submitted": { requestor: waiting("questionnaire-submitted"), analyst: "Draft the assessment.", href: actor === "analyst" ? questionnaireHref : undefined },
     "assessment-released": { requestor: "No action is required.", analyst: "No action is required." },
@@ -463,6 +488,14 @@ function actionFor(lifecycle: RequestLifecycle, actor: RequestActor, request: Re
     ? preparing()
     : actions[currentKey];
   return { actor, holder, summary: action[actor], ...(action.href ? { href: action.href } : {}) };
+}
+
+/**
+ * 22-15 Task 3 (P22-E1 item 6): whether a populated questionnaire was started without AI (22-14's governance entry) and
+ * never generated since, so its lifecycle step reads "Questionnaire started".
+ */
+export function questionnaireStartedWithoutAi(questionnaire: unknown): boolean {
+  return isRecord(questionnaire) && questionnaireManualStartEntry(questionnaire) !== null;
 }
 
 /**
@@ -479,6 +512,7 @@ export function projectRequestLifecycle(document: unknown, state: unknown, optio
     requestStatus: request.requestStatus, questionnaireExists: questionnaire !== null,
     questionnaireReleased: questionnaire !== null && nonEmptyString(questionnaire.releasedAt),
     questionnaireSubmitted: questionnaire !== null && questionnaireState(questionnaire) === "submitted",
+    questionnaireStartedWithoutAi: questionnaireStartedWithoutAi(questionnaire),
     assessmentExists: assessment !== null,
     reviewCurrent: assessment !== null && reviewIsCurrent(options.responseRounds.review),
     assessmentReleased: assessment !== null && isReleased(assessment),

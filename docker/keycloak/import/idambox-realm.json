@@ -86,6 +86,23 @@
       ]
     },
     {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e05",
+      "username": "avery.quinn",
+      "email": "avery.quinn@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Avery",
+      "lastName": "Quinn",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "avery",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e11",
       "username": "lms.student.one",
       "email": "lms.student.one@idambox.com",
@@ -234,6 +251,40 @@
         {
           "type": "password",
           "value": "student.new",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e1a",
+      "username": "lms.admin.one",
+      "email": "lms.admin.one@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Administrator",
+      "lastName": "One",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "adminone",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e1b",
+      "username": "lms.admin.two",
+      "email": "lms.admin.two@idambox.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Administrator",
+      "lastName": "Two",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admintwo",
           "temporary": false
         }
       ]

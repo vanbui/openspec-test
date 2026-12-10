@@ -66,6 +66,10 @@ _Avoid_: Late, Past due (as a status), Expired
 The one Security Analyst accountable for an Assessment Request (decision 10, Phase 13): an active human analyst who did not raise the request (G-1), who picked it up from the queue or was assigned by another analyst, with every change recorded. Editing is not exclusive, but from Phase 17.1 only the assigned analyst marks the assessment reviewed, submits it for acceptance, recalls a round, and releases and closes (G-13).
 _Avoid_: Owner (a risk owner decides risks, G-11), Handler
 
+**Admin (role)**:
+The explicit IdamBox role, assigned in the identity platform, that owns CSRM's reference data and configuration and reads role holders and the change log. It holds no Security Analyst grant; its holder keeps the Requestor birthright.
+_Avoid_: Administrator, Super admin, Library manager
+
 **Mark reviewed**:
 The assigned Security Analyst's explicit record that the assessment is complete; any later content edit withdraws it.
 _Avoid_: Approve, Sign off
@@ -105,6 +109,10 @@ _Avoid_: Data classification (alone: a single asset's `dataClassification` is on
 **Withdrawn (Risk)**:
 A persisted, unreleased `CsrmRisk` that a Security Analyst has taken out of its assessment, recording who, when and why (decision 6, Phase 16). It keeps its number, fields and history, is read-only until a Security Analyst reinstates it with a reason, and counts nowhere: not in release readiness, figures, registers, or any Requestor or participant read. Only Security Analysts see it. No persisted risk is ever deleted.
 _Avoid_: Deleted, Removed, Rejected (a rejected AI proposal is a different fact), Closed (a risk's closure after release is Phase 20's)
+
+**Retired (Risk Type, list entry)**:
+No longer offered for a new choice, never deleted: records that hold it keep it, read "{name} (retired)", and the Admin can reinstate it.
+_Avoid_: Deleted, Disabled, Archived
 
 **Closed (Risk)**:
 A released risk a Security Analyst has closed with a reason, recording closureDate, who closed it and why. It leaves the open register and the exposure figures, ends tracking, reminders and decision reviews, needs no completed treatment, and can be reopened with a reason (decision 6, Phase 20). It is not the request's Closed status.

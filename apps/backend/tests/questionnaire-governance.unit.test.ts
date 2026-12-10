@@ -81,8 +81,40 @@ test("the governance event kinds are a frozen closed vocabulary", () => {
     "regenerated",
     "ai-proposal",
     "question-restored",
+    // Phase 22 (22-14; D-23; ruling 21): a questionnaire the assigned analyst started without AI, an internal record.
+    "started-without-ai",
   ]);
   assert.equal(Object.isFrozen(GOVERNANCE_EVENT_KINDS), true, "GOVERNANCE_EVENT_KINDS_MUTABLE");
+});
+
+test("started-without-ai holds the analyst, the instant and one closed reason, and no served projection carries it (22-14; D-23; 22-RESEARCH Pitfall 4)", () => {
+  const started = event({ kind: "started-without-ai", reason: "AI_CLASSIFICATION_ABOVE_CEILING" });
+  assert.deepEqual(parseGovernanceLog([started]), [{ schemaVersion: 1, kind: "started-without-ai", at: AT, by: ACTOR, reason: "AI_CLASSIFICATION_ABOVE_CEILING" }]);
+  for (const reason of ["AI_CLASSIFICATION_ABOVE_CEILING", "AI_POLICY_NOT_CONFIGURED", "CONTEXT_TOO_LARGE", "GENERATION_FAILED", "GENERATION_INTERRUPTED"]) {
+    assert.equal(parseGovernanceEvent(event({ kind: "started-without-ai", reason })).reason, reason, reason);
+  }
+  // The reason is required and closed; no question, explanation or AI key rides on the entry.
+  for (const refused of [
+    event({ kind: "started-without-ai" }),
+    event({ kind: "started-without-ai", reason: "Because the analyst chose to" }),
+    event({ kind: "started-without-ai", reason: "GENERATION_FAILED", questionKey: "hosting-model" }),
+    event({ kind: "started-without-ai", reason: "GENERATION_FAILED", explanation: "Started by hand." }),
+    event({ kind: "started-without-ai", reason: "GENERATION_FAILED", runId: "run-1" }),
+  ]) assert.throws(() => parseGovernanceEvent(refused), GovernanceLogError, JSON.stringify(refused));
+
+  // Appended after it, later events read as before; the served projections and the summary leave it out.
+  const log = appendGovernanceEvent([started], event({ kind: "released", at: "2026-09-02T00:00:00.000Z" }));
+  assert.deepEqual(log.map((entry) => entry.kind), ["started-without-ai", "released"]);
+  assert.deepEqual(projectGovernanceEventsForRequestor(log).map((entry) => entry.kind), ["released"], "THE_REQUESTOR_PROJECTION");
+  const document = questionnaire({ governanceLog: log });
+  for (const actor of ["analyst", "requestor"] as const) {
+    assert.deepEqual(projectGovernanceEvents(document, actor).map((entry) => entry.kind), ["released"], `THE_${actor.toUpperCase()}_PROJECTION`);
+  }
+  assert.deepEqual(governanceActorIds(questionnaire({ governanceLog: [started] })), [], "NO_ACTOR_FROM_THE_INTERNAL_ENTRY");
+  assert.deepEqual(summariseGovernanceLog(log), { eventCount: 1, lastEventAt: "2026-09-02T00:00:00.000Z" }, "THE_SUMMARY");
+  assert.deepEqual(summariseGovernanceLog([started]), { eventCount: 0, lastEventAt: null }, "THE_SUMMARY_OF_A_STARTED_QUESTIONNAIRE");
+  // An analyst question change after the start still counts toward a replacement (D-16).
+  assert.equal(countAnalystChangesSinceGeneration(appendGovernanceEvent([started], event({ kind: "question-added", questionKey: "hosting-model" })), null), 1);
 });
 
 test("parseGovernanceLog accepts an absent, empty and single-entry log", () => {

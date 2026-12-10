@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import nodePath from "node:path";
@@ -160,7 +161,7 @@ test("owned submit grades persisted answers atomically and retries the stored ou
       const resolve = membership.resolveLmsMembership;
       const stale = await resolve(strapi, { documentId: tutorPerson.documentId });
       assert.ok(stale.tutorClassIds.has(lmsClass.documentId));
-      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { disconnect: [tutorPerson.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { disconnect: [tutorPerson.documentId] } } }));
       let calls = 0;
       const fault = t.mock.method(membership, "resolveLmsMembership", async (...args: Parameters<typeof resolve>) =>
         ++calls === 1 ? stale : resolve(...args));
@@ -169,7 +170,7 @@ test("owned submit grades persisted answers atomically and retries the stored ou
         assert.equal(calls, 2);
       } finally {
         fault.mock.restore();
-        await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { connect: [tutorPerson.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { tutors: { connect: [tutorPerson.documentId] } } }));
       }
     });
     await t.test("submit rechecks stale Student membership inside the transaction", async () => {
@@ -315,9 +316,9 @@ test("owned submit grades persisted answers atomically and retries the stored ou
       assert.equal((late.data.analysis as Row[])[0].pointsAwarded, 3);
       assert.equal(late.data.score, 60, "the stored percentage, never earned points");
       await refused(() => get(closedTest.documentId));
-      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } }));
       try { await refused(() => get(`${closedTest.documentId}/result`)); }
-      finally { await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } }); }
+      finally { await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } })); }
     });
     await t.test("a failed mistake postcondition rolls the whole submit back; the retry succeeds once", async () => {
       const onlineTest = await strapi.documents(TEST).create({ data: { title: "Mistake rollback", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId } });

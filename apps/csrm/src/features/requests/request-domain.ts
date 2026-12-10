@@ -25,8 +25,16 @@ const lifecycleSteps = [
 ] as const;
 /** Phase 17.1 D-53: a request released before acceptance rounds reads its tenth step as Assessment released, not Closed. */
 export const legacyReleasedStepKey = 'assessment-released';
-/** Every step key the server publishes (MyRequestItem.stage.key): the ten steps and the legacy tenth. */
-export const requestLifecycleKeys = [...lifecycleSteps, legacyReleasedStepKey] as const;
+/**
+ * Every step key the server publishes (MyRequestItem.stage.key): the ten steps, the legacy tenth, and (22-15 Task 3;
+ * P22-E1 item 6, option (a)) `questionnaire-started`, right after the generated one: the third step of a request whose
+ * questionnaire was started without AI, served in Questionnaire generated's place, so the ten steps keep their order.
+ */
+export const requestLifecycleKeys = [
+  'draft', 'submitted', 'questionnaire-generated', 'questionnaire-started', 'questionnaire-released',
+  'questionnaire-submitted', 'assessment-drafted', 'released-for-response', 'assessment-reviewed', 'awaiting-acceptance', 'closed',
+  legacyReleasedStepKey,
+] as const;
 export type RequestLifecycleStepKey = (typeof requestLifecycleKeys)[number];
 /** The ten steps in order, typed as every served key so a step list reads against any of them, the legacy tenth included. */
 export const requestLifecycleStepKeys: readonly RequestLifecycleStepKey[] = lifecycleSteps;

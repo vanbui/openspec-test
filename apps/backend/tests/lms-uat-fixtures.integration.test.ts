@@ -54,17 +54,51 @@ test("development fixtures drive guarded services, resume completed states and r
       assert.ok(refused.scenarios.every(record => record.code === "FIXTURE_ADMIN_PERMISSION_REQUIRED"), JSON.stringify(refused.scenarios));
       assert.deepEqual(await snapshot(), before);
     });
-    await t.test("all six scenarios report real transitions or the missing rejection capability", async () => {
+    await t.test("rejection committed before interrupted contact resumes without a second decision", async () => {
+      const contacts = load<typeof import("../src/lms/enrolment/contacts")>("src/lms/enrolment/contacts.js");
+      const original = contacts.recordFamilyContact;
+      contacts.recordFamilyContact = async () => { throw new Error("contact interrupted"); };
+      try {
+        const interrupted = await runFixtures(host, { adminId: admin.id, scenarios: ["rejected-enrolment"] });
+        assert.equal(interrupted.exitCode, 1);
+        const row = await query("api::lms-enrolment.lms-enrolment").findOne({ where: { contactEmail: "lms-uat-rejected-v1@example.invalid" } });
+        assert.equal(row.enrolmentStatus, "REJECTED"); assert.equal(row.pendingContacts.length, 1);
+      } finally { contacts.recordFamilyContact = original; }
+      const resumed = await runFixtures(host, { adminId: admin.id, scenarios: ["rejected-enrolment"] });
+      assert.equal(resumed.exitCode, 0, JSON.stringify(resumed));
+      const before = await snapshot();
+      assert.deepEqual(await runFixtures(host, { adminId: admin.id, scenarios: ["rejected-enrolment"] }), resumed);
+      assert.deepEqual(await snapshot(), before);
+    });
+    await t.test("all six scenarios report real transitions including rejection and family contact", async () => {
       const first = await runFixtures(host, { adminId: admin.id, scenarios: scenarioNames });
-      assert.equal(first.exitCode, 1, JSON.stringify(first.scenarios));
-      assert.deepEqual(first.scenarios.map(record => [record.scenario, record.status]), scenarioNames.map(scenario => [scenario, scenario === "rejected-enrolment" ? "blocked" : "verified"]), JSON.stringify(first.scenarios));
-      assert.equal(first.scenarios.find(record => record.scenario === "rejected-enrolment")?.code, "FIXTURE_REJECTION_SERVICE_UNAVAILABLE");
+      assert.equal(first.exitCode, 0, JSON.stringify(first.scenarios));
+      assert.deepEqual(first.scenarios.map(record => [record.scenario, record.status]), scenarioNames.map(scenario => [scenario, "verified"]), JSON.stringify(first.scenarios));
+      const rejected = first.scenarios.find(record => record.scenario === "rejected-enrolment")!;
+      assert.equal(rejected.code, "FIXTURE_STATE_VERIFIED");
+      assert.equal(rejected.ids?.length, 1);
+      const row = await query("api::lms-enrolment.lms-enrolment").findOne({ where: { documentId: rejected.ids![0] }, populate: ["provisionedUser"] });
+      assert.equal(row.enrolmentStatus, "REJECTED"); assert.equal(row.lifecycleStatus, "REJECTED");
+      assert.equal(row.provisionedUser, null); assert.deepEqual(row.pendingContacts, []);
+      for (const eventType of ["ENROLMENT_REJECTED", "FAMILY_CONTACT_RECORDED"]) assert.equal(await query("api::lms-event-log.lms-event-log").count({ where: { targetDocumentId: row.documentId, eventType } }), 1);
       const before = await snapshot();
       for (let i = 0; i < 2; i++) {
         const rerun = await runFixtures(host, { adminId: admin.id, scenarios: scenarioNames });
-        assert.deepEqual(rerun.scenarios.map(record => record.status), ["verified", "verified", "verified", "verified", "blocked", "issued-link-unrecoverable"]);
+        assert.deepEqual(rerun.scenarios.map(record => record.status), ["verified", "verified", "verified", "verified", "verified", "issued-link-unrecoverable"]);
         assert.deepEqual(await snapshot(), before, "completed reruns do not write or regenerate a token");
       }
+    });
+    await t.test("rejected fixture requires the seeded Administrator's current grants even on replay", async () => {
+      const role = await query("api::role.role").findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } }, populate: ["functions"] });
+      const functions = role.functions.map((fn: { documentId: string }) => fn.documentId);
+      await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: [] } } as never);
+      try {
+        const before = await snapshot();
+        const refused = await runFixtures(host, { adminId: admin.id, scenarios: ["rejected-enrolment"] });
+        assert.equal(refused.exitCode, 1);
+        assert.equal(refused.scenarios[0].code, "FIXTURE_ACTOR_ADMISSION_REFUSED");
+        assert.deepEqual(await snapshot(), before);
+      } finally { await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions } } as never); }
     });
     await t.test("foreign and inactive actors and namespace conflicts fail before transitions", async () => {
       const student = await query("api::idambox-user.idambox-user").findOne({ where: { email: "lms.student.one@idambox.com" } });

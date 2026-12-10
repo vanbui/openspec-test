@@ -219,9 +219,10 @@ async function readinessOutstanding(page: Page): Promise<Locator> {
 type Draft = { requestId: string; editorPath: string; assessmentId: string };
 
 /*
- * The UAT-A-like records (12-19's setup, with this phase's payroll answers): the Security Analyst records the systems
- * and the Restricted asset, `requester` raises and submits the request, an analyst generates and releases the
- * questionnaire, the requester answers it, and `drafter` generates the draft.
+ * The UAT-A-like records (12-19's setup, with this phase's payroll answers): the Admin records the systems and the
+ * Restricted asset through the API (Phase 22, 22-04: reference writes are the Admin's; D-02), `requester` raises and
+ * submits the request, an analyst generates and releases the questionnaire, the requester answers it, and `drafter`
+ * generates the draft.
  */
 async function draftUatALike(page: Page, suffix: string, requester: SignInRole, drafter: SignInRole): Promise<Draft> {
   const payroll = `Payroll SaaS ${suffix}`;
@@ -229,22 +230,17 @@ async function draftUatALike(page: Page, suffix: string, requester: SignInRole, 
   const asset = `Employee pay details ${suffix}`;
   const title = `Payroll SaaS rollout ${suffix}`;
 
-  await switchTo(page, 'Security Analyst');
   for (const [name, internetFacing] of [[payroll, true], [finance, false]] as const) {
-    await page.goto('/app/admin/information-systems/new');
-    await page.getByLabel('Name').fill(name);
-    await page.getByLabel('Description').fill(`${name} for the Phase 16 journey.`);
-    if (internetFacing) await page.getByRole('radio', { name: 'Yes, internet-facing' }).check();
-    await page.getByRole('button', { name: 'Create Information System' }).click();
-    await expect(page.getByText('Information System created.')).toBeVisible();
+    const system = await strapiRequest(page.request, { identity: 'Admin', method: 'POST', path: '/v1/information_systems', body: { name, description: `${name} for the Phase 16 journey.`, internetFacing } });
+    expect(system.status, `the Admin creates ${name}`).toBe(201);
   }
-  await page.goto('/app/admin/information-assets/new');
-  await page.getByLabel('Name').fill(asset);
-  await page.getByLabel('Description').fill('Personal and bank details used to pay employees.');
-  await page.getByLabel('Data classification').selectOption('Restricted');
-  await page.getByRole('group', { name: 'Contains personal data' }).getByRole('radio', { name: 'Yes' }).check();
-  await page.getByRole('button', { name: 'Create Information Asset' }).click();
-  await expect(page.getByText('Information Asset created.')).toBeVisible();
+  const created = await strapiRequest(page.request, {
+    identity: 'Admin',
+    method: 'POST',
+    path: '/v1/information_assets',
+    body: { name: asset, description: 'Personal and bank details used to pay employees.', dataClassification: 'Restricted', containsPersonalData: true },
+  });
+  expect(created.status, `the Admin creates ${asset}`).toBe(201);
 
   await switchTo(page, requester);
   await page.goto('/app/requests/new');

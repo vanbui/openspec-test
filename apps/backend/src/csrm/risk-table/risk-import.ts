@@ -123,6 +123,8 @@ export type RiskImportAssessment = {
   /** The risks the assessment holds now, which the 1,000-risk cap counts. */
   readonly riskCount: number;
   readonly risks: readonly RiskImportRiskState[];
+  /** Phase 22 (22-09; D-18): the retired Risk Types, which a row may keep on a risk that holds one but never newly choose. */
+  readonly retiredRiskTypeIds?: ReadonlySet<string>;
 };
 
 export type RiskImportIssue = { readonly column: string | null; readonly code: string; readonly message: string };
@@ -396,6 +398,7 @@ function rejected(rowNumber: number, issues: readonly RiskImportIssue[], target:
 }
 
 const TOO_LONG = "This row is too long to import. Shorten its values to under 64 KB.";
+const RISK_TYPE_RETIRED_MESSAGE = "This Risk Type is retired, so it can't be newly chosen. Choose an active Risk Type.";
 
 function notActive(value: string, assessment: RiskImportAssessment): string {
   return `${value} isn’t an active risk in ${assessment.assessmentNumber}.`;
@@ -433,6 +436,10 @@ function classifyRisks(input: ClassifyInput): RiskImportRow[] {
     const target = { riskId: risk?.documentId ?? null, riskNumber: risk?.riskNumber ?? null };
     if (issues.length > 0) return rejected(row.rowNumber, issues, target);
     const changed = changedFields(incoming, current, creating);
+    // Phase 22 (22-09; D-18; ruling 12): a retired Risk Type is no new choice; a row that leaves a held one unchanged applies.
+    if (typeof changed.riskType === "string" && assessment.retiredRiskTypeIds?.has(changed.riskType)) {
+      issues.push(issueOf(labelOf("riskType"), "RISK_TYPE_RETIRED", RISK_TYPE_RETIRED_MESSAGE));
+    }
     applyRatingRule(changed, current, labelOf, issues);
     if (issues.length > 0) return rejected(row.rowNumber, issues, target);
     const changes = changesOf(changed, creating ? null : current, input, texts);

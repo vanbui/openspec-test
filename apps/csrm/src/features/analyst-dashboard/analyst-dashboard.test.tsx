@@ -55,7 +55,11 @@ const homeDescription = 'What needs your action, and where your work stands.';
 /* D-18 (UI-SPEC §5.3): the queue, then deadlines and alerts, then exposure, then activity. */
 const widgetHeadings = [
   'Review queue',
+  // Phase 21 (21-15; 21-UI-SPEC §8): Queue ageing follows Review queue.
+  'Queue ageing',
   'Treatments due',
+  // Phase 21 (21-15; 21-UI-SPEC §8): Reviews due follows Treatments due.
+  'Reviews due',
   'Upcoming due dates',
   'Top alerts',
   'Risk exposure',
@@ -115,6 +119,20 @@ const readyUnits: AnalystDashboardUnits = {
       unassigned: 2,
     },
   },
+  // Phase 21 (21-15; D-18, D-21; SC4): the Review queue's Failed in the last 7 days row.
+  failedAiRuns: { status: 'ready', data: { count: 2, windowStart: '2026-09-18T00:00:00.000Z' } },
+  // Phase 21 (21-15; D-12): queue ageing for the team and the viewer.
+  queueAgeing: {
+    status: 'ready',
+    data: {
+      recordedFrom: '2026-09-01',
+      predatingOpen: 1,
+      team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
+      yours: { rows: [{ stage: 'drafting', bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1 },
+    },
+  },
+  // Phase 21 (21-15; D-20): released open acceptances by decision review state.
+  reviewsDue: { status: 'ready', data: { overdue: 1, dueSoon: 2, notConfirmed: 0, reviewerMissing: 1 } },
   riskExposure: {
     status: 'ready',
     data: {
@@ -127,9 +145,9 @@ const readyUnits: AnalystDashboardUnits = {
     status: 'ready',
     data: {
       rows: [
-        { documentId: 'risk-c1', riskNumber: 'RSK-2026-C1', riskStatement: 'Administrator sign-in lacks multi-factor authentication.', residualRating: 'Critical', targetDate: '2026-09-29', treatmentDueState: 'due-soon' },
-        { documentId: 'risk-h1', riskNumber: 'RSK-2026-H1', riskStatement: 'Payroll servers are unpatched.', residualRating: 'High', targetDate: '2026-09-12', treatmentDueState: 'overdue' },
-        { documentId: 'risk-h2', riskNumber: 'RSK-2026-H2', riskStatement: null, residualRating: 'High', targetDate: null, treatmentDueState: 'no-target-date' },
+        { documentId: 'risk-c1', riskNumber: 'RSK-2026-C1', riskStatement: 'Administrator sign-in lacks multi-factor authentication.', residualRating: 'Critical', targetDate: '2026-09-29', treatmentDueState: 'due-soon', governingDate: '2026-09-25' },
+        { documentId: 'risk-h1', riskNumber: 'RSK-2026-H1', riskStatement: 'Payroll servers are unpatched.', residualRating: 'High', targetDate: '2026-09-12', treatmentDueState: 'overdue', governingDate: '2026-09-12' },
+        { documentId: 'risk-h2', riskNumber: 'RSK-2026-H2', riskStatement: null, residualRating: 'High', targetDate: null, treatmentDueState: 'no-target-date', governingDate: null },
       ],
       total: 6,
       truncated: true,
@@ -269,6 +287,8 @@ describe('AnalystDashboard, populated', () => {
       ['Requires attention: 4 Assessment Requests', '/app/review/requests'],
       ['Awaiting the business: 1 Assessment Request', '/app/review/requests?queue=awaiting-requestor'],
       ['Generation in progress: 0 Assessment Requests', '/app/review/requests?queue=generation-in-progress'],
+      // Phase 21 (21-UI-SPEC §8, §10): after Generation in progress, the runs drill-down where the AI assistance tile links.
+      ['Failed in the last 7 days: 2 AI runs', '/app/reports/ai-assistance/records?period=6'],
       ['Submitted: 3 Questionnaires', '/app/review/questionnaires?status=submitted'],
       ['Draft: 1 Risk Assessment', '/app/review/assessments?status=draft'],
       ['In review: 2 Risk Assessments', '/app/review/assessments?status=in-review'],
@@ -277,7 +297,7 @@ describe('AnalystDashboard, populated', () => {
     const words = (text: string | null) => (text ?? '').replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
     for (const row of rows) expect(words(row.getAttribute('aria-label')).startsWith(words(row.textContent))).toBe(true);
     // Submitted answers stay submitted after release, so the row is a count of the list it opens, not waiting work.
-    expect(rows[8]).toHaveTextContent(/^Submitted 3$/);
+    expect(rows[9]).toHaveTextContent(/^Submitted 3$/);
     expect(queue).not.toHaveTextContent(/my attention/i);
     expect(queue).not.toHaveTextContent(/ready for review|work waiting/i);
     // A link row is at least the default row height, with the chevron as its at-rest cue.
@@ -322,7 +342,8 @@ describe('AnalystDashboard, populated', () => {
     // Only Moderate has an accepted figure above zero, so it alone carries the accepted link, in its own row's item.
     const accepted = within(list).getByRole('link', { name: '1 accepted Moderate Risk' });
     expect(accepted).toHaveTextContent(/^1 accepted$/);
-    expect(accepted).toHaveAttribute('href', '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept');
+    // Item 1 (ruling 17): the confirmed acceptances, the Accepted risks view's own filter.
+    expect(accepted).toHaveAttribute('href', '/app/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed');
     expect(accepted).toHaveClass('record-link');
     const moderate = within(list).getAllByRole('listitem')[2]!;
     expect(within(moderate).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual([
@@ -402,17 +423,19 @@ describe('AnalystDashboard, populated', () => {
     });
     expect(within(items[0]).getByText('Administrator sign-in lacks multi-factor authentication.')).toHaveClass('line-clamp-2');
     expect(within(items[0]).getByLabelText('Severity: critical (4 of 4)')).toBeInTheDocument();
-    expect(items[0]).toHaveTextContent('Target date 29 Sept 2026');
-    expect(items[0].querySelector('time')).toHaveAttribute('dateTime', '2026-09-29');
+    // Phase 21 (21-15 Task 4; item 2): the governing date, the resolve date here, before its target date.
+    expect(items[0]).toHaveTextContent('Resolve by 25 Sept 2026');
+    expect(items[0].querySelector('time')).toHaveAttribute('dateTime', '2026-09-25');
     expect(items[0].querySelector('[data-slot="alert-urgency"]')).toBeNull();
     // Overdue only when the D-04 rule the server applied says so: the dense urgency marker.
     const overdue = items[1].querySelector<HTMLElement>('[data-slot="alert-urgency"]');
     expect(overdue).not.toBeNull();
     expect(overdue).toHaveAttribute('data-urgency', 'overdue');
     expect(overdue).toHaveTextContent('Urgency: Overdue');
-    // 20-review WA-07 (the pilot's ruling, option b): the widget serves the target date only, so an undated row says so.
-    expect(items[2]).toHaveTextContent('No target date');
-    expect(items[2]).not.toHaveTextContent('No resolve date');
+    expect(items[1]).toHaveTextContent('Resolve by 12 Sept 2026');
+    // Item 2 (WA-07 option (a)): no governing date reads `No resolve date`; the interim target-date words are gone.
+    expect(items[2]).toHaveTextContent('No resolve date');
+    expect(within(widget).queryByText(/Target date|No target date/)).toBeNull();
     expect(items[2].querySelector('[data-slot="alert-urgency"]')).toBeNull();
     expect(within(widget).getByText('Released open Risks rated High or Critical after treatment, highest first.')).toBeInTheDocument();
     // Truncated by the server: the note, then one link per rating to its released open list (D-37, UI-SPEC §8.2).
@@ -429,12 +452,17 @@ describe('AnalystDashboard, populated', () => {
     const lists: Array<[HTMLElement, number]> = [
       [within(region('Needs action')).getByRole('list'), 4],
       [within(queue).getByRole('list', { name: 'Assigned to you' }), 4],
-      [within(queue).getByRole('list', { name: 'Assessment Requests' }), 4],
+      // Phase 21 (21-15; 21-UI-SPEC §8): the team's four rows and Failed in the last 7 days.
+      [within(queue).getByRole('list', { name: 'Assessment Requests' }), 5],
       [within(queue).getByRole('list', { name: 'Questionnaires' }), 1],
       [within(queue).getByRole('list', { name: 'Risk Assessments' }), 2],
+      // Phase 21 (21-15): Queue ageing's cards below the widget's @xl size, the team's Intake row and its Not recorded row.
+      [within(region('Queue ageing')).getByRole('list', { name: 'Open requests by working days in their current stage' }), 2],
       [within(region('Risk exposure')).getByRole('list', { name: 'Released open Risks by residual rating' }), 5],
       [within(region('High and Critical residual Risks')).getByRole('list'), 3],
       [within(region('Treatments due')).getByRole('list'), 2],
+      // Phase 21 (21-15): Reviews due's four review states.
+      [within(region('Reviews due')).getByRole('list', { name: 'Reviews due' }), 4],
       [within(region('Upcoming due dates')).getByRole('list'), 2],
       [within(region('Top alerts')).getByRole('list'), 3],
       [within(region('Recent activity')).getByRole('list'), 3],
@@ -531,6 +559,7 @@ describe('AnalystDashboard, empty', () => {
     const cleared: Array<[string, string, string]> = [
       ['High and Critical residual Risks', 'No released High or Critical residual Risks', 'Released open Risks rated High or Critical after treatment appear here.'],
       ['Treatments due', 'No treatments due', 'Treatments past their resolve date, or due within 14 days, appear here.'],
+      ['Reviews due', 'No reviews due', 'Accepted risks appear here as their review date nears.'],
       ['Upcoming due dates', 'No upcoming due dates', 'Due, target and review dates in the next 14 days appear here.'],
       ['Top alerts', 'No alerts', 'Nothing is overdue, due within 14 days, or flagged for attention.'],
       ['Recent activity', 'No recent activity', 'Submissions, generated drafts, releases and returns to draft appear here.'],
@@ -579,14 +608,16 @@ describe('AnalystDashboard, partial failure', () => {
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
     // Every widget still renders.
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(11);
+    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(12);
   });
 
   it.each([
     ['reviewQueue', 'Review queue', 'We couldn’t load the review queue'],
+    ['queueAgeing', 'Queue ageing', 'We couldn’t load queue ageing'],
     ['riskExposure', 'Risk exposure', 'We couldn’t load Risk exposure'],
     ['highCritical', 'High and Critical residual Risks', 'We couldn’t load High and Critical residual Risks'],
     ['treatmentsDue', 'Treatments due', 'We couldn’t load treatments due'],
+    ['reviewsDue', 'Reviews due', 'We couldn’t load reviews due'],
     ['upcomingDueDates', 'Upcoming due dates', 'We couldn’t load upcoming due dates'],
     ['topAlerts', 'Top alerts', 'We couldn’t load alerts'],
     ['recentActivity', 'Recent activity', 'We couldn’t load recent activity'],
@@ -639,20 +670,20 @@ describe('AnalystDashboard, page states', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 
-  it('loads as a labelled skeleton of four tiles and eight widgets in the final layout', () => {
+  it('loads as a labelled skeleton of four tiles and ten widgets in the final layout', () => {
     render(<AnalystDashboardSkeleton />);
 
     const status = screen.getByRole('status', { name: 'Loading Home' });
     expect(within(status).getByText('Loading Home')).toHaveClass('sr-only');
     expect(status.querySelectorAll('[data-slot="kpi-tile-skeleton"]')).toHaveLength(4);
     const widgets = status.querySelectorAll('[data-slot="dashboard-widget-skeleton"]');
-    expect(widgets).toHaveLength(8);
+    expect(widgets).toHaveLength(10);
     // The skeleton keeps the D-18 order's spans: Recent activity spans both columns from lg, and Your own
-    // requests, the eighth, sits in the left column beneath it (UI-SPEC §5.3, UI-D21).
-    expect(widgets[6]).toHaveClass('lg:col-span-2');
-    expect(widgets[7]).toHaveClass('lg:col-start-1');
-    expect(widgets[7]).not.toHaveClass('lg:col-span-2');
-    for (const widget of Array.from(widgets).slice(0, 6)) expect(widget).not.toHaveClass('lg:col-span-2');
+    // requests, the last, sits in the left column beneath it (UI-SPEC §5.3, UI-D21).
+    expect(widgets[8]).toHaveClass('lg:col-span-2');
+    expect(widgets[9]).toHaveClass('lg:col-start-1');
+    expect(widgets[9]).not.toHaveClass('lg:col-span-2');
+    for (const widget of Array.from(widgets).slice(0, 8)) expect(widget).not.toHaveClass('lg:col-span-2');
     for (const widget of widgets) expect(widget.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThanOrEqual(6);
     expect(status.querySelector('[data-slot="kpi-tile-strip"]')).toHaveClass('grid-cols-2', 'xl:grid-cols-4');
     expect(status.querySelector('[data-slot="kpi-tile-strip"]')).not.toHaveClass('sm:grid-cols-2');
@@ -744,7 +775,8 @@ describe('Analyst Home content', () => {
 
     expect(within(region('Your own work')).getByRole('alert')).toHaveTextContent('We couldn’t load your own requests');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(11);
+    // Phase 21 (21-15; 21-UI-SPEC §8): eleven queue rows and Failed in the last 7 days.
+    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(12);
   });
 
   it('shows zero own requests under the empty fixture, never the counts the read returned', async () => {
@@ -837,7 +869,8 @@ describe('Analyst Home content', () => {
     expect(within(top).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(within(top).queryByRole('link')).toBeNull();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(11);
+    // Phase 21 (21-15; 21-UI-SPEC §8): eleven queue rows and Failed in the last 7 days.
+    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(12);
     // Five released rows, one accepted link and the under-assessment row.
     expect(within(region('Risk exposure')).getAllByRole('link')).toHaveLength(7);
   });
@@ -923,5 +956,147 @@ describe('Risk exposure by assessment type', () => {
   it('leaves the table out when the units carry none', () => {
     render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
     expect(within(region('Risk exposure')).queryByRole('table', { name: 'Released open Risks by assessment type' })).toBeNull();
+  });
+});
+
+/*
+ * Phase 21 (21-15 Task 1; D-18, D-21; 21-UI-SPEC §8, §10; SC4): the team's Failed in the last 7 days row, after Generation
+ * in progress, for an analyst whose summary carries the figure. Zero renders; an absent figure renders no row; a null
+ * figure shows its own compact error while every other row renders.
+ */
+describe('Review queue, Failed in the last 7 days', () => {
+  const withFailedRuns = (failedAiRuns: AnalystDashboardUnits['failedAiRuns']): AnalystDashboardData => {
+    const { failedAiRuns: _ready, ...units } = readyUnits;
+    expect(_ready?.status).toBe('ready');
+    return { ...dashboard, units: failedAiRuns === undefined ? units : { ...units, failedAiRuns } };
+  };
+  const teamRows = () => {
+    const group = within(region('Review queue')).getByRole('list', { name: 'Assessment Requests' });
+    return within(group).getAllByRole('link').map((row) => row.getAttribute('aria-label'));
+  };
+
+  it('ends the team’s Assessment Requests rows with the failed runs, linking where the AI assistance tile links', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
+    expect(teamRows()).toEqual([
+      'Waiting for pick-up: 2 Assessment Requests',
+      'Requires attention: 4 Assessment Requests',
+      'Awaiting the business: 1 Assessment Request',
+      'Generation in progress: 0 Assessment Requests',
+      'Failed in the last 7 days: 2 AI runs',
+    ]);
+    const row = within(region('Review queue')).getByRole('link', { name: 'Failed in the last 7 days: 2 AI runs' });
+    expect(row).toHaveAttribute('href', '/app/reports/ai-assistance/records?period=6');
+    expect(row).toHaveTextContent(/^Failed in the last 7 days 2$/);
+    expect(row).toHaveClass('min-h-11');
+  });
+
+  it('renders zero, and words one run in the singular', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: withFailedRuns({ status: 'ready', data: { count: 0, windowStart: '2026-09-18T00:00:00.000Z' } }) }} />);
+    const zero = within(region('Review queue')).getByRole('link', { name: 'Failed in the last 7 days: 0 AI runs' });
+    expect(within(zero).getByText('0')).toBeInTheDocument();
+    cleanup();
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: withFailedRuns({ status: 'ready', data: { count: 1, windowStart: '2026-09-18T00:00:00.000Z' } }) }} />);
+    expect(within(region('Review queue')).getByRole('link', { name: 'Failed in the last 7 days: 1 AI run' })).toBeInTheDocument();
+  });
+
+  it('renders no row when the summary omits the figure, as for an analyst without the run read', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: withFailedRuns(undefined) }} />);
+    expect(within(region('Review queue')).queryByText('Failed in the last 7 days')).toBeNull();
+    expect(within(region('Review queue')).getAllByRole('link')).toHaveLength(11);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows only that row’s compact error when its figure is null, and every other row', async () => {
+    const user = userEvent.setup();
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: withFailedRuns({ status: 'unavailable' }) }} />);
+    const queue = region('Review queue');
+    const alert = within(queue).getByRole('alert');
+    expect(alert).toHaveAttribute('data-state-kind', 'error');
+    expect(within(alert).getByRole('heading', { level: 3, name: 'We couldn’t load failed AI runs' })).toBeInTheDocument();
+    expect(within(alert).queryByRole('link')).toBeNull();
+    expect(within(queue).getAllByRole('link')).toHaveLength(11);
+    expect(within(queue).queryByRole('link', { name: /^Failed in the last 7 days/ })).toBeNull();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no failed row when the whole Review queue failed', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: withUnavailable('reviewQueue') }} />);
+    expect(within(region('Review queue')).queryByRole('link')).toBeNull();
+    expect(within(region('Review queue')).queryByText('Failed in the last 7 days')).toBeNull();
+  });
+});
+
+/*
+ * Phase 21 (21-15 Task 2; D-12, D-18, D-26; 21-UI-SPEC §8): Queue ageing after Review queue, its 1440 pair: the
+ * description, the history line, Show (Team, Yours), each non-zero cell opening the open queue with its stage and band,
+ * and Open cycle times; with no open request, its cleared state.
+ */
+describe('Queue ageing on Home', () => {
+  it('follows Review queue with its description, history line, Show control, linked cells and footer', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
+    const widget = region('Queue ageing');
+    expect(within(widget).getByRole('heading', { level: 2, name: 'Queue ageing' })).toBeInTheDocument();
+    expect(within(widget).getByText('Open requests by stage and working days in it. Drafts aren’t counted.')).toBeInTheDocument();
+    expect(within(widget).getByText(/^Stage history recorded from .+\. 1 open request began its stage earlier and isn’t timed\.$/)).toBeInTheDocument();
+    expect(within(within(widget).getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'Team' })).toBeChecked();
+    const table = within(widget).getByRole('table', { name: 'Open requests by working days in their current stage' });
+    expect(within(table).getByRole('link', { name: '2 open requests in Intake, 0 to 2 days' })).toHaveAttribute('href', '/app/review/requests?queue=open&stage=intake&ageBand=0-2');
+    expect(within(widget).getByRole('link', { name: 'Open cycle times' })).toHaveAttribute('href', '/app/reports/cycle-times');
+    // Review queue | Queue ageing is the first 1440 pair (21-UI-SPEC §8).
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf('Queue ageing')).toBe(headings.indexOf('Review queue') + 1);
+  });
+
+  it('switches to Yours without a request, its cells opening the viewer’s own queue', async () => {
+    const user = userEvent.setup();
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
+    const widget = region('Queue ageing');
+    await user.click(within(within(widget).getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'Yours' }));
+    const table = within(widget).getByRole('table', { name: 'Open requests by working days in their current stage' });
+    expect(within(table).getByRole('link', { name: '1 open request in Drafting, 3 to 5 days, assigned to you' })).toHaveAttribute('href', '/app/review/requests?queue=open&stage=drafting&ageBand=3-5&assignee=me');
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it('shows No open requests when no request is open', () => {
+    const none = { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } };
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: { ...dashboard, units: { ...readyUnits, queueAgeing: { status: 'ready', data: none } } } }} />);
+    const widget = region('Queue ageing');
+    expect(within(widget).getByRole('heading', { name: 'No open requests' })).toBeInTheDocument();
+    expect(within(widget).getByText('Submitted requests appear here by stage.')).toBeInTheDocument();
+    expect(within(widget).queryByText(/^Stage history recorded from/)).toBeNull();
+    expect(within(widget).queryByRole('table')).toBeNull();
+  });
+});
+
+/*
+ * Phase 21 (21-15 Task 3; D-18, D-20, D-26, D-27; 21-UI-SPEC §8): Reviews due after Treatments due, its 1440 pair: the
+ * four review states as link rows, zero included, each opening the register's released open acceptances in that state.
+ */
+describe('Reviews due on Home', () => {
+  it('follows Treatments due with its description and four review-state rows, each a link named by its count', () => {
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard }} />);
+    const widget = region('Reviews due');
+    expect(within(widget).getByRole('heading', { level: 2, name: 'Reviews due' })).toBeInTheDocument();
+    expect(within(widget).getByText('Accepted risks and exceptions whose review is overdue, due soon or not confirmed. Released Risks only.')).toBeInTheDocument();
+    expect(within(widget).getAllByRole('link').map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])).toEqual([
+      ['Overdue: 1 review', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue'],
+      ['Due soon: 2 reviews', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=due-soon'],
+      ['Not confirmed: 0 reviews', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=not-confirmed'],
+      ['Reviewer needed: 1 review', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=reviewer-missing'],
+    ]);
+    // Treatments due | Reviews due is the second 1440 pair (21-UI-SPEC §8).
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf('Reviews due')).toBe(headings.indexOf('Treatments due') + 1);
+  });
+
+  it('shows No reviews due when no review state counts a Risk', () => {
+    const none = { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 };
+    render(<AnalystDashboard state={{ kind: 'ready', dashboard: { ...dashboard, units: { ...readyUnits, reviewsDue: { status: 'ready', data: none } } } }} />);
+    const widget = region('Reviews due');
+    expect(within(widget).getByRole('heading', { level: 3, name: 'No reviews due' })).toBeInTheDocument();
+    expect(within(widget).getByText('Accepted risks appear here as their review date nears.')).toBeInTheDocument();
+    expect(within(widget).queryByRole('link')).toBeNull();
   });
 });

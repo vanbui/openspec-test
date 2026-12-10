@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { components } from '../../lib/api/generated/schema';
-import { ratingCountsSchema } from '../reports/report-schema';
+import { ageingTableSchema, ratingCountsSchema } from '../reports/report-schema';
 import { riskRegisterRatings, riskTreatmentDueStates, type RiskTreatmentDueState } from '../risks/risk-schema';
 
 type Schemas = components['schemas'];
@@ -29,6 +29,8 @@ export const activityKinds = [
   'request-submitted',
   'request-returned-to-draft',
   'questionnaire-generated',
+  // 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire started without AI, never called generated.
+  'questionnaire-started',
   'questionnaire-released',
   'questionnaire-returned-to-draft',
   'assessment-draft-generated',
@@ -86,6 +88,11 @@ export const dashboardRiskRowSchema = z.object({
   residualRating: z.enum(highCriticalRatings),
   targetDate: z.iso.date().nullable(),
   treatmentDueState: z.enum(riskTreatmentDueStates),
+  /**
+   * Phase 21 (21-15; the follow-up amendment's item 2, WA-07; G-16): the treatment's governing date, the resolve date where
+   * recorded, else the target date. Published as optional, so an earlier server that omits it still parses.
+   */
+  governingDate: z.iso.date().nullable().optional(),
 }).strict();
 
 /**
@@ -104,14 +111,47 @@ export const activityItemSchema = z.object({
 }).strict();
 
 /**
- * Risk exposure in the Risk register's two stages (D-40 to D-42): released open Risks, the accepted ones
- * among them, and open Risks under assessment, each a closed rating count. The Phase 7 flat count of both
+ * Risk exposure in the Risk register's two stages (D-40 to D-42): released open Risks, the confirmed acceptances
+ * among them (21-15; the follow-up amendment's item 1), and open Risks under assessment, each a closed rating count. The Phase 7 flat count of both
  * stages is refused, so it can never be read as released.
  */
 export const dashboardRiskExposureSchema = z.object({
   released: ratingCountsSchema,
   releasedAccepted: ratingCountsSchema,
   underAssessment: ratingCountsSchema,
+}).strict();
+
+/**
+ * Phase 21 (21-15; D-18, D-21; SC4): failed and interrupted AI runs started in today and the six days before, the AI
+ * assistance report's own count. Strapi serves it only to a viewer who holds the AI run read, and null when its read
+ * failed, so the summary takes it as optional and nullable.
+ */
+export const dashboardFailedAiRunsSchema = z.object({
+  count: countSchema,
+  windowStart: z.iso.datetime({ offset: true }),
+}).strict();
+
+/**
+ * Phase 21 (21-15; D-12, D-18, D-26): queue ageing on Home, 21-06's figure whole: the history line's facts and the team's
+ * and the viewer's open requests by stage and working days, each table in 21-08's ageing table form. Strapi serves null
+ * when its read failed, so the summary takes it as required and nullable.
+ */
+export const dashboardQueueAgeingSchema = z.object({
+  recordedFrom: z.iso.date().nullable(),
+  predatingOpen: countSchema,
+  team: ageingTableSchema,
+  yours: ageingTableSchema,
+}).strict();
+
+/**
+ * Phase 21 (21-15; D-18, D-20, D-26): released open acceptances by decision review state, each the Risk Register's count
+ * for the list its row opens. Null when its read failed, so the summary takes it as required and nullable.
+ */
+export const dashboardReviewsDueSchema = z.object({
+  overdue: countSchema,
+  dueSoon: countSchema,
+  notConfirmed: countSchema,
+  reviewerMissing: countSchema,
 }).strict();
 
 const dashboardSummarySchema = z.object({
@@ -140,6 +180,9 @@ const dashboardSummarySchema = z.object({
     high: countSchema,
     all: countSchema,
   }).strict()).max(4),
+  failedAiRuns: dashboardFailedAiRunsSchema.nullable().optional(),
+  queueAgeing: dashboardQueueAgeingSchema.nullable(),
+  reviewsDue: dashboardReviewsDueSchema.nullable(),
 }).strict();
 
 export const dashboardSummaryResponseSchema = z.object({ data: dashboardSummarySchema }).strict();
@@ -148,6 +191,9 @@ export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 export type DashboardReviewQueue = z.infer<typeof dashboardReviewQueueSchema>;
 export type DashboardRiskExposure = z.infer<typeof dashboardRiskExposureSchema>;
 export type DashboardRiskRow = z.infer<typeof dashboardRiskRowSchema>;
+export type DashboardFailedAiRuns = z.infer<typeof dashboardFailedAiRunsSchema>;
+export type DashboardQueueAgeing = z.infer<typeof dashboardQueueAgeingSchema>;
+export type DashboardReviewsDue = z.infer<typeof dashboardReviewsDueSchema>;
 export type ActivityItem = z.infer<typeof activityItemSchema>;
 
 export function parseDashboardSummaryPayload(payload: unknown): DashboardSummary {

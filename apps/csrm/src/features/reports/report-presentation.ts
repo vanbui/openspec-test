@@ -16,6 +16,7 @@ import type {
   AiAssistanceReport,
 } from './report-schema';
 import type { RiskTrendChartProps, RiskTrendRating } from '../../components/csrm/risk-trend-chart';
+import type { RiskMatrixProps } from '../../components/csrm/risk-matrix';
 
 /*
  * Every word and row a report screen shows (UI-SPEC §4.4, §7.4). Strapi computes every figure
@@ -167,8 +168,11 @@ function releasedAssessmentsHref(approvedFrom: string, approvedTo: string): stri
   return `/app/review/assessments?status=approved&approvedFrom=${encodeURIComponent(approvedFrom)}&approvedTo=${encodeURIComponent(approvedTo)}`;
 }
 
-/** The open Risks that hold mitigation controls, in either stage: what the Mitigation controls tile opens (D-36). */
-const mitigationControlRisksHref = '/app/risks?mitigationStatus=any&state=open';
+/**
+ * The released open Risks that hold mitigation controls: what the Mitigation controls tile opens (D-36). Phase 21 (21-16;
+ * F-W22): the report counts released Risks' mitigation controls by default, so the tile opens the released list.
+ */
+const mitigationControlRisksHref = '/app/risks?mitigationStatus=any&stage=released&state=open';
 
 /* ---------------------------------------------------------------- KPI tiles */
 
@@ -238,6 +242,26 @@ export function cycleTimesHistoryLine(report: Pick<CycleTimesReport, 'history'>)
   return recordedFrom === null ? null : formatHistoryLine({ recordedFrom, predatingOpen });
 }
 
+/**
+ * Phase 21 (21-16; D-04, D-11; F-B17; 21-UI-SPEC §4.4): the throughput's 90th percentile tile after the median, sharing
+ * cycle times' definition and §2.3's lines: the median's sample, the submission-date line, and under ten releases
+ * `Not available` with how many it needs, never a link.
+ */
+function throughputP90Tile(report: AssessmentThroughputReport): ReportKpiTile {
+  const { sampleSize, truncated } = report.medianDaysToRelease;
+  const { value, submissionFallbackCount } = report.p90DaysToRelease;
+  const shortfall = value === null && sampleSize < percentileMinSample;
+  return {
+    key: 'p90-days-to-release',
+    caption: '90th percentile days to release',
+    value,
+    supportingText: shortfall
+      ? formatPercentileShortfall(sampleSize)
+      : timeToReleaseSupportingText({ medianDays: null, p90Days: value, sampleSize, truncated, submissionFallbackCount }),
+    ...(value === null ? {} : { href: releasedAssessmentsHref(report.periodStart, report.today) }),
+  };
+}
+
 function cycleTimesKpiTiles(report: CycleTimesReport): ReportKpiTile[] {
   const timeToRelease = report.timeToRelease;
   // Both statistics open the period's released Risk Assessments, as the throughput's median does (11 §8.2).
@@ -276,18 +300,35 @@ function cycleTimesKpiTiles(report: CycleTimesReport): ReportKpiTile[] {
  * carries a delta except the Risk trend's, whose months are its comparison (21-11; UI-D5); no other report has an
  * honest comparison period (UI-D6).
  */
-export function reportKpiTiles(report: Report, filters: ReportScopeFilters = {}): ReportKpiTile[] {
+export function reportKpiTiles(report: Report, filters: ReportScopeFilters = {}, figures: ReportTileFigures = {}): ReportKpiTile[] {
   // Phase 20 review WA-01 (X-10; 20-UI-SPEC §10): a filtered report's tiles open their lists with the same filters.
-  return unscopedKpiTiles(report).map((tile) => (tile.href ? { ...tile, href: withReportScope(tile.href, filters) } : tile));
+  return unscopedKpiTiles(report, figures).map((tile) => (tile.href ? { ...tile, href: withReportScope(tile.href, filters) } : tile));
 }
 
-function unscopedKpiTiles(report: Report): ReportKpiTile[] {
+/**
+ * Figures a report's tiles take from a list read beside the report (P21-E10; D-26). `ineffectiveControlAlerts` is the
+ * alert summary's ineffective-control count, the list Rated Ineffective opens; null or absent when it was not read.
+ */
+export type ReportTileFigures = { ineffectiveControlAlerts?: number | null };
+
+/*
+ * P21-E10 (D-26; 21-16 decision 16 reversed): Rated Ineffective opens the ineffective-control alerts, which span both
+ * stages, and no list counts the released mitigation controls alone, so its figure is that alert list's own count and
+ * its supporting line says it includes Risks under assessment (11-UI-SPEC's scope line). The released-only table keeps
+ * its own Ineffective row. Unread, the tile reads Not available and links nowhere.
+ */
+function ratedIneffectiveTile(count: number | null | undefined): ReportKpiTile {
+  const tile = { key: 'rated-ineffective', caption: 'Rated Ineffective', supportingText: 'Includes Risks under assessment' };
+  return count === null || count === undefined ? { ...tile, value: null } : { ...tile, value: count, href: '/app/alerts?kind=ineffective-control' };
+}
+
+function unscopedKpiTiles(report: Report, figures: ReportTileFigures): ReportKpiTile[] {
   switch (report.key) {
     case 'risk-exposure':
       /*
        * D-40 to D-42: the released tiles open the register's released open list (with the rating, or with
-       * the treatment action Accept), and Under assessment opens the other stage's list, so the two stages
-       * sit side by side as separate figures and never add up.
+       * the acceptances in force: Accept and decisionReview=confirmed), and Under assessment opens the other
+       * stage's list, so the two stages sit side by side as separate figures and never add up.
        */
       return [
         {
@@ -315,8 +356,10 @@ function unscopedKpiTiles(report: Report): ReportKpiTile[] {
           key: 'accepted',
           caption: 'Accepted',
           value: report.acceptedByResidualRating.total,
-          supportingText: 'Released Risks with the treatment action Accept',
-          href: `${releasedOpenRisksHref}&treatmentAction=Accept`,
+          // P21-E10 (pilot amendment 13): "in force" is an acceptance that stands, neither lapsed nor found not confirmed.
+          supportingText: 'Released Risks with an acceptance in force',
+          // Ruling 17 (21-16): the confirmed acceptances, the Accepted risks view's own filters.
+          href: `${releasedOpenRisksHref}&treatmentAction=Accept&decisionReview=confirmed`,
         },
         {
           key: 'under-assessment',
@@ -353,6 +396,7 @@ function unscopedKpiTiles(report: Report): ReportKpiTile[] {
           supportingText: medianSupportingText(report.medianDaysToRelease),
           href: releasedAssessmentsHref(report.periodStart, report.today),
         },
+        throughputP90Tile(report),
       ];
     case 'control-effectiveness':
       return [
@@ -367,7 +411,7 @@ function unscopedKpiTiles(report: Report): ReportKpiTile[] {
           supportingText: 'View the Risks that have them',
           href: mitigationControlRisksHref,
         },
-        { key: 'rated-ineffective', caption: 'Rated Ineffective', value: report.effectivenessRating.ineffective, href: '/app/alerts?kind=ineffective-control' },
+        ratedIneffectiveTile(figures.ineffectiveControlAlerts),
       ];
     case 'cycle-times':
       return cycleTimesKpiTiles(report);
@@ -618,12 +662,15 @@ export function aiProposalOutcomeRows(report: AiAssistanceReport): ReportTableRo
   });
 }
 
-/** §4.3's edit share as a rate (`42.5%`), null with no sample, for the page's one plain sentence; then its sample line (§2.3). */
+/**
+ * §4.3's edit share as a rate (`42.5%`), null with no sample, for the page's one plain sentence; then its sample line
+ * (§2.3). The line already reads `Of the newest {k}`, so a capped sample adds nothing that would repeat the count.
+ */
 export function aiEditShareLines(report: AiAssistanceReport): { share: string | null; sample: string } {
-  const { sampleSize, share, truncated } = report.editShare;
+  const { sampleSize, share } = report.editShare;
   return {
     share: share === null ? null : formatRate(share),
-    sample: `Of the newest ${formatReportCount(sampleSize)} AI-written fields confirmed${truncated ? `. Newest ${formatReportCount(sampleSize)} only.` : ''}`,
+    sample: `Of the newest ${formatReportCount(sampleSize)} AI-written fields confirmed`,
   };
 }
 
@@ -881,7 +928,7 @@ export type RatingRow = {
   rating: AssessmentRating | null;
   inherent: number;
   residual: number;
-  /** The released open Risks with this residual rating whose treatment action is Accept (D-41). */
+  /** The released open Risks with this residual rating whose acceptance stands (D-41; ruling 17, 21-16). */
   accepted: number;
 };
 
@@ -907,7 +954,8 @@ export function ratingRows(inherent: RatingCounts, residual: RatingCounts, accep
 
 /**
  * The rating table: Rating | Inherent | Residual | Accepted. Each figure opens the released open Risks with that
- * inherent or residual rating (`none` for Not rated); an accepted figure adds `treatmentAction=Accept` (UI-SPEC §9.3).
+ * inherent or residual rating (`none` for Not rated); an accepted figure adds `treatmentAction=Accept&decisionReview=confirmed`,
+ * the confirmed acceptances Strapi counted (UI-SPEC §9.3; ruling 17, 21-16).
  */
 export function ratingTableRows(rows: readonly RatingRow[]): ReportTableRow[] {
   const [inherentLabel, residualLabel, acceptedLabel] = reportSectionCopy.ratings.columns;
@@ -922,7 +970,7 @@ export function ratingTableRows(rows: readonly RatingRow[]): ReportTableRow[] {
         figureLink(row.residual, riskListHref({ residualRating: rating, ...releasedOpenFilters }), cellLinkName(row.residual, row.label, residualLabel)),
         figureLink(
           row.accepted,
-          riskListHref({ residualRating: rating, ...releasedOpenFilters, treatmentAction: 'Accept' }),
+          riskListHref({ residualRating: rating, ...releasedOpenFilters, treatmentAction: 'Accept', decisionReview: 'confirmed' }),
           cellLinkName(row.accepted, row.label, acceptedLabel),
         ),
       ],
@@ -943,6 +991,76 @@ export function hasReleasedOpenRisks(report: Pick<RiskExposureReport, 'byResidua
 /** Whether any open Risk is under assessment: the population of the Under assessment section (D-42). */
 export function hasRisksUnderAssessment(report: Pick<RiskExposureReport, 'underAssessment'>): boolean {
   return report.underAssessment.byResidualRating.total > 0;
+}
+
+/* ------------------------------------------------------------ risk matrix (Phase 21, 21-16) */
+
+type RiskHeatMapFigures = RiskExposureReport['heatMap'];
+type RiskMatrixSide = 'inherent' | 'residual';
+export type RiskMatrixSideView = Omit<RiskMatrixProps, 'side'>;
+
+/** The register's position filter value for a position off the scale (21-12). */
+const notOnScale = 'not-on-scale';
+
+/** The population the exposure report's matrices count (21-UI-SPEC §2.3's scope string). */
+const riskMatrixScope = 'Released open Risks.';
+
+function riskMatrixSide(heatMap: RiskHeatMapFigures, side: RiskMatrixSide, filters: ReportScopeFilters): RiskMatrixSideView | null {
+  const counts = heatMap[side];
+  if (!counts) return null;
+  const likelihoodKey = `${side}Likelihood`;
+  const consequenceKey = `${side}Consequence`;
+  const positionHref = (positions: Readonly<Record<string, string>>) => withReportScope(riskListHref({ ...releasedOpenFilters, ...positions }), filters);
+  const axisCount = (key: string, count: number) => ({ count, href: count > 0 ? positionHref({ [key]: notOnScale }) : null });
+  return {
+    scopeCaption: riskMatrixScope,
+    likelihoods: heatMap.scale.likelihoods.map(({ label, score }) => ({ label, score })),
+    consequences: heatMap.scale.consequences.map(({ label, score }) => ({ label, score })),
+    cells: counts.cells.map((cell) => ({
+      ...cell,
+      href: cell.count > 0 ? positionHref({ [likelihoodKey]: cell.likelihood, [consequenceKey]: cell.consequence }) : null,
+    })),
+    offScale: {
+      likelihood: axisCount(likelihoodKey, counts.offScale.likelihood),
+      consequence: axisCount(consequenceKey, counts.offScale.consequence),
+      total: counts.offScale.total,
+    },
+  };
+}
+
+/**
+ * The exposure report's risk matrix (21-UI-SPEC §2.2, §4.4; D-15, D-26): the inherent and residual matrices of its released
+ * open Risks, each count opening the register's released open list with that position and the report's filters, each
+ * off-scale axis the same list with Not on the scale. Null when the heat map is not available (above its cap).
+ */
+export function riskMatrixViews(heatMap: RiskHeatMapFigures, filters: ReportScopeFilters = {}): { inherent: RiskMatrixSideView; residual: RiskMatrixSideView } | null {
+  const inherent = heatMap.available ? riskMatrixSide(heatMap, 'inherent', filters) : null;
+  const residual = heatMap.available ? riskMatrixSide(heatMap, 'residual', filters) : null;
+  return inherent && residual ? { inherent, residual } : null;
+}
+
+/** Above the heat map's cap: the scope line and its matched total, `{n} {Risk|Risks}` (21-13's display). */
+export function riskMatrixUnavailableLine(heatMap: RiskHeatMapFigures): { scope: string; count: string } {
+  return { scope: riskMatrixScope, count: `${formatReportCount(heatMap.total)} ${heatMap.total === 1 ? 'Risk' : 'Risks'}` };
+}
+
+/** The under-assessment link row beside the matrix (21-UI-SPEC §3.2 item 3; 11 §9.2; F-B20). */
+export type UnderAssessmentMatrixRow = { label: 'Under assessment'; countText: string; href: string; accessibleName: string; caption: string };
+
+/**
+ * The open Risks under assessment, which the matrix does not show: `Under assessment` {n}, opening the register's heat map
+ * of those Risks with the report's filters, named as Home names its row (11 §9.2). The count is the existing
+ * underAssessment figure's total (F-B20).
+ */
+export function underAssessmentMatrixRow(report: Pick<RiskExposureReport, 'underAssessment'>, filters: ReportScopeFilters = {}): UnderAssessmentMatrixRow {
+  const count = report.underAssessment.byResidualRating.total;
+  return {
+    label: 'Under assessment',
+    countText: formatReportCount(count),
+    href: withReportScope('/app/risks?stage=under-assessment&state=open&display=heat-map', filters),
+    accessibleName: `Under assessment: ${formatReportCount(count)} open ${count === 1 ? 'Risk' : 'Risks'} not yet released`,
+    caption: 'Not yet released, so not shown in the matrix.',
+  };
 }
 
 /** One row of the Under assessment table, with its rating for the severity tone of its bar. */
@@ -1058,7 +1176,142 @@ export function hasHighOrCriticalResidualRisk(exposedSystems: ExposedSystems): b
   return exposedSystems.total > 0 || exposedSystems.risksWithoutSystem > 0;
 }
 
+/* ------------------------------------- Information Assets, Risk Types, reviews (21-16) */
+
+type ExposedInformationAssets = RiskExposureReport['exposedInformationAssets'];
+type RiskTypeExposure = RiskExposureReport['riskTypes'];
+type AcceptedReviews = RiskExposureReport['acceptedReviews'];
+
+/**
+ * Phase 21 (21-16; D-20, D-26; 21-UI-SPEC §4.4): the ranked Information Assets in the systems' anatomy. The name opens the
+ * asset's released open Risks, and Critical and High open those with the rating; Total is their sum and stays plain.
+ */
+export function exposedInformationAssetRows(assets: ExposedInformationAssets): ReportTableRow[] {
+  const [criticalLabel, highLabel] = reportSectionCopy.exposedInformationAssets.columns;
+  return assets.rows.map((asset) => ({
+    key: asset.documentId,
+    label: asset.name,
+    values: [asset.critical, asset.high, asset.total],
+    header: {
+      href: riskListHref({ asset: asset.documentId, ...releasedOpenFilters }),
+      accessibleName: rowHeaderLinkName(asset.name, 'its released open Risks'),
+    },
+    cells: [
+      figureLink(asset.critical, riskListHref({ asset: asset.documentId, residualRating: 'Critical', ...releasedOpenFilters }), cellLinkName(asset.critical, asset.name, criticalLabel)),
+      figureLink(asset.high, riskListHref({ asset: asset.documentId, residualRating: 'High', ...releasedOpenFilters }), cellLinkName(asset.high, asset.name, highLabel)),
+      null,
+    ],
+  }));
+}
+
+/** One ink bar per ranked Information Asset: its open High plus Critical residual total. */
+export function exposedInformationAssetBars(assets: ExposedInformationAssets): ReportBar[] {
+  return assets.rows.map((asset) => ({ key: asset.documentId, label: asset.name, labelText: asset.name, value: asset.total }));
+}
+
+/** The truncation note for the Information Asset ranking, only when it applies. */
+export function exposedInformationAssetsNotes(assets: ExposedInformationAssets): string[] {
+  return assets.truncated
+    ? [`Showing the top ${formatReportCount(assets.rows.length)} of ${formatReportCount(assets.total)} Information Assets.`]
+    : [];
+}
+
+/**
+ * Phase 21 (21-16; D-20, D-26; 21-UI-SPEC §4.4, §10): the Risk Types, most Risks first. The name opens the type's released
+ * open Risks, and Critical and High open those with the rating; All ratings is the name's own list and stays plain.
+ */
+export function riskTypeRows(riskTypes: RiskTypeExposure): ReportTableRow[] {
+  const [criticalLabel, highLabel] = reportSectionCopy.riskTypes.columns;
+  return riskTypes.rows.map((row) => ({
+    key: row.riskTypeDocumentId,
+    label: row.name,
+    values: [row.critical, row.high, row.all],
+    header: {
+      href: riskListHref({ riskType: row.riskTypeDocumentId, ...releasedOpenFilters }),
+      accessibleName: rowHeaderLinkName(row.name, 'its released open Risks'),
+    },
+    cells: [
+      figureLink(row.critical, riskListHref({ riskType: row.riskTypeDocumentId, residualRating: 'Critical', ...releasedOpenFilters }), cellLinkName(row.critical, row.name, criticalLabel)),
+      figureLink(row.high, riskListHref({ riskType: row.riskTypeDocumentId, residualRating: 'High', ...releasedOpenFilters }), cellLinkName(row.high, row.name, highLabel)),
+      null,
+    ],
+  }));
+}
+
+/** `Showing the top {n} of {total} Risk Types.`, only when more Risk Types hold released open Risks than are listed. */
+export function riskTypesNotes(riskTypes: RiskTypeExposure): string[] {
+  return riskTypes.total > riskTypes.rows.length
+    ? [`Showing the top ${formatReportCount(riskTypes.rows.length)} of ${formatReportCount(riskTypes.total)} Risk Types.`]
+    : [];
+}
+
+/** The four review states in the register's filter order, each with its figure and its row label (20-UI-SPEC). */
+const acceptedReviewStates = [
+  { key: 'overdue', label: 'Overdue', figure: 'overdue' },
+  { key: 'due-soon', label: 'Due soon', figure: 'dueSoon' },
+  { key: 'not-confirmed', label: 'Not confirmed', figure: 'notConfirmed' },
+  { key: 'reviewer-missing', label: 'Reviewer needed', figure: 'reviewerMissing' },
+] as const satisfies readonly { key: string; label: string; figure: keyof AcceptedReviews['accepted'] }[];
+
+/**
+ * Phase 21 (21-16; D-20, D-26; 21-UI-SPEC §3.2 item 5, §10): Review state | Accepted risks | Exceptions. Each non-zero
+ * cell opens the Accepted risks view's released open acceptances in that review state, Exceptions adding `exception=yes`.
+ */
+export function acceptedReviewRows(reviews: AcceptedReviews): ReportTableRow[] {
+  const [acceptedLabel, exceptionsLabel] = reportSectionCopy.acceptedReviews.columns;
+  return acceptedReviewStates.map((state) => {
+    const href = `/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=${state.key}`;
+    const accepted = reviews.accepted[state.figure];
+    const exceptions = reviews.exceptions[state.figure];
+    return {
+      key: state.key,
+      label: state.label,
+      values: [accepted, exceptions],
+      cells: [
+        figureLink(accepted, href, cellLinkName(accepted, state.label, acceptedLabel)),
+        figureLink(exceptions, `${href}&exception=yes`, cellLinkName(exceptions, state.label, exceptionsLabel)),
+      ],
+    };
+  });
+}
+
 /* ---------------------------------------------------- treatment performance */
+
+type DueByTreatmentOwner = TreatmentPerformanceReport['dueByTreatmentOwner'];
+
+/**
+ * Phase 21 (21-16; D-20, D-26; G-16; 21-UI-SPEC §4.4, §10): Treatment owner | Overdue | Due soon | Total. Each non-zero
+ * Overdue and Due soon figure opens the register's released open Risks with the owner and that due state; Total is their
+ * sum and stays plain, and so does the owner's name, which no list of exactly this row's Risks opens.
+ */
+export function dueByTreatmentOwnerRows(owners: DueByTreatmentOwner): ReportTableRow[] {
+  const [overdueLabel, dueSoonLabel] = reportSectionCopy.dueByTreatmentOwner.columns;
+  return owners.rows.map(({ treatmentOwner, overdue, dueSoon, total }) => {
+    const href = (dueState: 'overdue' | 'due-soon') => riskListHref({ stage: 'released', state: 'open', treatmentOwner: treatmentOwner.documentId, dueState });
+    return {
+      key: treatmentOwner.documentId,
+      label: treatmentOwner.displayName,
+      values: [overdue, dueSoon, total],
+      cells: [
+        figureLink(overdue, href('overdue'), cellLinkName(overdue, treatmentOwner.displayName, overdueLabel)),
+        figureLink(dueSoon, href('due-soon'), cellLinkName(dueSoon, treatmentOwner.displayName, dueSoonLabel)),
+        null,
+      ],
+    };
+  });
+}
+
+/** `Showing the top {n} of {total} treatment owners.`, only when more owners are late than are listed. */
+export function dueByTreatmentOwnerNotes(owners: DueByTreatmentOwner): string[] {
+  return owners.total > owners.rows.length
+    ? [`Showing the top ${formatReportCount(owners.rows.length)} of ${formatReportCount(owners.total)} treatment owners.`]
+    : [];
+}
+
+/** The section's description, with the report's due-soon window (21-UI-SPEC §4.4). */
+export function dueByTreatmentOwnerDescription(dueWindowDays: number): string {
+  return `Tracked treatments past their resolve date or due within ${formatReportCount(dueWindowDays)} ${dueWindowDays === 1 ? 'day' : 'days'}, by treatment owner. Released Risks only.`;
+}
 
 /** A one-figure row whose figure opens `href`, named "{n} {Risk|Risks}: {label}". */
 function singleFigureRow(key: string, label: string, count: number, href: string): ReportTableRow {
@@ -1190,13 +1443,22 @@ export function requestLifecycleRows(counts: RequestStatusCounts, filters: Repor
 
 /* ---------------------------------------------------- control effectiveness */
 
+/** The register stage a control figure counts (Phase 21 21-16; F-W22): released by default, or under assessment apart. */
+type ControlStage = 'released' | 'under-assessment';
+
 /*
  * D-36: a count of mitigation controls never poses as an equal list, so these figures stay plain. Each row header
- * opens the open Risks (in either stage, as the report counts them) that hold such mitigation controls, and its
- * name says so: "{label}: view the Risks with {label} mitigation controls" (UI-SPEC §8.2).
+ * opens the open Risks in the stage the report counts them (Phase 21 21-16; F-W22) that hold such mitigation controls,
+ * and its name says so: "{label}: view the Risks with {label} mitigation controls" (UI-SPEC §8.2).
  */
-function mitigationControlHeader(label: string, filter: 'mitigationStatus' | 'mitigationEffectiveness', value: string, what = `the Risks with ${label} mitigation controls`): ReportLink {
-  return { href: riskListHref({ [filter]: value, state: 'open' }), accessibleName: rowHeaderLinkName(label, what) };
+function mitigationControlHeader(
+  label: string,
+  filter: 'mitigationStatus' | 'mitigationEffectiveness',
+  value: string,
+  what = `the Risks with ${label} mitigation controls`,
+  stage: ControlStage = 'released',
+): ReportLink {
+  return { href: riskListHref({ [filter]: value, stage, state: 'open' }), accessibleName: rowHeaderLinkName(label, what) };
 }
 
 /**
@@ -1205,16 +1467,31 @@ function mitigationControlHeader(label: string, filter: 'mitigationStatus' | 'mi
  * is not recorded, as every other row header does; its figure stays plain under D-36.
  */
 export function implementationStatusRows(counts: ControlEffectivenessReport['implementationStatus']): ReportTableRow[] {
+  return statusRowsInStage(counts, 'released');
+}
+
+/**
+ * Phase 21 (21-16; F-W22; 21-UI-SPEC §4.4; 11 §8.2): the mitigation controls on open Risks under assessment, by
+ * implementation status, counted apart from the released ones. Each row header opens the register's under-assessment
+ * list with that status, named for the Risks under assessment; the figures stay plain (D-36).
+ */
+export function controlsUnderAssessmentRows(counts: ControlEffectivenessReport['underAssessment']['implementationStatus']): ReportTableRow[] {
+  return statusRowsInStage(counts, 'under-assessment');
+}
+
+function statusRowsInStage(counts: ControlEffectivenessReport['implementationStatus'], stage: ControlStage): ReportTableRow[] {
+  const risks = stage === 'released' ? 'the Risks' : 'the Risks under assessment';
+  const header = (label: string, value: string, what = `${risks} with ${label} mitigation controls`) => mitigationControlHeader(label, 'mitigationStatus', value, what, stage);
   return [
-    { key: 'existing', label: 'Existing', values: [counts.existing], header: mitigationControlHeader('Existing', 'mitigationStatus', 'Existing') },
-    { key: 'planned', label: 'Planned', values: [counts.planned], header: mitigationControlHeader('Planned', 'mitigationStatus', 'Planned') },
-    { key: 'implemented', label: 'Implemented', values: [counts.implemented], header: mitigationControlHeader('Implemented', 'mitigationStatus', 'Implemented') },
-    { key: 'retired', label: 'Retired', values: [counts.retired], header: mitigationControlHeader('Retired', 'mitigationStatus', 'Retired') },
+    { key: 'existing', label: 'Existing', values: [counts.existing], header: header('Existing', 'Existing') },
+    { key: 'planned', label: 'Planned', values: [counts.planned], header: header('Planned', 'Planned') },
+    { key: 'implemented', label: 'Implemented', values: [counts.implemented], header: header('Implemented', 'Implemented') },
+    { key: 'retired', label: 'Retired', values: [counts.retired], header: header('Retired', 'Retired') },
     {
       key: 'notProvided',
       label: 'Not provided',
       values: [counts.notProvided],
-      header: mitigationControlHeader('Not provided', 'mitigationStatus', 'not-provided', 'the Risks with mitigation controls whose implementation status is not recorded'),
+      header: header('Not provided', 'not-provided', `${risks} with mitigation controls whose implementation status is not recorded`),
     },
   ];
 }
@@ -1250,9 +1527,20 @@ export const reportEmptyStates = {
   releasedOpenRisks: { kind: 'cleared', noun: 'released open Risks', description: 'Risks count here once their risk assessment is released.' },
   risksUnderAssessment: { kind: 'cleared', noun: 'Risks under assessment', description: 'Risks appear here while their risk assessment is a draft or in review.' },
   highOrCriticalResidualRisks: { kind: 'cleared', noun: 'High or Critical residual Risks' },
+  // Phase 21 (21-16): the sections whose released open Risks carry no Information Asset or no Risk Type.
+  informationAssets: { kind: 'cleared', noun: 'Information Assets with High or Critical residual Risks' },
+  riskTypes: { kind: 'cleared', noun: 'Risk Types on released open Risks' },
   overdueTreatments: { kind: 'cleared', noun: 'overdue treatments', description: 'Treatments past their resolve date appear here.' },
+  // Phase 21 (21-16): no released tracked treatment is overdue or due soon.
+  treatmentsDueByOwner: { kind: 'cleared', noun: 'treatments overdue or due soon' },
   assessmentRequests: { kind: 'first-use', noun: 'Assessment Requests' },
   mitigationControls: { kind: 'cleared', noun: 'mitigation controls', description: 'Mitigation controls appear here when they are added to open Risks.' },
+  // Phase 21 (21-16; F-W22): no open Risk under assessment holds a mitigation control.
+  mitigationControlsUnderAssessment: {
+    kind: 'cleared',
+    noun: 'mitigation controls on Risks under assessment',
+    description: 'Mitigation controls appear here while their risk assessment is a draft or in review.',
+  },
 } as const satisfies Record<string, ReportEmptyCopy>;
 
 /** Each section's caption and the one line that states its measure and population (UI-SPEC §4.3, §4.4). */
@@ -1264,6 +1552,14 @@ export const reportSectionCopy = {
     columns: ['Inherent', 'Residual', 'Accepted'],
     /* The small multiples' own captions: the table's Inherent and Residual headers are their text equivalent. */
     charts: { inherent: 'Inherent', residual: 'Residual' },
+  },
+  // Phase 21 (21-16; 21-UI-SPEC §4.4): the released open Risks by position, after the ratings.
+  riskMatrix: {
+    caption: 'Risk matrix',
+    description: 'Released open Risks by likelihood and consequence, before and after treatment.',
+    // The export's long form (21-UI-SPEC pilot amendment item 5): one row per position, its likelihood as the row header.
+    rowHeader: 'Likelihood',
+    columns: ['Consequence', 'Inherent', 'Residual'],
   },
   residualByTreatmentStatus: {
     caption: 'Residual rating by treatment status',
@@ -1284,6 +1580,25 @@ export const reportSectionCopy = {
     rowHeader: 'Information System',
     columns: ['Critical', 'High', 'Total'],
   },
+  // Phase 21 (21-16; D-20; 21-UI-SPEC §4.4): after the systems, the assets in their anatomy, the Risk Types and the reviews.
+  exposedInformationAssets: {
+    caption: 'Most exposed Information Assets',
+    description: 'Information Assets carrying the most released open High and Critical residual Risks, highest first. Select an asset to view its released open Risks.',
+    rowHeader: 'Information Asset',
+    columns: ['Critical', 'High', 'Total'],
+  },
+  riskTypes: {
+    caption: 'Risk Types',
+    description: 'Risk Types with the most released open Risks, with their Critical and High residual Risks. Select a Risk Type to view its released open Risks.',
+    rowHeader: 'Risk Type',
+    columns: ['Critical', 'High', 'All ratings'],
+  },
+  acceptedReviews: {
+    caption: 'Accepted risks and exceptions',
+    description: 'Decision reviews by state, with the exceptions among them. Accepted risks and exceptions on released open Risks.',
+    rowHeader: 'Review state',
+    columns: ['Accepted risks', 'Exceptions'],
+  },
   underAssessment: {
     caption: 'Under assessment',
     description: 'Open Risks in risk assessments not yet released, by residual rating. They are not counted in the sections above.',
@@ -1301,6 +1616,12 @@ export const reportSectionCopy = {
     description: 'All open Risks, by the treatment status recorded on each Risk. Includes Risks under assessment.',
     rowHeader: 'Treatment status',
     columns: ['Risks'],
+  },
+  // Phase 21 (21-16; 21-UI-SPEC §4.4): the last section; its description carries the window (dueByTreatmentOwnerDescription).
+  dueByTreatmentOwner: {
+    caption: 'Overdue and due soon by treatment owner',
+    rowHeader: 'Treatment owner',
+    columns: ['Overdue', 'Due soon', 'Total'],
   },
   mostOverdue: {
     caption: 'Most overdue treatments',
@@ -1329,7 +1650,7 @@ export const reportSectionCopy = {
   },
   implementationStatus: {
     caption: 'Implementation status',
-    description: 'Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls.',
+    description: 'Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls. Released Risks only.',
     rowHeader: 'Implementation status',
     columns: ['Mitigation controls'],
   },
@@ -1387,8 +1708,15 @@ export const reportSectionCopy = {
   },
   effectivenessRating: {
     caption: 'Effectiveness rating',
-    description: 'Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls.',
+    description: 'Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls. Released Risks only.',
     rowHeader: 'Effectiveness rating',
+    columns: ['Mitigation controls'],
+  },
+  // Phase 21 (21-16; F-W22; 21-UI-SPEC §4.4): the mitigation controls on open Risks not yet released, last.
+  controlsUnderAssessment: {
+    caption: 'Under assessment',
+    description: 'Mitigation controls on open Risks not yet released, by implementation status.',
+    rowHeader: 'Implementation status',
     columns: ['Mitigation controls'],
   },
 } as const;
@@ -1409,6 +1737,15 @@ export function zeroResidualRatingByAssessmentType(): RiskExposureReport['residu
 }
 export function zeroReleasedByAssessmentType(): AssessmentThroughputReport['releasedByAssessmentType'] {
   return { rows: REPORT_ASSESSMENT_TYPES.map((assessmentType) => ({ assessmentType, releasedInPeriod: 0, medianDaysToRelease: null })) };
+}
+
+/** The heat map with every count at zero: the served scale and its cells are kept, as zero cells are data (§12). */
+function zeroedHeatMap(heatMap: RiskHeatMapFigures): RiskHeatMapFigures {
+  const zeroSide = (side: RiskHeatMapFigures['inherent']) => (side
+    ? { cells: side.cells.map((cell) => ({ ...cell, count: 0 })), offScale: { likelihood: 0, consequence: 0, total: 0 } }
+    : undefined);
+  if (!heatMap.available) return { ...heatMap, total: 0 };
+  return { available: true, total: 0, scale: heatMap.scale, inherent: zeroSide(heatMap.inherent), residual: zeroSide(heatMap.residual) };
 }
 
 function zeroTreatmentStatuses(): TreatmentStatusCounts {
@@ -1440,6 +1777,13 @@ export function zeroedReport(report: Report): Report {
         exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
         underAssessment: { byResidualRating: zeroRatings() },
         residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+        heatMap: zeroedHeatMap(report.heatMap),
+        exposedInformationAssets: { rows: [], total: 0, truncated: false },
+        riskTypes: { rows: [], total: 0 },
+        acceptedReviews: {
+          accepted: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 },
+          exceptions: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 },
+        },
       } satisfies RiskExposureReport;
     case 'treatment-performance':
       return {
@@ -1449,6 +1793,7 @@ export function zeroedReport(report: Report): Report {
         dueState: { overdue: 0, dueWithinWindow: 0, later: 0, noTargetDate: 0, total: 0 },
         treatmentStatus: zeroTreatmentStatuses(),
         mostOverdue: { rows: [], total: 0, truncated: false },
+        dueByTreatmentOwner: { rows: [], total: 0 },
       } satisfies TreatmentPerformanceReport;
     case 'assessment-throughput':
       return {
@@ -1460,6 +1805,7 @@ export function zeroedReport(report: Report): Report {
         medianDaysToRelease: { value: null, sampleSize: 0, truncated: false },
         requestsByStatus: { submitted: 0, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 0, closed: 0, total: 0 },
         releasedByAssessmentType: zeroReleasedByAssessmentType(),
+        p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
       } satisfies AssessmentThroughputReport;
     case 'control-effectiveness':
       return {
@@ -1467,6 +1813,7 @@ export function zeroedReport(report: Report): Report {
         today: report.today,
         implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 },
         effectivenessRating: { effective: 0, partiallyEffective: 0, ineffective: 0, notAssessed: 0, notProvided: 0, total: 0 },
+        underAssessment: { implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 } },
       } satisfies ControlEffectivenessReport;
     case 'cycle-times':
       // Every stage and measure is kept, with no episode, value or open request; the history line is kept as served.

@@ -19,7 +19,7 @@ import { isActiveRisk } from "../../../csrm/active-risk";
 import { RISK_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE, riskChanges } from "../../../csrm/risk-history-changes";
 import { latestFieldChangeAuthors, recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
 import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baseline-overlay";
-import { assertEligibleExecutiveApprover } from "../../csrm-assessment/services/executive-approvers";
+import { assertEligibleExecutiveApprover, namingAppetite } from "../../csrm-assessment/services/executive-approvers";
 import { executiveApproverRequired, overlayStageWrite, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, scaleLabel, type RatingStage } from "../../../csrm/risk-scale";
 import { compareCellBases } from "../../../csrm/risk-table/compare-and-set";
 
@@ -58,6 +58,24 @@ export class RiskWorkflowError extends Error {
   }
 }
 
+/*
+ * Phase 22 (22-09; D-18; ruling 12): a risk write that newly names a retired Risk Type, refused 409 RISK_TYPE_RETIRED with
+ * the type it named (details.riskTypeId). A type the risk already holds is no new choice, so it stays accepted. The bulk
+ * changes, the risk import and an AI proposal's acceptance reach the same check through the inner create and update.
+ */
+export function riskTypeRetired(riskTypeId: string): AssessmentWorkflowError & { readonly riskTypeId: string } {
+  // A factory, not a subclass: this module and assessment-workflow.ts import each other, so a class extending
+  // AssessmentWorkflowError here would be evaluated before its base exists.
+  return Object.assign(new AssessmentWorkflowError(409, "CSRM Risk Type is retired, so it cannot be newly chosen.", "RISK_TYPE_RETIRED"), { riskTypeId });
+}
+
+/** RISK_TYPE_RETIRED's details: the reason and the retired type the write named; null for any other error. */
+export function riskTypeRetiredDetails(error: unknown): { reason: "RISK_TYPE_RETIRED"; riskTypeId: string } | null {
+  if (!(error instanceof AssessmentWorkflowError) || error.reason !== "RISK_TYPE_RETIRED") return null;
+  const riskTypeId = (error as { riskTypeId?: unknown }).riskTypeId;
+  return typeof riskTypeId === "string" ? { reason: "RISK_TYPE_RETIRED", riskTypeId } : null;
+}
+
 function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -87,7 +105,14 @@ function assertRequiredRiskStatement(data: RecordValue, required: boolean): void
  * Phase 17.1 (D-16): nor the executive approver the Risk keeps after the change (`keptExecutiveApprover`), and the
  * executive approver itself is resolved to its documentId here and validated by the caller, which knows the Risk.
  */
-async function resolveRelations(strapi: RiskWorkflowStrapi, data: RecordValue, assessment: RecordValue, keptExecutiveApprover: string | null = null): Promise<RecordValue> {
+async function resolveRelations(
+  strapi: RiskWorkflowStrapi,
+  data: RecordValue,
+  assessment: RecordValue,
+  keptExecutiveApprover: string | null = null,
+  /** Phase 22 (22-09; D-18): the Risk Type the risk holds now (null for a create); naming it again is no new choice. */
+  storedRiskType: string | null = null,
+): Promise<RecordValue> {
   const resolved = { ...data };
   if ("executiveApprover" in data) {
     const approver = data.executiveApprover;
@@ -119,6 +144,11 @@ async function resolveRelations(strapi: RiskWorkflowStrapi, data: RecordValue, a
       });
     } else if (field === "treatmentOwner") {
       await assertEligiblePersonOwner({ strapi: strapi as never, ownerDocumentId: relationId, invalidMessage: "CSRM Risk reference is invalid." });
+    } else if (field === "riskType") {
+      const riskType = await strapi.documents(uid).findOne({ documentId: relationId, fields: ["isActive"] });
+      if (!riskType) throw new RiskWorkflowError(400, "CSRM Risk reference is invalid.", "missing-relation");
+      // Phase 22 (22-09; D-18): a retired type is refused as a new choice and kept where it is already held.
+      if (riskType.isActive === false && relationId !== storedRiskType) throw riskTypeRetired(relationId);
     } else if (!await strapi.documents(uid).findOne({ documentId: relationId })) {
       throw new RiskWorkflowError(400, "CSRM Risk reference is invalid.", "missing-relation");
     }
@@ -385,6 +415,7 @@ export async function createRiskWithinMutation(input: InnerRiskInput & {
       approverDocumentId: data.executiveApprover,
       riskOwnerDocumentId: documentId(data.riskOwner),
       residualRating: data.residualRating,
+      appetite: await namingAppetite(input.strapi as never, assessmentDocumentId),
     });
   }
   // The approved record: a `created` row lists each starting value that holds one, with `from: null`.
@@ -465,7 +496,8 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
   const previousApprover = documentId(before.executiveApprover);
   const needsApprover = needsExecutiveApprover("residualRating" in parsed ? parsed.residualRating : before.residualRating);
   const namesApprover = "executiveApprover" in parsed;
-  const data = await resolveRelations(input.strapi, parsed, input.assessment, !namesApprover && needsApprover ? previousApprover : null);
+  const data = await resolveRelations(input.strapi, parsed, input.assessment, !namesApprover && needsApprover ? previousApprover : null,
+    documentId(before.riskType));
   const ownerAfter = "riskOwner" in data ? documentId(data.riskOwner) : documentId(before.riskOwner);
   const approverAfter = namesApprover ? documentId(data.executiveApprover) : previousApprover;
   if (approverAfter !== null && !needsApprover) {
@@ -473,13 +505,15 @@ export async function updateRiskWithinMutation(input: InnerRiskInput & {
     // write, so its history row lists both changes (D-17; research Pitfall 18). Every rating path passes here.
     if (namesApprover && approverAfter !== previousApprover) {
       await assertEligibleExecutiveApprover({ strapi: input.strapi as never, assessmentDocumentId, riskDocumentId: input.riskDocumentId,
-        approverDocumentId: approverAfter, riskOwnerDocumentId: ownerAfter, residualRating: null });
+        approverDocumentId: approverAfter, riskOwnerDocumentId: ownerAfter, residualRating: null,
+        appetite: await namingAppetite(input.strapi as never, assessmentDocumentId) });
     }
     data.executiveApprover = null;
   } else if (approverAfter !== null && namesApprover && (approverAfter !== previousApprover || "riskOwner" in data)) {
     // A new approver, or the one the Risk keeps beside a new owner, passes the one validation.
     await assertEligibleExecutiveApprover({ strapi: input.strapi as never, assessmentDocumentId, riskDocumentId: input.riskDocumentId,
-      approverDocumentId: approverAfter, riskOwnerDocumentId: ownerAfter, residualRating: "residualRating" in parsed ? parsed.residualRating : before.residualRating });
+      approverDocumentId: approverAfter, riskOwnerDocumentId: ownerAfter, residualRating: "residualRating" in parsed ? parsed.residualRating : before.residualRating,
+      appetite: await namingAppetite(input.strapi as never, assessmentDocumentId) });
   }
   // Relations compare by documentId, so whether anything changes is known before any label is read.
   if (riskChanges(before, { ...before, ...data }, RISK_HISTORY_FIELDS).length === 0) return { ...before, changed: false, changedFields: [], overridesCleared: [] };
@@ -658,10 +692,12 @@ export async function updateRisk(input: {
 
 /**
  * The picker's Risk Types (D-31): each carries the controls that apply to it, so the mitigation control picker
- * can offer them first. Only the fields of the bounded applicable-control summary are loaded.
+ * can offer them first. Only the fields of the bounded applicable-control summary are loaded. Phase 22 (22-09; D-18):
+ * a new choice is offered from the active types only; a stored null reads as active.
  */
 export async function listRiskTypeDocuments(strapi: RiskWorkflowStrapi): Promise<RecordValue[]> {
   return strapi.documents("api::csrm-risk-type.csrm-risk-type").findMany({
+    filters: { $or: [{ isActive: true }, { isActive: { $null: true } }] },
     sort: ["name:asc"],
     limit: 1_000,
     populate: {

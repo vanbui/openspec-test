@@ -223,7 +223,7 @@ describe('the panel after a stale base, a failed send or a closed sheet', () => 
     fireEvent.change(await screen.findByLabelText('Reason for reopening'), { target: { value: 'Recorded complete before CSRM tracked it.' } });
     await userEvent.click(within(screen.getByRole('form', { name: 'Reopen the treatment on RSK-2026-001' })).getByRole('button', { name: 'Reopen treatment' }));
     await waitFor(() => expect(mocks.reopenTreatmentAction).toHaveBeenCalledTimes(1));
-    expect(mocks.reopenTreatmentAction.mock.calls[0]![0]).toEqual({ riskId: 'risk-1', reason: 'Recorded complete before CSRM tracked it.', base: { completedAt: '1970-01-01T00:00:00.000Z' } });
+    expect(mocks.reopenTreatmentAction.mock.calls[0]![0]).toEqual({ riskId: 'risk-1', reason: 'Recorded complete before CSRM tracked it.', base: { completedAt: null } });
   });
 
   it('takes the current facts from a stale completion into the panel (WT-06)', async () => {

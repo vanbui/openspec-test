@@ -453,3 +453,20 @@ Decided in Phase 21 (21-CONTEXT D-03, D-13 and D-20; 21-PLAN-CHECK iteration 2, 
 - **This amendment's reach:** the new keys' scope parameters and the follow-up items' contract changes, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)); `PHASE20_CONTRACT_DELTA` and its fixtures are never edited.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): usage reads, the suggestions read and the lists
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The re-grant is in `docs/contract-gaps/phase-22-admin-role-and-access-review.md` (record 1) and the lists in `docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md` (record 3). This record's own text above is unchanged except as this section states.
+
+- **The usage reads** (`.api.03` on each details Function) move with the re-grant to `requireAdministrationReadScope`: the human Security Analyst and the Admin read them; they leave `HUMAN_ANALYST_ONLY_OPERATIONS`. The Admin sees usage as plain counts with no links (X-65's plain form), because the lists they open are the analysts'.
+- **The suggestions read,** `GET /api/v1/request_field_suggestions` (`function.risk_assessment_requests.field_suggestions_api`), serves human analysts only, for the recorded values that are not on the lists; it is withdrawn from every other caller.
+- **Divisions and business units come from the lists** (20 D-22 superseded for new values): a request create or update setting a new value must name an active entry (`DIVISION_NOT_ON_LIST`, `BUSINESS_UNIT_NOT_ON_LIST`), and an unchanged stored value is always accepted. The register's and reports' filters stay single-value, offered as active, retired, then recorded values not on the list (rulings 26 and 33), so the query contract does not change.
+- **The follow-up items** this record placed with Phase 22 are placed in `phase-20-followup-amendment.md`'s Phase 22 amendment.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** the grants on existing reads and the request rule; no URL or field another workstream reads changes.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

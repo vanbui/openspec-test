@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
 import { exportLabel, exportViewColumns, importColumns } from "../src/csrm/exports/export-vocabulary";
+import { questionnairesExportView } from "../src/csrm/exports/export-views";
+import { ExportRefusalError, runListExport } from "../src/csrm/exports/run-export";
 import { utcToday } from "../src/csrm/insights/utc-date";
 import { xlsxCellText, type XlsxCell } from "../src/csrm/spreadsheets/xlsx-reader";
 import { sanitizeSpreadsheetCell } from "../src/csrm/spreadsheets/neutralise";
@@ -1045,6 +1047,51 @@ test("questionnaires: the export URL reaches the export, not the questionnaire d
 });
 
 /*
+ * 22-12 Task 4 (BE1-09): with a status filter the export pages its scope, as the list reads it, and counts the matches
+ * exactly while it keeps at most the cap of them, so a status export over the cap is refused before it holds more than
+ * the cap plus one page. The view's test bounds lower the cap and the page so the fixture spans several pages.
+ */
+test("questionnaires: a status export counts its matches exactly over several pages and refuses past a lowered cap, holding at most the cap plus one page (BE1-09)", async () => {
+  const harness = await harnessPromise;
+  await seedQuestionnaireExportFixture(harness);
+  const submitted = await readQuestionnairePages(harness, `${QUESTIONNAIRES_QUERY}&status=submitted`);
+  assert.ok(submitted.total > 2, "QUESTIONNAIRES_BOUNDED_FIXTURE");
+  const state = { csrmAuthorization: { questionnaireActor: "analyst", questionnaireCollectionScope: "all" } };
+  const actor = { documentId: harness.users.analyst, displayName: "Bob Analyst" };
+  const query = { format: "csv", columns: "questionnaireNumber", q: QUESTIONNAIRE_PREFIX, sort: "questionnaireNumber:desc", status: "submitted" };
+  const PAGE = 5;
+  const lines: Array<{ level: string; message: string }> = [];
+  const log = { info: (message: string) => lines.push({ level: "info", message }), warn: (message: string) => lines.push({ level: "warn", message }) };
+
+  await harness.withBackendFixture(async (backend) => {
+    // A cap the matches just fit: the file is the list's submitted rows in order, counted exactly.
+    const fitting: number[] = [];
+    const fitted = await runListExport({
+      view: questionnairesExportView(backend, { rowCap: submitted.total, pageSize: PAGE, observeHeld: (held) => fitting.push(held) }),
+      query, state, actor, now: new Date(), log,
+    });
+    assert.equal(fitted.rowCount, submitted.total, "QUESTIONNAIRES_BOUNDED_COUNT");
+    assert.deepEqual(readExportCsv(fitted.bytes).slice(1).map((row) => row[0]), submitted.items.map((item) => String(item.questionnaireNumber)), "QUESTIONNAIRES_BOUNDED_ORDER");
+    assert.ok(fitting.length >= Math.ceil(QUESTIONNAIRE_COUNT / PAGE), `QUESTIONNAIRES_BOUNDED_NOT_PAGED: ${fitting.length}`);
+    assert.ok(Math.max(...fitting) <= submitted.total + PAGE, `QUESTIONNAIRES_BOUNDED_HELD: ${Math.max(...fitting)}`);
+
+    // One under the matches: refused EXPORT_ROW_LIMIT with the exact count, never holding more than the cap and a page.
+    const cap = submitted.total - 1;
+    const refusing: number[] = [];
+    lines.length = 0;
+    await assert.rejects(
+      runListExport({ view: questionnairesExportView(backend, { rowCap: cap, pageSize: PAGE, observeHeld: (held) => refusing.push(held) }), query, state, actor, now: new Date(), log }),
+      (error: unknown) => error instanceof ExportRefusalError && error.reason === "EXPORT_ROW_LIMIT" && error.rowCount === submitted.total && error.rowCap === cap,
+    );
+    assert.ok(refusing.length >= 2, "QUESTIONNAIRES_BOUNDED_REFUSAL_NOT_PAGED");
+    assert.ok(Math.max(...refusing) <= cap + PAGE, `QUESTIONNAIRES_BOUNDED_REFUSAL_HELD: ${Math.max(...refusing)}`);
+    assert.equal(lines.length, 1, "QUESTIONNAIRES_BOUNDED_REFUSAL_LINES");
+    const line = JSON.parse(lines[0].message.slice("csrm.security_event ".length)) as Json;
+    assert.deepEqual([lines[0].level, line.event, line.reason, line.rowCount], ["warn", "export.refused", "EXPORT_ROW_LIMIT", submitted.total], "QUESTIONNAIRES_BOUNDED_REFUSAL_LINE");
+  });
+});
+
+/*
  * 19-08 (D-04, D-13, D-16; T-19-26): My questionnaires exports the caller's own questionnaires, for every person, a
  * Security Analyst included, through the list's owner scope: only the released questionnaires of requests the caller
  * raised, read from the Requestor's side, as the list shows them.
@@ -1433,6 +1480,26 @@ function seedReportExportFixture(harness: AuthorizationHttpHarness): Promise<voi
     await harness.createFixtureDocument("api::csrm-control-implementation.csrm-control-implementation", {
       risk: critical, control, controlStatus: "Implemented", effectivenessRating: "Partially Effective",
     });
+    /*
+     * Phase 21 (21-16; D-19, D-20; F-B16): a released Project Risk on the matrix, an Information Asset and a Risk Type, with
+     * an overdue tracked treatment owned by Bob, so the new tables hold non-zero rows and a Project export differs from the
+     * unscoped one.
+     */
+    const assetId = await harness.createFixtureDocument("api::csrm-information-asset.csrm-information-asset", { name: `${REPORT_PREFIX} payroll data` });
+    const riskTypeId = await harness.createFixtureDocument("api::csrm-risk-type.csrm-risk-type", { name: `${REPORT_PREFIX} data loss` });
+    const projectRequestId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+      requestNumber: `REQ-${REPORT_PREFIX}-002`, title: "Export report Project request", requestStatus: "approved", requestor: harness.users.owner, assessmentType: "Project",
+      submittedDate: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+    });
+    const projectAssessmentId = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+      assessmentNumber: `ASM-2026-${REPORT_PREFIX}-PRJ`, assessmentStatus: "approved", approvalDate: new Date().toISOString(), approvedBy: harness.users.analyst, reviewedBy: harness.users.analyst, assessmentRequest: projectRequestId,
+    });
+    await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+      riskNumber: `RSK-${REPORT_PREFIX}-004`, riskStatement: "Export report Project High Risk", assessment: projectAssessmentId, residualRating: "High", inherentRating: "Critical",
+      inherentLikelihood: "Likely", highestInherentConsequence: "Major", residualLikelihood: "Possible", highestResidualConsequence: "Moderate",
+      informationAssetImpacted: assetId, riskType: riskTypeId, treatmentAction: "Treat", treatmentStatus: "In Progress",
+      targetDate: new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10), treatmentOwner: harness.users.analyst,
+    });
   })();
   return reportFixture;
 }
@@ -1456,7 +1523,38 @@ const TREATMENT_STATUS_KEYS = [["notStarted", "Not started"], ["inProgress", "In
 const sheetName = (heading: string) => heading.slice(0, 31).trimEnd();
 const counts = (value: unknown) => value as Record<string, number>;
 
-/** The risk exposure page's four tables, from the report's figures. */
+type ExportHeatMapSide = { cells: Array<{ likelihood: string; consequence: string; count: number }>; offScale: { total: number } };
+type ExportHeatMap = {
+  available: boolean;
+  scale: { likelihoods: Array<{ label: string; score: number }>; consequences: Array<{ label: string; score: number }> };
+  inherent?: ExportHeatMapSide;
+  residual?: ExportHeatMapSide;
+};
+
+/*
+ * Phase 21 (21-16; D-19; 21-UI-SPEC pilot amendment item 5): the Risk matrix in long form, one row per position, highest
+ * likelihood first and each likelihood's consequences lowest first, each position read `{label} ({score})` from the
+ * served scale, then one row reading Not on the scale with each side's off-scale count. A matrix the report could not
+ * draw (above the cap) exports no row.
+ */
+function riskMatrixRows(heatMap: ExportHeatMap): unknown[][] {
+  if (!heatMap.available || !heatMap.inherent || !heatMap.residual) return [];
+  const { inherent, residual } = heatMap;
+  const cell = (side: ExportHeatMapSide, likelihood: string, consequence: string) => side.cells.find((entry) => entry.likelihood === likelihood && entry.consequence === consequence)?.count;
+  const likelihoods = [...heatMap.scale.likelihoods].sort((a, b) => b.score - a.score);
+  const consequences = [...heatMap.scale.consequences].sort((a, b) => a.score - b.score);
+  return [
+    ...likelihoods.flatMap((likelihood) => consequences.map((consequence) => [
+      `${likelihood.label} (${likelihood.score})`, `${consequence.label} (${consequence.score})`,
+      cell(inherent, likelihood.label, consequence.label), cell(residual, likelihood.label, consequence.label),
+    ])),
+    ["Not on the scale", "Not on the scale", inherent.offScale.total, residual.offScale.total],
+  ];
+}
+
+const REVIEW_STATE_ROWS = [["overdue", "Overdue"], ["dueSoon", "Due soon"], ["notConfirmed", "Not confirmed"], ["reviewerMissing", "Reviewer needed"]] as const;
+
+/** The risk exposure page's nine tables, from the report's figures (Phase 21 21-16 adds four, in page order). */
 function riskExposureSheets(report: ReportFigures): ExpectedSheet[] {
   const inherent = counts(report.byInherentRating);
   const residual = counts(report.byResidualRating);
@@ -1466,8 +1564,12 @@ function riskExposureSheets(report: ReportFigures): ExpectedSheet[] {
   const matrix = report.residualByTreatmentStatus as Record<string, Record<string, number>>;
   const exposed = (report.exposedSystems as { rows: Array<{ name: string; critical: number; high: number; total: number }> }).rows;
   const underAssessment = counts((report.underAssessment as Json).byResidualRating);
+  const assets = (report.exposedInformationAssets as { rows: Array<{ name: string; critical: number; high: number; total: number }> }).rows;
+  const riskTypes = (report.riskTypes as { rows: Array<{ name: string; critical: number; high: number; all: number }> }).rows;
+  const reviews = report.acceptedReviews as { accepted: Record<string, number>; exceptions: Record<string, number> };
   return [
     { name: sheetName("Inherent and residual rating"), rows: [["Rating", "Inherent", "Residual", "Accepted"], ...ratings.map(([key, label]) => [label, inherent[key], residual[key], accepted[key]])] },
+    { name: sheetName("Risk matrix"), rows: [["Likelihood", "Consequence", "Inherent", "Residual"], ...riskMatrixRows(report.heatMap as ExportHeatMap)] },
     {
       name: sheetName("Residual rating by treatment status"),
       rows: [["Residual rating", ...TREATMENT_STATUS_KEYS.map(([, label]) => label), "Total"], ...RATING_ROWS.map(([key, label]) => [label, ...TREATMENT_STATUS_KEYS.map(([status]) => matrix[key][status]), matrix[key].total])],
@@ -1480,7 +1582,39 @@ function riskExposureSheets(report: ReportFigures): ExpectedSheet[] {
           .map((row) => [row.assessmentType ?? "Not set", row.critical, row.high, row.moderate, row.low, row.notRated, row.total])],
     },
     { name: sheetName("Most exposed Information Systems"), rows: [["Information System", "Critical", "High", "Total"], ...exposed.map((system) => [system.name, system.critical, system.high, system.total])] },
+    { name: sheetName("Most exposed Information Assets"), rows: [["Information Asset", "Critical", "High", "Total"], ...assets.map((asset) => [asset.name, asset.critical, asset.high, asset.total])] },
+    { name: sheetName("Risk Types"), rows: [["Risk Type", "Critical", "High", "All ratings"], ...riskTypes.map((row) => [row.name, row.critical, row.high, row.all])] },
+    { name: sheetName("Accepted risks and exceptions"), rows: [["Review state", "Accepted risks", "Exceptions"], ...REVIEW_STATE_ROWS.map(([key, label]) => [label, reviews.accepted[key], reviews.exceptions[key]])] },
     { name: sheetName("Under assessment"), rows: [["Residual rating", "Risks"], ...RATING_ROWS.map(([key, label]) => [label, underAssessment[key]])] },
+  ];
+}
+
+const DUE_WINDOW_LABEL = (days: number) => `Due within ${days} ${days === 1 ? "day" : "days"}`;
+const TREATMENT_STATUS_ROWS = [["notStarted", "Not Started"], ["inProgress", "In Progress"], ["overdue", "Overdue"], ["complete", "Complete"], ["notProvided", "Not provided"]] as const;
+const IMPLEMENTATION_STATUS_ROWS = [["existing", "Existing"], ["planned", "Planned"], ["implemented", "Implemented"], ["retired", "Retired"], ["notProvided", "Not provided"]] as const;
+
+/** The treatment performance page's three tables (Phase 21 21-16 adds the owners' last), from the report's figures. */
+function treatmentPerformanceSheets(report: ReportFigures): ExpectedSheet[] {
+  const due = counts(report.dueState);
+  const status = counts(report.treatmentStatus);
+  const owners = (report.dueByTreatmentOwner as { rows: Array<{ treatmentOwner: { displayName: string }; overdue: number; dueSoon: number; total: number }> }).rows;
+  return [
+    { name: sheetName("Due state"), rows: [["Due state", "Risks"], ["Overdue", due.overdue], [DUE_WINDOW_LABEL(Number(report.dueWindowDays)), due.dueWithinWindow], ["Due later", due.later], ["No target date", due.noTargetDate]] },
+    { name: sheetName("Treatment status"), rows: [["Treatment status", "Risks"], ...TREATMENT_STATUS_ROWS.map(([key, label]) => [label, status[key]])] },
+    { name: sheetName("Overdue and due soon by treatment owner"), rows: [["Treatment owner", "Overdue", "Due soon", "Total"], ...owners.map((row) => [row.treatmentOwner.displayName, row.overdue, row.dueSoon, row.total])] },
+  ];
+}
+
+/** The control effectiveness page's three tables (Phase 21 21-16 adds Under assessment last), from the report's figures. */
+function controlEffectivenessSheets(report: ReportFigures): ExpectedSheet[] {
+  const status = counts(report.implementationStatus);
+  const rating = counts(report.effectivenessRating);
+  const underAssessment = counts((report.underAssessment as Json).implementationStatus);
+  const ratingRows = [["effective", "Effective"], ["partiallyEffective", "Partially Effective"], ["ineffective", "Ineffective"], ["notAssessed", "Not Assessed"], ["notProvided", "Not provided"]] as const;
+  return [
+    { name: sheetName("Implementation status"), rows: [["Implementation status", "Mitigation controls"], ...IMPLEMENTATION_STATUS_ROWS.map(([key, label]) => [label, status[key]])] },
+    { name: sheetName("Effectiveness rating"), rows: [["Effectiveness rating", "Mitigation controls"], ...ratingRows.map(([key, label]) => [label, rating[key]])] },
+    { name: sheetName("Under assessment"), rows: [["Implementation status", "Mitigation controls"], ...IMPLEMENTATION_STATUS_ROWS.map(([key, label]) => [label, underAssessment[key]])] },
   ];
 }
 
@@ -1537,7 +1671,11 @@ test("reports: Bob's risk exposure report exports as a workbook of its tables in
 
   const report = await readReportFigures(harness, "risk-exposure");
   const expected = riskExposureSheets(report);
-  assert.ok(expected[3].rows.length > 1, "REPORT_FIXTURE_HAS_NO_EXPOSED_SYSTEM");
+  assert.ok(expected[4].rows.length > 1, "REPORT_FIXTURE_HAS_NO_EXPOSED_SYSTEM");
+  // Phase 21 (21-16): the fixture's Project Risk sits on the matrix, an Information Asset and a Risk Type.
+  assert.equal(expected[1].rows.length, 27, "REPORT_FIXTURE_MATRIX_NOT_TWENTY_FIVE_POSITIONS_AND_OFF_SCALE");
+  assert.ok(expected[5].rows.length > 1, "REPORT_FIXTURE_HAS_NO_EXPOSED_INFORMATION_ASSET");
+  assert.ok(expected[6].rows.length > 1, "REPORT_FIXTURE_HAS_NO_RISK_TYPE");
   const { result: response, events } = await withSecurityEvents(harness, () => exportReportAs(harness, "risk-exposure", { format: "xlsx", timeZone: "Australia/Sydney" }, harness.identities.analyst));
   const sheets = await readExportWorkbook(await fileOf(response, "RISK_EXPOSURE_XLSX"));
   assertReportFileHeaders(response, XLSX, localDates("Australia/Sydney").map((day) => `risk-exposure-report-${day}.xlsx`), dataRows(expected), "RISK_EXPOSURE_XLSX");
@@ -1592,6 +1730,53 @@ test("reports: the assessment throughput workbook holds the period the body name
   for (const period of ["7", "6,12"]) {
     const refused = await exportReportAs(harness, "assessment-throughput", { format: "xlsx", query: { period } });
     assert.equal(refused.status, 400, `THROUGHPUT_PERIOD_ADMITTED_${period}`);
+  }
+});
+
+/*
+ * Phase 21 (21-16; D-19, D-20; F-B16, F-W10, F-W22; 21-UI-SPEC §4.4): the six new tables export with the page's headings
+ * and headers in page order. A risk-exposure export with assessmentType=Project holds the Project figures the page shows
+ * (the matrix, assets, Risk Types and review states included); treatment performance gains its owners' table and control
+ * effectiveness its Under assessment table, each equal to the report read's own figures.
+ */
+test("reports: the risk exposure, treatment performance and control effectiveness workbooks hold the new tables in page order, a Project export holding the Project figures (21-16; D-19, D-20; F-B16)", async () => {
+  const harness = await harnessPromise;
+  await seedReportExportFixture(harness);
+
+  const project = await readReportFigures(harness, "risk-exposure", "?assessmentType=Project");
+  const projectExpected = riskExposureSheets(project);
+  assert.notDeepEqual(projectExpected, riskExposureSheets(await readReportFigures(harness, "risk-exposure")), "PROJECT_EXPORT_FIXTURE_EQUALS_THE_UNSCOPED");
+  assert.ok(projectExpected[5].rows.length > 1, "PROJECT_EXPORT_HAS_NO_INFORMATION_ASSET");
+  const projectResponse = await exportReportAs(harness, "risk-exposure", { format: "xlsx", query: { assessmentType: "Project" } });
+  const projectSheets = await readExportWorkbook(await fileOf(projectResponse, "RISK_EXPOSURE_PROJECT_XLSX"));
+  assertReportFileHeaders(projectResponse, XLSX, localDates("UTC").map((day) => `risk-exposure-report-${day}.xlsx`), dataRows(projectExpected), "RISK_EXPOSURE_PROJECT_XLSX");
+  assert.deepEqual(projectSheets.map((sheet) => sheet.name), [...projectExpected.map((sheet) => sheet.name), "About this export"], "RISK_EXPOSURE_PROJECT_SHEETS");
+  for (const [index, sheet] of projectExpected.entries()) assert.deepEqual(projectSheets[index].rows, sheet.rows, `RISK_EXPOSURE_PROJECT_TABLE_${sheet.name}`);
+
+  for (const [key, build, label] of [
+    ["treatment-performance", treatmentPerformanceSheets, "TREATMENT_PERFORMANCE"],
+    ["control-effectiveness", controlEffectivenessSheets, "CONTROL_EFFECTIVENESS"],
+  ] as const) {
+    const expected = build(await readReportFigures(harness, key));
+    const response = await exportReportAs(harness, key, { format: "xlsx" });
+    const sheets = await readExportWorkbook(await fileOf(response, `${label}_XLSX`));
+    assertReportFileHeaders(response, XLSX, localDates("UTC").map((day) => `${key}-report-${day}.xlsx`), dataRows(expected), `${label}_XLSX`);
+    assert.deepEqual(sheets.map((sheet) => sheet.name), [...expected.map((sheet) => sheet.name), "About this export"], `${label}_SHEETS`);
+    for (const [index, sheet] of expected.entries()) assert.deepEqual(sheets[index].rows, sheet.rows, `${label}_TABLE_${sheet.name}`);
+  }
+  // The owners' table holds Bob's overdue treatment on the Project Risk.
+  const bob = await displayNameOf(harness, harness.users.analyst);
+  const owners = treatmentPerformanceSheets(await readReportFigures(harness, "treatment-performance"))[2].rows.slice(1);
+  assert.ok(owners.some((row) => row[0] === bob && typeof row[1] === "number" && row[1] > 0), `OWNERS_TABLE_HAS_NO_OVERDUE_TREATMENT_OF_BOB: ${JSON.stringify(owners)}`);
+
+  // Each new table exports alone as CSV, named for its table.
+  for (const [key, table, slug] of [
+    ["treatment-performance", "due-by-treatment-owner", "overdue-and-due-soon-by-treatment-owner"],
+    ["control-effectiveness", "under-assessment", "under-assessment"],
+  ] as const) {
+    const csv = await exportReportAs(harness, key, { format: "csv", table });
+    assert.equal(csv.status, 200, `REPORT_CSV_${key}_${table}: ${await csv.clone().text()}`);
+    assert.ok((csv.headers.get("content-disposition") ?? "").includes(`${key}-${slug}-`), `REPORT_CSV_NAME_${key}_${table}`);
   }
 });
 
@@ -1867,9 +2052,14 @@ test("reports: Jane, Riley and the service agent are refused the ai-assistance r
 
 const RISK_EXPOSURE_TABLES = [
   ["ratings", "inherent-and-residual-rating"],
+  // Phase 21 (21-16; D-19): the matrix after the ratings, and the assets, Risk Types and review states after the systems.
+  ["risk-matrix", "risk-matrix"],
   ["residual-by-treatment-status", "residual-rating-by-treatment-status"],
   ["residual-rating-by-assessment-type", "residual-rating-by-assessment-type"],
   ["exposed-systems", "most-exposed-information-systems"],
+  ["exposed-information-assets", "most-exposed-information-assets"],
+  ["risk-types", "risk-types"],
+  ["accepted-risks-and-exceptions", "accepted-risks-and-exceptions"],
   ["under-assessment", "under-assessment"],
 ] as const;
 
@@ -2590,7 +2780,7 @@ let referenceFixture: Promise<void> | null = null;
 function seedReferenceFixture(harness: AuthorizationHttpHarness): Promise<void> {
   referenceFixture ??= (async () => {
     const create = async (segment: string, body: Json) => {
-      const response = await harness.request({ path: `/api/v1/${segment}`, identity: harness.identities.analyst, init: json("POST", body) });
+      const response = await harness.request({ path: `/api/v1/${segment}`, identity: harness.identities.admin, init: json("POST", body) });
       assert.equal(response.status, 201, `REFERENCE_FIXTURE_${segment}: ${await response.clone().text()}`);
     };
     for (let index = 1; index <= REFERENCE_SYSTEM_COUNT; index += 1) {
@@ -2693,19 +2883,28 @@ test("reference-lists: each reference list exports as a BOM-led CSV with its imp
     const records = readExportCsv(bytes);
     assert.equal(response.headers.get("content-type"), CSV, `REFERENCE_${list.kind}_CONTENT_TYPE`);
     const spec = importColumns(list.kind);
-    assert.deepEqual(records[0], [...spec.columns.map((column) => column.label), ...spec.readOnlyLabels], `REFERENCE_${list.kind}_HEADER`);
+    // 22-08 (D-21; 22-UI-SPEC §4.3; export-vocabulary.unit's READ_ONLY_POSITIONS): the assets export names Owner after
+    // Name, its one positioned read-only column; every other read-only column follows the import columns.
+    const positioned: Readonly<Record<string, number>> = list.kind === "information-assets" ? { Owner: 1 } : {};
+    const expectedHeader = [...spec.columns.map((column) => column.label), ...spec.readOnlyLabels.filter((label) => !(label in positioned))];
+    for (const [label, index] of Object.entries(positioned)) expectedHeader.splice(index, 0, label);
+    assert.deepEqual(records[0], expectedHeader, `REFERENCE_${list.kind}_HEADER`);
     assert.deepEqual(records[0], referenceHeader(list.kind));
     assertFileHeaders(response, CSV, "csv", records.length - 1, `REFERENCE_${list.kind}`, list.kind);
     assert.ok(records.length > 1, `REFERENCE_${list.kind}_EMPTY`);
     const completed = exportEvents(events);
     assert.deepEqual(completed.map(({ event }) => [event.event, event.view]), [["export.completed", list.kind]], `REFERENCE_${list.kind}_EVENTS`);
+    // 22-04 (D-02, D-06): the Admin exports the same file through the read scope.
+    const admin = readExportCsv(await fileOf(await referenceExport(harness, list.segment, query, harness.identities.admin), `REFERENCE_${list.kind}_ADMIN`));
+    assert.deepEqual(admin, records, `REFERENCE_${list.kind}_ADMIN_FILE`);
   }
   const controls = await referenceExport(harness, "controls", `format=xlsx&q=${LEADING_ZERO_CONTROL}`, harness.identities.analyst);
   const [sheet] = await readExportWorkbook(await fileOf(controls, "REFERENCE_CONTROLS_XLSX"));
   const cell = sheet!.rows[1]![0];
   assert.equal(cell, LEADING_ZERO_CONTROL, "the control number stays text, leading zeros and all");
   const riskTypes = readExportCsv(await fileOf(await referenceExport(harness, "risk_types", `format=csv&q=${REFERENCE_PREFIX}`), "REFERENCE_RISK_TYPES_COUNT"));
-  assert.deepEqual(riskTypes[1], [`${REFERENCE_PREFIX} risk type`, "Reference risk type", "0"], "Applicable controls is a count");
+  // 22-08 (D-18): the Risk Types export carries Active before Applicable controls.
+  assert.deepEqual(riskTypes[1], [`${REFERENCE_PREFIX} risk type`, "Reference risk type", "Yes", "0"], "Applicable controls is a count");
 });
 
 test("reference-lists: the exported Information Systems workbook, one description edited, imports back: that row updates by name, the rest are unchanged, and Owner is noted as read-only", async () => {
@@ -2725,7 +2924,7 @@ test("reference-lists: the exported Information Systems workbook, one descriptio
     widths: header!.map(() => 20),
   }]);
   const preview = await harness.request({
-    path: "/api/v1/information_systems/import/preview", identity: harness.identities.analyst,
+    path: "/api/v1/information_systems/import/preview", identity: harness.identities.admin,
     init: { method: "POST", body: harness.createXlsxMultipart({ filename: "information-systems.xlsx", bytes: workbook }) },
   });
   assert.equal(preview.status, 200, await preview.clone().text());
@@ -2760,7 +2959,7 @@ test("reference-lists: the Information Systems export, imported back byte for by
     }
     const filename = `information-systems.${format}`;
     const body = format === "csv" ? harness.createCsvMultipart({ filename, bytes }) : harness.createXlsxMultipart({ filename, bytes });
-    const preview = await harness.request({ path: "/api/v1/information_systems/import/preview", identity: harness.identities.analyst, init: { method: "POST", body } });
+    const preview = await harness.request({ path: "/api/v1/information_systems/import/preview", identity: harness.identities.admin, init: { method: "POST", body } });
     assert.equal(preview.status, 200, `REFERENCE_VERBATIM_${format}_PREVIEW: ${await preview.clone().text()}`);
     const data = ((await preview.json()) as { data: { warnings: string[]; notes: string[]; rows: Array<{ naturalKey: string; state: string; changes: Array<{ field: string }> }> } }).data;
     assert.deepEqual(data.warnings, [], `REFERENCE_VERBATIM_${format}_WARNINGS`);
@@ -2773,7 +2972,7 @@ test("reference-lists: the Information Systems export, imported back byte for by
   }
 });
 
-test("reference-lists: Jane, the service agent (even when its role is granted the Function), Jane mis-granted the Function, Bob without the list read and no identity are 403 in the exports' words at all four exports, and no token is 401", async () => {
+test("reference-lists: Jane, the service agent (even when its role is granted the Function), Jane mis-granted the Function, Bob without the list read and no identity are 403 at all four exports, each in its own words, and no token is 401", async () => {
   const harness = await harnessPromise;
   await seedReferenceFixture(harness);
   const { events } = await withSecurityEvents(harness, async () => {
@@ -2801,13 +3000,16 @@ test("reference-lists: Jane, the service agent (even when its role is granted th
       });
       await withRoleGrantedFunction(harness, "Requestor", list.functionName, async () => {
         await refusedOverHttp("MIS_GRANTED_JANE", harness.identities.owner);
-        assert.equal(await policyRefusal(harness, config, harness.users.owner), "CSRM analyst exports require a human Security Analyst.", `${label}_MIS_GRANTED_JANE_WORDING`);
+        // 22-04 (D-02, D-06): the reference exports left the human-only set; the Administration read scope refuses her.
+        assert.equal(await policyRefusal(harness, config, harness.users.owner), "CSRM reference data requires a human Security Analyst or the Admin role.", `${label}_MIS_GRANTED_JANE_WORDING`);
       });
       await withFunctionApiWithdrawn(harness, list.functionName, `GET:/api/v1/${list.segment}`, async () => {
         await refusedOverHttp("ANALYST_WITHOUT_THE_LIST_READ", harness.identities.analyst);
         assert.equal(await policyRefusal(harness, config, harness.users.analyst), "CSRM export requires the list read.", `${label}_UNDERLYING_READ_WORDING`);
       });
       assert.equal(await policyRefusal(harness, config, harness.users.analyst), null, `${label}_BOB_REFUSED_BY_THE_POLICY`);
+      // 22-04 (D-02, D-06): the Admin reads and exports the reference lists through the same read scope.
+      assert.equal(await policyRefusal(harness, config, harness.users.admin), null, `${label}_ADMIN_REFUSED_BY_THE_POLICY`);
       const noToken = await referenceExport(harness, list.segment, "format=csv", harness.identities.analyst, true);
       assert.equal(noToken.status, 401, `${label}_NO_TOKEN_NOT_401`);
     }
@@ -2826,10 +3028,19 @@ test("reference-lists: a page, pageSize, unknown column or format or a filter th
     assert.equal(refused[0].event.reason, "INVALID_QUERY");
     assert.equal(refused[0].event.view, "information-systems");
   }
-  const { result: template, events } = await withSecurityEvents(harness, () => harness.request({ path: "/api/v1/controls/import/template?format=xlsx", identity: harness.identities.analyst }));
+  const { result: template, events } = await withSecurityEvents(harness, () => harness.request({ path: "/api/v1/controls/import/template?format=xlsx", identity: harness.identities.admin }));
   assert.equal(template.status, 200, await template.clone().text());
   assert.equal(template.headers.get("content-type"), XLSX);
   assert.deepEqual(exportEvents(events), [], "a template is not an export");
+  // 22-04 (D-02, D-06): the template, the error report and the import preview are the Admin's; the Security Analyst is
+  // refused each, with no export event.
+  const refused = await withSecurityEvents(harness, async () => [
+    await harness.request({ path: "/api/v1/controls/import/template?format=xlsx", identity: harness.identities.analyst }),
+    await harness.request({ path: "/api/v1/controls/import/error_report", identity: harness.identities.analyst, init: { method: "POST", body: new FormData() } }),
+    await harness.request({ path: "/api/v1/controls/import/preview", identity: harness.identities.analyst, init: { method: "POST", body: new FormData() } }),
+  ]);
+  assert.deepEqual(refused.result.map((response) => response.status), [403, 403, 403], "THE_ANALYST_REACHED_AN_ADMIN_FILE_OPERATION");
+  assert.deepEqual(exportEvents(refused.events), [], "a refused file operation is not an export");
 });
 
 /*

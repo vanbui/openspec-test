@@ -7,7 +7,7 @@ import { LMS_FILTER_RULES, composeLmsFilter, openWindow } from "../src/lms/scope
 import type { LmsMembership, LmsScopeReader } from "../src/lms/scope/membership";
 import { LMS_DENIED_RESOURCES, LMS_SCOPE_OPERATIONS, lmsOperationDescriptor, type LmsOperationDescriptor } from "../src/lms/scope/operations";
 import {
-  LMS_ENTITY_RULES, answerReadable, attemptReadable, criterionClasses, decideLmsScope, materializeTarget, practiceOwned, profileReadable, submissionReadable,
+  LMS_ADMIN_RULES, LMS_ENTITY_RULES, answerReadable, attemptReadable, criterionClasses, decideLmsScope, materializeTarget, practiceOwned, profileReadable, submissionReadable,
   type LmsBranch, type LmsScopeInput,
 } from "../src/lms/scope/predicates";
 import lmsRecordScope, { lmsScopeDecision } from "../src/policies/lms-record-scope";
@@ -116,18 +116,18 @@ const rule = async (name: string, membership: LmsMembership, params: Record<stri
   (await LMS_ENTITY_RULES[name](input(membership, params, body))) === true;
 const op = (operation: string) => LMS_SCOPE_OPERATIONS[operation];
 
-test("the registry holds exactly the 62 operation URLs of the bootstrap catalogue, each with a resource, a kind and a branch", () => {
+test("the registry holds exactly the 111 operation URLs of the bootstrap catalogue, each with a resource, a kind and a branch", () => {
   const catalogue = JSON.parse(readFileSync(path.join(backendDir, "src", "bootstrap", "idambox-lms-role-function-api-catalogue.json"), "utf8")) as { functionApis: { url: string }[] };
   assert.deepEqual(Object.keys(LMS_SCOPE_OPERATIONS).sort(), [...new Set(catalogue.functionApis.map((api) => api.url))].sort());
   // 46 before Phase 17, plus its four new operations (lms-phase-17-*); item 5's two grants reuse existing URLs.
   // Phase 19 adds four more (lms-phase-19-timetable-attendance items 3 to 6); Phase 20 eight Parent operations (items 7 to 9).
-  assert.equal(Object.keys(LMS_SCOPE_OPERATIONS).length, 62);
+  assert.equal(Object.keys(LMS_SCOPE_OPERATIONS).length, 111);
   for (const [operation, descriptor] of Object.entries(LMS_SCOPE_OPERATIONS)) {
-    assert.ok(descriptor.resource && descriptor.kind && (descriptor.student || descriptor.tutor || descriptor.parent), operation);
+    assert.ok(descriptor.resource && descriptor.kind && (descriptor.student || descriptor.tutor || descriptor.parent || descriptor.admin), operation);
     // A Parent operation has the Parent branch only: Parent Functions are disjoint from Student and Tutor ones.
     if (descriptor.parent) assert.ok(!descriptor.student && !descriptor.tutor, operation);
-    for (const name of [descriptor.student, descriptor.tutor, descriptor.parent].filter(Boolean) as string[]) {
-      assert.ok(name in LMS_ENTITY_RULES || name in LMS_FILTER_RULES, `${operation}: ${name}`);
+    for (const name of [descriptor.student, descriptor.tutor, descriptor.parent, descriptor.admin].filter(Boolean) as string[]) {
+      assert.ok(name in LMS_ENTITY_RULES || name in LMS_FILTER_RULES || name in LMS_ADMIN_RULES, `${operation}: ${name}`);
     }
     for (const param of descriptor.params) assert.ok(operation.includes(`{${param}}`), `${operation}: ${param}`);
   }
@@ -589,5 +589,56 @@ test("membership self read requires both private admissions, uses only Student c
   } finally {
     if (saved === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED;
     else process.env.IDAMBOX_APP_LMS_ENABLED = saved;
+  }
+});
+
+test("Administrator branch requires exact explicit non-birthright Role holding this operation through private admission", async () => {
+  const saved = process.env.IDAMBOX_APP_LMS_ENABLED;
+  process.env.IDAMBOX_APP_LMS_ENABLED = "true";
+  const operation = "GET:/api/v1/lms/admin/enrolments";
+  try {
+    for (const [name, birthright, granted, expected] of [
+      ["LMS Administrator", false, true, true], ["Tutor", false, true, false], ["Parent", false, true, false],
+      ["Security Analyst", false, true, false], ["LMS Administrator", true, true, false], ["LMS Administrator", false, false, false],
+    ] as const) {
+      const role = { name, birthright, functions: [{ functionApis: granted ? [{ url: operation }] : [] }] };
+      const host = { documents: () => ({ findMany: async () => [] }), db: { query: (uid: string) => ({
+        findOne: async () => ({ ...s1, id: 1, accountStatus: "active", grantsGeneration: 0 }),
+        findMany: async (args: { where?: { birthright?: unknown } }) => uid === "api::application.application" ? [{ applicationStatus: "active" }]
+          : uid === "api::role.role" ? args.where?.birthright ? [] : [role] : [],
+      }) } };
+      const state: GateState = { idamboxUser: s1, idamboxClient: { application: "lms", clientId: "lms-test" } };
+      const gate = await evaluateFunctionApiGate(host as never, state, { application: "lms", operation });
+      const context = { state, params: {}, request: { body: { data: { admin: true } } } };
+      assert.equal(gate.ok && await lmsRecordScope(context, { operation }, { strapi: host } as never), expected, name);
+      assert.equal(lmsScopeDecision(state)?.branches.includes("admin") ?? false, expected);
+      if (expected) {
+        assert.deepEqual(lmsScopeDecision(state)?.filter, {});
+        state.idamboxClient = { application: "csrm", clientId: "csrm-test" };
+        assert.equal(await lmsRecordScope(context, { operation }, { strapi: host } as never), false);
+      }
+    }
+  } finally { if (saved === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = saved; }
+});
+
+test("all eight Administrator rules exist, resolve persisted targets and deny unknown rules and foreign previews", async () => {
+  assert.equal(Object.keys(LMS_ADMIN_RULES).length, 8);
+  const collection = op("GET:/api/v1/lms/admin/enrolments");
+  assert.deepEqual(await decideLmsScope(collection, ["admin"], input(M.none)), { branches: ["admin"], filter: {} });
+  assert.equal(await decideLmsScope({ ...collection, admin: "unknown" }, ["admin"], input(M.none)), null);
+  const detail = op("GET:/api/v1/lms/admin/enrolments/{enrolmentId}");
+  assert.equal(await decideLmsScope(detail, ["admin"], input(M.none, { enrolmentId: id("missing") })), null);
+  const preview = op("GET:/api/v1/lms/admin/imports/{previewId}");
+  const scope = input(M.s1, { previewId: id("preview") });
+  scope.reader = { ...reader, find: async () => ({ id: 1, documentId: id("preview"), actor: s2, status: "READY", expiresAt: "2099-01-01T00:00:00.000Z" }) };
+  assert.equal(await decideLmsScope(preview, ["admin"], scope), null);
+  scope.reader = { ...reader, find: async () => ({ id: 1, documentId: id("preview"), actor: s1, status: "READY", expiresAt: "2099-01-01T00:00:00.000Z" }) };
+  assert.ok(await decideLmsScope(preview, ["admin"], scope));
+});
+
+
+test("Administrator operations cannot reuse generic learner, content or marking projectors", () => {
+  for (const resource of ["enrolment", "event-log", "learner-profile", "class", "writing-submission", "online-test-question"]) {
+    assert.throws(() => projectForCaller(resource, { documentId: id("secret"), finalScore: 99 }, { branches: ["admin"], callerDocumentId: s1.documentId }), /LMS_PROJECTION_DENIED/);
   }
 });

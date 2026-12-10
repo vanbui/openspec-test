@@ -1,7 +1,9 @@
+import { requireAdminRequestMutation } from "../audit/replay";
+import { type AdminActor } from "../audit/admin-context";
 import type { Core, UID } from "@strapi/strapi";
 import { appendLmsEvent } from "../audit/event-log";
 import type { AcademicContext } from "../http/academic";
-import { LMS_CONSENT_KINDS, LMS_LEARNER_CONSENT_UID, withTrustedFamilyWrite, type LmsConsentKind } from "../model/family";
+import { lockFamilyLearner, touchFamilyVersion, LMS_CONSENT_KINDS, LMS_GUARDIAN_LINK_UID, LMS_LEARNER_CONSENT_UID, withTrustedFamilyWrite, type LmsConsentKind } from "../model/family";
 import { admitParent, familyFail } from "./admission";
 import { appendLearnerRecordOpened } from "./access-events";
 
@@ -32,30 +34,36 @@ export async function consentGiven(host: Core.Strapi, student: string, kind: Lms
 export type RecordConsentInput = {
   student: string; kind: LmsConsentKind; status: ConsentStatus; via: ConsentVia;
   /** The IdamBox User who recorded it; null for Strapi admin staff, whose admin id goes in the event. */
-  actorDocumentId: string | null; actorRole: string; adminUserId?: number; note?: string;
+  actorDocumentId: string | null; actorRole: string; adminUserId?: number; note?: string; adminRequest?: AdminActor;
 };
 
 /**
- * Records one consent and its history event in one transaction. Returns false when the status is unchanged (no write,
- * no event). The only write path of lms-learner-consent: callers are the Parent operation, approval and Strapi admin.
+ * Records one consent and its history event in one transaction. Legacy/Parent callers return false when unchanged;
+ * an audited centre request records fresh paper verification even for the same status. The only write path of lms-learner-consent: callers are the Parent operation, approval and Strapi admin.
  */
 export async function recordConsent(host: Core.Strapi, input: RecordConsentInput, at = new Date()): Promise<boolean> {
   return host.db.transaction(async () => {
+    await lockFamilyLearner(host, input.student);
     const current = await host.db.query(LMS_LEARNER_CONSENT_UID as UID.ContentType).findOne({ where: { student: { documentId: input.student }, kind: input.kind } }) as Row | null;
-    if (current?.status === input.status) return false;
+    // A fresh centre action records who verified the paper evidence even when the decision is unchanged.
+    if (current?.status === input.status && !input.adminRequest) return false;
     const recordedAt = at.toISOString();
     const data = { status: input.status, recordedVia: input.via, recordedBy: input.actorDocumentId, recordedAt };
     const documents = host.documents(LMS_LEARNER_CONSENT_UID as UID.ContentType);
     const written = await withTrustedFamilyWrite(host, input.student, () => current
       ? documents.update({ documentId: current.documentId, data } as never)
       : documents.create({ data: { student: input.student, kind: input.kind, ...data } } as never)) as unknown as Row;
-    await appendLmsEvent(host, {
+    if (input.adminRequest) {
+      await requireAdminRequestMutation(host, input.adminRequest);
+      if (input.adminRequest.operation !== "POST:/api/v1/lms/admin/people/{personId}/consents") throw new Error("LMS_ADMIN_CONTEXT_REQUIRED");
+    } else await appendLmsEvent(host, {
       eventType: "CONSENT_RECORDED", occurredAt: recordedAt, userDocumentId: input.student, actorDocumentId: input.actorDocumentId,
       actorRole: input.actorRole, sourceType: "learner-consent", sourceId: written.id, sourceDocumentId: written.documentId,
       dedupeKey: `consent:${input.student}:${input.kind}:${recordedAt}:${input.status}`,
       payload: { kind: input.kind, from: current?.status ?? "NOT_RECORDED", to: input.status, via: input.via,
         ...(input.adminUserId !== undefined ? { adminUserId: input.adminUserId } : {}), ...(input.note ? { note: input.note } : {}) },
     });
+    if (!input.adminRequest) await touchFamilyVersion(host, input.student);
     return true;
   });
 }
@@ -90,6 +98,12 @@ export async function serveRecordChildConsents(host: Core.Strapi, ctx: AcademicC
   if (!LMS_CONSENT_KINDS.some(kind => changes[kind])) return familyFail(400);
   const at = new Date();
   await host.db.transaction(async () => {
+    await lockFamilyLearner(host, child);
+    // A revoked guardian loses scope even when revocation raced policy admission. Re-checked through the transaction
+    // (membership resolution reads outside it, which deadlocks SQLite's single connection).
+    const link = await host.db.query(LMS_GUARDIAN_LINK_UID as UID.ContentType).findOne({ where: {
+      guardian: { documentId: caller }, student: { documentId: child }, status: "ACTIVE" } });
+    if (!link) familyFail(404);
     const current = await currentConsents(host, child);
     for (const kind of LMS_CONSENT_KINDS) {
       const change = changes[kind];

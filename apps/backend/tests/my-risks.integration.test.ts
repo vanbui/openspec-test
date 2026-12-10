@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import { isRiskRating } from "../src/csrm/risk-scale";
 import { loadReviewRisk } from "../src/csrm/treatment/analyst-acts";
 import { decisionReviewers } from "../src/csrm/treatment/decision-review";
+import { decisionReviewActFacts } from "../src/csrm/treatment/decision-review-act";
 import { listMyRisks, summariseMyRisks } from "../src/csrm/treatment/my-risks-repository";
 import { projectDecisionReview } from "../src/csrm/treatment/owner-risk-read";
 import { riskPartsOf } from "../src/csrm/treatment/risk-people";
@@ -132,7 +133,7 @@ async function oneRiskItem(strapi: Strapi, viewerDocumentId: string, riskDocumen
     .findOne({ documentId: loaded.assessmentDocumentId, fields: ["documentId", "assessmentNumber"] });
   assert.equal(loaded.released, true, "ORACLE_COVERS_RELEASED_RISKS");
   const facts = await projectTreatmentTracking(strapi, { loaded, risk: review, today });
-  const projected = await projectDecisionReview(strapi, loaded, review, today);
+  const projected = await projectDecisionReview(strapi, loaded, review, today, await decisionReviewActFacts(strapi, loaded, review, today));
   const reviewer = isRiskRating(review.residualRating)
     ? decisionReviewers({ residualRating: review.residualRating, riskOwner: loaded.people.riskOwner, executiveApprover: loaded.people.executiveApprover, eligible: () => true })
     : null;
@@ -424,4 +425,72 @@ test("my risks' pageSize is 1 to 100: 101, 0 and a malformed size are 400, never
     assert.equal(refused.status, 400, `PAGE_SIZE_${pageSize}_NOT_REFUSED: ${refused.status} ${refused.text.slice(0, 200)}`);
     assert.equal(Array.isArray(refused.body.data), false, `PAGE_SIZE_${pageSize}_SERVED_A_PAGE`);
   }
+});
+
+/*
+ * 22-26 (ruling 11; follow-up item 4; 20 D-17): the owner read serves who reviews the standing acceptance now, the
+ * person the review act admits and the part they hold, beside the review's dates; the page derives no reviewer itself.
+ */
+test("22-26: the owner read serves the decision review's reviewerPart and reviewerName, the risk owner of a Moderate acceptance (ruling 11)", async () => {
+  const h = await harnessPromise;
+  const f = await seedReleasedTrackedAssessment(h, { label: "my risks reviewer" });
+  const due = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+  await h.withBackendFixture(async (strapi) => (strapi.documents("api::csrm-risk.csrm-risk" as never) as unknown as { update: (q: Json) => Promise<unknown> })
+    .update({ documentId: f.acceptRiskId, data: { decisionReviewDate: due } }));
+  const read = await get(h, h.identities.riskOwner, `/api/v1/my_risks/${f.acceptRiskId}`);
+  assert.equal(read.status, 200, read.text.slice(0, 300));
+  const review = (read.body.data as Json).decisionReview as Json;
+  // 22-09 (ruling 12; follow-up item 7) adds the earlier reviews and their count.
+  assert.deepEqual(Object.keys(review).sort(), ["date", "earlierReviewCount", "earlierReviews", "intervalMonths", "lastConfirmation", "opensOn", "outcome", "reviewerName", "reviewerPart", "state"], "DECISION_REVIEW_KEYS");
+  assert.deepEqual([review.reviewerPart, review.reviewerName, review.state, review.date], ["risk-owner", "Risk Owner", "later", due], "SERVED_REVIEWER");
+});
+
+/*
+ * 22-09 (ruling 12; follow-up item 6): the owner read carries the risk's category, its Risk Type with its active flag (a
+ * retired type stays on the risk) and its mitigation controls, each with its control's label, owner, status and dates,
+ * beside `risk`; no effectiveness, evidence or review date, which are the analyst's.
+ */
+test("22-09: the owner read serves the risk's category, its retired Risk Type and its two mitigation controls, with no analyst-only fact (ruling 12; follow-up item 6)", async () => {
+  const h = await harnessPromise;
+  const f = await seedReleasedTrackedAssessment(h, { label: "my risks facts", controlOwner: h.users.owner });
+  const typeName = `Owner read type ${process.pid}`;
+  const typeId = await h.createFixtureDocument("api::csrm-risk-type.csrm-risk-type", { name: typeName, description: "Held by a released risk, then retired" });
+  const controlNumber = `OWN-${process.pid}`;
+  const secondControl = await h.createFixtureDocument("api::csrm-control.csrm-control", { controlNumber, name: `${controlNumber} — Owner read control`, framework: "Owner read framework" });
+  const secondImplementation = await h.createFixtureDocument("api::csrm-control-implementation.csrm-control-implementation", {
+    risk: f.treatRiskId, control: secondControl, controlStatus: "Implemented", implementationDueDate: "2026-09-30", implementedDate: "2026-10-01",
+    effectivenessRating: "Effective", evidence: "ANALYST-ONLY EVIDENCE", reviewDate: "2027-03-31",
+  });
+  await h.withBackendFixture(async (strapi) => (strapi.documents("api::csrm-risk.csrm-risk" as never) as unknown as { update: (q: Json) => Promise<unknown> })
+    .update({ documentId: f.treatRiskId, data: { riskCategory: "Operational", riskType: typeId } }));
+  const retired = await h.request({ path: `/api/v1/risk_types/${typeId}/retire`, identity: h.identities.admin, init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } });
+  assert.equal(retired.status, 200, `THE_ADMIN_RETIRES_THE_TYPE ${(await retired.text()).slice(0, 300)}`);
+
+  const read = await get(h, h.identities.owner, `/api/v1/my_risks/${f.treatRiskId}`);
+  assert.equal(read.status, 200, read.text.slice(0, 300));
+  const data = read.body.data as Json;
+  assert.equal(data.category, "Operational", "CATEGORY");
+  assert.deepEqual(data.riskType, { id: typeId, name: typeName, isActive: false }, "RISK_TYPE");
+  const controls = data.mitigationControls as Json[];
+  assert.equal(controls.length, 2, `MITIGATION_CONTROLS ${JSON.stringify(controls)}`);
+  for (const entry of controls) {
+    assert.deepEqual(Object.keys(entry).sort(), ["control", "controlOwner", "id", "implementationDueDate", "implementedDate", "status"], "MITIGATION_CONTROL_KEYS");
+  }
+  assert.deepEqual(controls.find((entry) => entry.id === secondImplementation), {
+    id: secondImplementation, control: { id: secondControl, label: `${controlNumber} · Owner read control` }, controlOwner: null,
+    status: "Implemented", implementationDueDate: "2026-09-30", implementedDate: "2026-10-01",
+  }, "THE_SECOND_CONTROL");
+  const seeded = controls.find((entry) => entry.id === f.controlImplementationId);
+  assert.ok(seeded, "THE_SEEDED_CONTROL");
+  assert.equal((seeded.control as Json).id, f.controlId, "THE_SEEDED_CONTROL_ID");
+  assert.equal((seeded.controlOwner as Json | null)?.documentId, h.users.owner, "THE_SEEDED_CONTROL_OWNER");
+  for (const secret of ["ANALYST-ONLY EVIDENCE", "effectivenessRating", "2027-03-31"]) assert.equal(read.text.includes(secret), false, `ANALYST_ONLY_FACT_SERVED ${secret}`);
+
+  // A risk with no category, type or control reads null, null and none.
+  const plain = await get(h, h.identities.riskOwner, `/api/v1/my_risks/${f.acceptRiskId}`);
+  assert.equal(plain.status, 200, plain.text.slice(0, 300));
+  const plainData = plain.body.data as Json;
+  assert.equal(plainData.riskType, null, "NO_RISK_TYPE");
+  assert.deepEqual(plainData.mitigationControls, [], "NO_MITIGATION_CONTROLS");
+  assert.equal("category" in plainData, true, "CATEGORY_ALWAYS_SERVED");
 });

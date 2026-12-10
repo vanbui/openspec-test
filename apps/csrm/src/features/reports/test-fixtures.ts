@@ -308,3 +308,85 @@ export function aiRunRecordsFixture({ outcome = 'failed-or-interrupted', window 
     },
   };
 }
+
+/*
+ * Phase 21 (21-16; D-15; X-69): one served heat map, as the risk-exposure report's heatMap carries it (21-12's
+ * RiskHeatMap), on the served five-by-five scale. Counts are keyed `{likelihood}|{consequence}`; every other cell is zero.
+ */
+const heatMapLikelihoods = ['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain'] as const;
+const heatMapConsequences = ['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe'] as const;
+const scaleDescription = 'Described on the served scale.';
+const heatMapBand = (score: number) => (score >= 17 ? 'Critical' : score >= 10 ? 'High' : score >= 5 ? 'Moderate' : 'Low') as 'Critical' | 'High' | 'Moderate' | 'Low';
+
+export function heatMapScaleFixture() {
+  return {
+    schemaVersion: 1 as const,
+    likelihoods: heatMapLikelihoods.map((label, index) => ({ label, score: index + 1, description: scaleDescription })),
+    consequences: heatMapConsequences.map((label, index) => ({
+      label,
+      score: index + 1,
+      descriptions: {
+        financial: scaleDescription, operational: scaleDescription, regulatoryLegal: scaleDescription,
+        reputational: scaleDescription, privacy: scaleDescription, safety: scaleDescription,
+      },
+    })),
+    bands: [
+      { rating: 'Low' as const, minScore: 1, maxScore: 4 },
+      { rating: 'Moderate' as const, minScore: 5, maxScore: 9 },
+      { rating: 'High' as const, minScore: 10, maxScore: 16 },
+      { rating: 'Critical' as const, minScore: 17, maxScore: 25 },
+    ],
+  };
+}
+
+function heatMapSide(counts: Readonly<Record<string, number>>, offScale: { likelihood: number; consequence: number; total: number }) {
+  return {
+    cells: heatMapLikelihoods.flatMap((likelihood, l) => heatMapConsequences.map((consequence, c) => ({
+      likelihood,
+      consequence,
+      band: heatMapBand((l + 1) * (c + 1)),
+      count: counts[`${likelihood}|${consequence}`] ?? 0,
+    }))),
+    offScale,
+  };
+}
+
+/** A heat map of `total` released open Risks; zero counts everywhere unless given. */
+export function riskHeatMapFixture({
+  inherent = {},
+  residual = {},
+  inherentOffScale = { likelihood: 0, consequence: 0, total: 0 },
+  residualOffScale = { likelihood: 0, consequence: 0, total: 0 },
+}: {
+  inherent?: Readonly<Record<string, number>>;
+  residual?: Readonly<Record<string, number>>;
+  inherentOffScale?: { likelihood: number; consequence: number; total: number };
+  residualOffScale?: { likelihood: number; consequence: number; total: number };
+} = {}) {
+  const sum = (counts: Readonly<Record<string, number>>) => Object.values(counts).reduce((total, count) => total + count, 0);
+  return {
+    available: true,
+    total: sum(residual) + residualOffScale.total,
+    scale: heatMapScaleFixture(),
+    inherent: heatMapSide(inherent, inherentOffScale),
+    residual: heatMapSide(residual, residualOffScale),
+  };
+}
+
+/** Above the cap: the total and the scale, and no counts (21-12's Not available). */
+export function unavailableRiskHeatMapFixture(total = 25_001) {
+  return { available: false, total, scale: heatMapScaleFixture() };
+}
+
+/*
+ * Phase 21 (21-16 Task 2): the exposure report's Information Assets, Risk Types and accepted risks and exceptions by review
+ * state, each empty, for the tests whose report is not about them.
+ */
+export function riskExposureAdditionsFixture() {
+  const noReviews = { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 };
+  return {
+    exposedInformationAssets: { rows: [] as { documentId: string; name: string; critical: number; high: number; total: number }[], total: 0, truncated: false },
+    riskTypes: { rows: [] as { riskTypeDocumentId: string; name: string; critical: number; high: number; all: number }[], total: 0 },
+    acceptedReviews: { accepted: { ...noReviews }, exceptions: { ...noReviews } },
+  };
+}

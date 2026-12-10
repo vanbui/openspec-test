@@ -13,7 +13,7 @@ import { grantCacheFor } from "./grant-cache";
 export type IdamBoxIdentity = { documentId: string; id?: number };
 type FunctionApi = { url?: string };
 type FunctionGrant = { name?: string; menuPath?: string | null; functionApis?: FunctionApi[] };
-export type RoleGrant = { name?: string; functions?: FunctionGrant[] };
+export type RoleGrant = { name?: string; birthright?: boolean; functions?: FunctionGrant[] };
 export type EffectiveGrants = {
   registeredSourceService: boolean;
   displayName: string;
@@ -83,12 +83,12 @@ async function loadGrantsForAccount(
       // A malformed service grant must never become human access through a catalogue edit.
       ...(registeredSourceService ? { name: { $eq: IDENTITY_PROVISIONING_ROLE_NAME } } : {}),
     },
-    select: ["name"],
+    select: ["name", "birthright"],
     populate: scopedRolePopulate(applicationSlug),
   })) as RoleGrant[];
   const birthright = registeredSourceService ? [] : (await roles.findMany({
     where: { birthright: { $eq: true }, application: { slug: { $eq: applicationSlug } } },
-    select: ["name"],
+    select: ["name", "birthright"],
     populate: scopedRolePopulate(applicationSlug),
     limit: 1,
   })) as RoleGrant[];

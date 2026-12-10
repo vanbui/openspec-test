@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { HorizontalScrollRegion } from '@/components/csrm/horizontal-scroll-region';
 import { RecordLink } from '@/components/csrm/record-link';
 import { SegmentedControl } from '@/components/csrm/segmented-control';
 import { EmptyState } from '@/components/states/states';
@@ -60,10 +61,13 @@ function AgeingTable({ table }: { table: AgeingTableView }) {
   );
 }
 
-/** Below the widget's `@xl` size: one card per stage, its non-zero bands as `{band}: {n}` links joined by the middle dot. */
+/**
+ * Below the widget's `@xl` size: one card per stage, its non-zero bands as `{band}: {n}` links joined by the middle dot.
+ * The list states its role (21-15): its markers are removed, and WebKit then drops list semantics, and the count with them.
+ */
 function AgeingCards({ table }: { table: AgeingTableView }) {
   return (
-    <ul aria-label={tableCaption} className="grid gap-3" data-slot="queue-ageing-cards">
+    <ul aria-label={tableCaption} className="grid gap-3" data-slot="queue-ageing-cards" role="list">
       {table.rows.map((row) => (
         <li className="rounded-lg border border-border bg-surface p-3" key={row.key}>
           <p className="text-sm font-medium text-foreground">{row.label}</p>
@@ -88,9 +92,14 @@ export type QueueAgeingProps = {
   showControl: boolean;
   /** The history line, where the surrounding page does not state it already. */
   history: string | null;
+  /**
+   * The empty state's heading level, one below the heading the widget sits under (21-UI-REVIEW UI-2): h3 on Home and
+   * Cycle times, h5 under the leadership view's h4 `Queue ageing`.
+   */
+  emptyHeadingLevel?: 'h3' | 'h4' | 'h5';
 };
 
-export function QueueAgeing({ history, showControl, team, yours }: QueueAgeingProps) {
+export function QueueAgeing({ emptyHeadingLevel = 'h3', history, showControl, team, yours }: QueueAgeingProps) {
   const [shown, setShown] = useState<Shown>('team');
   const table = showControl && shown === 'yours' ? yours : team;
 
@@ -99,10 +108,11 @@ export function QueueAgeing({ history, showControl, team, yours }: QueueAgeingPr
       {history ? <p className="text-xs text-foreground-secondary">{history}</p> : null}
       {showControl ? <SegmentedControl label="Show" onValueChange={setShown} options={showOptions} value={shown} /> : null}
       {table.total === 0 ? (
-        <EmptyState density="compact" description="Submitted requests appear here by stage." headingLevel="h3" kind="cleared" noun="open requests" title="No open requests" />
+        <EmptyState density="compact" description="Submitted requests appear here by stage." headingLevel={emptyHeadingLevel} kind="cleared" noun="open requests" title="No open requests" />
       ) : (
         <>
-          <div className="hidden @xl:block"><AgeingTable table={table} /></div>
+          {/* The seven columns scroll inside a region named after the table's caption (WCAG 1.4.10), as the trend table does. */}
+          <div className="hidden @xl:block"><HorizontalScrollRegion label={tableCaption}><AgeingTable table={table} /></HorizontalScrollRegion></div>
           <div className="@xl:hidden"><AgeingCards table={table} /></div>
         </>
       )}

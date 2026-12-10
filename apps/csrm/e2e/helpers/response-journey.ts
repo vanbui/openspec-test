@@ -5,11 +5,13 @@ import { assessmentIdOf, confirmRemainingToastText, confirmRiskAiValuesInSheets,
 import { escapeRegExp, openNotificationPanel } from './journey-guards';
 import { analystPath, expectNoHorizontalOverflow, expectNoSeriousViolations, generateQuestionnaire } from './request-collaboration';
 import { chooseRelation, submitRequestFromItsPage, type SubmittedRequest, type SubmittedRequestInput } from './requests';
+import { strapiRequest } from './strapi-api';
 
 /*
  * The response stage's steps as people take them in the browser (Phase 17, plan 17-19; 17-UI-SPEC §2 to §10, §12), shared
  * by the post-demo journey (risk-owner-journey.spec.ts) and the response-stage spec (response-stage.spec.ts). Every
- * actor is a page in its own browser context at the test's viewport, signed in once; nothing here calls Strapi directly.
+ * actor is a page in its own browser context at the test's viewport, signed in once; nothing here calls Strapi directly
+ * except createInternetFacingSystem's reference write, which is the Admin's (Phase 22, 22-04; D-02).
  */
 
 export type Viewport = { width: number; height: number };
@@ -52,14 +54,18 @@ export function keptToastWith(page: Page, text: string | RegExp): Locator {
 
 /* ---- Raising and assessing ---- */
 
-/** Bob records an internet-facing Information System, so the deterministic draft proposes an Internet Exposure risk. */
+/**
+ * The Admin records an internet-facing Information System through the API, sent from Bob's context (Phase 22, 22-04:
+ * reference writes are the Admin's; D-02), so the deterministic draft proposes an Internet Exposure risk.
+ */
 export async function createInternetFacingSystem(bob: Page, name: string): Promise<void> {
-  await bob.goto('/app/admin/information-systems/new');
-  await bob.getByLabel('Name').fill(name);
-  await bob.getByLabel('Description').fill(`${name}, the payroll file transfer service for the post-demo journey.`);
-  await bob.getByRole('radio', { name: 'Yes, internet-facing' }).check();
-  await bob.getByRole('button', { name: 'Create Information System' }).click();
-  await expect(bob.getByText('Information System created.')).toBeVisible();
+  const created = await strapiRequest(bob.request, {
+    identity: 'Admin',
+    method: 'POST',
+    path: '/v1/information_systems',
+    body: { name, description: `${name}, the payroll file transfer service for the post-demo journey.`, internetFacing: true },
+  });
+  expect(created.status, `the Admin creates ${name}`).toBe(201);
 }
 
 /**

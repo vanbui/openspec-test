@@ -31,6 +31,18 @@
       "displayName": "Sam Reyes",
       "part": "A second Requestor, for records Jane must not reach",
       "roles": []
+    },
+    {
+      "keycloakId": "5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e22",
+      "username": "dana.ortiz",
+      "email": "dana.ortiz@idambox.test",
+      "firstName": "Dana",
+      "lastName": "Ortiz",
+      "displayName": "Dana Ortiz",
+      "part": "Admin",
+      "roles": [
+        "Admin"
+      ]
     }
   ],
   "samplePeople": [

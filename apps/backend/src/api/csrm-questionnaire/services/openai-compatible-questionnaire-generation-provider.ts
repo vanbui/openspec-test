@@ -1,4 +1,5 @@
 import { CsrmAiProviderError, logCompletionDiagnostic, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
+import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
 import { withCanonicalNotSure } from "../../../csrm/ai/not-sure-choice";
 import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
 import { parseQuestionnaireGenerationProposal, QUESTION_HELP_TEXT_MAX, type QuestionnaireGenerationProposal, type QuestionnaireGenerationProvider } from "./questionnaire-generation-provider";
@@ -103,11 +104,11 @@ export const openaiCompatibleQuestionnaireGenerationProvider: QuestionnaireGener
   async generate({ context }): Promise<QuestionnaireGenerationProposal> {
     const config = readCsrmAiOperationConfig("questionnaireGeneration");
     try {
-      const raw = await requestJsonCompletion({
+      const raw = await withProviderCallSlot(() => requestJsonCompletion({
         config,
         systemPrompt: `${QUESTIONNAIRE_SYSTEM_INSTRUCTIONS} ${context.systemInstructions}`,
         userPrompt: context.userPrompt, schemaName: "questionnaire_generation_proposal", jsonSchema: questionnaireGenerationWireSchema(),
-      });
+      }));
       try {
         return parseQuestionnaireGenerationProposal(toQuestionnaireGenerationProposal(raw));
       } catch (error) {

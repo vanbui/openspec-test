@@ -614,7 +614,7 @@ test("Bob's list gives each file its AI facts and the section its AI policy, and
   const jane = await listFor(requestId, harness.identities.owner);
   assert.equal(jane.files.size, 4, "UNEXPECTED_JANE_FILE_COUNT");
   for (const file of jane.files.values()) assert.deepEqual(Object.keys(file).sort(), REQUESTOR_PROJECTION_KEYS, `UNEXPECTED_JANE_KEYS_${String(file.documentId)}`);
-  assert.deepEqual(Object.keys(jane.meta).sort(), ["add", "removed", "total"], "UNEXPECTED_JANE_META_KEYS");
+  assert.deepEqual(Object.keys(jane.meta).sort(), ["add", "removed", "retentionYears", "total"], "UNEXPECTED_JANE_META_KEYS");
   assert.ok(!jane.text.includes("\"ai\"") && !jane.text.includes("aiPolicy") && !jane.text.includes(storedText), "UNEXPECTED_AI_FACTS_FOR_THE_REQUESTOR");
 });
 

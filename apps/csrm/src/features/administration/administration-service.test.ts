@@ -484,13 +484,24 @@ describe('Phase 6 Administration OpenAPI contract', () => {
     const administrationApis = catalogue.functionApis.filter(({ functionId }) =>
       functionId.startsWith('function.administration.'),
     );
-    expect(administrationFunctions).toHaveLength(8);
-    expect(administrationFunctions.every(({ roleIds }) =>
-      roleIds.length === 1 && roleIds[0] === 'role.security_analyst')).toBe(true);
+    // Phase 22 (22-04; D-02, D-06): the eight Administration Functions keep their reads for the human Security Analyst
+    // and the Admin, and the four API-only manage Functions that hold the reference writes are the Admin's alone.
+    expect(administrationFunctions).toHaveLength(8 + 4);
+    const manage = administrationFunctions.filter(({ id }) => id.endsWith('_manage_api'));
+    expect(manage.map(({ id }) => id).sort()).toEqual([
+      'function.administration.controls_manage_api',
+      'function.administration.information_assets_manage_api',
+      'function.administration.information_systems_manage_api',
+      'function.administration.risk_types_manage_api',
+    ]);
+    expect(manage.every(({ roleIds }) => roleIds.length === 1 && roleIds[0] === 'role.admin')).toBe(true);
+    expect(administrationFunctions.filter(({ id }) => !id.endsWith('_manage_api')).every(({ roleIds }) =>
+      [...roleIds].sort().join(' ') === 'role.admin role.security_analyst')).toBe(true);
     // 19-14 (D-31 to D-33): each of the four Administration Functions gained its template, error report and export.
     // Phase 20 (20-12; D-24): each of the four Administration details Functions gained its usage read (.api.03).
-    expect(administrationApis).toHaveLength(24 + 12 + 4);
-    expect(new Set(administrationApis.map(({ url }) => url))).toHaveLength(24 + 12 + 4);
+    // Phase 22 (22-09; D-18): the Risk Type manage Function gained retire and reinstate (.api.07, .api.08).
+    expect(administrationApis).toHaveLength(24 + 12 + 4 + 2);
+    expect(new Set(administrationApis.map(({ url }) => url))).toHaveLength(24 + 12 + 4 + 2);
     expect(administrationApis.some(({ url }) => url.startsWith('DELETE:'))).toBe(false);
 
     const contractGap = readFileSync(contractGapPath, 'utf8');

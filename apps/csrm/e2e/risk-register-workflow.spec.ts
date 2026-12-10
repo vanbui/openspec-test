@@ -7,6 +7,7 @@ import { primaryViewport, signInAs } from './helpers/navigation';
 import { labelToFieldGap } from './helpers/forms';
 import { paintedPixel, rgbOf, sameColour } from './helpers/pixel';
 import { settleElementWidth, settleScrollPosition } from './helpers/settle';
+import { strapiRequest } from './helpers/strapi-api';
 
 const releasedAssessmentNumber = 'ASM-2026-33SAEN';
 const releasedRiskNumber = 'RSK-RELEASED-33SAEN';
@@ -743,24 +744,17 @@ test('Bob filters the Risk Register, maintains mitigation, and Jane learns no Ri
 
   /*
    * ASSESS06_SYSTEM_PAST_FIRST_PAGE (D-28, UAT-010): a system the old 25-row option list could never show is
-   * found by typing. The proof brings its own fixture (D-39): 26 uniquely named Information Systems imported
-   * through the Administration CSV import. A prefix search fills one 25-row page, leaving one of them out; typing
-   * its name finds it. The edit is then discarded by reloading, so the shared mutable Risk is unchanged.
+   * found by typing. The proof brings its own fixture (D-39): 26 uniquely named Information Systems, created by the
+   * Admin through the API (Phase 22, 22-04: reference writes are the Admin's; D-02). A prefix search fills one 25-row
+   * page, leaving one of them out; typing its name finds it. The edit is then discarded by reloading, so the shared
+   * mutable Risk is unchanged.
    */
   const pickerSuffix = Date.now().toString(36);
   const pickerSystemName = (index: number) => `Picker proof ${pickerSuffix} ${String(index).padStart(2, '0')}`;
-  const pickerCsv = ['name,description', ...Array.from({ length: 26 }, (_, index) => `${pickerSystemName(index + 1)},Record picker proof system`)].join('\r\n');
-  await page.goto('/app/admin/information-systems/import');
-  await expect(page.getByRole('heading', { level: 1, name: 'Import Information Systems', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Choose file' }).click();
-  await page.locator('input[type="file"]').setInputFiles({ name: `picker-proof-${pickerSuffix}.csv`, mimeType: 'text/csv', buffer: Buffer.from(pickerCsv) });
-  await page.getByRole('button', { name: 'Validate and preview' }).click();
-  await expect(page.getByRole('button', { name: 'Create (26)' })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue to confirmation' }).click();
-  await page.getByRole('checkbox', { name: 'I have reviewed the rows to create and update.' }).click();
-  await page.getByRole('button', { name: 'Confirm import' }).click();
-  await expect(page.getByRole('heading', { name: 'Import complete' })).toBeFocused();
-  await expect(page.getByText('Created 26', { exact: true })).toBeVisible();
+  for (let index = 1; index <= 26; index += 1) {
+    const created = await strapiRequest(request, { identity: 'Admin', method: 'POST', path: '/v1/information_systems', body: { name: pickerSystemName(index), description: 'Record picker proof system' } });
+    expect(created.status, `the Admin creates ${pickerSystemName(index)}`).toBe(201);
+  }
 
   await page.goto(mutableRiskHref!);
   await page.getByRole('button', { name: 'Edit risk' }).click();

@@ -432,3 +432,19 @@ Decided in Phase 21 (21-CONTEXT D-03, D-04, D-09 to D-11, D-20, D-21 and D-24; 2
 - **This amendment's reach:** the report keys, their schemas and parameters and the summary's fields in the specification, inside `PHASE21_CONTRACT_DELTA` (record 1, position (4)), with `USER_BEARER_OPERATION_COUNT` 129 and both digests unchanged; the records read is an insight operation, so insight operations +1 and lms's non-SCIM served count moves to 196 at 21-09 (record 1, position (3)). No content type changes here.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): the Admin reads no insight, and the agent holds none
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The Admin role is in `docs/contract-gaps/phase-22-admin-role-and-access-review.md` (record 1). This record's own text above is unchanged except as this section states.
+
+- **21 D-25 holds for the Admin** (ruling 18): the Admin holds no Security Analyst grant, so every insight and report read is refused 403: the dashboard and leadership reads, the report records, the heat map, cycle times, the trend and AI assistance. 22-04 enumerates every Phase 21 operation for the `admin` matrix caller; 22-18 proves the permission state on every Phase 21 route and an Admin Home with no figures.
+- **The agent holds none** (D-09): `role.security_analyst_agent`'s explicit grants of the dashboard, reports and alerts Functions are withdrawn by 22-16; the service identity's refusals of the insight operations stay as defence in depth. A holder keeps the dashboard Function through the Requestor birthright, served as to any Requestor.
+- **What does not change:** this record's items, their constructs and the insight operations' meaning for human analysts.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** matrix rows for the `admin` caller and the `serviceAgent` column; no operation, field or reason changes.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

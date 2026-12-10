@@ -353,6 +353,17 @@ export const acceptanceRoundSummarySchema = z.object({
   progress: z.object({ decided: z.number().int().nonnegative(), total: z.number().int().nonnegative() }).strict(),
   waitingOn: z.array(z.object({ person: reviewPersonSchema, toDecide: z.number().int().nonnegative(), toApprove: z.number().int().nonnegative() }).strict()).max(2_000),
   lastDecisionId: z.string().min(1).max(255).nullable(),
+  /*
+   * Phase 22 (22-07; D-11; 22-UI-SPEC §6.7): the criteria versions the open round recorded (null with none open or none
+   * recorded) and whether they now differ from the configuration in force. Served on every read; optional here.
+   */
+  criteria: z.object({
+    takenAt: z.iso.datetime({ offset: true }),
+    scaleVersion: z.number().int().nonnegative(),
+    appetiteVersion: z.number().int().nonnegative(),
+    reviewPolicyVersion: z.number().int().nonnegative(),
+  }).strict().nullable().optional(),
+  criteriaDifferFromCurrent: z.boolean().optional(),
 }).strict();
 export const assessmentAllowedActionSchema = z.object({
   action: z.enum(['mark-reviewed', 'ask-peer', 'approve-as-peer', 'submit', 'recall', 'release-and-close']),
@@ -456,6 +467,9 @@ export const analystAssessmentReadSchema = analystAssessmentDetailSchema.extend(
   risks: z.array(analystRiskReadSchema).max(1_000),
   riskTableMode: riskTableModeSchema,
   riskScale: riskScaleSchema,
+  // 22-26 (ruling 11; 17.1 WD-11): the residual ratings the current appetite gives an executive approver, which the risk
+  // editor's clearing line reads for a rating chosen and not yet saved; required, the four ratings only.
+  executiveApproverRatings: z.array(z.enum(['Low', 'Moderate', 'High', 'Critical'])).max(4),
 }).strict();
 
 /*

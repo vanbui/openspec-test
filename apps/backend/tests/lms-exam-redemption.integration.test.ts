@@ -1,3 +1,4 @@
+import { placementFixture } from "./helpers/lms-placement-fixture";
 import assert from "node:assert/strict";
 import { bothEngines } from "./helpers/lms-domain-runtime";
 import { bootExamRuntime, ATTEMPT, TOKEN, ASSIGNMENT, type ExamRow } from "./helpers/lms-exam-runtime";
@@ -94,6 +95,19 @@ bothEngines("public exam redemption", async (dialect, t) => {
       assert.equal((await request("PUT", "/attempt", token, { data: { answers: [] } })).status, 409);
     });
 
+    await t.test("withdrawal makes the row-linked placement token unusable over HTTP and leaves unrelated links valid", async () => {
+      // Shared with the runtime's ENTRANCE issuance: a second lifecycle fixture would collide on its fixed keys.
+      const f = await runtime.lifecycle();
+      {
+        const row = await f.waitlist(), linked = await placementFixture(runtime.host, f, row);
+        const unrelated = await placementFixture(runtime.host, f, row, { linked: false });
+        await runtime.ok(await runtime.request("GET", "/session", linked.clear), "LmsExamSessionResponse");
+        await f.lifecycle.withdrawAdminEnrolment(runtime.host, await f.actor("withdraw"), row.documentId, f.input(await f.read(row.documentId)));
+        await dead(await runtime.request("GET", "/session", linked.clear));
+        await dead(await runtime.request("POST", "/attempt", linked.clear, { data: {} }));
+        await runtime.ok(await runtime.request("GET", "/session", unrelated.clear), "LmsExamSessionResponse");
+      }
+    });
     await t.test("token and address limiter buckets refuse abuse with Retry-After", async limiterTest => {
       const instant = Date.now();
       limiterTest.mock.method(Date, "now", () => instant);
@@ -121,3 +135,36 @@ bothEngines("public exam redemption", async (dialect, t) => {
 function serviceWindow(token: ExamRow, now: Date, window: number) {
   return new Date(Math.min(Date.parse(String(token.expiresAt)) + window, now.getTime() + window)).toISOString();
 }
+
+bothEngines("Admin-issued placement capability: independent login, expiry, replacement and revocation", async (dialect, t) => {
+  let runtime: Awaited<ReturnType<typeof bootExamRuntime>> | undefined;
+  let f: Awaited<ReturnType<typeof import("./helpers/lms-admin-exam-fixture").adminExamFixture>> | undefined;
+  try {
+    runtime = await bootExamRuntime("admin_exam_redemption", dialect);
+    const { adminExamFixture } = await import("./helpers/lms-admin-exam-fixture");
+    f = await adminExamFixture(runtime.host);
+    const fixture = f, { host, request } = runtime, actor = await f.actor();
+    const { assignment, lead } = await f.make();
+    let token = "";
+    const mailer = { send: async (message: { text: string }) => { token = message.text.match(/\/exam\/([A-Za-z0-9_-]{43})/)![1]; return { ok: true as const, provider: "resend" as const }; } };
+    const send = (row: typeof assignment) => fixture.service.sendAdminPlacementLink(host, actor, row.documentId, fixture.input(row), { mailer });
+    await t.test("actual token admits public session; expired token refuses; replacement resumes one attempt", async () => {
+      await send(assignment);
+      const first = token;
+      assert.equal((await request("GET", "/session", first)).status, 200);
+      const started = await runtime!.ok(await request("POST", "/attempt", first, { data: {} }), "LmsStartOnlineTestAttemptResponse");
+      const stored = await host.db.query(TOKEN).findOne({ where: { tokenHash: fixture.tokens.hashExamToken(first) } });
+      await host.db.transaction(async ({ trx }) => fixture.tokens.expireExamToken(host, trx, assignment.id, stored.id, new Date(Date.now() - 1000)));
+      assert.equal((await request("GET", "/session", first)).status, 404);
+      // Only the send timestamp is advanced through fixture SQL; production resend still enforces its cooldown.
+      await fixture.inject(ASSIGNMENT, assignment, { sentAt: new Date(Date.now() - 61_000).toISOString() });
+      const current = await host.db.query(ASSIGNMENT).findOne({ where: { id: assignment.id } });
+      await send(current); assert.notEqual(token, first);
+      const resumed = await runtime!.ok(await request("POST", "/attempt", token, { data: {} }), "LmsStartOnlineTestAttemptResponse");
+      assert.equal(resumed.data.documentId, started.data.documentId);
+      await fixture.lifecycle.withdrawAdminEnrolment(host, await fixture.lifecycleActor("withdraw"), lead.documentId, fixture.lifecycleInput(await fixture.read(lead.documentId)));
+      assert.equal((await request("GET", "/session", token)).status, 404);
+      assert.equal((await request("POST", "/attempt", token, { data: {} })).status, 404);
+    });
+  } finally { f?.restore(); await runtime?.close(); }
+});

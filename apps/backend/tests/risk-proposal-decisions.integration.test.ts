@@ -298,7 +298,7 @@ test("readiness lists Decisions on AI proposals outstanding while a proposal is 
   // Phase 17.1 (17.1-10): Decisions on AI proposals is submission readiness's requirement.
   let readiness = (await detail(harness, assessmentId)).submissionReadiness as Json;
   const decided = requirement(readiness, "aiProposalsDecided");
-  assert.deepEqual(decided, { scope: "assessment", key: "aiProposalsDecided", label: "Decisions on AI proposals", state: "outstanding", destination: "ai-proposals" });
+  assert.deepEqual(decided, { scope: "assessment", key: "aiProposalsDecided", label: "Decisions on AI proposals", follows: null, state: "outstanding", destination: "ai-proposals" });
   assert.equal(readiness.ready, false);
   // Phase 17.1 (17.1-10): an open proposal keeps the assessment from submission, so from release and close.
   const before = await persistence(harness, assessmentId, requestId);
@@ -1016,4 +1016,52 @@ test("accepting a proposed risk whose Risk type or system no longer exists is 40
     assert.deepEqual([refused.status, refused.reason], [409, reason], `${label}: ${refused.message}`);
     assert.deepEqual(await persistence(harness, assessmentId, requestId), before, `${label}_WROTE`);
   }
+});
+
+/*
+ * Phase 22 (22-09; D-18; ruling 12): accepting a proposed risk whose Risk Type the Admin retired after it was proposed is
+ * 409 RISK_TYPE_RETIRED naming the type, and writes no risk and no decision; once the type is reinstated the same
+ * acceptance adds the risk with it.
+ */
+test("accepting a proposed risk whose Risk Type was retired after it was proposed is RISK_TYPE_RETIRED and writes nothing; after reinstatement it is added (22-09; D-18; ruling 12)", async () => {
+  const harness = await harnessPromise;
+  const { assessmentId, requestId } = await draftedAssessment(harness, "DECIDE-RETIRED-TYPE");
+  const typeName = `Proposed retired type ${process.pid}`;
+  const typeId = await harness.createFixtureDocument("api::csrm-risk-type.csrm-risk-type", { name: typeName, description: "Named by an AI proposal, then retired" });
+  const suggested = await suggest(harness, assessmentId);
+  const runId = String(suggested.documentId);
+  const item = paymentItem(suggested);
+  // The proposal names the type, as a run offered it while it was active.
+  await harness.updateFixtureDocument("api::csrm-ai-run.csrm-ai-run", runId, {
+    proposal: { ...(suggested.proposal as Json), items: itemsOf(suggested).map((entry) => entry.key === item ? { ...entry, proposed: { ...(entry.proposed as Json), riskTypeName: typeName } } : entry) },
+  });
+  const act = async (verb: "retire" | "reinstate") => {
+    const response = await harness.request({
+      path: `/api/v1/risk_types/${encodeURIComponent(typeId)}/${verb}`, identity: harness.identities.admin,
+      init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+    });
+    assert.equal(response.status, 200, `THE_ADMIN_${verb.toUpperCase()}S_IT: ${(await response.text()).slice(0, 300)}`);
+  };
+  await act("retire");
+  const before = await persistence(harness, assessmentId, requestId);
+  const response = await harness.request({
+    path: decisionsPath(assessmentId), identity: harness.identities.analyst,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decisions: [proposal(runId, item, "accept")] }) },
+  });
+  const refused = await response.json() as { error?: { details?: Json } };
+  assert.equal(response.status, 409, `ACCEPT_WITH_A_RETIRED_TYPE: ${JSON.stringify(refused).slice(0, 300)}`);
+  assert.deepEqual(refused.error?.details, { reason: "RISK_TYPE_RETIRED", riskTypeId: typeId }, "THE_ACCEPT_REFUSAL");
+  assert.deepEqual(await persistence(harness, assessmentId, requestId), before, "A_REFUSED_ACCEPT_WROTE");
+  assert.deepEqual(eventsOf(await storedRun(harness, runId)), [], "A_REFUSED_ACCEPT_RECORDED_A_DECISION");
+
+  await act("reinstate");
+  const added = await decide(harness, assessmentId, [proposal(runId, item, "accept")]);
+  assert.equal(added.status, 200, `ACCEPT_AFTER_REINSTATEMENT_${added.status}_${added.reason}_${added.message}`);
+  assert.deepEqual(added.data, { applied: 1, unchanged: 0 });
+  const risks = ((await harness.getAssessment(assessmentId))?.risks as Json[] | undefined) ?? [];
+  const risk = risks.find((entry) => entry.riskStatement === PAYMENT_FILE_RISK.riskStatement);
+  assert.ok(risk, "THE_PROPOSED_RISK_NOT_ADDED");
+  const typed = await harness.withBackendFixture(async (backend) => (backend.documents as unknown as (uid: string) => { findOne: (input: Json) => Promise<Json | null> })("api::csrm-risk.csrm-risk")
+    .findOne({ documentId: String(risk.documentId), populate: { riskType: { fields: ["documentId"] } } }));
+  assert.equal((typed?.riskType as Json | null | undefined)?.documentId, typeId, "THE_ADDED_RISK_HAS_THE_REINSTATED_TYPE");
 });

@@ -16,7 +16,21 @@ export type AiGenerationFactsView = {
   runId: string | null;
   /** Phase 15 D-28: a questionnaire's open AI proposals, served to a human Security Analyst who did not raise the request. */
   openProposals?: number | null;
+  /** 22-15 (D-23): set when the record was started without AI; null for a generated record. */
+  manualStart?: {
+    by: { documentId: string; displayName: string } | null;
+    at: string;
+    reason: 'AI_CLASSIFICATION_ABOVE_CEILING' | 'AI_POLICY_NOT_CONFIGURED' | 'CONTEXT_TOO_LARGE' | 'GENERATION_FAILED' | 'GENERATION_INTERRUPTED';
+  } | null;
 };
+
+/*
+ * 22-15 (D-23; T-22-37): a record started without AI that no AI has generated since. It never wears the AI provenance
+ * header: nobody generated it, so nothing in it reads as AI work. Its started-without-AI line is the X-80 card plan's.
+ */
+export function startedWithoutAi(generation: AiGenerationFactsView): boolean {
+  return generation.manualStart != null && generation.generatedAt === null;
+}
 
 export type AiProvenanceReview =
   | { kind: 'counts'; outstanding: number; firstDestination: string | null }
@@ -48,7 +62,7 @@ export function assessmentProvenanceHeaderProps<R extends { documentId: string; 
   aiProvenance: ProvenanceCount;
   risks: readonly R[];
 }, riskHref: (risk: R) => string): AiProvenanceHeaderProps | null {
-  if (!detail.generation) return null;
+  if (!detail.generation || startedWithoutAi(detail.generation)) return null;
   const released = detail.assessmentStatus === 'approved' || detail.assessmentStatus === 'closed';
   const base = { kind: 'assessment' as const, generation: detail.generation, released };
   if (released) return { ...base, review: { kind: 'none' } };
@@ -67,13 +81,13 @@ export function assessmentProvenanceHeaderProps<R extends { documentId: string; 
   return { ...tracked, review: { kind: 'counts', outstanding, firstDestination } };
 }
 
-/** The questionnaire review page's header props, or null when the questionnaire was not generated with AI. */
+/** The questionnaire review page's header props, or null when the questionnaire was not generated with AI (22-15: or was started without it). */
 export function questionnaireProvenanceHeaderProps(input: {
   generation: AiGenerationFactsView | null | undefined;
   inAnalystReview: boolean;
   questions: readonly { aiOrigin?: QuestionAiOrigin | null }[];
 }): AiProvenanceHeaderProps | null {
-  if (!input.generation) return null;
+  if (!input.generation || startedWithoutAi(input.generation)) return null;
   const base = { kind: 'questionnaire' as const, generation: input.generation, released: !input.inAnalystReview };
   if (!input.inAnalystReview) return { ...base, review: { kind: 'none' } };
   if (input.generation.runId === null) return { ...base, review: { kind: 'untracked' } };

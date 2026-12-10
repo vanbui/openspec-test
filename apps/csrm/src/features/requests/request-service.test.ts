@@ -289,6 +289,31 @@ describe('request service contract', () => {
   });
 
   /*
+   * 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire started without AI is served as Questionnaire started, on
+   * My requests' stage and in the request's lifecycle; an unknown stage key is still refused.
+   */
+  it('parses an item and a lifecycle whose questionnaire was started without AI (P22-E1 item 6)', async () => {
+    const service = await loadService();
+    const query = { q: '', status: undefined, holder: undefined, notes: undefined, sort: 'updatedAt:desc' as const, page: 1, pageSize: 10 as const };
+    const started = {
+      ...myRequestItem, holder: 'analyst', questionnaire: null,
+      stage: { key: 'questionnaire-started', label: 'Questionnaire started' },
+      nextAction: { summary: 'Bob Doe is preparing your questionnaire before sending it to you.' },
+    };
+    get.mockResolvedValueOnce({ data: { data: [started], meta: { pagination } }, error: undefined, response: { status: 200 } });
+    await expect(service.listMyRequests(query)).resolves.toEqual({ data: { items: [started], pagination }, error: null });
+
+    const keys = ['draft', 'submitted', 'questionnaire-started', 'questionnaire-released', 'questionnaire-submitted', 'assessment-drafted', 'released-for-response', 'assessment-reviewed', 'awaiting-acceptance', 'closed'];
+    const lifecycle = {
+      currentKey: 'questionnaire-started', currentLabel: 'Questionnaire started', terminal: false,
+      nextAction: { actor: 'analyst', holder: 'analyst', summary: 'Add questions, then release the questionnaire.', href: '/app/review/questionnaires/questionnaire-1' },
+      steps: keys.map((key, index) => ({ key, label: key, state: index < 2 ? 'completed' : index === 2 ? 'current' : 'future' })),
+    };
+    get.mockResolvedValueOnce({ data: { data: { ...requestPayload, lifecycle } }, error: undefined, response: { status: 200 } });
+    await expect(service.getRequest('request-1')).resolves.toMatchObject({ data: { lifecycle: { currentKey: 'questionnaire-started', steps: lifecycle.steps } }, error: null });
+  });
+
+  /*
    * Phase 17 D-07, D-08 (RB-B3): a request whose round is open is at the response step, held by the participants once
    * the Requestor has responded. My requests and the request's lifecycle parse it; an unknown stage key is still refused.
    */

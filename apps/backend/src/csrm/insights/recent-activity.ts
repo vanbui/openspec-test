@@ -8,7 +8,10 @@
  * because the order depends only on the recorded instants (D-02).
  *
  * Questionnaire submission and governance-log events are not sources: neither
- * records both a column-level timestamp and an actor (07-RESEARCH §Q5).
+ * records both a column-level timestamp and an actor (07-RESEARCH §Q5). The one
+ * exception (22-15 Task 3) is a questionnaire started without AI: 22-14 records
+ * who started it and when only in its governance log, written once with the
+ * questionnaire itself.
  */
 import { normalizeDateTime } from "./utc-date";
 
@@ -17,6 +20,8 @@ export const ACTIVITY_KINDS = Object.freeze([
   "request-submitted",
   "request-returned-to-draft",
   "questionnaire-generated",
+  // 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire the analyst started without AI, never called generated.
+  "questionnaire-started",
   "questionnaire-released",
   "questionnaire-returned-to-draft",
   "assessment-draft-generated",
@@ -33,6 +38,7 @@ export const ACTIVITY_RECORD_TYPE: Readonly<Record<ActivityKind, ActivityRecordT
   "request-submitted": "assessment-request",
   "request-returned-to-draft": "assessment-request",
   "questionnaire-generated": "questionnaire",
+  "questionnaire-started": "questionnaire",
   "questionnaire-released": "questionnaire",
   "questionnaire-returned-to-draft": "questionnaire",
   "assessment-draft-generated": "assessment",

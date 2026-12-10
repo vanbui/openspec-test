@@ -23,7 +23,7 @@ function integer(raw: unknown, fallback: number, max: number): number {
 /** Registered only with LMS enabled, next to the 08-04 send and revoke routes; every handler rechecks the gate. */
 export function registerAssignmentRoutes(host: Core.Strapi): void {
   if (!isApplicationEnabled("lms")) return;
-  const route = (method: string, operation: (ctx: AssignmentContext) => Promise<unknown>) => ({ method, path: "/test-assignments",
+  const route = (method: string, operation: (ctx: AssignmentContext) => Promise<unknown>) => ({ method, path: "/module-test-assignments",
     handler: async (ctx: AssignmentContext) => {
       if (!isApplicationEnabled("lms")) assignmentFailure(404, "Not found.");
       if (!ctx.state.session?.id) throw Object.assign(new Error("An authenticated admin session is required."), { status: 401, expose: true, name: "UnauthorizedError" });

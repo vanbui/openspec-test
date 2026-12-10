@@ -153,11 +153,22 @@ async function asDecisionError<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/*
+ * The proposed Risk Type by name. Phase 22 (22-09; D-18; ruling 12): a type the Admin retired after it was proposed is no
+ * new choice, so accepting the proposal is 409 RISK_TYPE_RETIRED naming it, the risk workflow's own refusal
+ * (riskTypeRetired, whose shape riskTypeRetiredDetails reads), built here from AssessmentWorkflowError because this AI
+ * module's imports from the risk workflow are pinned (contest-rules TS-02); a name that resolves to no type keeps its
+ * AI_PROPOSAL_STALE refusal.
+ */
 async function riskTypeIdByName(strapi: DecisionStrapi, name: string | null): Promise<string | null> {
   if (name === null) return null;
-  const [type] = await strapi.documents(RISK_TYPE_UID).findMany({ filters: { name: { $eq: name } }, fields: ["documentId"], limit: 1 });
+  const [type] = await strapi.documents(RISK_TYPE_UID).findMany({ filters: { name: { $eq: name } }, fields: ["documentId", "isActive"], limit: 1 });
   const documentId = relationId(type);
-  return documentId ?? refusal("The records this AI proposal names have changed.", "AI_PROPOSAL_STALE");
+  if (documentId === null) return refusal("The records this AI proposal names have changed.", "AI_PROPOSAL_STALE");
+  if (type?.isActive === false) {
+    throw Object.assign(new AssessmentWorkflowError(409, "CSRM Risk Type is retired, so it cannot be newly chosen.", "RISK_TYPE_RETIRED"), { riskTypeId: documentId });
+  }
+  return documentId;
 }
 
 /* "Add to assessment" (D-33): the proposed Risk through the create path, then its AI provenance naming the run. */

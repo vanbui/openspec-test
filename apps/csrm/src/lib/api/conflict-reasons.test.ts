@@ -256,11 +256,44 @@ describe('conflict reasons', () => {
     ['LIST_FILTER_INVALID', 400],
   ];
   const phase21Reasons = phase21Statuses.map(([code]) => code);
+  /* Phase 22 (D-03 item 9): the Admin configuration, list, Risk Type, shared-view and manual-start refusals, in 22-01’s order, closing the list. */
+  const phase22Statuses: ReadonlyArray<readonly [code: string, status: 400 | 403 | 409]> = [
+    ['CONFIGURATION_CHANGED', 409],
+    ['CONFIGURATION_INVALID', 400],
+    ['DIVISION_NOT_ON_LIST', 400],
+    ['BUSINESS_UNIT_NOT_ON_LIST', 400],
+    ['LIST_LABEL_IN_USE', 409],
+    ['LIST_LABEL_TAKEN', 409],
+    ['RISK_TYPE_RETIRED', 409],
+    ['VIEW_OWNER_NOT_ELIGIBLE', 409],
+    ['SHARED_VIEW_CHANGED', 409],
+    ['MANUAL_START_NOT_AVAILABLE', 409],
+  ];
+  const phase22Reasons = phase22Statuses.map(([code]) => code);
+  /* Where Phase 22's tail starts: every earlier phase's order pin measures from here, not from the list's end. */
+  const phase22Start = CONFLICT_REASONS.length - phase22Reasons.length;
+  it.each(phase22Reasons)('recognises the Phase 22 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
+  it('keeps the Phase 22 refusals, in 22-01’s order, directly after the Phase 21 refusals, closing the list', () => {
+    expect(phase22Reasons).toHaveLength(10);
+    expect(CONFLICT_REASONS.slice(-phase22Reasons.length)).toEqual(phase22Reasons);
+    expect(CONFLICT_REASONS.indexOf('LIST_FILTER_INVALID')).toBe(phase22Start - 1);
+    expect(isConflictReason('RISK_TYPE_RETIRED')).toBe(true);
+    expect(isConflictReason('MANUAL_START_NOT_AVAILABLE')).toBe(true);
+  });
+  it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
+    'name every Phase 22 refusal with its status in the reason description %s publishes',
+    (schemaName) => {
+      const reason = specification.components.schemas[schemaName]?.properties.error.properties.details.properties?.reason as
+        | { description?: string }
+        | undefined;
+      for (const [code, status] of phase22Statuses) expect(String(reason?.description)).toContain(`${status} ${code} (`);
+    },
+  );
   it.each(phase21Reasons)('recognises the Phase 21 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
-  it('keeps the Phase 21 refusals, in the record’s order, directly after the Phase 20 refusals, closing the list, with no insight reason', () => {
+  it('keeps the Phase 21 refusals, in the record’s order, directly after the Phase 20 refusals and directly before Phase 22’s, with no insight reason', () => {
     expect(phase21Reasons).toHaveLength(3);
-    expect(CONFLICT_REASONS.slice(-phase21Reasons.length)).toEqual(phase21Reasons);
-    expect(CONFLICT_REASONS.indexOf('CONTROL_DELIVERY_NOT_ALLOWED')).toBe(CONFLICT_REASONS.length - phase21Reasons.length - 1);
+    expect(CONFLICT_REASONS.slice(phase22Start - phase21Reasons.length, phase22Start)).toEqual(phase21Reasons);
+    expect(CONFLICT_REASONS.indexOf('CONTROL_DELIVERY_NOT_ALLOWED')).toBe(phase22Start - phase21Reasons.length - 1);
     expect(CONFLICT_REASONS.some((code) => code.startsWith('INSIGHT_'))).toBe(false);
   });
   it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
@@ -275,9 +308,9 @@ describe('conflict reasons', () => {
   it.each(phase20Reasons)('recognises the Phase 20 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
   it('keeps the Phase 20 refusals, in the record’s order, directly after the Phase 18 refusals and directly before Phase 21’s', () => {
     expect(phase20Reasons).toHaveLength(17);
-    const phase20End = CONFLICT_REASONS.length - phase21Reasons.length;
+    const phase20End = phase22Start - phase21Reasons.length;
     expect(CONFLICT_REASONS.slice(phase20End - phase20Reasons.length, phase20End)).toEqual(phase20Reasons);
-    expect(CONFLICT_REASONS.indexOf('SAVED_VIEW_INVALID')).toBe(CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - 1);
+    expect(CONFLICT_REASONS.indexOf('SAVED_VIEW_INVALID')).toBe(phase22Start - phase21Reasons.length - phase20Reasons.length - 1);
   });
   it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
     'name every Phase 20 refusal with its status in the reason description %s publishes',
@@ -291,9 +324,9 @@ describe('conflict reasons', () => {
   it.each(phase18Reasons)('recognises the Phase 18 refusal %s', (reason) => expect(isConflictReason(reason)).toBe(true));
   it('keeps the Phase 18 refusals, in 18-01’s recorded order, directly after the Phase 17.2 refusals and directly before Phase 20’s', () => {
     expect(phase18Reasons).toHaveLength(12);
-    const phase18End = CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length;
+    const phase18End = phase22Start - phase21Reasons.length - phase20Reasons.length;
     expect(CONFLICT_REASONS.slice(phase18End - phase18Reasons.length, phase18End)).toEqual(phase18Reasons);
-    expect(CONFLICT_REASONS.indexOf('UNDO_NOT_AVAILABLE')).toBe(CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - 1);
+    expect(CONFLICT_REASONS.indexOf('UNDO_NOT_AVAILABLE')).toBe(phase22Start - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - 1);
     // The cell-only reasons stay a cell's facts inside RISK_CHANGES_INVALID, never a response's reason.
     for (const cellOnly of ['DATE_INVALID', 'VALUE_REQUIRED', 'VALUE_TOO_LONG', 'VALUE_NOT_ALLOWED', 'RECORD_NOT_FOUND']) {
       expect(isConflictReason(cellOnly)).toBe(false);
@@ -309,22 +342,22 @@ describe('conflict reasons', () => {
     },
   );
   it('keeps the Phase 19 refusals, in their recorded order, directly before the Phase 17 refusals, with no parallel not-released code', () => {
-    const end = CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length - phase17Reasons.length;
+    const end = phase22Start - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length - phase17Reasons.length;
     expect(CONFLICT_REASONS.slice(end - phase19Reasons.length, end)).toEqual(phase19Reasons);
     expect(isConflictReason('EXPORT_NOT_RELEASED')).toBe(false);
   });
   it('keeps the Phase 17 refusals, in their recorded order, directly before the Phase 17.1 refusals, which sit directly before Phase 17.2’s', () => {
     expect(phase17Reasons).toHaveLength(19);
     expect(phase17_1Reasons).toHaveLength(24);
-    const end = CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length;
+    const end = phase22Start - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - phase17_1Reasons.length;
     expect(CONFLICT_REASONS.slice(end - phase17Reasons.length, end)).toEqual(phase17Reasons);
     expect(CONFLICT_REASONS.slice(end, end + phase17_1Reasons.length)).toEqual(phase17_1Reasons);
   });
   it('keeps the Phase 17.2 refusals, in 17.2-01’s recorded order, directly after the Phase 17.1 refusals and directly before Phase 18’s', () => {
     expect(phase17_2Reasons).toHaveLength(8);
-    const end = CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length;
+    const end = phase22Start - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length;
     expect(CONFLICT_REASONS.slice(end - phase17_2Reasons.length, end)).toEqual(phase17_2Reasons);
-    expect(CONFLICT_REASONS.indexOf('RELEASE_NOT_CONFIRMED')).toBe(CONFLICT_REASONS.length - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - 1);
+    expect(CONFLICT_REASONS.indexOf('RELEASE_NOT_CONFIRMED')).toBe(phase22Start - phase21Reasons.length - phase20Reasons.length - phase18Reasons.length - phase17_2Reasons.length - 1);
   });
   it.each(['AssessmentWorkflowErrorResponse', 'QuestionnaireWorkflowErrorResponse'])(
     'name every Phase 17 refusal in the reason description %s publishes',

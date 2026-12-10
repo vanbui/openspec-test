@@ -597,3 +597,23 @@ Decided in Phase 21 (21-CONTEXT D-21 to D-24) and written on 2026-12-03 by plan 
 - **This amendment's reach:** none of its own; the reads it permits are record 1's operations and record 2's definitions. lms's counts do not move for it.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): the AI data policy setting, the narrowed Accept rule and the manual origin
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The settings are in `docs/contract-gaps/phase-22-configuration-and-change-log.md` (record 2) and the manual start in `docs/contract-gaps/phase-22-manual-start.md` (record 4). This record's own text above is unchanged except as this section states.
+
+- **The ceiling's source** (D-16; reverses 12 D-27 in part): the setting `ai-data-policy` (`ceiling`, `unclassifiedDefault`) governs once the Admin records it; until then the ceiling bootstraps from `CSRM_AI_DATA_CLASSIFICATION_CEILING` exactly as 12 D-27 defines it, and `unclassifiedDefault` is `Internal` (12's Orchestrator Confirmation A1). The read reports `source: "setting" | "deployment" | "none"`; one boot log line names the source when they differ. Every refusal (12 D-28) reads the same module, and a queued job checks again when it runs.
+- **The narrowed Accept rule** (D-14; ruling 7): `acceptProposalAllowed(rating, appetite = riskAppetite())` is true only for Low or Moderate whose appetite authority is `risk-owner` with `treatmentExpected: false`; decision 8's limit (12 D-11, 16 D-38) stays fixed and is only ever narrowed.
+- **The manual origin** (record 4): the assessment provenance gains `start: { origin: "manual", by, at, reason }` (the envelope's `schemaVersion` raised by one); a manually started record has no run and is never `aiAssisted` unless a later proposal is confirmed in it.
+- **The refusal copy** names the Admin's AI data policy instead of the deployment variable (22-24).
+- **The active library** (12 D-09): the AI reads active Risk Types only (record 3).
+- **BE2-13** (ruling 16): a bound on concurrent AI provider calls is built in 22-06 beside the policy getter, as a code constant with an `.example` override defaulting to the constant.
+- **The Security Analyst Agent** (D-09): the agent's explicit grants this record names are withdrawn by 22-16 (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** the policy module's source and the Accept rule change behind their existing functions; the provenance envelope gains a member in code. No schema change; no other workstream calls generation.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

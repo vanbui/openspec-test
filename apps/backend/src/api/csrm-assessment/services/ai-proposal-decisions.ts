@@ -9,7 +9,7 @@ import {
   removeControlImplementationWithinMutation,
   type ControlImplementationWorkflowStrapi,
 } from "../../csrm-control-implementation/services/control-implementation-workflow";
-import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, fieldEventsByRun, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, type AiFieldFact, type AiSuggestionFact, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "./ai-provenance";
+import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, aiDraftedAssessmentProvenance, fieldEventsByRun, parseRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, type AiFieldFact, type AiSuggestionFact, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "./ai-provenance";
 import { ASSESSMENT_FIELDS_EDIT, AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, loadRiskEditDescriptor, withMutableAssessmentMutation } from "./assessment-workflow";
 import { assertRiskActive, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import {
@@ -268,7 +268,8 @@ async function applyFieldDecisions(
       const document = riskId ? await riskDocuments.findOne({ documentId: riskId, populate: { assessment: true } }) : assessment;
       if (!document) return invalid();
       if (riskId && (!record(document.assessment) || document.assessment.documentId !== input.assessmentDocumentId)) return invalid();
-      const envelope = riskId ? parseRiskAiProvenance(document.aiProvenance) : parseAssessmentAiProvenance(document.aiProvenance);
+      // 22-14 (C-W5): a draft started without AI holds no AI field, so a decision on it is refused as on a record without one.
+      const envelope = riskId ? parseRiskAiProvenance(document.aiProvenance) : aiDraftedAssessmentProvenance(document.aiProvenance);
       if (!envelope) return invalid();
       entry = { uid, documentId: riskId ?? input.assessmentDocumentId, envelope };
       changed.set(key, entry);

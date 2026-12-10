@@ -475,14 +475,17 @@ export function recordsPageHref(key: RecordsReportKey, request: ReportRecordsQue
 
 /**
  * The address's values as the drill-down request reads them: the numbers as numbers, every other value as written, so
- * the shared schema refuses a repeated, unknown or malformed value before any read (Z1's 400).
+ * the shared schema refuses a repeated, unknown or malformed value before any read (Z1's 400). The key is the route's
+ * and always stands (U-2): a `key` in the address is a parameter the drill-down does not take, so it is kept apart as
+ * `addressKey`, which the closed schema refuses, and never validates the query against another key's rules.
  */
 export function recordsRequestInput(key: string, query: Readonly<Record<string, string | string[] | undefined>>): Record<string, unknown> {
-  const input: Record<string, unknown> = { key };
+  const input: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(query)) {
     if (value === undefined) continue;
     const numeric = name === 'period' || name === 'page' || name === 'pageSize';
-    input[name] = numeric && typeof value === 'string' && /^[1-9][0-9]{0,6}$/.test(value) ? Number(value) : value;
+    input[name === 'key' ? 'addressKey' : name] = numeric && typeof value === 'string' && /^[1-9][0-9]{0,6}$/.test(value) ? Number(value) : value;
   }
+  input.key = key;
   return input;
 }

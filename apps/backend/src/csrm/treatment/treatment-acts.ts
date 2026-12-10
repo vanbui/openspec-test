@@ -95,7 +95,7 @@ export type ParsedTreatmentAct =
   | Readonly<{ act: "set-progress"; progress: TreatmentProgress; base: { progress: string } }>
   | Readonly<{ act: "add-note"; text: string }>
   | Readonly<{ act: "complete"; evidenceStatement: string; base: { progress: string } }>
-  | Readonly<{ act: "reopen"; undo: boolean; reason: string | null; base: { completedAt: string } }>
+  | Readonly<{ act: "reopen"; undo: boolean; reason: string | null; base: { completedAt: string | null } }>
   | Readonly<{ act: "change"; field: ChangeField; value: string | null; reason: string; base: { value: string | null } }>;
 
 /** The 400 a body gets: TREATMENT_EVIDENCE_REQUIRED for a completion's statement, a plain 400 otherwise. */
@@ -138,8 +138,9 @@ export function parseTreatmentActBody(act: TreatmentActKind, body: unknown, toda
     }
     case "reopen": {
       if (!hasOnly(body, ["reason", "undo", "base"], ["base"]) || !base || !hasOnly(base, ["completedAt"], ["completedAt"])) return { refusal: BODY_INVALID };
-      const completedAt = instant(base.completedAt);
-      if (completedAt === null) return { refusal: BODY_INVALID };
+      // Phase 22 (ruling 13; follow-up item 3): a caller that read no completion sends null, never a fixed instant.
+      const completedAt = base.completedAt === null ? null : instant(base.completedAt);
+      if (base.completedAt !== null && completedAt === null) return { refusal: BODY_INVALID };
       if (body.undo !== undefined && body.undo !== true) return { refusal: BODY_INVALID };
       const undo = body.undo === true;
       if (body.reason === undefined || body.reason === null) {
@@ -347,7 +348,8 @@ function baseMatches(parsed: ParsedTreatmentAct | null, loaded: LoadedRiskPeople
     case "reopen": {
       // BT-03 (D-07, D-10): an earlier release stored Complete holds no completion to be stale against, so its reopening
       // is decided on its state alone (TREATMENT_NOT_COMPLETE once someone has reopened it); record 1 lets the
-      // treatment owner, the risk owner and an analyst reopen it while the risk is open.
+      // treatment owner, the risk owner and an analyst reopen it while the risk is open. Phase 22 (ruling 13): a null
+      // base names no completion, so it matches only a risk with none stored; with one stored it is stale (409).
       const completedAt = instant(risk.treatmentCompletedAt);
       return completedAt === null || parsed.base.completedAt === completedAt;
     }

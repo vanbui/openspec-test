@@ -1,5 +1,6 @@
 import { isUtcDate, utcDateToInstant } from "../insights/utc-date";
-import { isException, riskAppetite, type RiskAppetite, type RiskRating } from "../risk-scale";
+import { isException, type RiskAppetite, type RiskRating } from "../risk-scale";
+import { requireAppetite } from "./decision-sequence";
 
 /*
  * Phase 17.1 (D-36, D-43, D-44; G-13; research "Release and Close", "Review dates and the time zone", Pitfall 5): what
@@ -39,11 +40,13 @@ function text(value: unknown): string | null {
  * `treatmentPlan` (Phase 12 D-11's convention), and the treatment owner, resolve date and status cleared. Treat: the
  * plan, owner and resolve date from the decision, starting `Not Started`. A rating the appetite marks as an exception
  * (Critical by default): `isExempted` true and `exemptionReviewDate` the review date's UTC midnight; otherwise false
- * and cleared. A decision missing what its choice needs is refused, never written in part.
+ * and cleared. A decision missing what its choice needs is refused, never written in part. Phase 22 (22-07; D-11; ruling
+ * 10): the appetite is required, and release passes the closing round's criteria snapshot, so the exception flag is
+ * the round's whatever the Admin changed since it opened.
  */
-export function mapDecisionToRiskFields(input: { decision: DecisionToMap; rating: RiskRating; appetite?: RiskAppetite }): ReleasedRiskFields {
+export function mapDecisionToRiskFields(input: { decision: DecisionToMap; rating: RiskRating; appetite: RiskAppetite }): ReleasedRiskFields {
   const { decision } = input;
-  const exception = isException(input.rating, input.appetite ?? riskAppetite());
+  const exception = isException(input.rating, requireAppetite(input.appetite));
   let exemptionReviewDate: string | null = null;
   if (exception) {
     if (!isUtcDate(decision.reviewDate)) throw new RangeError("An exception decision needs its review date.");

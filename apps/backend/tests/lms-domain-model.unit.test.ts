@@ -7,7 +7,7 @@ import type { Knex } from "knex";
 import { LMS_DATABASE_KEYS, preparePracticeRequestKeys } from "../src/lms/model/database-invariants";
 import { isPracticeRequestId, legacyPracticeRequestKey, practiceRequestKey, practiceRules } from "../src/lms/model/practice";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
-import { approvedExamOperations, assertReviewedLmsRoute, bootLmsEndpointRuntime, readApprovedPhase17Operations, readApprovedPhase19Operations, readApprovedPhase20Operations, reviewedLmsOperations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
+import { approvedExamOperations, assertReviewedLmsRoute, bootLmsEndpointRuntime, readApprovedPhase17Operations, readApprovedPhase19Operations, readApprovedPhase20Operations, reviewedLmsOperations, readServedPhase21Operations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
 
 import {
   LMS_COMPONENT_SCHEMA_PATHS,
@@ -114,7 +114,51 @@ test("the JDL contains the exact approved LMS section once, including every enti
     .replace(end, `/* lms-phase-20-families-consent items 1 to 3: guardian links, consents and family enrolments. */\n${PHASE20_JDL}\n\n${end}`);
   assert.equal(jdl.split(begin).length - 1, 1);
   assert.equal(jdl.split(end).length - 1, 1);
-  assert.equal(jdl.slice(jdl.indexOf(begin)), `${phase20}\n`);
+  const phase21Task1 = phase20.replace('  revokedBy Integer\n}', '  revokedBy Integer,\n  purpose LmsPlacementPurpose\n}')
+    .replace('  childHasOwnEmail Boolean\n}', `  childHasOwnEmail Boolean,
+  lifecycleStatus LmsEnrolmentLifecycleStatus,
+  lifecycleChangedAt Instant,
+  waitlistedAt Instant,
+  closedAt Instant,
+  decisionReason String maxlength(500),
+  trialOutcome LmsTrialOutcome,
+  pendingContacts TextBlob
+}`)
+    .replace('enum LmsEnrolmentStatus { PENDING, APPROVED, REJECTED }', `enum LmsEnrolmentStatus { PENDING, APPROVED, REJECTED }
+enum LmsEnrolmentLifecycleStatus { APPLICANT, WAITLIST, TRIAL, PLACEMENT, ENROLLED, WITHDRAWN, TRANSFERRED, REJECTED }
+enum LmsTrialOutcome { ATTENDED, NO_SHOW, CANCELLED }
+enum LmsPlacementPurpose { ENTRANCE, PLACEMENT }`)
+    .replace('  LmsEnrolment{provisionedUser} to IdamBoxUser', `  LmsEnrolment{provisionedUser} to IdamBoxUser
+  LmsEnrolment{lmsClass} to LmsClass
+  LmsEnrolment{academicPeriod} to LmsAcademicPeriod
+  LmsEnrolment{subjectLevel} to LmsSubjectLevel
+  LmsEnrolment{predecessor} to LmsEnrolment
+  LmsEnrolment{trialSession} to LmsSession
+  LmsEnrolment{placementAssignment} to LmsOnlineTestAssignment
+  LmsOnlineTestAssignment{enrolment} to LmsEnrolment`);
+  const phase21 = phase21Task1.replace('  userId Integer required,\n  userDocumentId String required,', '  userId Integer,\n  userDocumentId String,')
+    .replace('  schemaVersion Integer min(1)\n}', `  schemaVersion Integer min(1),
+  targetType String maxlength(120),
+  targetDocumentId String maxlength(24),
+  reason String maxlength(500),
+  correlationId String maxlength(36)
+}
+
+entity LmsImportPreview {
+  kind LmsImportKind required,
+  digest String required minlength(64) maxlength(64),
+  status LmsImportPreviewStatus required,
+  expiresAt Instant required,
+  normalizedRows AnyBlob required,
+  diagnostics AnyBlob required,
+  committedAt Instant,
+  commitSummary AnyBlob
+}
+
+enum LmsImportKind { STUDENTS, FAMILIES, CLASSES }
+enum LmsImportPreviewStatus { READY, INVALID, COMMITTED, EXPIRED }`)
+    .replace('  LmsEventLog{actor} to IdamBoxUser', '  LmsEventLog{actor} to IdamBoxUser\n  LmsImportPreview{actor required} to IdamBoxUser');
+  assert.equal(jdl.slice(jdl.indexOf(begin)), `${phase21}\n`);
   assert.ok(jdl.slice(0, jdl.indexOf(begin)).endsWith(`${insertionLine}\n\n`));
   assert.equal([...section.matchAll(/^entity Lms\w+ \{/gm)].length, 30);
   assert.equal([...section.matchAll(/^enum Lms\w+ \{/gm)].length, 15);
@@ -293,6 +337,7 @@ test("the frozen UID registry and schema paths match all approved content types 
   // lms-phase-20-families-consent items 1 to 3 append three more.
   assert.match(phase20Record, /^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — as written$/m);
   approvedUids.push("api::lms-guardian-link.lms-guardian-link", "api::lms-learner-consent.lms-learner-consent", "api::lms-family-enrolment.lms-family-enrolment");
+  approvedUids.push("api::lms-import-preview.lms-import-preview");
   assert.deepEqual(LMS_DOMAIN_CONTENT_TYPE_UIDS, approvedUids);
   assert.ok(Object.isFrozen(LMS_DOMAIN_CONTENT_TYPE_UIDS));
   assert.deepEqual(LMS_INFRASTRUCTURE_CONTENT_TYPE_UIDS, ["api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket"]);
@@ -300,7 +345,7 @@ test("the frozen UID registry and schema paths match all approved content types 
   const registeredUids = [...approvedUids, "api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket"];
   const assertRegisteredUids = (actual: readonly string[]) => assert.deepEqual(actual, registeredUids);
   assertRegisteredUids(LMS_CONTENT_TYPE_UIDS);
-  assert.equal(new Set(LMS_CONTENT_TYPE_UIDS).size, 36);
+  assert.equal(new Set(LMS_CONTENT_TYPE_UIDS).size, 37);
   assert.ok(Object.isFrozen(LMS_CONTENT_TYPE_UIDS));
   assert.deepEqual(LMS_COMPONENT_UIDS, ["lms.rubric-tier", "lms.test-option"]);
   assert.ok(Object.isFrozen(LMS_COMPONENT_UIDS));
@@ -346,7 +391,7 @@ test("every present LMS API has an approved UID, schema and only reviewed custom
       if (entry === "content-types") continue;
       // The approved exam-link surface (08-05) is composed by the contract checker, not the frozen Phase 4 ledger.
       // Phase 17's approved Tutor reads add one route and controller file (lms-class tutor.ts), read through the same checker.
-      const approved = new Set([...reviewedLmsOperations, ...approvedExamOperations, ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(), ...readApprovedPhase20Operations()].flatMap((operation) => entry === "routes" ? operation.routeFiles : [operation.controllerFile]));
+      const approved = new Set([...reviewedLmsOperations, ...approvedExamOperations, ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(), ...readApprovedPhase20Operations(), ...readServedPhase21Operations()].flatMap((operation) => entry === "routes" ? operation.routeFiles : [operation.controllerFile]));
       for (const filename of fs.readdirSync(path.join(directory, entry))) {
         const relative = `apps/backend/src/api/${name}/${entry}/${filename}`;
         assert.ok(approved.has(relative), `Unreviewed custom file: ${relative}`);

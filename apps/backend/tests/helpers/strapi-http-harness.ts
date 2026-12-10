@@ -103,7 +103,9 @@ export type CsrmFixtureUid =
   | "api::csrm-reminder-delivery.csrm-reminder-delivery"
   /* Phase 21 (D-01, docs/contract-gaps/phase-21-stage-history.md): a stage row, set directly to prove a request with
    * history refuses deletion and that the recorder appends only on change. */
-  | "api::csrm-stage-transition.csrm-stage-transition";
+  | "api::csrm-stage-transition.csrm-stage-transition"
+  /* Phase 21 (21-16; D-20): a Risk Type, set directly so the exposure report's Risk Types each equal the register's list. */
+  | "api::csrm-risk-type.csrm-risk-type";
 export type QuestionnaireLifecycleAnswerState = "none" | "draft" | "submitted";
 /** The analyst questionnaire mutations a test can run inside another mutation's transaction window, as the analyst. */
 export type InterleavedQuestionnaireWorkflows = {
@@ -359,9 +361,9 @@ export type AuthorizationHttpHarness = {
   /** Phase 20 (20-15): the capture mailbox the sender writes to, read from its configuration. */
   captureDirectory: () => string | null;
   baseUrl: string;
-  identities: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; analystAgent: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string };
+  identities: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; analystAgent: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string; admin: string };
   developmentEmails: { jane: string; bob: string; inactive: string; unknown: string };
-  users: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string };
+  users: { owner: string; otherRequestor: string; analyst: string; secondAnalyst: string; serviceAnalystAgent: string; inactiveAnalyst: string; riskOwner: string; executiveApprover: string; admin: string };
   requests: { owner: string; otherRequestor: string };
   seedUatALikeFixture: () => Promise<{ requestId: string; questionnaireId: string; systemIds: string[]; assetIds: string[]; riskTypeIds: string[]; controlIds: string[] }>;
   /**
@@ -435,6 +437,12 @@ export type AuthorizationHttpHarness = {
     controls: { update: string; unchanged: string };
     informationSystems: { update: string; unchanged: string };
     informationAssets: { update: string; unchanged: string };
+    /**
+     * Phase 22 (22-10; D-19): one active division on the Admin's request list with one active business unit, written
+     * straight to the list types (test set-up, never through a list act), so the list rows of the authorization matrix
+     * name entries that exist. Labels start with `Fixture ` and never meet the development list seed's.
+     */
+    requestLists: { division: string; businessUnit: string };
   }>;
   request: (request: HarnessRequest) => Promise<Response>;
   /**
@@ -585,8 +593,13 @@ export type AuthorizationHttpHarness = {
    * the user write evicts that user's cached grants (register-grant-invalidation.ts; ADR 0007). The roles held before
    * the first removal are kept for `restoreRolesOfUser`.
    */
-  removeRoleFromUser: (userDocumentId: string, roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent") => Promise<void>;
-  /** Gives the user back the roles held before `removeRoleFromUser`, through the Document Service. */
+  removeRoleFromUser: (userDocumentId: string, roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent" | "Admin") => Promise<void>;
+  /**
+   * Phase 22 (22-04): gives one IdamBox User the seeded Role `roleName` as well, through the Document Service, keeping
+   * the roles held before for `restoreRolesOfUser` (so a test can make a second person hold the Admin role).
+   */
+  addRoleToUser: (userDocumentId: string, roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent" | "Admin") => Promise<void>;
+  /** Gives the user back the roles held before `removeRoleFromUser` or `addRoleToUser`, through the Document Service. */
   restoreRolesOfUser: (userDocumentId: string) => Promise<void>;
   /** Deletes one assessment request through the Document Service, outside every workflow, for "the subject gone" (D-34). */
   deleteRequestDirectly: (requestDocumentId: string) => Promise<void>;
@@ -682,13 +695,13 @@ export type AuthorizationHttpHarness = {
     username: string;
     displayName: string;
     accountStatus: "active" | "inactive";
-    roles?: ReadonlyArray<"Requestor" | "Security Analyst" | "Security Analyst Agent">;
+    roles?: ReadonlyArray<"Requestor" | "Security Analyst" | "Security Analyst Agent" | "Admin">;
   }) => Promise<string>;
   /**
    * WR-102: runs `action` while the seeded Role `roleName` holds no Function granting `operation` (a FunctionApi url),
    * then gives the Role its Functions back, so a test can prove what a later catalogue change to one grant would do.
    */
-  withRoleOperationWithdrawn: <T>(roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent", operation: string, action: () => Promise<T>) => Promise<T>;
+  withRoleOperationWithdrawn: <T>(roleName: "Requestor" | "Security Analyst" | "Security Analyst Agent" | "Admin", operation: string, action: () => Promise<T>) => Promise<T>;
   /** Creates one document of a CSRM content type through the Document Service and returns its documentId. */
   createFixtureDocument: (uid: CsrmFixtureUid, data: Record<string, unknown>) => Promise<string>;
   /** Writes fields of one CSRM document through the Document Service, for seeding states no route produces. */
@@ -1094,14 +1107,16 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       .sort();
   const roleService = strapi.documents("api::role.role");
   const roles = await roleService.findMany({
-    filters: { name: { $in: ["Requestor", "Security Analyst", "Security Analyst Agent"] } },
+    filters: { name: { $in: ["Requestor", "Security Analyst", "Security Analyst Agent", "Admin"] } },
     limit: 10,
   }) as Array<Document & { name: string }>;
   const roleByName = new Map(roles.map((role) => [role.name, role]));
   const requestorRole = roleByName.get("Requestor");
   const analystRole = roleByName.get("Security Analyst");
   const analystAgentRole = roleByName.get("Security Analyst Agent");
-  assert.ok(requestorRole && analystRole && analystAgentRole, "seeded CSRM roles must exist");
+  // Phase 22 (22-04; D-02, D-26): the Admin role, which alone holds the reference writes.
+  const adminRole = roleByName.get("Admin");
+  assert.ok(requestorRole && analystRole && analystAgentRole && adminRole, "seeded CSRM roles must exist");
   const userService = strapi.documents("api::idambox-user.idambox-user") as StrapiDocumentService & {
     update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Document>;
   };
@@ -1155,6 +1170,9 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   // A second active human Security Analyst: every analyst reads a request's generation jobs (D-25, D-47), and only
   // the one who started a job may retry it, so the shared read needs another analyst to prove the difference.
   const secondAnalyst = await createDocument(strapi, "api::idambox-user.idambox-user", { email: "second.analyst@example.test", username: "second-analyst", displayName: "Second Analyst", accountStatus: "active", roles: [analystRole.documentId] });
+  // Phase 22 (22-04; D-02, D-05, D-26): the Admin, holding the Admin role alone (and the implicit Requestor birthright),
+  // with no Security Analyst grant: the reference writes are theirs, and every analyst operation refuses them.
+  const admin = await createDocument(strapi, "api::idambox-user.idambox-user", { email: "admin@example.test", username: "admin", displayName: "Admin", accountStatus: "active", roles: [adminRole.documentId] });
 
   const ownerRequest = await createDocument(strapi, "api::csrm-assessment-request.csrm-assessment-request", {
     requestNumber: "AUTH-OWNER-001",
@@ -1174,7 +1192,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     [serviceAnalystAgent.documentId, keycloakSubjects.serviceAnalystAgent],
     [otherRequestor.documentId, 'harness-other'], [secondAnalyst.documentId, 'harness-second-analyst'],
     [analystAgent.documentId, 'harness-agent'], [riskOwner.documentId, 'harness-risk-owner'],
-    [executiveApprover.documentId, 'harness-executive-approver'],
+    [executiveApprover.documentId, 'harness-executive-approver'], [admin.documentId, 'harness-admin'],
   ];
   for (const [documentId, externalSubject] of links) await userService.update({ documentId, data: { externalSubject } });
   testIdentities.set("owner", { documentId: owner.documentId });
@@ -1186,6 +1204,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   testIdentities.set("inactive", { documentId: inactiveAnalyst.documentId });
   testIdentities.set("risk-owner", { documentId: riskOwner.documentId });
   testIdentities.set("executive-approver", { documentId: executiveApprover.documentId });
+  testIdentities.set("admin", { documentId: admin.documentId });
 
   await new Promise<void>((resolve, reject) => {
     const server = strapi.server.httpServer as unknown as {
@@ -1387,7 +1406,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
 
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
-    identities: { owner: "owner", otherRequestor: "other", analyst: "analyst", secondAnalyst: "second-analyst", analystAgent: "agent", serviceAnalystAgent: "service-agent", inactiveAnalyst: "inactive", riskOwner: "risk-owner", executiveApprover: "executive-approver" },
+    identities: { owner: "owner", otherRequestor: "other", analyst: "analyst", secondAnalyst: "second-analyst", analystAgent: "agent", serviceAnalystAgent: "service-agent", inactiveAnalyst: "inactive", riskOwner: "risk-owner", executiveApprover: "executive-approver", admin: "admin" },
     developmentEmails: { jane: "jane.doe@idambox.com", bob: "bob.doe@idambox.com", inactive: "inactive@idambox.com", unknown: "unknown@idambox.com" },
     users: {
       owner: owner.documentId,
@@ -1398,6 +1417,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       inactiveAnalyst: inactiveAnalyst.documentId,
       riskOwner: riskOwner.documentId,
       executiveApprover: executiveApprover.documentId,
+      admin: admin.documentId,
     },
     requests: { owner: ownerRequest.documentId, otherRequestor: otherRequest.documentId },
     seedUatALikeFixture: seedUatALikeLibrary,
@@ -1937,7 +1957,14 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
           name: "Administration unchanged asset", description: "existing value",
         }),
       ]);
+      const listDivision = await createDocument(strapi, "api::csrm-division.csrm-division", {
+        label: "Fixture Matrix Division", position: 0, isActive: true,
+      });
+      const listUnit = await createDocument(strapi, "api::csrm-business-unit.csrm-business-unit", {
+        label: "Fixture Matrix Unit", position: 0, isActive: true, retiredWithDivision: false, division: listDivision.documentId,
+      });
       administrationFixtures = {
+        requestLists: { division: listDivision.documentId, businessUnit: listUnit.documentId },
         riskTypes: { update: riskTypeUpdate.documentId, unchanged: riskTypeUnchanged.documentId },
         controls: { update: controlUpdate.documentId, unchanged: controlUnchanged.documentId },
         informationSystems: { update: systemUpdate.documentId, unchanged: systemUnchanged.documentId },
@@ -2373,6 +2400,20 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       assert.ok(held.some((role) => role.name === roleName), `IdamBox User ${userDocumentId} must hold ${roleName}`);
       if (!rolesBeforeRemoval.has(userDocumentId)) rolesBeforeRemoval.set(userDocumentId, held.map((role) => role.documentId));
       await users.update({ documentId: userDocumentId, data: { roles: held.filter((role) => role.name !== roleName).map((role) => role.documentId) } });
+    },
+    async addRoleToUser(userDocumentId, roleName) {
+      const role = roleByName.get(roleName);
+      assert.ok(role, `seeded CSRM role ${roleName} must exist`);
+      const users = strapi.documents("api::idambox-user.idambox-user") as unknown as {
+        findOne: (query: Record<string, unknown>) => Promise<{ roles?: Array<{ documentId: string; name?: string }> } | null>;
+        update: (query: { documentId: string; data: Record<string, unknown> }) => Promise<unknown>;
+      };
+      const user = await users.findOne({ documentId: userDocumentId, populate: { roles: { fields: ["documentId", "name"] } } });
+      assert.ok(user, `IdamBox User ${userDocumentId} must exist`);
+      const held = user.roles ?? [];
+      assert.equal(held.some((entry) => entry.name === roleName), false, `IdamBox User ${userDocumentId} must not hold ${roleName} yet`);
+      if (!rolesBeforeRemoval.has(userDocumentId)) rolesBeforeRemoval.set(userDocumentId, held.map((entry) => entry.documentId));
+      await users.update({ documentId: userDocumentId, data: { roles: [...held.map((entry) => entry.documentId), role.documentId] } });
     },
     async restoreRolesOfUser(userDocumentId) {
       const roles = rolesBeforeRemoval.get(userDocumentId);

@@ -77,7 +77,8 @@ const enumeration = (field: string, values: readonly string[]): Column => ({ fie
 export const ADMINISTRATION_CSV_CONTRACTS = {
   "risk-types": {
     naturalKey: "name",
-    columns: [text("name", 255, true), text("description", 10_000)],
+    // Phase 22 (22-08; D-18): Active retires (No) or reinstates (Yes) a Risk Type; blank keeps it, and a new one is active.
+    columns: [text("name", 255, true), text("description", 10_000), boolean("isActive")],
   },
   controls: {
     naturalKey: "controlNumber",

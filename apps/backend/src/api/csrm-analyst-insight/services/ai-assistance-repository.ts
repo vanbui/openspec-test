@@ -7,15 +7,18 @@ import { applyActiveRisk } from "../../csrm-risk/services/risk-register";
 import { ACTIVE_RISK_FILTER } from "../../../csrm/active-risk";
 import {
   AI_FAILED_STATUSES,
+  aiHealthFromCounts,
   editShareOf,
   failedWindowStart,
   foldAiHealth,
-  laterCompletedForTarget,
+  laterCompletedIndex,
   recoveryOf,
   runOutcomeOf,
   RUN_PROPOSAL_OUTCOMES,
   type AiHealthGroup,
+  type AiHealthGroupCount,
   type AiHealthMonth,
+  type AiHealthMonthCount,
   type AiProposalOutcomeCounts,
   type AiRunFacts,
   type EditShare,
@@ -41,8 +44,9 @@ import { releasedAssessments } from "./report-repository";
  * The run record is the job history. A failed AI job is a `failed` or `interrupted` run started in today and the six
  * days before (`failedWindowStart`), on a request in the analyst's review scope (a run on a request returned to draft
  * is in no count and no list, D-25). Status lists are knex over typed columns, paginated in SQL (`started_at DESC,
- * id DESC`), and a second query reads recovery (`Completed on retry`) for the page's jobs. AI health folds the period's
- * runs, read newest first under AI_HEALTH_RUN_CAP, by month, by operation and provider and by proposal outcome; the
+ * id DESC`), and a second query reads recovery (`Completed on retry`) for the page's jobs. AI health counts the period's
+ * runs by month and by operation and provider in SQL, exactly as the runs list counts them (MD-05), and folds the runs,
+ * read newest first under AI_HEALTH_RUN_CAP, by proposal outcome; the
  * outcome needs each completed run's decisions and its proposal's item keys, read through the Query Engine (JSON parsed
  * in code, never in SQL) and never served. The edit share reads the newest AI-written fields' facts the same way.
  *
@@ -151,7 +155,10 @@ export type AiAssistanceFigures = {
   byOperationAndProvider: AiHealthGroup[];
   outcomes: AiProposalOutcomeCounts;
   editShare: EditShare;
-  /** Whether the period's runs were more than AI_HEALTH_RUN_CAP, so the health folds read the newest only. */
+  /**
+   * Whether the period's runs were more than AI_HEALTH_RUN_CAP, so the proposal outcomes fold the newest only (their lists
+   * read the same runs); the month and group figures are exact counts (MD-05).
+   */
   truncated: boolean;
 };
 
@@ -295,7 +302,13 @@ function chunked<T>(values: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepository {
+/**
+ * `healthRunCap` bounds the health read whose runs the proposal outcomes fold (AI_HEALTH_RUN_CAP unless a test injects a
+ * smaller one); the month and group figures are exact SQL counts whatever it is (MD-05).
+ */
+export function createAiAssistanceRepository(strapi: unknown, options: { healthRunCap?: number } = {}): AiAssistanceRepository {
+  const healthRunCap = options.healthRunCap ?? AI_HEALTH_RUN_CAP;
+  if (!Number.isSafeInteger(healthRunCap) || healthRunCap < 1) throw new AiAssistanceRepositoryError("CSRM AI assistance cap is invalid.");
   if (!isRecord(strapi) || !isRecord(strapi.db) || typeof strapi.db.connection !== "function" || typeof strapi.db.query !== "function") {
     throw new AiAssistanceRepositoryError("CSRM AI assistance repository is unavailable.");
   }
@@ -396,9 +409,9 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
     const { start, end } = windowOf(today, period, "period");
     const read = await projected(inWindow(runsInScope(), start, end)
       .orderBy([{ column: "run.started_at", order: "desc" }, { column: "run.id", order: "desc" }])
-      .limit(AI_HEALTH_RUN_CAP + 1)) as RecordValue[];
-    const truncated = read.length > AI_HEALTH_RUN_CAP;
-    const rows = read.slice(0, AI_HEALTH_RUN_CAP);
+      .limit(healthRunCap + 1)) as RecordValue[];
+    const truncated = read.length > healthRunCap;
+    const rows = read.slice(0, healthRunCap);
     // The completed runs' decisions and proposal item keys, through the Query Engine (JSON parsed in code; R-08-37).
     const completedIds = rows.filter((row) => row.status === "completed").map((row) => wholeCount(row.run_id));
     const logs = new Map<number, { decisions: RunDecisionSignal[]; proposedItems: string[] }>();
@@ -428,6 +441,8 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
       for (const row of found) releasedRequests.add(wholeCount(row.request_id));
     }
     const targets = rows.map((row) => ({ ...factsOf(row), targetDocumentId: targetKeyOf(row) }));
+    // MD-04: one pass over the read, so the later-completed rule is linear in the runs.
+    const laterCompleted = laterCompletedIndex(targets);
     return {
       truncated,
       rows: rows.map((row, index) => {
@@ -436,10 +451,62 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
         // every proposed item the system closed reads `lapsed`, never `still-proposed`.
         const outcome = runOutcomeOf(
           { status: text(row.status), decisions: log.decisions, proposedItems: log.proposedItems },
-          { laterCompletedForTarget: laterCompletedForTarget(targets[index], targets), targetReleased: releasedRequests.has(wholeCount(row.request_id)) },
+          { laterCompletedForTarget: laterCompleted(targets[index]), targetReleased: releasedRequests.has(wholeCount(row.request_id)) },
         );
         return { row, outcome };
       }),
+    };
+  }
+
+  /*
+   * Phase 21 code review MD-05 (D-26): the period's runs per month (all and failed or interrupted) and per operation and
+   * provider (all, completed, failed, interrupted), counted in SQL over the same scope, window and statuses as the runs
+   * list each figure opens (`statusRecords`), so the figure equals the list's total whatever the health read's cap. Each
+   * month is bounded as windowOf bounds a month window, with bound `Date`s; each count is distinct by run id.
+   */
+  async function healthCounts(today: string, period: AiPeriod): Promise<{ months: AiHealthMonthCount[]; groups: AiHealthGroupCount[] }> {
+    const months = throughputMonths(today, period);
+    const { start, end } = windowOf(today, period, "period");
+    const counted = () => inWindow(runsInScope(), start, end).whereIn("run.status", [...STATUS_OUTCOMES.any]);
+    const failed = [...AI_FAILED_STATUSES];
+    const countWhen = (condition: string, bindings: unknown[], alias: string) => connection.raw(
+      `COUNT(DISTINCT CASE WHEN ${condition} THEN ?? END) AS ??`, [...bindings, "run.id", alias],
+    );
+    const [monthRow, groupRows] = await Promise.all([
+      counted().select(...months.flatMap((month, index) => {
+        const monthEnd = month.partial ? end : month.end;
+        return [
+          countWhen("?? >= ? AND ?? < ?", ["run.started_at", month.start, "run.started_at", monthEnd], `runs_${index}`),
+          countWhen("?? >= ? AND ?? < ? AND ?? IN (?, ?)", ["run.started_at", month.start, "run.started_at", monthEnd, "run.status", ...failed], `failed_${index}`),
+        ];
+      })).first() as Promise<RecordValue | undefined>,
+      counted()
+        .groupBy("run.operation", "run.provider_name")
+        .select(
+          "run.operation as operation",
+          "run.provider_name as provider_name",
+          connection.raw("COUNT(DISTINCT ??) AS ??", ["run.id", "runs"]),
+          countWhen("?? = ?", ["run.status", "completed"], "completed"),
+          countWhen("?? = ?", ["run.status", "failed"], "failed"),
+          countWhen("?? = ?", ["run.status", "interrupted"], "interrupted"),
+        )
+        .orderBy([{ column: "run.operation", order: "asc" }, { column: "run.provider_name", order: "asc" }]) as Promise<RecordValue[]>,
+    ]);
+    return {
+      months: months.map((month, index) => ({
+        monthStart: month.monthStart,
+        partial: month.partial,
+        runs: wholeCount(monthRow?.[`runs_${index}`] ?? 0),
+        failedOrInterrupted: wholeCount(monthRow?.[`failed_${index}`] ?? 0),
+      })),
+      groups: groupRows.map((row) => ({
+        operation: text(row.operation),
+        providerName: text(row.provider_name),
+        runs: wholeCount(row.runs),
+        completed: wholeCount(row.completed),
+        failed: wholeCount(row.failed),
+        interrupted: wholeCount(row.interrupted),
+      })),
     };
   }
 
@@ -447,8 +514,9 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
   async function editShare(): Promise<EditShare> {
     const scope = { requestStatus: { $in: [...IN_SCOPE_REQUEST_STATUSES] } };
     const [assessments, risks] = await Promise.all([
+      // 22-14 (C-W5): only an AI-drafted assessment has a generation date, so a draft started without AI takes no slot.
       query(ASSESSMENT_UID).findMany({
-        where: { aiProvenance: { $notNull: true }, assessmentRequest: scope },
+        where: { aiProvenance: { $notNull: true }, generatedDate: { $notNull: true }, assessmentRequest: scope },
         select: ["id", "aiProvenance"],
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         limit: AI_FIELD_SAMPLE_CAP,
@@ -517,11 +585,15 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
     },
     async aiAssistance({ today, period }) {
       const months = throughputMonths(today, period);
-      const [failed, health, share] = await Promise.all([
+      const [failed, health, counts, share] = await Promise.all([
         statusRecords({ today, period, outcome: "failed-or-interrupted", window: "7d", page: 1, pageSize: FAILED_NEWEST_LIMIT }),
         healthRuns(today, period),
+        healthCounts(today, period),
         editShare(),
       ]);
+      // MD-05: the proposal outcomes fold the capped health read (their lists read the same runs); the month and group
+      // figures are the exact counts, so each equals the list it opens.
+      const exact = aiHealthFromCounts(counts.months, counts.groups);
       const fold = foldAiHealth(health.rows.map(({ row, outcome }) => ({
         operation: text(row.operation),
         providerName: text(row.provider_name),
@@ -531,8 +603,8 @@ export function createAiAssistanceRepository(strapi: unknown): AiAssistanceRepos
       })), months);
       return {
         failedLastSevenDays: { count: failed.figure.count, windowStart: failedWindowStart(today).toISOString(), newest: failed.rows },
-        months: fold.months,
-        byOperationAndProvider: fold.byOperationProvider,
+        months: exact.months,
+        byOperationAndProvider: exact.byOperationProvider,
         outcomes: fold.outcomes,
         editShare: share,
         truncated: health.truncated,

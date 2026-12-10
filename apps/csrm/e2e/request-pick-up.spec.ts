@@ -553,7 +553,7 @@ test('REQ08_HOME_COUNTS_ASSIGNED_WORK @journey: Bob’s Home counts the requests
   const reviewQueue = page.getByRole('region', { name: 'Review queue', exact: true });
   await expect(reviewQueue.getByText('Your assigned requests first, then the team’s queue.', { exact: true })).toBeVisible();
   await expect(reviewQueue.getByRole('heading', { level: 3 }).first()).toHaveText('Assigned to you');
-  await expect(reviewQueue.getByRole('link'), `${label}: the widget’s eleven rows`).toHaveCount(11);
+  await expect(reviewQueue.getByRole('link'), `${label}: the widget’s twelve rows`).toHaveCount(12);
   const mineRow = reviewQueue.getByRole('link', { name: /^Needs your action: [\d,]+ Assessment Requests?$/ });
   const pickUpRow = reviewQueue.getByRole('link', { name: /^Waiting for pick-up: [\d,]+ Assessment Requests?$/ });
   await expect(mineRow).toHaveAttribute('href', '/app/review/assigned?queue=requires-attention');

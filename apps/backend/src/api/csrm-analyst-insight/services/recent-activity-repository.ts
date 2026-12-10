@@ -2,6 +2,7 @@ import {
   RELEASED_REQUEST_STATUSES,
   REVIEWABLE_REQUEST_STATUSES,
 } from "../../csrm-assessment-request/services/collection-scope";
+import { questionnaireManualStartEntry } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { RECENT_ACTIVITY_LIMIT } from "../../../csrm/insights/insight-constants";
 import { ACTIVITY_RECORD_TYPE, type ActivityItem, type ActivityKind } from "../../../csrm/insights/recent-activity";
 import { normalizeDateTime } from "../../../csrm/insights/utc-date";
@@ -27,6 +28,7 @@ type Documents = { findMany: (query: RecordValue) => Promise<RecordValue[]> };
 const REQUEST_UID = "api::csrm-assessment-request.csrm-assessment-request";
 const QUESTIONNAIRE_UID = "api::csrm-questionnaire.csrm-questionnaire";
 const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";
+const USER_UID = "api::idambox-user.idambox-user";
 
 /** Each source reads one row more than the feed shows. */
 const SOURCE_LIMIT = RECENT_ACTIVITY_LIMIT + 1;
@@ -200,6 +202,50 @@ async function readSource(documents: (uid: string) => Documents, source: Activit
   return found.map((document) => projectActivity(source, document));
 }
 
+/*
+ * 22-15 Task 3 (P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11): a questionnaire the analyst started without
+ * AI (22-14), listed as started, never as generated. Its instant and its actor live only in the start entry of its
+ * governance log, written once in the transaction that creates the questionnaire, so the read takes the newest
+ * questionnaires never generated, by creation time with a documentId tie-break, keeps those with a start entry (a
+ * questionnaire generated later reads as generated instead) and dates each at the entry's instant. The starter is
+ * named, as every actor is, by documentId and display name alone, in one bounded read of the people the page names.
+ */
+async function readStartedQuestionnaires(strapi: { documents: (uid: string) => Documents }): Promise<ActivityItem[]> {
+  const found = await strapi.documents(QUESTIONNAIRE_UID).findMany({
+    filters: { generatedDate: { $null: true } },
+    fields: [...QUESTIONNAIRE_FIELDS, "generatedDate", "governanceLog"],
+    sort: ["createdAt:desc", "documentId:asc"],
+    limit: SOURCE_LIMIT,
+  });
+  if (!Array.isArray(found) || found.length > SOURCE_LIMIT) throw new RecentActivityRepositoryError(DATA_INVALID);
+  const started = found.flatMap((document) => {
+    const entry = questionnaireManualStartEntry(document);
+    return entry === null ? [] : [{ document, entry }];
+  });
+  if (started.length === 0) return [];
+  const starters = [...new Set(started.map(({ entry }) => entry.by))];
+  const people = await strapi.documents(USER_UID).findMany({
+    filters: { documentId: { $in: starters } },
+    fields: [...ACTOR.fields],
+    limit: starters.length,
+  });
+  if (!Array.isArray(people) || people.length > starters.length) throw new RecentActivityRepositoryError(DATA_INVALID);
+  const names = new Map(people.map((person) => [person.documentId, actorDisplayName(person)]));
+  return started.map(({ document, entry }) => {
+    const occurredAt = normalizeDateTime(entry.at);
+    if (occurredAt === null) throw new RecentActivityRepositoryError(DATA_INVALID);
+    return {
+      kind: "questionnaire-started",
+      recordType: ACTIVITY_RECORD_TYPE["questionnaire-started"],
+      documentId: requiredText(document.documentId),
+      identifier: presentText(questionnaireNumber(document)),
+      title: presentText(ownTitle(document)),
+      actorDisplayName: names.get(entry.by) ?? null,
+      occurredAt: occurredAt.toISOString(),
+    };
+  });
+}
+
 /**
  * The newest events of every source, at most RECENT_ACTIVITY_LIMIT + 1 each.
  * Merge them with mergeRecentActivity.
@@ -209,6 +255,9 @@ export async function readRecentActivityCandidates(strapi: unknown): Promise<Act
     throw new RecentActivityRepositoryError("CSRM recent activity is unavailable.");
   }
   const documents = strapi.documents as (uid: string) => Documents;
-  const batches = await Promise.all(ACTIVITY_SOURCES.map((source) => readSource(documents, source)));
+  const batches = await Promise.all([
+    ...ACTIVITY_SOURCES.map((source) => readSource(documents, source)),
+    readStartedQuestionnaires(strapi as { documents: (uid: string) => Documents }),
+  ]);
   return batches.flat();
 }

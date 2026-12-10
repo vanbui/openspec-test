@@ -68,8 +68,18 @@ export const EXPORT_SECURITY_EVENT_NAMES = ["export.completed", "export.refused"
 /** Phase 19's import event (19-04 defines it, 19-13 writes it): one line per committed import. */
 export const IMPORT_SECURITY_EVENT_NAMES = ["import.committed"] as const;
 
-/** The closed reasons an export refusal logs: the three API reasons and the log-only `INVALID_QUERY` and `EXPORT_FAILED`. */
-export type ExportSecurityEventReason = "EXPORT_ROW_LIMIT" | "INVALID_QUERY" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "EXPORT_FAILED";
+/**
+ * The closed reasons an export refusal logs: the three API reasons and the log-only `INVALID_QUERY`, `EXPORT_FAILED`,
+ * `EXPORT_BUSY` and `EXPORT_FILE_TOO_LARGE` (22-12; ruling 15).
+ */
+export type ExportSecurityEventReason =
+  | "EXPORT_ROW_LIMIT"
+  | "INVALID_QUERY"
+  | "ASSESSMENT_NOT_RELEASED"
+  | "EXPORT_CELL_TOO_LONG"
+  | "EXPORT_FAILED"
+  | "EXPORT_BUSY"
+  | "EXPORT_FILE_TOO_LARGE";
 
 /**
  * One export attempt (phase-19-exports-and-export-log.md, "The Export Event Log"). `filters`, `search` and `sort`
@@ -165,18 +175,21 @@ export const SECURITY_EVENT_LEVELS: Readonly<Record<SecurityEventName, SecurityE
 });
 
 /**
- * Refusal reasons that raise an event to warning level: a malware detection, an export over the row cap (D-17), and an
- * export that failed after parsing (the review amendment, 2026-10-17, BE1-04).
+ * Refusal reasons that raise an event to warning level: a malware detection, an export over the row cap (D-17), an
+ * export that failed after parsing (the review amendment, 2026-10-17, BE1-04), and an export whose built file was over
+ * the byte bound (22-12; ruling 15). A busy refusal stays at info: it is a person retrying, not a fault.
  */
-export const SECURITY_EVENT_WARN_REASONS: ReadonlySet<string> = new Set(["ATTACHMENT_MALWARE_FOUND", "EXPORT_ROW_LIMIT", "EXPORT_FAILED"]);
+export const SECURITY_EVENT_WARN_REASONS: ReadonlySet<string> = new Set(["ATTACHMENT_MALWARE_FOUND", "EXPORT_ROW_LIMIT", "EXPORT_FAILED", "EXPORT_FILE_TOO_LARGE"]);
 
 /**
  * The closed reasons only the log uses, beside the API's closed reasons (WR-103). `NOT_FOUND` is the readers-rule 404:
  * the response names no reason (D-18), and the line records why it was refused. `INVALID_QUERY` is an export refused
  * for its query (19-04): the 400 names no reason either. `EXPORT_FAILED` is an export that failed after its query was
- * parsed (the review amendment, 2026-10-17, BE1-04): the response is Strapi's 500, which names none.
+ * parsed (the review amendment, 2026-10-17, BE1-04): the response is Strapi's 500, which names none. `EXPORT_BUSY` is a
+ * third concurrent export by one person (the 429) and `EXPORT_FILE_TOO_LARGE` a built file over the byte bound (the
+ * reasonless 422; 22-12, ruling 15).
  */
-export const SECURITY_EVENT_LOG_REASONS = Object.freeze(["NOT_FOUND", "INVALID_QUERY", "EXPORT_FAILED"] as const);
+export const SECURITY_EVENT_LOG_REASONS = Object.freeze(["NOT_FOUND", "INVALID_QUERY", "EXPORT_FAILED", "EXPORT_BUSY", "EXPORT_FILE_TOO_LARGE"] as const);
 
 export type SecurityEventLogReason = (typeof SECURITY_EVENT_LOG_REASONS)[number];
 

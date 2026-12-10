@@ -31,7 +31,10 @@ test("fixture gates refuse entry and every helper before runtime load or mutable
         await assert.rejects(quietFixtureOperation(async () => { reads++; }), /FIXTURE_GATE_REQUIRED/);
         await assert.rejects(containedPath(process.cwd(), ".tmp/out"), /FIXTURE_GATE_REQUIRED/);
         await assert.rejects(privateLinkOutput(process.cwd(), ".tmp/out"), /FIXTURE_GATE_REQUIRED/);
-        await assert.rejects(preflightScenario(host, "published-writing", 1), /FIXTURE_GATE_REQUIRED/);
+        for (const scenario of ["published-writing", "rejected-enrolment"] as const) {
+          await assert.rejects(preflightScenario(host, scenario, 1), /FIXTURE_GATE_REQUIRED/);
+          await assert.rejects(executeScenario(host, scenario, {} as never), /FIXTURE_GATE_REQUIRED/);
+        }
         await assert.rejects(executeScenario(host, "published-writing", {} as never), /FIXTURE_GATE_REQUIRED/);
         await assert.rejects(runFixtures(host, { adminId: 1, scenarios: ["published-writing"] }), /FIXTURE_GATE_REQUIRED/);
         await assert.rejects(runFixtureCli([], async () => { loads++; return host; }), /FIXTURE_GATE_REQUIRED/);
@@ -61,7 +64,7 @@ test("strict selection, secret-free reports, local delivery and output protectio
     const report = fixtureReport([{ scenario: "published-writing", status: "verified", code: "FIXTURE_STATE_VERIFIED", ids: ["secret sentinel", "a".repeat(24)] }]);
     assert.equal(JSON.stringify(report).includes("secret sentinel"), false);
     assert.equal(report.exitCode, 0);
-    assert.equal(fixtureReport([{ scenario: "rejected-enrolment", status: "blocked", code: "FIXTURE_REJECTION_SERVICE_UNAVAILABLE" }]).exitCode, 1);
+    assert.equal(fixtureReport([{ scenario: "rejected-enrolment", status: "blocked", code: "FIXTURE_ACTOR_ADMISSION_REFUSED" }]).exitCode, 1);
     await assert.rejects(containedPath(directory, "../escape"), /FIXTURE_PATH_REFUSED/);
     const outside = path.join(directory, "link");
     await fs.symlink(directory, outside, process.platform === "win32" ? "junction" : "dir");

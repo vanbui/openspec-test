@@ -22,6 +22,8 @@ export type AdministrationQuery = {
   containsPersonalData?: boolean;
   containsLegalData?: boolean;
   containsCreditCardData?: boolean;
+  /** Phase 22 (22-09; D-18): Risk Types only; absent reads every type (`all`, the default). */
+  status?: "active" | "retired";
 };
 
 const CONTROL_TYPES = ["Preventive", "Detective", "Corrective", "Compensating"] as const;
@@ -29,6 +31,8 @@ const SYSTEM_ENVIRONMENTS = ["Production", "Non-production"] as const;
 const DEPLOYMENT_MODELS = ["On-prem", "Cloud", "SaaS"] as const;
 const LIFECYCLE_STATES = ["New", "Changed", "Existing", "Decommissioning"] as const;
 const DATA_CLASSIFICATIONS = ["Public", "Internal", "Restricted", "Critical Infrastructure Sensitive"] as const;
+/* Phase 22 (22-09; D-18): the Risk Type list's status filter; `all` is the default and adds no filter. */
+export const RISK_TYPE_STATUSES = ["active", "retired", "all"] as const;
 
 export class AdministrationValidationError extends Error {
   constructor(message = "CSRM Administration data is invalid.") {
@@ -65,7 +69,7 @@ function positiveInteger(value: string | undefined, fallback: number): number {
 export function parseAdministrationQuery(kind: AdministrationKind | string, input: unknown): AdministrationQuery {
   const config = administrationConfig(kind);
   const queryEntries = entries(input);
-  const allowed = new Set(["q", "sort", "page", "pageSize", ...Object.keys(config.filterColumns)]);
+  const allowed = new Set(["q", "sort", "page", "pageSize", ...Object.keys(config.filterColumns), ...(kind === "risk-types" ? ["status"] : [])]);
   const values = new Map<string, string>();
   for (const [key, value] of queryEntries) {
     if (!allowed.has(key) || values.has(key)) throw new AdministrationValidationError("CSRM Administration query is invalid.");
@@ -88,6 +92,11 @@ export function parseAdministrationQuery(kind: AdministrationKind | string, inpu
     page: positiveInteger(values.get("page"), 1),
     pageSize: pageSize as typeof ADMINISTRATION_PAGE_SIZES[number],
   };
+  if (kind === "risk-types") {
+    const status = values.get("status");
+    if (status !== undefined && !RISK_TYPE_STATUSES.includes(status as typeof RISK_TYPE_STATUSES[number])) throw new AdministrationValidationError("CSRM Administration query is invalid.");
+    if (status === "active" || status === "retired") result.status = status;
+  }
   if (kind === "controls") {
     const framework = values.get("framework")?.trim();
     if (framework !== undefined && (framework.length < 1 || framework.length > 255)) throw new AdministrationValidationError("CSRM Administration query is invalid.");
@@ -220,6 +229,8 @@ export function parseAdministrationMutation(
       if (field in input) result[field] = input[field] === null ? null : trimmedText(input[field], max, false);
     }
     if ("dataClassification" in input) result.dataClassification = optionalEnum(input.dataClassification, DATA_CLASSIFICATIONS);
+    // Phase 22 (22-08; D-21): the owner's documentId, or null to clear it; Strapi checks the person is eligible.
+    if ("owner" in input) result.owner = documentId(input.owner);
     for (const field of ["containsPersonalData", "containsLegalData", "containsCreditCardData"] as const) {
       if (field in input) {
         if (typeof input[field] !== "boolean") throw new AdministrationValidationError();
@@ -264,6 +275,18 @@ function projectedOwnerName(owner: unknown): string | null {
   if (!isRecord(owner) || typeof owner.displayName !== "string") return null;
   const displayName = owner.displayName.trim();
   return displayName.length >= 1 && displayName.length <= 255 ? displayName : null;
+}
+
+export type AdministrationOwner = { documentId: string; displayName: string | null; accountStatus: "active" | "inactive" };
+
+/*
+ * Phase 22 (22-08; D-21; record 3, "The Information Asset Owner"): the Information Asset owner as a record serves it, the
+ * person's documentId, display name (as the system owner's, D-37; null when blank or beyond the bound) and account
+ * status, so a departed owner reads as inactive rather than vanishing; null when the asset has no owner.
+ */
+function projectedOwner(owner: unknown): AdministrationOwner | null {
+  if (!isRecord(owner) || typeof owner.documentId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(owner.documentId)) return null;
+  return { documentId: owner.documentId, displayName: projectedOwnerName(owner), accountStatus: owner.accountStatus === "active" ? "active" : "inactive" };
 }
 
 /*
@@ -352,10 +375,13 @@ export function projectAdministrationRecord(kind: AdministrationKind | string, i
       containsLegalData: input.containsLegalData,
       containsCreditCardData: input.containsCreditCardData,
       comments: typeof input.comments === "string" ? input.comments : null,
+      owner: projectedOwner(input.owner),
       updatedAt: input.updatedAt,
     };
   }
   const controls = projectedControlIds(input.applicableControls);
   if (controls !== undefined) result.applicableControls = controls;
+  // Phase 22 (22-08; D-18): whether the Risk Type is active; a row stored before the flag existed reads active (its default).
+  result.isActive = input.isActive !== false;
   return result;
 }

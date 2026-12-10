@@ -157,3 +157,21 @@ Decided in Phase 21 (21-CONTEXT D-03 item 5 and D-15; 21-PLAN-CHECK iteration 2,
 - **This amendment's reach:** no schema or operation changes; the filter values a stored view may hold widen with the register's. lms's counts do not move for it.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): shared-view governance
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. Shared-view governance is in `docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md` (record 3), "Shared View Governance". This record's own text above is unchanged except as this section states.
+
+- **Who may share is unchanged:** `savedViewSharePolicy(actor)` stays the owner's (18 D-09); the Admin does not share.
+- **The Admin governs the shared set** through `function.saved_views.governance_api` (`role.admin` only): list every shared view, rename `{ name, expectedUpdatedAt }`, unshare `{ expectedUpdatedAt }` (back to its owner as `personal`), restore sharing `{ undoOf }`, and transfer `{ ownerId, expectedUpdatedAt }` to an active human Security Analyst or back as the Undo. Refusals: 409 `VIEW_OWNER_NOT_ELIGIBLE` (an ineligible new owner), 409 `SHARED_VIEW_CHANGED` (a stale `expectedUpdatedAt`), 404 for a view that is gone or no longer shared.
+- **The lock order** (ruling 20): this record's per-owner lock (`withOwnerLock`) is taken for every owner an act touches, the current owner and, for a transfer, the new owner, in a fixed order by owner id, then the view row; a transfer checks the new owner's limits under that owner's lock.
+- **The owner's share rows:** the owner's own share and unshare through this record's update write `shared` and `unshared` change rows, which give `sharedAt` (null for a view shared before Phase 22).
+- **Leavers** (this record's executor decision 10): an inactive owner's shared views keep serving the team until the Admin transfers or unshares them.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** five Admin-only operations in a new route file; lms's non-SCIM served count rises from 216 to 221 at 22-13. No schema change to `csrm_saved_views`.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -176,7 +177,7 @@ test("announcement HTTP: audience-aware lists, detail, counts and refusal isolat
 
     await t.test("dual branches keep each audience tied to its own class and reflect revocation", async () => {
       const dual = await query(USER).findOne({ where: { email: "lms.tutor.analyst@idambox.com" } }) as Row;
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [dual.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [dual.documentId] } } }));
       try {
         await collection(tokens.otherTutor, [studentsA, allA, shared, tutorsB]);
         await collection(tokens.otherTutor, [studentsA, allA, shared], `?classId=${classA.documentId}`);
@@ -184,7 +185,7 @@ test("announcement HTTP: audience-aware lists, detail, counts and refusal isolat
         await refused(() => get(`/${tutorsA.documentId}`, tokens.otherTutor), [403]);
         await refused(() => get(`/${studentsB.documentId}`, tokens.otherTutor), [403]);
       } finally {
-        await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [dual.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [dual.documentId] } } }));
       }
       await collection(tokens.otherTutor, [tutorsB, shared]);
       await refused(() => get(`/${studentsA.documentId}`, tokens.otherTutor), [403]);

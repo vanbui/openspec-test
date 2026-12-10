@@ -46,10 +46,11 @@ const iconToneClassNames = {
 /*
  * The frame every tile and tile skeleton shares (direction §4 Cards / KPI tiles). The caption,
  * value and supporting lines sit on a row subgrid, so inside a KpiTileStrip they align across a
- * row of tiles even when one caption wraps. A tile outside a strip lays out as a plain grid.
+ * row of tiles even when one caption wraps. A tile outside a strip lays out as a plain grid. The
+ * card padding is 16px below 640px and 20px above (direction §4 Cards; 21-UI-SPEC Spacing; UI-3).
  */
 const tileFrameClassName =
-  'row-span-3 grid min-w-0 grid-rows-subgrid gap-y-2 rounded-lg border border-border bg-surface p-5 text-foreground';
+  'row-span-3 grid min-w-0 grid-rows-subgrid gap-y-2 rounded-lg border border-border bg-surface p-4 sm:p-5 text-foreground';
 
 /*
  * A link tile lifts and darkens its hairline on hover (direction §4 Cards). The lift is motion,

@@ -24,7 +24,8 @@
     "Tutors also hold the Student birthright; record scope yields no Student records for them unless they are enrolled. Student menus show only with an enrolment (D-25, UX only).",
     "Publish Writing Mark is an API-only Function held by Tutor only. AI feedback jobs produce advisory drafts and can never release a mark (D-14).",
     "The public enrolment and public campus/class reads are unauthenticated, rate-limited routes and are deliberately not FunctionAPIs.",
-    "Strapi-admin authoring (online tests, DOCX/OMR import, test assignments) is governed by Strapi admin RBAC, not by this catalogue (D-18)."
+    "Strapi-admin authoring (online tests, DOCX/OMR import, test assignments) is governed by Strapi admin RBAC, not by this catalogue (D-18).",
+    "Phase 21: LMS Administrator is explicit, LMS-only and holds eight dedicated operational Functions plus existing self dashboard/profile Functions. Whole-centre scope is Role-bound; no marking or release authority."
   ],
   "roles": [
     {
@@ -65,6 +66,25 @@
         "function.marking.publish_api",
         "function.tests.tutor_insights"
       ]
+    },
+    {
+      "id": "role.lms_administrator",
+      "name": "LMS Administrator",
+      "birthright": false,
+      "application": "lms",
+      "description": "Explicit whole-centre operational access through dedicated Administrator operations; published results only.",
+      "functionIds": [
+        "function.admin.enrolments",
+        "function.admin.people",
+        "function.admin.classes",
+        "function.admin.timetable",
+        "function.admin.placement",
+        "function.admin.import",
+        "function.admin.export",
+        "function.admin.audit",
+        "function.dashboard.dashboard",
+        "function.profile.profile"
+      ]
     }
   ],
   "functions": [
@@ -74,7 +94,8 @@
       "description": "Dashboard (LMS).",
       "roleIds": [
         "role.student",
-        "role.tutor"
+        "role.tutor",
+        "role.lms_administrator"
       ],
       "functionApiIds": [
         "function.dashboard.dashboard.api.01"
@@ -91,7 +112,8 @@
       "description": "Profile (LMS).",
       "roleIds": [
         "role.student",
-        "role.tutor"
+        "role.tutor",
+        "role.lms_administrator"
       ],
       "functionApiIds": [
         "function.profile.profile.api.01",
@@ -333,6 +355,135 @@
         "LmsOnlineTestAnswer"
       ],
       "menuPath": "Tests:Test Insights"
+    },
+    {
+      "id": "function.admin.enrolments",
+      "name": "Enrolments",
+      "menuPath": "Admin:Enrolments",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listEnrolments",
+        "functionApi.admin.getEnrolment",
+        "functionApi.admin.approveEnrolment",
+        "functionApi.admin.rejectEnrolment",
+        "functionApi.admin.placeEnrolment",
+        "functionApi.admin.bookTrial",
+        "functionApi.admin.completeTrial",
+        "functionApi.admin.withdrawEnrolment",
+        "functionApi.admin.reenrolEnrolment",
+        "functionApi.admin.transferEnrolment",
+        "functionApi.admin.recordFamilyContact",
+        "functionApi.admin.resendPasswordSetup"
+      ]
+    },
+    {
+      "id": "function.admin.people",
+      "name": "People",
+      "menuPath": "Admin:People",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listPeople",
+        "functionApi.admin.getPerson",
+        "functionApi.admin.updateLearnerProfile",
+        "functionApi.admin.getFamily",
+        "functionApi.admin.linkGuardian",
+        "functionApi.admin.revokeGuardian",
+        "functionApi.admin.recordConsent",
+        "functionApi.admin.grantTutor",
+        "functionApi.admin.revokeTutor",
+        "functionApi.admin.getLearnerHistory"
+      ]
+    },
+    {
+      "id": "function.admin.classes",
+      "name": "Classes",
+      "menuPath": "Admin:Classes",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listClasses",
+        "functionApi.admin.getClass",
+        "functionApi.admin.createClass",
+        "functionApi.admin.updateClass",
+        "functionApi.admin.setClassTutors",
+        "functionApi.admin.getRoster",
+        "functionApi.admin.getReferences"
+      ]
+    },
+    {
+      "id": "function.admin.timetable",
+      "name": "Timetable",
+      "menuPath": "Admin:Timetable",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listSessions",
+        "functionApi.admin.generateSessions",
+        "functionApi.admin.cancelSession",
+        "functionApi.admin.moveSession",
+        "functionApi.admin.bookMakeUp",
+        "functionApi.admin.getSessionRoll",
+        "functionApi.admin.correctSessionRoll"
+      ]
+    },
+    {
+      "id": "function.admin.placement",
+      "name": "Placement",
+      "menuPath": "Admin:Placement",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listPlacementTests",
+        "functionApi.admin.listPlacementAssignments",
+        "functionApi.admin.assignPlacement",
+        "functionApi.admin.sendExamLink",
+        "functionApi.admin.revokePlacement",
+        "functionApi.admin.completePlacement"
+      ]
+    },
+    {
+      "id": "function.admin.import",
+      "name": "Import",
+      "menuPath": "Admin:Data:Import",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.previewImport",
+        "functionApi.admin.getImportPreview",
+        "functionApi.admin.commitImport"
+      ]
+    },
+    {
+      "id": "function.admin.export",
+      "name": "Export",
+      "menuPath": "Admin:Data:Export",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.exportRoster",
+        "functionApi.admin.exportGradebook",
+        "functionApi.admin.exportResults"
+      ]
+    },
+    {
+      "id": "function.admin.audit",
+      "name": "Audit",
+      "menuPath": "Admin:Audit",
+      "roleIds": [
+        "role.lms_administrator"
+      ],
+      "functionApiIds": [
+        "functionApi.admin.listAuditEvents"
+      ]
     }
   ],
   "functionApis": [
@@ -755,6 +906,300 @@
         "LmsOnlineTest",
         "LmsOnlineTestAnswer"
       ]
+    },
+    {
+      "id": "functionApi.admin.listEnrolments",
+      "name": "listEnrolments",
+      "url": "GET:/api/v1/lms/admin/enrolments",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.getEnrolment",
+      "name": "getEnrolment",
+      "url": "GET:/api/v1/lms/admin/enrolments/{enrolmentId}",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.approveEnrolment",
+      "name": "approveEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.rejectEnrolment",
+      "name": "rejectEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reject",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.placeEnrolment",
+      "name": "placeEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/place",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.bookTrial",
+      "name": "bookTrial",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.completeTrial",
+      "name": "completeTrial",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial_outcome",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.withdrawEnrolment",
+      "name": "withdrawEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/withdraw",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.reenrolEnrolment",
+      "name": "reenrolEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reenrol",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.transferEnrolment",
+      "name": "transferEnrolment",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/transfer",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.recordFamilyContact",
+      "name": "recordFamilyContact",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/family_contact",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.resendPasswordSetup",
+      "name": "resendPasswordSetup",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/password_setup",
+      "functionId": "function.admin.enrolments"
+    },
+    {
+      "id": "functionApi.admin.listPeople",
+      "name": "listPeople",
+      "url": "GET:/api/v1/lms/admin/people",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.getPerson",
+      "name": "getPerson",
+      "url": "GET:/api/v1/lms/admin/people/{personId}",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.updateLearnerProfile",
+      "name": "updateLearnerProfile",
+      "url": "PUT:/api/v1/lms/admin/people/{personId}/learner_profile",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.getFamily",
+      "name": "getFamily",
+      "url": "GET:/api/v1/lms/admin/people/{personId}/family",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.linkGuardian",
+      "name": "linkGuardian",
+      "url": "POST:/api/v1/lms/admin/people/{personId}/guardians",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.revokeGuardian",
+      "name": "revokeGuardian",
+      "url": "POST:/api/v1/lms/admin/guardian_links/{linkId}/revoke",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.recordConsent",
+      "name": "recordConsent",
+      "url": "POST:/api/v1/lms/admin/people/{personId}/consents",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.grantTutor",
+      "name": "grantTutor",
+      "url": "POST:/api/v1/lms/admin/people/{personId}/tutor_role",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.revokeTutor",
+      "name": "revokeTutor",
+      "url": "POST:/api/v1/lms/admin/people/{personId}/tutor_role/revoke",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.getLearnerHistory",
+      "name": "getLearnerHistory",
+      "url": "GET:/api/v1/lms/admin/people/{personId}/history",
+      "functionId": "function.admin.people"
+    },
+    {
+      "id": "functionApi.admin.listClasses",
+      "name": "listClasses",
+      "url": "GET:/api/v1/lms/admin/classes",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.getClass",
+      "name": "getClass",
+      "url": "GET:/api/v1/lms/admin/classes/{classId}",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.createClass",
+      "name": "createClass",
+      "url": "POST:/api/v1/lms/admin/classes",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.updateClass",
+      "name": "updateClass",
+      "url": "PUT:/api/v1/lms/admin/classes/{classId}",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.setClassTutors",
+      "name": "setClassTutors",
+      "url": "PUT:/api/v1/lms/admin/classes/{classId}/tutors",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.getRoster",
+      "name": "getRoster",
+      "url": "GET:/api/v1/lms/admin/classes/{classId}/roster",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.getReferences",
+      "name": "getReferences",
+      "url": "GET:/api/v1/lms/admin/references",
+      "functionId": "function.admin.classes"
+    },
+    {
+      "id": "functionApi.admin.listSessions",
+      "name": "listSessions",
+      "url": "GET:/api/v1/lms/admin/sessions",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.generateSessions",
+      "name": "generateSessions",
+      "url": "POST:/api/v1/lms/admin/classes/{classId}/sessions/generate",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.cancelSession",
+      "name": "cancelSession",
+      "url": "POST:/api/v1/lms/admin/sessions/{sessionId}/cancel",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.moveSession",
+      "name": "moveSession",
+      "url": "POST:/api/v1/lms/admin/sessions/{sessionId}/move",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.bookMakeUp",
+      "name": "bookMakeUp",
+      "url": "POST:/api/v1/lms/admin/sessions/{sessionId}/make_up",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.getSessionRoll",
+      "name": "getSessionRoll",
+      "url": "GET:/api/v1/lms/admin/sessions/{sessionId}/roll",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.correctSessionRoll",
+      "name": "correctSessionRoll",
+      "url": "PUT:/api/v1/lms/admin/sessions/{sessionId}/roll",
+      "functionId": "function.admin.timetable"
+    },
+    {
+      "id": "functionApi.admin.listPlacementTests",
+      "name": "listPlacementTests",
+      "url": "GET:/api/v1/lms/admin/placement_tests",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.listPlacementAssignments",
+      "name": "listPlacementAssignments",
+      "url": "GET:/api/v1/lms/admin/placement_assignments",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.assignPlacement",
+      "name": "assignPlacement",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_assignments",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.sendExamLink",
+      "name": "sendExamLink",
+      "url": "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/exam_link",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.revokePlacement",
+      "name": "revokePlacement",
+      "url": "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/revoke",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.completePlacement",
+      "name": "completePlacement",
+      "url": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_complete",
+      "functionId": "function.admin.placement"
+    },
+    {
+      "id": "functionApi.admin.previewImport",
+      "name": "previewImport",
+      "url": "POST:/api/v1/lms/admin/imports/preview",
+      "functionId": "function.admin.import"
+    },
+    {
+      "id": "functionApi.admin.getImportPreview",
+      "name": "getImportPreview",
+      "url": "GET:/api/v1/lms/admin/imports/{previewId}",
+      "functionId": "function.admin.import"
+    },
+    {
+      "id": "functionApi.admin.commitImport",
+      "name": "commitImport",
+      "url": "POST:/api/v1/lms/admin/imports/{previewId}/commit",
+      "functionId": "function.admin.import"
+    },
+    {
+      "id": "functionApi.admin.exportRoster",
+      "name": "exportRoster",
+      "url": "POST:/api/v1/lms/admin/exports/roster",
+      "functionId": "function.admin.export"
+    },
+    {
+      "id": "functionApi.admin.exportGradebook",
+      "name": "exportGradebook",
+      "url": "POST:/api/v1/lms/admin/exports/gradebook",
+      "functionId": "function.admin.export"
+    },
+    {
+      "id": "functionApi.admin.exportResults",
+      "name": "exportResults",
+      "url": "POST:/api/v1/lms/admin/exports/results",
+      "functionId": "function.admin.export"
+    },
+    {
+      "id": "functionApi.admin.listAuditEvents",
+      "name": "listAuditEvents",
+      "url": "GET:/api/v1/lms/admin/audit_events",
+      "functionId": "function.admin.audit"
     }
   ]
 }

@@ -24,6 +24,7 @@ import {
   projectQuestions,
   questionnaireActor,
   questionnaireAiInputsChanged,
+  questionnaireManualStartEntry,
   questionnaireState,
   QuestionnaireQueryError,
   type QuestionnaireActor,
@@ -205,19 +206,32 @@ export function questionnaireControllerExtension({ strapi }: { strapi: Controlle
    * context-wide run (generation or questionnaire-wide proposals), while `generation.runId` keeps naming the latest
    * generation run (D-27).
    */
+  /*
+   * 22-15 (D-23; X-80): a questionnaire started without AI reads its manual origin instead: who started it (named while
+   * their account is active), when and why, with every AI fact null.
+   */
   async function generationFacts(document: RecordValue, humanAnalyst: boolean, viewerDocumentId: string | null) {
-    if (!isAiAssistedQuestionnaire(document)) return null;
+    const aiAssisted = isAiAssistedQuestionnaire(document);
+    const entry = aiAssisted ? null : questionnaireManualStartEntry(document);
+    if (!aiAssisted && entry === null) return null;
     const documentId = typeof document.documentId === "string" ? document.documentId : null;
-    const run = documentId ? await latestCompletedGenerationRun(strapi as never, documentId) : null;
+    const run = aiAssisted && documentId ? await latestCompletedGenerationRun(strapi as never, documentId) : null;
     const generator = isRecord(document.generatedBy) ? document.generatedBy : null;
     const name = generator && generator.accountStatus === "active" && typeof generator.displayName === "string" ? generator.displayName : null;
-    const baseline = humanAnalyst && documentId ? await latestCompletedQuestionnaireContextRun(strapi as never, documentId) : null;
-    const aiInputs = humanAnalyst ? await questionnaireAiInputsChanged(strapi, document, baseline) : null;
+    const baseline = aiAssisted && humanAnalyst && documentId ? await latestCompletedQuestionnaireContextRun(strapi as never, documentId) : null;
+    const aiInputs = aiAssisted && humanAnalyst ? await questionnaireAiInputsChanged(strapi, document, baseline) : null;
     // Phase 15 D-28, D-32: the open proposal items, for a human Security Analyst who did not raise the request.
     const request = isRecord(document.assessmentRequest) ? document.assessmentRequest : null;
     const requestorId = request && isRecord(request.requestor) && typeof request.requestor.documentId === "string" ? request.requestor.documentId : null;
     const mayCount = humanAnalyst && documentId !== null && viewerDocumentId !== null && requestorId !== viewerDocumentId;
     const openProposals = mayCount ? (await openProposalSummary(strapi as never, documentId as string)).openCount : null;
+    if (entry !== null) {
+      const [starter] = await users().findMany({ filters: { documentId: { $eq: entry.by }, accountStatus: { $eq: "active" } }, fields: ["documentId", "displayName"], limit: 1 });
+      const starterName = starter && typeof starter.displayName === "string" && starter.displayName.trim().length > 0 ? starter.displayName : null;
+      return projectAiGenerationFacts(document, null, null, null, openProposals, {
+        by: starterName === null ? null : { documentId: entry.by, displayName: starterName }, at: entry.at, reason: entry.reason,
+      });
+    }
     return projectAiGenerationFacts(document, run, name, aiInputs, openProposals);
   }
 

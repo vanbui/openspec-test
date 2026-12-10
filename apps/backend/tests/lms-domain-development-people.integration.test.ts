@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +22,7 @@ const PEOPLE = {
   studentOne: "lms.student.one@idambox.com", studentTwo: "lms.student.two@idambox.com",
   tutor: "lms.tutor@idambox.com", tutorAnalyst: "lms.tutor.analyst@idambox.com",
 } as const;
+const ADMINS = { adminOne: "lms.admin.one@idambox.com", adminTwo: "lms.admin.two@idambox.com" } as const;
 
 type Row = { id: number; documentId: string; [attribute: string]: unknown };
 type Strapi = Awaited<ReturnType<typeof bootLmsDomainRuntime>>["strapi"];
@@ -56,13 +58,15 @@ test("example people and classes are enabled by the exact flag alone, whatever N
   }
 });
 
-test("the realm import holds the four LMS people and the five Phase 20 personas with ids equal to their subjects", () => {
+test("the realm import holds the four LMS people, the five Phase 20 personas and the two Phase 21 Administrators with ids equal to their subjects", () => {
   const realm = JSON.parse(readFileSync(path.join(repoRoot, "docker", "keycloak", "import", "idambox-realm.json"), "utf8")) as {
     users: Array<{ id?: string; email?: string; username?: string }>;
   };
   // Nine before Phase 20, plus its five personas (docs/contract-gaps/lms-phase-20-personas.md).
-  assert.equal(realm.users.length, 14);
-  for (const entry of [...development().LMS_DEVELOPMENT_PEOPLE, ...development().LMS_PHASE20_PERSONAS]) {
+  // Re-pinned on 2026-12-06 for csrm Phase 22's Admin persona avery.quinn (22-04), the only realm change since the base.
+  // Re-pinned on 2026-12-07 for lms Phase 21's two development Administrators (21-07).
+  assert.equal(realm.users.length, 17);
+  for (const entry of [...development().LMS_DEVELOPMENT_PEOPLE, ...development().LMS_PHASE20_PERSONAS, ...development().LMS_PHASE21_ADMINS]) {
     const user = realm.users.find((candidate) => candidate.email === entry.email);
     assert.deepEqual([user?.id, user?.username], [DEVELOPMENT_FIXTURE_SUBJECTS[entry.email], entry.username], entry.email);
   }
@@ -96,8 +100,18 @@ bothEngines("LMS development people with CSRM seeded and development identity on
       assert.deepEqual([one?.username, one?.displayName, one?.accountStatus], ["lms.student.one", "Student One", "active"]);
       assert.deepEqual(await classes(strapi), [
         { className: "LMS Development Class A", subjectLevel: "English Grade 3", period: [2026, "TERM", 1], students: [PEOPLE.studentOne], tutors: [PEOPLE.tutor] },
-        { className: "LMS Development Class B", subjectLevel: "Maths Grade 3", period: [2026, "TERM", 1], students: [PEOPLE.studentTwo], tutors: [PEOPLE.tutorAnalyst] },
+        { className: "LMS Development Class B", subjectLevel: "Maths Grade 3", period: [2026, "TERM", 1], students: [PEOPLE.studentTwo], tutors: [ADMINS.adminTwo, PEOPLE.tutorAnalyst].sort() },
       ]);
+    });
+
+    await t.test("the two Phase 21 Administrators hold exactly their Roles; Administrator Two is Student Two's Parent", async () => {
+      assert.deepEqual(roleNames(await person(strapi, ADMINS.adminOne)), ["lms:LMS Administrator"]);
+      assert.deepEqual(roleNames(await person(strapi, ADMINS.adminTwo)), ["lms:LMS Administrator", "lms:Parent", "lms:Tutor"]);
+      const [one, two, child] = await Promise.all([person(strapi, ADMINS.adminOne), person(strapi, ADMINS.adminTwo), person(strapi, PEOPLE.studentTwo)]);
+      for (const [row, email] of [[one, ADMINS.adminOne], [two, ADMINS.adminTwo]] as const) assert.equal(row?.externalSubject, DEVELOPMENT_FIXTURE_SUBJECTS[email], email);
+      const links = await strapi.db.query("api::lms-guardian-link.lms-guardian-link" as never).findMany({ where: { guardian: { documentId: two!.documentId }, status: "ACTIVE" }, populate: ["student"] }) as Row[];
+      assert.deepEqual(links.map((link) => (link.student as Row).documentId), [child!.documentId]);
+      assert.equal(await strapi.db.query("api::lms-class.lms-class" as never).count({ where: { students: { documentId: one!.documentId } } }), 0);
     });
 
     await t.test("with development identity on, each person's externalSubject is its fixed subject", async () => {
@@ -126,7 +140,7 @@ bothEngines("LMS development people with CSRM seeded and development identity on
     await t.test("class membership is reset to exactly the record's members", async () => {
       const [classA] = await strapi.db.query(CLASS as never).findMany({ where: { className: "LMS Development Class A" } }) as Row[];
       const two = await person(strapi, PEOPLE.studentTwo);
-      await strapi.documents(CLASS as never).update({ documentId: classA.documentId, data: { students: { connect: [two!.documentId] } } } as never);
+      await seedMemberships(strapi, () => strapi.documents(CLASS as never).update({ documentId: classA.documentId, data: { students: { connect: [two!.documentId] } } } as never));
       await reseed(strapi);
       assert.deepEqual((await classes(strapi))[0].students, [PEOPLE.studentOne]);
     });

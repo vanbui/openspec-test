@@ -20,6 +20,12 @@ export { admitEffectiveGrants };
 
 /** The human Security Analyst role (Phase 13 eligibility reads it from here, never from a duplicated literal). */
 export const HUMAN_SECURITY_ANALYST_ROLE_NAME = "Security Analyst";
+/*
+ * Phase 22 (22-04; D-02, D-05; record 1): the Admin role, which alone holds the reference data writes (and, from later
+ * Phase 22 plans, every other Admin-only operation). Role names are unique across applications (api::role.role.name is
+ * unique), so the name identifies it; lms's actorRole "Admin" is an event label, not a Role.
+ */
+export const ADMIN_ROLE_NAME = "Admin";
 export { SECURITY_ANALYST_AGENT_ROLE_NAME };
 const SECURITY_ANALYST_ROLE_NAMES = new Set([
   HUMAN_SECURITY_ANALYST_ROLE_NAME,
@@ -125,12 +131,8 @@ export const HUMAN_ONLY_EXPORT_OPERATIONS: ReadonlySet<string> = new Set([
   "POST:/api/v1/reports/{reportKey}/export",
   // 19-10: the analyst Risk assessments list's export (exportAssessments), with the list read it discloses.
   "GET:/api/v1/risk_assessments/export",
-  // 19-14: the four reference-list exports (export<Plural>), each with its Administration list read. The templates and
-  // error reports are human-only through the Administration scope, as every Administration operation is.
-  "GET:/api/v1/risk_types/export?format={format}",
-  "GET:/api/v1/controls/export?format={format}",
-  "GET:/api/v1/information_systems/export?format={format}",
-  "GET:/api/v1/information_assets/export?format={format}",
+  // 22-04 (D-02, D-06): 19-14's four reference-list exports left this set. The human Security Analyst and the Admin read
+  // them through the Administration read scope, and SERVICE_IDENTITY_REFUSED_OPERATIONS still refuses the service identity.
   // Phase 18 (18-09; D-24, D-25): the risk table's current view (exportRiskTable), granted to role.security_analyst alone
   // (function.risk_table.export_api), with the analyst assessment read as its underlying read.
   "POST:/api/v1/risk_assessments/{assessmentId}/risks/export",
@@ -237,6 +239,19 @@ export const ACCEPTANCE_ROUND_OPERATIONS: ReadonlySet<string> = new Set([
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/recall",
 ]);
 
+/*
+ * Phase 22 (22-14; G-20; D-02, D-03 group 8, D-22; docs/contract-gaps/phase-22-manual-start.md): starting a
+ * questionnaire or an assessment draft without AI, granted to role.security_analyst alone
+ * (function.generation.manual_start_api) and refused to automation in its own sentence. Listed as literals, each with the
+ * handler it guards.
+ */
+export const MANUAL_START_OPERATIONS: ReadonlySet<string> = new Set([
+  // 22-14 Task 1: "Start without AI" on a submitted request (startQuestionnaireWithoutAi).
+  "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+  // 22-14 Task 2: "Start without AI" on submitted answers (startAssessmentWithoutAi).
+  "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+]);
+
 export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   ...AI_ASSISTANCE_OPERATIONS,
   ...QUESTIONNAIRE_AI_OPERATIONS,
@@ -285,14 +300,15 @@ export const HUMAN_ANALYST_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   "POST:/api/v1/risks/{riskId}/reopen",
   "POST:/api/v1/risks/{riskId}/residual_reviews",
   "PUT:/api/v1/risks/{riskId}/control_implementations/{controlImplementationId}/delivery",
-  // Phase 20 (D-24; 20-12): the reference records' Used in reads, each in its Administration details Function.
-  "GET:/api/v1/information_systems/{informationSystemId}/usage",
-  "GET:/api/v1/information_assets/{informationAssetId}/usage",
-  "GET:/api/v1/controls/{controlId}/usage",
-  "GET:/api/v1/risk_types/{riskTypeId}/usage",
+  // 22-04 (D-02, D-06): Phase 20's four Used in reads (20-12) left this set. The human Security Analyst and the Admin
+  // read them through the Administration read scope, and SERVICE_IDENTITY_REFUSED_OPERATIONS still refuses the service
+  // identity.
   // Phase 21 (21-12; D-02, D-25): the register's heat map (function.risk_register.heat_map_api), refused to automation in
   // the register's own sentence.
   "GET:/api/v1/risk_heat_map",
+  // Phase 22 (22-14; D-02, D-22): the two starts without AI (MANUAL_START_OPERATIONS above), human analyst work, refused
+  // to automation in their own sentence; SERVICE_IDENTITY_REFUSED_OPERATIONS keeps them too.
+  ...MANUAL_START_OPERATIONS,
 ]);
 
 /* Phase 17.2 (17.2-04): answering a contest point, which refuses automation in its own sentence. */
@@ -339,6 +355,117 @@ export const CONTEST_POINT_SERVICE_REFUSED_OPERATIONS: ReadonlySet<string> = new
   // 17.2-05: a risk owner's or executive approver's send back of the open acceptance round (returnAcceptanceRound).
   "POST:/api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return",
 ]);
+
+/*
+ * Phase 22 (22-04; D-02, D-06; G-B5; record 1, "The operation sets"): the 24 reference data writes, moved from the eight
+ * Administration Functions into the four Admin-only manage Functions (function.administration.<kind>_manage_api, .api.01
+ * to .api.06), each kind's six in that order: create, import, import preview, import template, import error report and
+ * update. Only the Admin role grants them (requireAdminScope). Listed as served literals, each with the handler it guards.
+ */
+export const REFERENCE_DATA_MANAGE_OPERATIONS: ReadonlySet<string> = new Set([
+  // createRiskType, importRiskTypes, previewRiskTypesImport, downloadRiskTypesImportTemplate,
+  // downloadRiskTypesImportErrorReport, updateRiskType.
+  "POST:/api/v1/risk_types",
+  "POST:/api/v1/risk_types/import",
+  "POST:/api/v1/risk_types/import/preview",
+  "GET:/api/v1/risk_types/import/template",
+  "POST:/api/v1/risk_types/import/error_report",
+  "PATCH:/api/v1/risk_types/{riskTypeId}",
+  // createControl, importControls, previewControlsImport, downloadControlsImportTemplate,
+  // downloadControlsImportErrorReport, updateControl.
+  "POST:/api/v1/controls",
+  "POST:/api/v1/controls/import",
+  "POST:/api/v1/controls/import/preview",
+  "GET:/api/v1/controls/import/template",
+  "POST:/api/v1/controls/import/error_report",
+  "PATCH:/api/v1/controls/{controlId}",
+  // createInformationSystem, importInformationSystems, previewInformationSystemsImport,
+  // downloadInformationSystemsImportTemplate, downloadInformationSystemsImportErrorReport, updateInformationSystem.
+  "POST:/api/v1/information_systems",
+  "POST:/api/v1/information_systems/import",
+  "POST:/api/v1/information_systems/import/preview",
+  "GET:/api/v1/information_systems/import/template",
+  "POST:/api/v1/information_systems/import/error_report",
+  "PATCH:/api/v1/information_systems/{informationSystemId}",
+  // createInformationAsset, importInformationAssets, previewInformationAssetsImport,
+  // downloadInformationAssetsImportTemplate, downloadInformationAssetsImportErrorReport, updateInformationAsset.
+  "POST:/api/v1/information_assets",
+  "POST:/api/v1/information_assets/import",
+  "POST:/api/v1/information_assets/import/preview",
+  "GET:/api/v1/information_assets/import/template",
+  "POST:/api/v1/information_assets/import/error_report",
+  "PATCH:/api/v1/information_assets/{informationAssetId}",
+]);
+
+/*
+ * Phase 22 (22-04; D-02, D-06; record 1): every Admin-only operation, refused to the service identity whatever it holds
+ * (SERVICE_IDENTITY_REFUSED_OPERATIONS spreads this set) and reported by /v1/me/access through the Admin role alone. It
+ * opens with the reference writes; each later Phase 22 plan appends its own Admin-only literals after that spread, in the
+ * commit that serves them, so the set never names an unserved operation.
+ */
+export const ADMIN_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
+  ...REFERENCE_DATA_MANAGE_OPERATIONS,
+  // 22-05 (D-02, D-10): the configuration settings, function.configuration.settings_api's three operations
+  // (listConfigurationSettings, getConfigurationSetting, updateConfigurationSetting).
+  "GET:/api/v1/configuration_settings",
+  "GET:/api/v1/configuration_settings/{settingKey}",
+  "PUT:/api/v1/configuration_settings/{settingKey}",
+  // 22-09 (D-18, D-03 group 3): retiring and reinstating a Risk Type, function.administration.risk_types_manage_api .api.07
+  // and .api.08 (retireRiskType, reinstateRiskType); under /api/v1/risk_types, so refused in the reference data words.
+  "POST:/api/v1/risk_types/{riskTypeId}/retire",
+  "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+  // 22-10 (D-19, D-03 group 2): the division and business unit lists, function.configuration.request_lists_api .api.01,
+  // .api.02 and .api.06 (listDivisions, createDivision, createBusinessUnit); outside the four reference collections, so
+  // refused in the administration words.
+  "GET:/api/v1/divisions",
+  "POST:/api/v1/divisions",
+  "POST:/api/v1/divisions/{divisionId}/business_units",
+  // 22-10 Task 2: .api.03 to .api.05 and .api.07 to .api.09 (updateDivision, retireDivision, reinstateDivision,
+  // updateBusinessUnit, retireBusinessUnit, reinstateBusinessUnit), in the same words.
+  "PATCH:/api/v1/divisions/{divisionId}",
+  "POST:/api/v1/divisions/{divisionId}/retire",
+  "POST:/api/v1/divisions/{divisionId}/reinstate",
+  "PATCH:/api/v1/business_units/{businessUnitId}",
+  "POST:/api/v1/business_units/{businessUnitId}/retire",
+  "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+  // 22-12 (D-07, D-03 group 5): the role holders read, function.access_review.role_holders_api .api.01 (listRoleHolders);
+  // outside the four reference collections, so refused in the administration words.
+  "GET:/api/v1/role_holders",
+  // 22-12 (D-12, D-03 group 6): the change log read, function.access_review.change_log_api .api.01 (listChanges).
+  "GET:/api/v1/configuration_changes",
+  // 22-12 (D-07, D-12; decision 12): both access review exports, .api.02 of each access review Function (exportRoleHolders,
+  // exportChanges), each with its list as the underlying read.
+  "GET:/api/v1/role_holders/export",
+  "GET:/api/v1/configuration_changes/export",
+  // 22-13 (D-20, D-03 group 7): shared-view governance, function.saved_views.governance_api .api.01 and .api.05
+  // (listSharedViews, transferSharedView); outside the four reference collections, so refused in the administration words.
+  "GET:/api/v1/shared_views",
+  "POST:/api/v1/shared_views/{viewId}/transfer",
+  // 22-13 Task 2 (D-20): .api.02 to .api.04 (renameSharedView, unshareSharedView, restoreSharedViewSharing).
+  "PATCH:/api/v1/shared_views/{viewId}",
+  "POST:/api/v1/shared_views/{viewId}/unshare",
+  "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+]);
+
+/* The four reference collections: an Admin-only operation under one of them refuses in the reference data sentences. */
+const REFERENCE_COLLECTION_PREFIXES = [
+  "/api/v1/risk_types",
+  "/api/v1/controls",
+  "/api/v1/information_systems",
+  "/api/v1/information_assets",
+] as const;
+
+function isReferenceCollectionOperation(operation: string): boolean {
+  const url = operation.slice(operation.indexOf(":") + 1);
+  return REFERENCE_COLLECTION_PREFIXES.some((prefix) => url === prefix || url.startsWith(`${prefix}/`) || url.startsWith(`${prefix}?`));
+}
+
+/* Phase 22 (22-04): the Admin-only refusal to a person, in the reference data sentence or the generic one. */
+function adminOnlyDenialMessage(operation: string): string {
+  return isReferenceCollectionOperation(operation)
+    ? "CSRM reference data changes require the Admin role."
+    : "CSRM administration requires the Admin role.";
+}
 
 /*
  * Operations the service identity is refused whatever it holds (Phase 19 D-13; G-1). A caller that is not an eligible
@@ -432,6 +559,10 @@ export const SERVICE_IDENTITY_REFUSED_OPERATIONS: ReadonlySet<string> = new Set(
   "GET:/api/v1/reports/{reportKey}/records",
   // Phase 21 (21-12; D-02, D-25): the register's heat map, human analyst work, refused in the register's own sentence.
   "GET:/api/v1/risk_heat_map",
+  // Phase 22 (22-04; D-02, D-06): every Admin-only operation (ADMIN_ONLY_OPERATIONS above), refused in its own sentence.
+  ...ADMIN_ONLY_OPERATIONS,
+  // Phase 22 (22-14; D-02, D-22): the starts without AI (MANUAL_START_OPERATIONS above), refused in their own sentence.
+  ...MANUAL_START_OPERATIONS,
 ]);
 
 /* Phase 17.2 (the approved record's sentence; 17.2-08): the assessment history, which refuses automation in its own sentence. */
@@ -507,6 +638,15 @@ function serviceIdentityDenialMessage(operation: string): string {
   if (ANALYST_INSIGHT_OPERATIONS.has(operation)) return "CSRM analyst insights require a human Security Analyst.";
   // Phase 21 (21-12; BE2-06, BX-03): the register's heat map refuses in the register's own words, never the exports'.
   if (operation === CSRM_RISK_OPERATIONS.heatMap) return RISK_REGISTER_ACCESS_DENIED;
+  // Phase 22 (22-04): an Admin-only operation refuses automation in the reference data words under the four reference
+  // collections and in the administration words elsewhere, never the exports'.
+  if (ADMIN_ONLY_OPERATIONS.has(operation)) {
+    return isReferenceCollectionOperation(operation)
+      ? "CSRM reference data changes are refused to automation identities."
+      : "CSRM administration is refused to automation identities.";
+  }
+  // Phase 22 (22-14): a start without AI, never the exports' wording.
+  if (MANUAL_START_OPERATIONS.has(operation)) return "CSRM starting work without AI is refused to automation identities.";
   return "CSRM exports are refused to automation identities.";
 }
 
@@ -573,8 +713,6 @@ function humanAnalystDenialMessage(operation: string): string {
   if (HUMAN_ONLY_EXPORT_OPERATIONS.has(operation)) return "CSRM analyst exports require a human Security Analyst.";
   // Phase 20 (20-08): the post-release analyst acts refuse automation in their own words, never the governance fallback.
   if (POST_RELEASE_REVIEW_OPERATIONS.has(operation)) return "CSRM post-release risk review requires a human Security Analyst.";
-  // 20-review BX-03: the reference records' Used in reads, in their own words, never the governance fallback.
-  if (REFERENCE_USAGE_OPERATIONS.has(operation)) return "CSRM reference record usage requires a human Security Analyst.";
   if (operation === RISK_OWNER_NOMINATION_OPERATION) return "CSRM risk owner nomination requires a human Security Analyst.";
   if (RESPONSE_ROUND_CONTROL_OPERATIONS.has(operation)) return "CSRM response rounds require a human Security Analyst.";
   // Phase 17.1 (record 1's approved sentence): the review and peer approval refuse automation in their own words.
@@ -589,6 +727,8 @@ function humanAnalystDenialMessage(operation: string): string {
   if (RISK_TABLE_OPERATIONS.has(operation)) return "CSRM risk table changes require a human Security Analyst.";
   // Phase 18 (D-09, D-25; 18-10): the saved views, never the governance fallback.
   if (SAVED_VIEW_OPERATIONS.has(operation)) return "CSRM saved views require a human Security Analyst.";
+  // Phase 22 (22-14): the starts without AI, never the governance fallback.
+  if (MANUAL_START_OPERATIONS.has(operation)) return "CSRM starting work without AI requires a human Security Analyst.";
   return "CSRM questionnaire governance requires a human Security Analyst.";
 }
 
@@ -597,7 +737,13 @@ type AuthorizationConfig = {
   operation: string;
   administrationListOperation?: string;
   requireReferenceDataScope?: boolean;
-  requireAnalystAdministrationScope?: boolean;
+  /*
+   * Phase 22 (22-04; D-02, D-06): set on every reference read (list, detail, export, usage), granted through the human
+   * Security Analyst or the Admin role.
+   */
+  requireAdministrationReadScope?: boolean;
+  /* Phase 22 (22-04; D-02, D-06): set on every reference write and every Admin-only operation, granted through the Admin role only. */
+  requireAdminScope?: boolean;
   requireAnalystRiskRegisterScope?: boolean;
   /** Set on every analyst insight route: the dashboard summary, alerts and reports. */
   requireAnalystInsightScope?: boolean;
@@ -666,6 +812,8 @@ type AuthorizationContext = {
        */
       analystInsightRunRead?: boolean;
       administrationCollectionScope?: "all";
+      /* Phase 22 (22-04; D-02): which Administration scope admitted the caller: a reference read or an Admin-only write. */
+      administrationAccess?: "read" | "manage";
       referenceDataCollectionScope?: "all";
       questionnaireActor?: AssessmentRequestActor;
       questionnaireCollectionScope?: CollectionScope;
@@ -777,6 +925,13 @@ function isReleased(questionnaire: Questionnaire): boolean {
 export function hasHumanAnalystOperation(roles: RoleGrant[], operation: string): boolean {
   return roles.some((role) =>
     role.name === HUMAN_SECURITY_ANALYST_ROLE_NAME && hasOperation([role], operation),
+  );
+}
+
+/* Phase 22 (22-04; D-02): whether `roles` hold `operation` through the Admin role. */
+export function hasAdminOperation(roles: RoleGrant[], operation: string): boolean {
+  return roles.some((role) =>
+    role.name === ADMIN_ROLE_NAME && hasOperation([role], operation),
   );
 }
 
@@ -966,13 +1121,29 @@ export async function applyCsrmRecordScope(
     return true;
   }
 
-  if (config.requireAnalystAdministrationScope || (config.administrationListOperation && operation === config.administrationListOperation)) {
-    if (!hasHumanAnalystOperation(grants.explicitRoles, operation)) {
-      return deny(policyContext, "CSRM Administration access is denied.");
+  // Phase 22 (22-04; D-02, D-06): a reference read (or a picker's Administration list query) through the human Security
+  // Analyst or the Admin role.
+  if (config.requireAdministrationReadScope || (config.administrationListOperation && operation === config.administrationListOperation)) {
+    if (!hasHumanAnalystOperation(grants.explicitRoles, operation) && !hasAdminOperation(grants.explicitRoles, operation)) {
+      return deny(policyContext, "CSRM reference data requires a human Security Analyst or the Admin role.");
     }
     policyContext.state.csrmAuthorization = {
       ...policyContext.state.csrmAuthorization,
       administrationCollectionScope: "all",
+      administrationAccess: "read",
+    };
+    return true;
+  }
+
+  // Phase 22 (22-04; D-02, D-06): a reference write, and every Admin-only operation, through the Admin role only.
+  if (config.requireAdminScope) {
+    if (!hasAdminOperation(grants.explicitRoles, operation)) {
+      return deny(policyContext, adminOnlyDenialMessage(operation));
+    }
+    policyContext.state.csrmAuthorization = {
+      ...policyContext.state.csrmAuthorization,
+      administrationCollectionScope: "all",
+      administrationAccess: "manage",
     };
     return true;
   }

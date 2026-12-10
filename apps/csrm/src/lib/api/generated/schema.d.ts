@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/v1/lms/exam/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/get-exam-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/lms/family_enrolments": {
         parameters: {
             query?: never;
@@ -1631,6 +1647,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/questionnaires/{questionnaireId}/start_assessment_without_ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an empty assessment draft without AI when draft generation is refused or unavailable (human Security Analyst only)
+         * @description Phase 22 (G-20; D-22, D-23; docs/contract-gaps/phase-22-manual-start.md), through function.generation.manual_start_api: the request's assigned analyst starts its assessment draft by hand, only at draft generation's own lifecycle point (submitted answers, no assessment) and only when draft generation is refused or unavailable: the Admin's AI data policy refuses it (AI_CLASSIFICATION_ABOVE_CEILING, AI_POLICY_NOT_CONFIGURED), the context exceeded its bound (CONTEXT_TOO_LARGE), or the request's latest draft failed (GENERATION_FAILED) or was interrupted (GENERATION_INTERRUPTED). The body is {}. In one transaction under the request's lock the draft is created empty (no risks, no summary, no generation date and no provider), its provenance records who started it, when and why, the request moves to risk-assessment-drafted as a generated draft moves it, and the request's stage history records the move as manual-start when it changes the stage; no AI run is written. A refusal writes nothing.
+         */
+        post: operations["assessment-workflow/start-assessment-without-ai"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/questionnaires/{questionnaireId}/questions": {
         parameters: {
             query?: never;
@@ -1808,6 +1844,26 @@ export interface paths {
         put?: never;
         /** Queue a contextual questionnaire for a submitted assessment request */
         post: operations["questionnaire-generation/generate-questionnaire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assessment_requests/{requestId}/start_questionnaire_without_ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an empty questionnaire without AI when generation is refused or unavailable (human Security Analyst only)
+         * @description Phase 22 (G-20; D-22, D-23; docs/contract-gaps/phase-22-manual-start.md), through function.generation.manual_start_api: the request's assigned analyst starts its questionnaire by hand, only at generation's own lifecycle point (a submitted request with no questionnaire) and only when generation is refused or unavailable: the Admin's AI data policy refuses it (AI_CLASSIFICATION_ABOVE_CEILING, AI_POLICY_NOT_CONFIGURED), the context exceeded its bound (CONTEXT_TOO_LARGE), or the request's latest generation failed (GENERATION_FAILED) or was interrupted (GENERATION_INTERRUPTED). The body is {}. In one transaction under the request's lock the questionnaire is created empty, titled "Security questionnaire for {requestNumber}", with no generatedDate, generatedBy or provider, and its governance log records who started it, when and why; no AI run is written and the request stays submitted. The analyst then adds questions and releases it as for a generated questionnaire. A refusal writes nothing.
+         */
+        post: operations["assessment-workflow/start-questionnaire-without-ai"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2285,6 +2341,46 @@ export interface paths {
         patch: operations["administration/update-risk-types"];
         trace?: never;
     };
+    "/v1/risk_types/{riskTypeId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire one Risk Type (Admin only)
+         * @description Admin only (Phase 22 D-18, D-03 group 3; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.administration.risk_types_manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before the body is read. The Risk Type is no longer offered for new choices or to the AI: a risk create, a risk update, the bulk risk changes, the risk import and the acceptance of an AI proposal that newly name it are refused 409 RISK_TYPE_RETIRED, while every risk that holds it keeps it and saves unchanged. Nothing is deleted. The type and its `retired` change log entry are written in one transaction; retiring a retired type answers its read and writes nothing.
+         */
+        post: operations["administration/retire-risk-type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk_types/{riskTypeId}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reinstate one retired Risk Type (Admin only)
+         * @description Admin only (Phase 22 D-18, D-03 group 3; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.administration.risk_types_manage_api; every other person, the service identity and an identity no IdamBox User resolves are refused before the body is read. The Risk Type is offered again for new choices and to the AI. The type and its `reinstated` change log entry are written in one transaction; reinstating an active type answers its read and writes nothing.
+         */
+        post: operations["administration/reinstate-risk-type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk_types/import/preview": {
         parameters: {
             query?: never;
@@ -2310,7 +2406,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download the Risk Types import template as a CSV or XLSX file (human Security Analyst only)
+         * Download the Risk Types import template as a CSV or XLSX file (Admin only)
          * @description Phase 19 (D-31, D-12, D-13, D-18). The Risk Types import template, generated on request from the import contract: the import columns' display labels in contract order and one example row whose reserved natural key the import skips, every cell text (the @ format in a workbook). An XLSX adds a Notes sheet naming each column's label, API name, whether it is required, its format and allowed values and what a blank cell does, then six rules. No dropdowns. A template is not an export of records and writes no export event.
          */
         get: operations["administration/download-risk-types-import-template"];
@@ -2332,8 +2428,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download the Risk Types rows that were not imported, with their issues (human Security Analyst only)
-         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same analyst and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the analyst's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
+         * Download the Risk Types rows that were not imported, with their issues (Admin only)
+         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same person and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the person's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
          */
         post: operations["administration/download-risk-types-import-error-report"];
         delete?: never;
@@ -2350,8 +2446,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the filtered Risk Types list as a CSV or XLSX file in its import shape (human Security Analyst only)
-         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Risk Types list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst holding both the export and GET /api/v1/risk_types may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
+         * Export the filtered Risk Types list as a CSV or XLSX file in its import shape (human Security Analyst or Admin)
+         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Risk Types list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst or the Admin, holding both the export and GET /api/v1/risk_types, may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
          */
         get: operations["administration/export-risk-types"];
         put?: never;
@@ -2422,7 +2518,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download the Controls import template as a CSV or XLSX file (human Security Analyst only)
+         * Download the Controls import template as a CSV or XLSX file (Admin only)
          * @description Phase 19 (D-31, D-12, D-13, D-18). The Controls import template, generated on request from the import contract: the import columns' display labels in contract order and one example row whose reserved natural key the import skips, every cell text (the @ format in a workbook). An XLSX adds a Notes sheet naming each column's label, API name, whether it is required, its format and allowed values and what a blank cell does, then six rules. No dropdowns. A template is not an export of records and writes no export event.
          */
         get: operations["administration/download-controls-import-template"];
@@ -2444,8 +2540,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download the Controls rows that were not imported, with their issues (human Security Analyst only)
-         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same analyst and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the analyst's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
+         * Download the Controls rows that were not imported, with their issues (Admin only)
+         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same person and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the person's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
          */
         post: operations["administration/download-controls-import-error-report"];
         delete?: never;
@@ -2462,8 +2558,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the filtered Controls list as a CSV or XLSX file in its import shape (human Security Analyst only)
-         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Controls list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst holding both the export and GET /api/v1/controls may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
+         * Export the filtered Controls list as a CSV or XLSX file in its import shape (human Security Analyst or Admin)
+         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Controls list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst or the Admin, holding both the export and GET /api/v1/controls, may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
          */
         get: operations["administration/export-controls"];
         put?: never;
@@ -2569,7 +2665,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download the Information Systems import template as a CSV or XLSX file (human Security Analyst only)
+         * Download the Information Systems import template as a CSV or XLSX file (Admin only)
          * @description Phase 19 (D-31, D-12, D-13, D-18). The Information Systems import template, generated on request from the import contract: the import columns' display labels in contract order and one example row whose reserved natural key the import skips, every cell text (the @ format in a workbook). An XLSX adds a Notes sheet naming each column's label, API name, whether it is required, its format and allowed values and what a blank cell does, then six rules. No dropdowns. A template is not an export of records and writes no export event.
          */
         get: operations["administration/download-information-systems-import-template"];
@@ -2591,8 +2687,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download the Information Systems rows that were not imported, with their issues (human Security Analyst only)
-         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same analyst and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the analyst's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
+         * Download the Information Systems rows that were not imported, with their issues (Admin only)
+         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same person and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the person's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
          */
         post: operations["administration/download-information-systems-import-error-report"];
         delete?: never;
@@ -2609,8 +2705,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the filtered Information Systems list as a CSV or XLSX file in its import shape (human Security Analyst only)
-         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Information Systems list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst holding both the export and GET /api/v1/information_systems may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
+         * Export the filtered Information Systems list as a CSV or XLSX file in its import shape (human Security Analyst or Admin)
+         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Information Systems list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst or the Admin, holding both the export and GET /api/v1/information_systems, may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
          */
         get: operations["administration/export-information-systems"];
         put?: never;
@@ -2716,7 +2812,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download the Information Assets import template as a CSV or XLSX file (human Security Analyst only)
+         * Download the Information Assets import template as a CSV or XLSX file (Admin only)
          * @description Phase 19 (D-31, D-12, D-13, D-18). The Information Assets import template, generated on request from the import contract: the import columns' display labels in contract order and one example row whose reserved natural key the import skips, every cell text (the @ format in a workbook). An XLSX adds a Notes sheet naming each column's label, API name, whether it is required, its format and allowed values and what a blank cell does, then six rules. No dropdowns. A template is not an export of records and writes no export event.
          */
         get: operations["administration/download-information-assets-import-template"];
@@ -2738,8 +2834,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Download the Information Assets rows that were not imported, with their issues (human Security Analyst only)
-         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same analyst and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the analyst's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
+         * Download the Information Assets rows that were not imported, with their issues (Admin only)
+         * @description Phase 19 (D-32, D-11, D-13, D-18). Rebuilt by the server from the uploaded file and its own retained record of that file for the same person and collection: the preview record (previewDigest, at Review) or the result record (resultToken, at Results), each kept for five minutes. Exactly one of the two is sent, and the file's SHA-256 must equal the record's. The file holds the original header row as typed, then every row not (or not yet) imported, its cells as typed and neutralised, and a last Issues column naming each problem by its column's label, each prefixed Row {n}: and separated by "; ". Imported rows, unchanged rows and the person's own skipped similar rows are excluded. The format follows the upload: CSV (UTF-8 with a BOM) or XLSX. Issues are never accepted from the client. An error report is not an export of records and writes no export event.
          */
         post: operations["administration/download-information-assets-import-error-report"];
         delete?: never;
@@ -2756,8 +2852,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export the filtered Information Assets list as a CSV or XLSX file in its import shape (human Security Analyst only)
-         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Information Assets list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst holding both the export and GET /api/v1/information_assets may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value.
+         * Export the filtered Information Assets list as a CSV or XLSX file in its import shape (human Security Analyst or Admin)
+         * @description Phase 19 (D-04, D-05, D-13, D-16 to D-18, D-33). The Information Assets list, whole: the list's own query parameters without page and pageSize, parsed by its own closed parser, in its own order. The file holds the import columns under the import template's labels, then the list's read-only columns, which an import of the file notes and ignores, so an exported list, edited and imported again, updates by natural key. Only a human Security Analyst or the Admin, holding both the export and GET /api/v1/information_assets, may export; the service identity is refused whatever it holds. More than 10,000 matching records is refused before anything is generated. Each admitted attempt is recorded as one security event naming the exporter, the view, the parsed filters and the row count, never a cell value. Phase 22 (22-08; D-21; 22-UI-SPEC §4.3): the Owner column, the owner's display name, follows Name; owners are not importable, so an import of the file notes the column and ignores it.
          */
         get: operations["administration/export-information-assets"];
         put?: never;
@@ -2874,7 +2970,7 @@ export interface paths {
         };
         /**
          * Summarise the analyst's workload for the analyst dashboard
-         * @description Every figure is computed on read inside the Security Analyst's review and Risk Register scopes, with the predicate of the list it opens: each review queue count equals that queue's total, the Questionnaire and Risk Assessment counts equal their review lists filtered by status, each exposure count equals the Risk Register filtered by that residual rating (none for not rated), state=open and its stage (stage=released, with treatmentAction=Accept for the accepted counts, or stage=under-assessment), and each treatment count equals the total of the matching treatment alert list. Recent activity lists the most recent workflow events, newest first. The operation takes no query parameters: any query key is rejected with 400. Human Security Analyst only.
+         * @description Every figure is computed on read inside the Security Analyst's review and Risk Register scopes, with the predicate of the list it opens: each review queue count equals that queue's total, the Questionnaire and Risk Assessment counts equal their review lists filtered by status, each exposure count equals the Risk Register filtered by that residual rating (none for not rated), state=open and its stage (stage=released, with treatmentAction=Accept and decisionReview=confirmed for the accepted counts, the confirmed acceptances, or stage=under-assessment), and each treatment count equals the total of the matching treatment alert list. Recent activity lists the most recent workflow events, newest first. The operation takes no query parameters: any query key is rejected with 400. Human Security Analyst only.
          */
         get: operations["analyst-insights/get-dashboard-summary"];
         put?: never;
@@ -3566,7 +3662,7 @@ export interface paths {
         };
         /**
          * Where one Information System is used
-         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Information System's Administration details Function, .api.03); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationSystem), its released open risks by residual rating (the register's stage=released&state=open&system=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Information System's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationSystem), its released open risks by residual rating (the register's stage=released&state=open&system=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
          */
         get: operations["administration/get-information-system-usage"];
         put?: never;
@@ -3586,7 +3682,7 @@ export interface paths {
         };
         /**
          * Where one Information Asset is used
-         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Information Asset's Administration details Function, .api.03); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationAsset), its released open risks by residual rating (the register's stage=released&state=open&asset=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Information Asset's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationAsset), its released open risks by residual rating (the register's stage=released&state=open&asset=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
          */
         get: operations["administration/get-information-asset-usage"];
         put?: never;
@@ -3606,7 +3702,7 @@ export interface paths {
         };
         /**
          * Where one Control is used
-         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Control's Administration details Function, .api.03); the service identity is 403. Counts the open risks holding the control by mitigation status (the register's control=&mitigationStatus=&state=open) and in all. Each figure equals the total of the list it opens.
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Control's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the open risks holding the control by mitigation status (the register's control=&mitigationStatus=&state=open) and in all. Each figure equals the total of the list it opens.
          */
         get: operations["administration/get-control-usage"];
         put?: never;
@@ -3626,7 +3722,7 @@ export interface paths {
         };
         /**
          * Where one Risk Type is used
-         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst only (the Risk Type's Administration details Function, .api.03); the service identity is 403. Counts the type's released open risks by residual rating (the register's riskType=&stage=released&state=open) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
+         * @description Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Risk Type's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the type's released open risks by residual rating (the register's riskType=&stage=released&state=open) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.
          */
         get: operations["administration/get-risk-type-usage"];
         put?: never;
@@ -4282,7 +4378,7 @@ export interface paths {
         };
         /**
          * Compute one analyst report from current records
-         * @description Each report is computed on read from existing records inside the Security Analyst's Risk Register and review scopes; nothing is stored and no report widens that scope. Every Risk figure counts open Risks, those with no closure date. risk-exposure counts released open Risks and, apart, the open Risks still under assessment; treatment-performance and control-effectiveness count open Risks in both stages. Only assessment-throughput takes a query parameter, period; a period on any other report, or any other query key, is rejected with 400. A key that names no report answers 404. Human Security Analyst only.
+         * @description Each report is computed on read from existing records inside the Security Analyst's Risk Register and review scopes; nothing is stored and no report widens that scope. Every Risk figure counts open Risks, those with no closure date. risk-exposure counts released open Risks and, apart, the open Risks still under assessment; treatment-performance counts open Risks in both stages; control-effectiveness counts the Control Implementations on released open Risks and, apart, those on open Risks still under assessment. Each report key takes only its own query parameters, each at most once: risk-exposure takes the request scope (assessmentType, division and businessUnit); assessment-throughput, cycle-times and risk-trend take period and the request scope; ai-assistance takes period alone, because an AI run counts in the analyst's review scope whatever its request; treatment-performance and control-effectiveness take none. period is 6 or 12 calendar months, 12 by default for risk-trend and 6 for the others. A parameter the report key does not take, or any other query key, is rejected with 400. A key that names no report answers 404. Human Security Analyst only.
          */
         get: operations["analyst-insights/get-report"];
         put?: never;
@@ -4322,7 +4418,7 @@ export interface paths {
         };
         /**
          * List the records behind one report figure (human Security Analyst only)
-         * @description Phase 21 (D-03 items 2 and 7, D-10, D-12, D-25, D-26). The records behind one figure of a report that has a drill-down, a page at a time; one read returns the figure and its records together, so the total equals the figure the report shows. cycle-times takes exactly one of stage (a stage's episodes that ended in the period, slowest first, behind its median and 90th percentile) or measure (the rows behind a round measure, largest first; acceptance-rounds with roundOutcome lists the acceptance rounds opened in the period of that outcome instead), with the period and the report's scope. risk-trend takes point and rating (the Risks counted at that complete month's end at that residual rating, sorted by Risk number), with the period and the report's scope. ai-assistance takes outcome, operation, provider and window (the runs behind a figure, newest first, each with its operation, the record it ran on, who started it, its attempt, its outcome and its failure, never its instruction, context summary, proposal or decisions), with the period and no scope. Every parameter is given at most once, as listed; anything else is refused with 400 REPORT_RECORDS_QUERY_INVALID. A key that names no report, or a report with no drill-down, answers 404. Only a human Security Analyst holding this read, the analyst insight scope and each underlying read the report discloses may list them; every other identity, the service identity included, is refused with 403, before the key or the query is read.
+         * @description Phase 21 (D-03 items 2 and 7, D-10, D-12, D-25, D-26). The records behind one figure of a report that has a drill-down, a page at a time; one read returns the figure and its records together, so the total equals the figure the report shows. cycle-times takes exactly one of stage (a stage's episodes that ended in the period, slowest first, behind its median and 90th percentile) or measure (the rows behind a round measure, largest first; acceptance-rounds with roundOutcome lists the acceptance rounds opened in the period of that outcome instead), with the period and the report's scope. risk-trend takes point and rating (the Risks counted at that complete month's end at that residual rating, sorted by Risk number), with the period and the report's scope. ai-assistance takes outcome, operation, provider and window (the runs behind a figure, newest first, each with its operation, the record it ran on, who started it, its attempt, its outcome and its failure, never its instruction, context summary, proposal or decisions), with the period and no scope. Every parameter is given at most once, as listed; anything else is refused with 400 REPORT_RECORDS_QUERY_INVALID. A key that names no report, or a report with no drill-down, answers 404. As in the report itself, a human Security Analyst reads every request but another person's draft, so no record comes from another person's draft. Only a human Security Analyst holding this read, the analyst insight scope and each underlying read the report discloses may list them; every other identity, the service identity included, is refused with 403, before the key or the query is read.
          */
         get: operations["analyst-insights/list-report-records"];
         put?: never;
@@ -5252,6 +5348,1150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lms/admin/enrolments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-enrolments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-enrolment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-approve-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-reject-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-place-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-book-trial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/trial_outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-complete-trial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-withdraw-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/reenrol": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-reenrol-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-transfer-enrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/family_contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-record-family-contact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/password_setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-resend-password-setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/learner_profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["lms/admin-update-learner-profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-family"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/guardians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-link-guardian"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/guardian_links/{linkId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-revoke-guardian"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-record-consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/tutor_role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-grant-tutor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/tutor_role/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-revoke-tutor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/people/{personId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-learner-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-classes"];
+        put?: never;
+        post: operations["lms/admin-create-class"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/classes/{classId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-class"];
+        put: operations["lms/admin-update-class"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/classes/{classId}/tutors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["lms/admin-set-class-tutors"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/classes/{classId}/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-roster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-references"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/classes/{classId}/sessions/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-generate-sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/sessions/{sessionId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-cancel-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/sessions/{sessionId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-move-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/sessions/{sessionId}/make_up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-book-make-up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/sessions/{sessionId}/roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-session-roll"];
+        put: operations["lms/admin-correct-session-roll"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/placement_tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-placement-tests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/placement_assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-placement-assignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/placement_assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-assign-placement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/placement_assignments/{assignmentId}/exam_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-send-exam-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/placement_assignments/{assignmentId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-revoke-placement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/enrolments/{enrolmentId}/placement_complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-complete-placement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-preview-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/imports/{previewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-get-import-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/imports/{previewId}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-commit-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/exports/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-export-roster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/exports/gradebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-export-gradebook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/exports/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lms/admin-export-results"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lms/admin/audit_events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lms/admin-list-audit-events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/configuration_settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the configuration settings (Admin only)
+         * @description Admin only (Phase 22 D-02, D-10; docs/contract-gaps/phase-22-configuration-and-change-log.md), through function.configuration.settings_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a key or a body is read. Lists the five settings in the order risk-scale, risk-appetite, review-policy, ai-data-policy and record-retention, each at its current value and version with who changed it when; a setting never changed reads its default at version 0 with changedAt and changedBy null. Only ai-data-policy carries source. Never writes.
+         */
+        get: operations["configuration/list-configuration-settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/configuration_settings/{settingKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one configuration setting with its recent changes (Admin only)
+         * @description Admin only (Phase 22 D-02, D-10; docs/contract-gaps/phase-22-configuration-and-change-log.md), through function.configuration.settings_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a key or a body is read. Reads one setting as the list does, with its five most recent changes, newest first. A change row that cannot be read is served in its place as ConfigurationChangeUnreadable, never dropped. Never writes.
+         */
+        get: operations["configuration/get-configuration-setting"];
+        /**
+         * Change one configuration setting with a reason (Admin only)
+         * @description Admin only (Phase 22 D-02, D-10; docs/contract-gaps/phase-22-configuration-and-change-log.md), through function.configuration.settings_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a key or a body is read. Sends the whole value with the version read and a reason of 1 to 500 characters. The setting and its change log entry (who, when, each changed field's old and new value, the reason) are written in one transaction, and the setting applies forward from the commit. A value equal to the current one answers the current read with its version unchanged and writes nothing. A refusal writes nothing.
+         */
+        put: operations["configuration/update-configuration-setting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the request divisions with their business units (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. Every division with its business units, retired entries included: active entries in list order, then retired ones by label. Each entry carries usedOn, how many requests hold its label (compared trimmed, with inner whitespace collapsed and case ignored; a unit within its division). A unit retired with its division reads retiredWithDivision. Never writes.
+         */
+        get: operations["configuration/list-divisions"];
+        put?: never;
+        /**
+         * Add a division to the request lists (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. Adds an active division at the end of the active divisions. The label is trimmed with inner whitespace collapsed, and must differ, case ignored, from every division's, retired ones included. The division and its `created` change log entry are written in one transaction. A refusal writes nothing.
+         */
+        post: operations["configuration/create-division"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/divisions/{divisionId}/business_units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a business unit to a division (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. Adds an active business unit at the end of the division's active units. The label is trimmed with inner whitespace collapsed, and must differ, case ignored, from every unit's in the same division, retired ones included; another division may hold the same label. A retired division may take a unit, which is offered once the division is reinstated. A unit never moves division. The unit and its `created` change log entry are written in one transaction. Answers the unit's division. A refusal writes nothing.
+         */
+        post: operations["configuration/create-business-unit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assessment_requests/form_metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the request form's division and business unit lists
+         * @description Every active user, through the Requestor birthright (Phase 22 D-19; function.risk_assessment_requests.new_request.api.01); an identity no IdamBox User resolves is refused. The Admin's division and business unit lists: active divisions in list order, then retired ones by label, each with its units in the same order and whether each entry is active. A request create or update that sets division or businessUnit to a value other than the stored one must name an active division and an active unit of the request's division (400 DIVISION_NOT_ON_LIST or BUSINESS_UNIT_NOT_ON_LIST with details.field) and is stored as the list's label; an unchanged stored value, listed or not, is always accepted, and an empty value clears. Never writes.
+         */
+        get: operations["assessment-workflow/get-request-form-metadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/divisions/{divisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename or move a division (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. Exactly one of label or position. A rename to the label the division already holds is 200 and writes nothing; any other rename is refused while a request holds the division (409 LIST_LABEL_IN_USE with details.usedOn, counted inside the act's transaction), so a request's recorded value is never rewritten, and must not clash, case ignored, with another division's label. A move places the active division at the position (clamped to the end) and renumbers the active divisions from 0; a retired division cannot move. The act and its `renamed` or `moved` change log entries (one per entry whose position changed, in one batch) are written in one transaction. A refusal writes nothing.
+         */
+        patch: operations["configuration/update-division"];
+        trace?: never;
+    };
+    "/v1/divisions/{divisionId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a division and its active business units (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. New requests no longer choose the division or the units that were active under it; each such unit is marked retiredWithDivision. Requests that hold them keep them. The active divisions after it close the gap. The act and its `retired` change log entries, the division's and one per unit, in one batch, are written in one transaction. A division already retired is 200 and writes nothing.
+         */
+        post: operations["configuration/retire-division"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/divisions/{divisionId}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reinstate a division and the business units retired with it (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. The division joins the end of the active divisions, and the units marked retiredWithDivision rejoin the end of its active units, unmarked; a unit retired on its own before stays retired. The act and its `reinstated` change log entries, in one batch, are written in one transaction. A division already active is 200 and writes nothing.
+         */
+        post: operations["configuration/reinstate-division"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/business_units/{businessUnitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename or move a business unit within its division (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. Exactly one of label or position, as for a division, within the unit's division: a rename is refused while a request holds the unit within its division (409 LIST_LABEL_IN_USE with details.usedOn) and must not clash, case ignored, with another unit of the same division; a move renumbers the division's active units. A unit never moves division. Answers the unit's division. A refusal writes nothing.
+         */
+        patch: operations["configuration/update-business-unit"];
+        trace?: never;
+    };
+    "/v1/business_units/{businessUnitId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a business unit (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. New requests no longer choose the unit; requests that hold it keep it. Its division's active units after it close the gap. The act and its `retired` change log entry are written in one transaction. A unit already retired is 200 and writes nothing. Answers the unit's division.
+         */
+        post: operations["configuration/retire-business-unit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/business_units/{businessUnitId}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reinstate a business unit (Admin only)
+         * @description Admin only (Phase 22 D-02, D-19; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md), through function.configuration.request_lists_api; every other person, the service identity and an identity no IdamBox User resolves are refused before a body is read. The unit rejoins the end of its division's active units, unmarked; under a retired division it is offered once the division is reinstated. The act and its `reinstated` change log entry are written in one transaction. A unit already active is 200 and writes nothing. Answers the unit's division.
+         */
+        post: operations["configuration/reinstate-business-unit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/role_holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who holds each CSRM role (Admin only)
+         * @description Admin only (Phase 22 D-02, D-07; docs/contract-gaps/phase-22-admin-role-and-access-review.md), through function.access_review.role_holders_api; every other person, the service identity and an identity no IdamBox User resolves are refused before anything is read. Read from the identity records, CSRM roles only (ruling 19): a person holding an explicit CSRM role (Admin, Security Analyst, Security Analyst Agent), whatever their status, and an active person whose explicit roles are none or only CSRM's Requestor (Requestor only). A person holding another Application's role and no explicit CSRM role is never listed, counted or exported, and a person holding both shows only the CSRM roles. The roles summary counts each role's holders over the whole review. People are sorted by display name; each role reads since, the newest recorded grant, or sinceBefore, the instant recording started (recordingStartedAt), where the grant predates recording. Review notes inform and block nothing. Nothing assigns, removes or changes a role or an account. Never writes.
+         */
+        get: operations["access-review/list-role-holders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/role_holders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export who holds each CSRM role (Admin only)
+         * @description Admin only (Phase 22 D-02, D-07; decision 12), through function.access_review.role_holders_api; every other person, the service identity and an identity no IdamBox User resolves are refused before anything is read. The people the role holders read's filters select, through the same one selection (CSRM roles only, ruling 19: a person holding another Application's role and no explicit CSRM role is never exported), in display-name order, every page under the export's row cap, with the columns Name, Username, Email, Status, Roles, Held since, Identity link and Review notes. Each attempt is logged once (export.completed or export.refused, view role-holders). Never writes.
+         */
+        get: operations["access-review/export-role-holders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/configuration_changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every recorded configuration, list, reference data, shared view and role change (Admin only)
+         * @description Admin only (Phase 22 D-02, D-12; docs/contract-gaps/phase-22-configuration-and-change-log.md "The Change Log"), through function.access_review.change_log_api; every other person, the service identity and an identity no IdamBox User resolves are refused before anything is read. Newest first, each change with who made it (a person, the identity platform's operator, or the system with its source), when, the subject with its label then and whether it still exists, the action, each field's before and after (values bounded to 1,000 characters) and the reason. A departed person's change reads the name recorded with it and a null documentId. The change log never hides a row (P22-E1 item 2): a row that cannot be read is served in its place with its problems, meta.pagination.total counts every selected row, so the pages show exactly the total, and meta.unreadable counts the page's unreadable rows. Never writes.
+         */
+        get: operations["access-review/list-configuration-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/configuration_changes/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the change log (Admin only)
+         * @description Admin only (Phase 22 D-02, D-12; decision 12), through function.access_review.change_log_api; every other person, the service identity and an identity no IdamBox User resolves are refused before anything is read. Every stored change the change log's filters select, newest first, every page under the export's row cap, with the columns When (the UTC instant), Changed by, Area, Subject, Change, Before, After, Reason and Import batch; Before and After hold one {field}: {value} line per field. The change log never hides a row (P22-E1 item 2): a departed person's change reads {name} (deleted user), and a row that cannot be read is written in its place with When its instant (else Not recorded), Change Couldn’t be read and every other cell Not recorded, so X-CSRM-Row-Count equals the read's meta.pagination.total for the same filters. Each attempt is logged once (export.completed or export.refused, view change-log). Never writes.
+         */
+        get: operations["access-review/export-configuration-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared_views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every shared register view (Admin only)
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. Every view a Security Analyst shares with the analysts, across view keys, ordered by view key, then owner, then name: its name, owner and the owner's status, ownerNeedsReplacing (the owner is inactive or no longer holds the human Security Analyst role), when it was last shared (sharedAt; null when it was shared before Phase 22 recorded sharing) and when it last changed. Definitions are never served and the register is never read; personal views are never listed. An inactive owner's shared views keep serving the team until transferred or unshared. Never writes.
+         */
+        get: operations["configuration/list-shared-views"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared_views/{viewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename a shared view (Admin only)
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { name, expectedUpdatedAt }: the name trimmed to 1 to 80 characters, unique for the view's owner and table ignoring case. The act takes the view owner's lock, then the view row, and reads the view again (ruling 20): an owner changed since the request was read is 409 SHARED_VIEW_CHANGED. A stale expectedUpdatedAt, or a view no longer shared, is 409 SHARED_VIEW_CHANGED too. A rename to the name the view already has answers the view and writes nothing (meta.changeId null). The definition, owner and sharing are untouched. The act and its renamed change log entry are written in one transaction. A refusal writes nothing.
+         */
+        patch: operations["configuration/rename-shared-view"];
+        trace?: never;
+    };
+    "/v1/shared_views/{viewId}/unshare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop sharing a view (Admin only)
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { expectedUpdatedAt }: the view returns to its owner as a personal view, gone from every other analyst's list. The act takes the view owner's lock, then the view row, and reads the view again (ruling 20): an owner changed since the request was read is 409 SHARED_VIEW_CHANGED. A stale expectedUpdatedAt, or a view no longer shared, is 409 SHARED_VIEW_CHANGED too. The definition and owner are untouched. The act and its unshared change log entry are written in one transaction; meta.changeId is that entry's id, which restore_sharing takes as undoOf. A refusal writes nothing.
+         */
+        post: operations["configuration/unshare-shared-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared_views/{viewId}/restore_sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share a view again as the Undo of the Admin's unshare (Admin only)
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { undoOf }: shares the view with the analysts again, only while it is still its owner's personal view and undoOf is this Admin's own unshared change log entry, the view's newest (else 409 SHARED_VIEW_CHANGED). The act takes the view owner's lock, then the view row, and reads the view again (ruling 20): an owner changed since the request was read is 409 SHARED_VIEW_CHANGED. The definition and owner are untouched. The act and its sharing-restored change log entry, which gives sharedAt, are written in one transaction. A refusal writes nothing.
+         */
+        post: operations["configuration/restore-shared-view-sharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared_views/{viewId}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hand a shared view to a new owner (Admin only)
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { ownerId, expectedUpdatedAt } hands the shared view to an active person who holds the human Security Analyst role (any other new owner is 409 VIEW_OWNER_NOT_ELIGIBLE); { ownerId, undoOf } hands it back to the previous owner without that check, as the Undo, only while undoOf is this Admin's own transferred change log entry, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED). The act takes the owner locks of every owner it touches (the current owner and, for a transfer, the new owner) in a fixed order by owner id, then the view row, and reads the view again (ruling 20): an owner changed since the request was read, or a view no longer shared, is 409 SHARED_VIEW_CHANGED. The new owner's name uniqueness for the view's table and 50-view limit are checked under the new owner's lock. The view stays shared and its definition untouched. The act and its transferred change log entry (the owner's display names and ids) are written in one transaction; meta.changeId is that entry's id, which the Undo sends as undoOf. A refusal writes nothing.
+         */
+        post: operations["configuration/transfer-shared-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5494,14 +6734,14 @@ export interface components {
                 progress: "Not Started" | "In Progress" | "Complete";
             };
         };
-        /** @description Reopens a completed treatment. With undo: true and no reason, the completer undoes their own completion within 120 seconds of completedAt, else 409 COMPLETION_UNDO_UNAVAILABLE; otherwise a reason of 1 to 500 characters is required. base.completedAt is the completion time the caller read. */
+        /** @description Reopens a completed treatment. With undo: true and no reason, the completer undoes their own completion within 120 seconds of completedAt, else 409 COMPLETION_UNDO_UNAVAILABLE; otherwise a reason of 1 to 500 characters is required. base.completedAt is the completion time the caller read, or null when the caller read no completion (an earlier release stored Complete); a null base matches only a risk with no completion instant, and on one with a completion it is 409 TREATMENT_CHANGED. */
         TreatmentReopeningRequest: {
             reason?: string;
             /** @enum {boolean} */
             undo?: true;
             base: {
                 /** Format: date-time */
-                completedAt: string;
+                completedAt: string | null;
             };
         };
         /** @description Changes one treatment field with a reason of 1 to 500 characters: treatmentResolveDate a YYYY-MM-DD date after the rule's today and within five years; treatmentPlan 1 to 2,000 characters; treatmentOwner the documentId of an eligible person (else 409 OWNER_NOT_ELIGIBLE). A value equal to the current one is 400. base.value is the value the caller read. */
@@ -5804,6 +7044,16 @@ export interface components {
             };
             parts: ("risk-owner" | "executive-approver" | "treatment-owner" | "control-owner")[];
             risk: components["schemas"]["ParticipantRiskListItem"];
+            /** @description 22-09 (ruling 12; follow-up item 6): the risk's category (riskCategory), or null. */
+            category: string | null;
+            /** @description 22-09 (ruling 12; follow-up item 6; D-18): the risk's Risk Type, a retired one (isActive false) included, or null. */
+            riskType: {
+                id: string;
+                name: string;
+                isActive: boolean;
+            } | null;
+            /** @description 22-09 (ruling 12; follow-up item 6): one entry per control implementation, ordered by the control's label; no effectiveness, evidence or review date. */
+            mitigationControls: components["schemas"]["OwnerMitigationControl"][];
             tracking: components["schemas"]["TreatmentTracking"];
             notes: components["schemas"]["ProgressNote"][];
             decisionReview: {
@@ -5816,6 +7066,17 @@ export interface components {
                 opensOn: string | null;
                 intervalMonths: number | null;
                 lastConfirmation: Record<string, never> | null;
+                /**
+                 * @description 22-26 (ruling 11; follow-up item 4; 20 D-17): the part the reviewer holds, the first person the review act admits under the current risk appetite (the risk owner before the executive approver), or null when nobody can review.
+                 * @enum {string|null}
+                 */
+                reviewerPart: "risk-owner" | "executive-approver" | null;
+                /** @description 22-26 (ruling 11; follow-up item 4): the display name of the person reviewerPart names, or null when nobody can review or the name is not recorded. */
+                reviewerName: string | null;
+                /** @description 22-09 (ruling 12; follow-up item 7): the risk's decision reviews before the latest (which lastConfirmation names), newest first, at most 50. */
+                earlierReviews: components["schemas"]["EarlierDecisionReview"][];
+                /** @description 22-09 (ruling 12; follow-up item 7): how many decision reviews came before the latest, all of them, so a list cut at 50 says so. */
+                earlierReviewCount: number;
             } | null;
             residualReview: {
                 reviewedBy: {
@@ -5836,6 +7097,41 @@ export interface components {
                 reason: string | null;
             } | null;
             allowedActs: string[];
+        };
+        /** @description 22-09 (ruling 12; follow-up item 7): one decision review before the latest, as its decision-reviewed row records it. */
+        EarlierDecisionReview: {
+            /** @enum {string} */
+            outcome: "confirmed" | "not-confirmed";
+            /** @description True when the review renewed an exception (its row moved the exemption review date). */
+            exception: boolean;
+            reviewer: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            /** @enum {string} */
+            part: "risk-owner" | "executive-approver";
+            /** Format: date-time */
+            reviewedAt: string;
+            rationale: string | null;
+        };
+        /** @description 22-09 (ruling 12; follow-up item 6): a control implementation as the risk's people read it on the owner page. */
+        OwnerMitigationControl: {
+            id: string;
+            control: {
+                id: string;
+                /** @description The control label rule (10-UI-SPEC §16.1): the number, then the title or the framework. */
+                label: string;
+            };
+            controlOwner: {
+                documentId: string;
+                displayName: string | null;
+            } | null;
+            /** @enum {string|null} */
+            status: "Existing" | "Planned" | "Implemented" | "Retired" | null;
+            /** Format: date */
+            implementationDueDate: string | null;
+            /** Format: date */
+            implementedDate: string | null;
         };
         OwnerRiskDetailResponse: {
             data: components["schemas"]["OwnerRiskDetail"];
@@ -6874,6 +8170,8 @@ export interface components {
             total: number;
             /** @description The files removed from the request, listed in its removed group. */
             removed: number;
+            /** @description Phase 22 (D-17): how many years the request's files are kept after it closes, the Admin's records retention setting (seven by default). */
+            retentionYears: number;
             add: components["schemas"]["RequestAttachmentAddFacts"];
             aiPolicy?: components["schemas"]["RequestAttachmentAiPolicy"];
         };
@@ -7206,10 +8504,15 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Phase 22 adds 409 CONFIGURATION_CHANGED (the Admin setting changed since its version was read; details.current is the current setting), 400 CONFIGURATION_INVALID (the setting's value or the reason breaks its rules; details.problems names each problem's path and code), 400 DIVISION_NOT_ON_LIST (a changed division names no active division on the Admin's list), 400 BUSINESS_UNIT_NOT_ON_LIST (a changed business unit names no active business unit of the chosen division), 409 LIST_LABEL_IN_USE (a request records the label, so it is retired and a new one added instead of renamed), 409 LIST_LABEL_TAKEN (the label is already on the list, compared trimmed, with inner whitespace collapsed and case ignored), 409 RISK_TYPE_RETIRED (the Risk Type is retired, so it cannot be newly chosen; a stored choice is kept), 409 VIEW_OWNER_NOT_ELIGIBLE (a shared view is transferred only to an active human Security Analyst), 409 SHARED_VIEW_CHANGED (the shared view changed since it was read) and 409 MANUAL_START_NOT_AVAILABLE (starting without AI is not available: generation is allowed, a job is queued or running, or the record exists, as details.because names). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID" | "CONFIGURATION_CHANGED" | "CONFIGURATION_INVALID" | "DIVISION_NOT_ON_LIST" | "BUSINESS_UNIT_NOT_ON_LIST" | "LIST_LABEL_IN_USE" | "LIST_LABEL_TAKEN" | "RISK_TYPE_RETIRED" | "VIEW_OWNER_NOT_ELIGIBLE" | "SHARED_VIEW_CHANGED" | "MANUAL_START_NOT_AVAILABLE";
+                    /**
+                     * @description Phase 22 (22-14; D-22): with MANUAL_START_NOT_AVAILABLE, the one fact that blocks a start without AI: the record exists, a generation job is running, or generation is neither refused nor unavailable.
+                     * @enum {string}
+                     */
+                    because?: "generation-allowed" | "job-running" | "record-exists";
                     /** @description The scanner's name for the malware it found. Served only beside ATTACHMENT_MALWARE_FOUND (422), and shown to the person as data. */
                     detection?: string;
                     /** @description The number of rows the refused export would hold. Served only beside EXPORT_ROW_LIMIT (422). */
@@ -7241,7 +8544,29 @@ export interface components {
                         /** @description The 1-based source line on which the CSV parser failed. Served only beside IMPORT_CSV_MALFORMED, and only when the parser reports one; never the line's content. */
                         line?: number;
                     };
+                    /** @description Every problem with the refused configuration change, each with its path and code (at most 100). Served only beside CONFIGURATION_INVALID (400). */
+                    problems?: components["schemas"]["ConfigurationProblem"][];
+                    /** @description The setting as it now stands, its recent changes included. Served only beside CONFIGURATION_CHANGED (409). */
+                    current?: components["schemas"]["ConfigurationSettingDetail"];
+                    /** @description Phase 22 (D-18): the retired Risk Type the refused write newly named. Served only beside RISK_TYPE_RETIRED (409). */
+                    riskTypeId?: string;
+                    /**
+                     * @description Phase 22 (D-19): the request field the refused write set to a value not on the Admin's list. Served only beside DIVISION_NOT_ON_LIST or BUSINESS_UNIT_NOT_ON_LIST (400).
+                     * @enum {string}
+                     */
+                    field?: "division" | "businessUnit";
+                    /** @description Phase 22 (D-19): how many requests hold the list entry the refused rename named. Served only beside LIST_LABEL_IN_USE (409). */
+                    usedOn?: number;
                 };
+            };
+        };
+        /** @description Phase 22 (22-14): the assessment draft a start without AI created. */
+        ManualAssessmentStartResponse: {
+            data: {
+                documentId: string;
+                assessmentNumber: string;
+                /** @constant */
+                assessmentStatus: "draft";
             };
         };
         /**
@@ -7309,7 +8634,7 @@ export interface components {
             /** @enum {string} */
             scope: "assessment" | "risk";
             /** @enum {string} */
-            key: "assignedAnalyst" | "assessmentEditable" | "noResponseRoundOpen" | "noAcceptanceRoundOpen" | "noAiJobRunning" | "summary" | "overallRating" | "overallRiskRationale" | "risks" | "aiProposalsReviewed" | "aiProposalsDecided" | "responsesDecided" | "contestPointsAnswered" | "reviewCurrent" | "peerApproval" | "riskStatement" | "inherentRating" | "residualRating" | "ratingsFollowScale" | "riskOwner" | "recommendation" | "executiveApprover";
+            key: "assignedAnalyst" | "assessmentEditable" | "noResponseRoundOpen" | "noAcceptanceRoundOpen" | "noAiJobRunning" | "summary" | "overallRating" | "overallRiskRationale" | "risks" | "aiProposalsReviewed" | "aiProposalsDecided" | "responsesDecided" | "contestPointsAnswered" | "reviewCurrent" | "peerApproval" | "riskStatement" | "inherentRating" | "residualRating" | "ratingsFollowScale" | "riskOwner" | "recommendation" | "executiveApprover" | "executiveApproverNotNeeded";
             /** @description Present exactly when scope is risk. */
             riskNumber?: string;
             /** @description Phase 17.2 (D-12): on contestPointsAnswered only, each open contest point by number with its target label, as submission readiness lists them; absent when no listed point remains. */
@@ -7927,6 +9252,475 @@ export interface components {
                 /** @enum {string} */
                 kind: "isEmpty" | "present";
             })[];
+        };
+        /**
+         * @description Phase 22 (D-10): the five Admin-maintained settings.
+         * @enum {string}
+         */
+        ConfigurationSettingKey: "risk-scale" | "risk-appetite" | "review-policy" | "ai-data-policy" | "record-retention";
+        /** @description risk-scale (D-13): the rating bands and the description of each likelihood and consequence level; each description 1 to 300 characters after trimming. */
+        RiskScaleSettingValue: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @description The highest score of the Low, Moderate and High bands, each one of the fourteen likelihood times consequence products, with lowMax < moderateMax < highMax < 25; Critical holds the rest. */
+            bands: {
+                /** @enum {integer} */
+                lowMax: 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 12 | 15 | 16 | 20 | 25;
+                /** @enum {integer} */
+                moderateMax: 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 12 | 15 | 16 | 20 | 25;
+                /** @enum {integer} */
+                highMax: 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 12 | 15 | 16 | 20 | 25;
+            };
+            likelihoodDescriptions: {
+                Rare: string;
+                Unlikely: string;
+                Possible: string;
+                Likely: string;
+                "Almost certain": string;
+            };
+            consequenceDescriptions: {
+                Insignificant: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+                Minor: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+                Moderate: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+                Major: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+                Severe: {
+                    financial: string;
+                    operational: string;
+                    regulatoryLegal: string;
+                    reputational: string;
+                    privacy: string;
+                    safety: string;
+                };
+            };
+        };
+        /** @description risk-appetite (D-14): who may accept a risk of each rating, whether treatment is expected, and how often an accepted risk is reviewed. */
+        RiskAppetiteSettingValue: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @description From Low to Critical the authority never weakens, a treatment once expected stays expected, and the review interval never lengthens. */
+            bands: {
+                Low: {
+                    /** @enum {string} */
+                    authority: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
+                    treatmentExpected: boolean;
+                    reviewIntervalMonths: number;
+                };
+                Moderate: {
+                    /** @enum {string} */
+                    authority: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
+                    treatmentExpected: boolean;
+                    reviewIntervalMonths: number;
+                };
+                High: {
+                    /** @enum {string} */
+                    authority: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
+                    treatmentExpected: boolean;
+                    reviewIntervalMonths: number;
+                };
+                Critical: {
+                    /** @enum {string} */
+                    authority: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
+                    treatmentExpected: boolean;
+                    reviewIntervalMonths: number;
+                };
+            };
+        };
+        /** @description review-policy (D-15): peer approval. */
+        ReviewPolicySettingValue: {
+            /** @constant */
+            schemaVersion: 1;
+            /**
+             * @description The lowest rating whose assessments need a second analyst's approval, all, or off.
+             * @enum {string}
+             */
+            peerApproval: "critical" | "high" | "all" | "off";
+        };
+        /** @description ai-data-policy (D-16): the AI data classification ceiling and the unclassified default. */
+        AiDataPolicySettingValue: {
+            /** @constant */
+            schemaVersion: 1;
+            /**
+             * @description The highest information classification the AI provider is approved for; null leaves the deployment's value in force.
+             * @enum {string|null}
+             */
+            ceiling: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+            /**
+             * @description The classification an unclassified request is treated as.
+             * @enum {string}
+             */
+            unclassifiedDefault: "Internal" | "Restricted" | "Critical Infrastructure Sensitive";
+        };
+        /** @description record-retention (D-17): the records retention period. */
+        RecordRetentionSettingValue: {
+            /** @constant */
+            schemaVersion: 1;
+            /** @description Years a closed request's files are kept. */
+            years: number;
+        };
+        /** @description A setting's value: the envelope of its key, schemaVersion 1. */
+        ConfigurationSettingValue: components["schemas"]["RiskScaleSettingValue"] | components["schemas"]["RiskAppetiteSettingValue"] | components["schemas"]["ReviewPolicySettingValue"] | components["schemas"]["AiDataPolicySettingValue"] | components["schemas"]["RecordRetentionSettingValue"];
+        /** @description A CSRM user: their documentId and display name only. */
+        ConfigurationPerson: {
+            documentId: string;
+            displayName: string;
+        };
+        /** @description Phase 22 (D-10): one configuration setting as read. */
+        ConfigurationSetting: {
+            key: components["schemas"]["ConfigurationSettingKey"];
+            value: components["schemas"]["ConfigurationSettingValue"];
+            /** @description Raised by one on each change; 0 while the setting has never been changed. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description When the current value was set; null at version 0.
+             */
+            changedAt: string | null;
+            /** @description Who set the current value; null at version 0, or when that person's record is gone. */
+            changedBy: components["schemas"]["ConfigurationPerson"] | null;
+            /**
+             * @description ai-data-policy only: setting when the Admin has set it, deployment when the deployment's ceiling applies, none when neither does.
+             * @enum {string}
+             */
+            source?: "setting" | "deployment" | "none";
+        };
+        /** @description Phase 22 (D-12): one change log entry: who or what made the change, when, its subject, its action, each changed field's old and new value and the reason. */
+        ConfigurationChange: {
+            /** @description The change's Strapi documentId. */
+            id: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            area: "configuration" | "request-lists" | "risk-types" | "controls" | "information-systems" | "information-assets" | "shared-views" | "role-assignment";
+            /** @enum {string} */
+            subjectType: "setting" | "division" | "business-unit" | "risk-type" | "control" | "information-system" | "information-asset" | "shared-view" | "user";
+            /** @description The subject's key or documentId. */
+            subjectRef: string;
+            /** @description The subject's label when the change was made. */
+            subjectLabel: string;
+            /** @description Whether the subject still exists. */
+            subjectExists: boolean;
+            /** @enum {string} */
+            action: "created" | "updated" | "renamed" | "moved" | "retired" | "reinstated" | "imported" | "shared" | "unshared" | "sharing-restored" | "transferred" | "roles-changed" | "deleted";
+            fields: {
+                field: string;
+                before: string | number | boolean | null | string[];
+                after: string | number | boolean | null | string[];
+                /**
+                 * @description Present when either value was cut to 1,000 characters.
+                 * @constant
+                 */
+                truncated?: true;
+            }[];
+            reason: string | null;
+            changedBy: {
+                /** @constant */
+                kind: "person";
+                /** @description Null when the person's record is gone: the change then reads under the name recorded with it, shown as a deleted user. */
+                documentId: string | null;
+                displayName: string;
+            } | {
+                /** @constant */
+                kind: "identity-platform";
+                operator: {
+                    id: number | string;
+                    name: string;
+                    email: string | null;
+                };
+            } | {
+                /** @constant */
+                kind: "system";
+                /** @enum {string} */
+                source: "seed" | "unattributed";
+            };
+            batchId: string | null;
+        };
+        /** @description Phase 22 (P22-E1 item 2): a change log row that cannot be read, served in its place with what is wrong with it, never dropped. */
+        ConfigurationChangeUnreadable: {
+            /** @description The row's Strapi documentId, null when that is unreadable. */
+            id: string | null;
+            /**
+             * Format: date-time
+             * @description When the row was written, null when that is unreadable.
+             */
+            createdAt: string | null;
+            /** @constant */
+            unreadable: true;
+            problems: ("id" | "createdAt" | "area" | "subjectType" | "action" | "origin" | "subject" | "reason" | "batchId" | "changes" | "changedBy")[];
+        };
+        /** @description A change log entry, or an unreadable row in its place (told apart by unreadable). */
+        ConfigurationChangeItem: components["schemas"]["ConfigurationChange"] | components["schemas"]["ConfigurationChangeUnreadable"];
+        /** @description Phase 22 (D-10, D-12): one configuration setting with its recent changes. */
+        ConfigurationSettingDetail: {
+            key: components["schemas"]["ConfigurationSettingKey"];
+            value: components["schemas"]["ConfigurationSettingValue"];
+            /** @description Raised by one on each change; 0 while the setting has never been changed. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description When the current value was set; null at version 0.
+             */
+            changedAt: string | null;
+            /** @description Who set the current value; null at version 0, or when that person's record is gone. */
+            changedBy: components["schemas"]["ConfigurationPerson"] | null;
+            /**
+             * @description ai-data-policy only: setting when the Admin has set it, deployment when the deployment's ceiling applies, none when neither does.
+             * @enum {string}
+             */
+            source?: "setting" | "deployment" | "none";
+            /** @description The setting's five most recent changes, newest first. */
+            recentChanges: components["schemas"]["ConfigurationChangeItem"][];
+        };
+        /** @description Phase 22 (D-10): a change to one configuration setting. */
+        ConfigurationSettingUpdateRequest: {
+            /** @description The whole new value, the envelope of the path's key. */
+            value: components["schemas"]["ConfigurationSettingValue"];
+            /** @description The version the Admin read. */
+            expectedVersion: number;
+            /** @description Why the setting changes, 1 to 500 characters after trimming. */
+            reason: string;
+        };
+        ConfigurationSettingListResponse: {
+            data: components["schemas"]["ConfigurationSetting"][];
+        };
+        ConfigurationSettingDetailResponse: {
+            data: components["schemas"]["ConfigurationSettingDetail"];
+        };
+        /** @description Phase 22 (D-10, D-19): one problem with a refused configuration change or request list act. */
+        ConfigurationProblem: {
+            /** @description Where the problem is: reason, expectedVersion, value, a body key that is not allowed, or a dotted path inside the value (empty for the value itself); for a request list act, label, position, a body key that is not allowed, or empty for the body itself. */
+            path: string;
+            /** @enum {string} */
+            code: "required" | "too-long" | "not-allowed" | "not-increasing" | "band-empty" | "authority-weakens" | "treatment-dropped" | "interval-lengthens" | "out-of-range" | "not-integer";
+        };
+        /** @description Phase 22 (D-19): one business unit of a division on the Admin's request list. */
+        RequestListBusinessUnit: {
+            /** @description The entry's id. */
+            id: string;
+            /** @description The label as stored: trimmed, inner whitespace collapsed. */
+            label: string;
+            /** @description Its place among the division's active units, from 0; meaningful for active units only. */
+            position: number;
+            /** @description Whether new requests may choose it. */
+            isActive: boolean;
+            /** @description Whether its division's retirement retired it, so the division's reinstatement reinstates it. */
+            retiredWithDivision: boolean;
+            /** @description How many requests hold this unit within its division. */
+            usedOn: number;
+        };
+        /** @description Phase 22 (D-19): one division on the Admin's request list, with its business units (active ones in list order, then retired ones by label). */
+        RequestListDivision: {
+            /** @description The entry's id. */
+            id: string;
+            /** @description The label as stored: trimmed, inner whitespace collapsed. */
+            label: string;
+            /** @description Its place among the active divisions, from 0; meaningful for active divisions only. */
+            position: number;
+            /** @description Whether new requests may choose it. */
+            isActive: boolean;
+            /** @description How many requests hold this division. */
+            usedOn: number;
+            businessUnits: components["schemas"]["RequestListBusinessUnit"][];
+        };
+        /** @description Phase 22 (D-19): a new division's or business unit's label. */
+        RequestListLabelRequest: {
+            /** @description 1 to 100 characters once trimmed with inner whitespace collapsed. */
+            label: string;
+        };
+        /** @description Phase 22 (D-19): a rename or a move of a division or business unit, exactly one of the two. */
+        RequestListUpdateRequest: {
+            /** @description The new label: 1 to 100 characters once trimmed with inner whitespace collapsed. */
+            label?: string;
+            /** @description The new place among the active siblings, from 0; past the end places it last. */
+            position?: number;
+        };
+        /** @description Phase 22 (D-07): one CSRM role's holders over the whole review, with its description; Requestor only counts the active users who hold no explicit CSRM role. */
+        RoleHolderRoleSummary: {
+            /** @enum {string} */
+            key: "admin" | "security-analyst" | "security-analyst-agent" | "requestor-only";
+            /** @enum {string} */
+            name: "Admin" | "Security Analyst" | "Security Analyst Agent" | "Requestor only";
+            description: string;
+            holders: number;
+        };
+        /** @description Phase 22 (D-07): an explicit CSRM role a person holds and since when: since, the newest recorded grant, or sinceBefore, the instant recording started, where the grant predates recording. Exactly one is set. */
+        RoleHolderRole: {
+            /** @enum {string} */
+            key: "admin" | "security-analyst" | "security-analyst-agent";
+            /** @enum {string} */
+            name: "Admin" | "Security Analyst" | "Security Analyst Agent";
+            since: string | null;
+            sinceBefore: string | null;
+        };
+        /** @description Phase 22 (D-07, D-09): an access review note, which informs and blocks nothing: an active holder of Admin and Security Analyst, any holder of the Security Analyst Agent role, or an inactive person still holding an explicit CSRM role (with those roles). */
+        RoleHolderReviewNote: {
+            /** @enum {string} */
+            code: "admin-and-security-analyst" | "holds-agent-role" | "inactive-with-role";
+            roles?: ("Admin" | "Security Analyst" | "Security Analyst Agent")[];
+        };
+        /** @description Phase 22 (D-07): a person in the access review, with their explicit CSRM roles only (none for Requestor only); identityLinked is true when the identity record holds its Keycloak link. */
+        RoleHolderPerson: {
+            documentId: string;
+            displayName: string;
+            username: string;
+            email: string;
+            /** @enum {string} */
+            accountStatus: "active" | "inactive";
+            roles: components["schemas"]["RoleHolderRole"][];
+            identityLinked: boolean;
+            reviewNotes: components["schemas"]["RoleHolderReviewNote"][];
+        };
+        RoleHoldersResponse: {
+            data: {
+                roles: components["schemas"]["RoleHolderRoleSummary"][];
+                people: components["schemas"]["RoleHolderPerson"][];
+                /**
+                 * Format: date-time
+                 * @description The first recorded role assignment, or the read's own instant when none is recorded yet.
+                 */
+                recordingStartedAt: string;
+            };
+            meta: {
+                pagination: components["schemas"]["AdministrationPagination"];
+            };
+        };
+        /** @description Phase 22 (D-12; P22-E1 item 2): one page of the change log, newest first, an unreadable row in its place. */
+        ConfigurationChangeListResponse: {
+            data: components["schemas"]["ConfigurationChangeItem"][];
+            meta: {
+                pagination: components["schemas"]["AdministrationPagination"];
+                /** @description How many rows on this page could not be read and are served in their place. */
+                unreadable: number;
+            };
+        };
+        /** @description Phase 22 (D-20): one shared register view as the Admin governs it: its metadata only, never its definition. */
+        SharedViewGovernanceItem: {
+            /** @description The view's Strapi documentId. */
+            id: string;
+            /**
+             * @description The table the view applies to.
+             * @enum {string}
+             */
+            viewKey: "assessment-risks" | "risk-register";
+            name: string;
+            /** @description The view's owner: their documentId, display name, account status and whether they hold the human Security Analyst role. */
+            owner: {
+                documentId: string;
+                displayName: string;
+                /** @enum {string} */
+                accountStatus: "active" | "inactive";
+                holdsSecurityAnalyst: boolean;
+            };
+            /** @description True when the owner is inactive or no longer holds the human Security Analyst role: the view keeps serving the team until the Admin transfers or unshares it. */
+            ownerNeedsReplacing: boolean;
+            /** @description When the view was last shared (by its owner, or restored by the Admin); null when it was shared before Phase 22 recorded sharing. */
+            sharedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the view last changed; a governance act sends it back as expectedUpdatedAt.
+             */
+            updatedAt: string;
+        };
+        SharedViewListResponse: {
+            data: components["schemas"]["SharedViewGovernanceItem"][];
+            meta: {
+                pagination: components["schemas"]["AdministrationPagination"];
+            };
+        };
+        /** @description Phase 22 (D-20): the Admin's rename of a shared view. */
+        SharedViewRenameRequest: {
+            /** @description Trimmed, 1 to 80 characters; unique for the owner and table, compared ignoring case. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description The view's updatedAt as the page loaded it.
+             */
+            expectedUpdatedAt: string;
+        };
+        /** @description Phase 22 (D-20): the Admin's unshare of a shared view. */
+        SharedViewUnshareRequest: {
+            /**
+             * Format: date-time
+             * @description The view's updatedAt as the page loaded it.
+             */
+            expectedUpdatedAt: string;
+        };
+        /** @description Phase 22 (D-20): the exact Undo of the Admin's unshare. */
+        SharedViewRestoreRequest: {
+            /** @description The id of this Admin's unshared change log entry (meta.changeId of the unshare). */
+            undoOf: string;
+        };
+        /** @description Phase 22 (D-20): exactly one of expectedUpdatedAt (a transfer to a new owner) and undoOf (the Undo of this Admin's transfer, back to the previous owner). */
+        SharedViewTransferRequest: {
+            /** @description The new owner's IdamBox User documentId. */
+            ownerId: string;
+            /**
+             * Format: date-time
+             * @description The view's updatedAt as the page loaded it.
+             */
+            expectedUpdatedAt?: string;
+            /** @description The id of this Admin's transferred change log entry being undone (meta.changeId of the transfer). */
+            undoOf?: string;
+        };
+        SharedViewResponse: {
+            data: components["schemas"]["SharedViewGovernanceItem"];
+            meta: {
+                /** @description The change log entry the act wrote, which its Undo sends as undoOf; null when the act changed nothing. */
+                changeId: string | null;
+            };
+        };
+        RequestListsResponse: {
+            data: components["schemas"]["RequestListDivision"][];
+        };
+        RequestListDivisionResponse: {
+            data: components["schemas"]["RequestListDivision"];
+        };
+        /** @description Phase 22 (D-19): the lists a request's division and business unit are chosen from. Active entries come first in list order, then retired ones by label; a retired entry is listed so a form can show a recorded value, never offered as a new choice. */
+        RequestFormMetadata: {
+            divisions: {
+                /** @description The entry's id. */
+                id: string;
+                /** @description The label as stored: trimmed, inner whitespace collapsed. */
+                label: string;
+                isActive: boolean;
+                businessUnits: {
+                    /** @description The entry's id. */
+                    id: string;
+                    /** @description The label as stored: trimmed, inner whitespace collapsed. */
+                    label: string;
+                    isActive: boolean;
+                }[];
+            }[];
+        };
+        RequestFormMetadataResponse: {
+            data: components["schemas"]["RequestFormMetadata"];
         };
         /** @description Phase 18 (D-09; docs/contract-gaps/phase-18-saved-views.md): one saved view, as its owner or another human Security Analyst reads it. */
         SavedView: {
@@ -8717,13 +10511,14 @@ export interface components {
                 };
             };
         };
-        /** @description Phase 17.1 (D-26, D-36): the authority a risk's residual rating needs under the risk appetite in force: who decides, the review interval the completing act's review date counts from, whether the decision is a time-limited exception and whether the risk needs a named executive approver. Served, so the web computes no authority, interval or threshold (D-58). */
+        /** @description Phase 17.1 (D-26, D-36): the authority a risk's residual rating needs under the risk appetite in force: who decides, the review interval the completing act's review date counts from, whether the decision is a time-limited exception and whether the risk needs a named executive approver. Served, so the web computes no authority, interval or threshold (D-58). Phase 22 (22-07; D-11, D-14): while an acceptance round is open, under the criteria the round recorded at submission, not the appetite the Admin changed since; between rounds and on the register, under the appetite in force. treatmentExpected says whether that appetite expects the rating treated rather than accepted, which an Accept's rationale answers. */
         RiskAuthority: {
             /** @enum {string} */
             kind: "risk-owner" | "risk-owner-with-executive-approval" | "executive-exception";
             reviewIntervalMonths: number;
             exception: boolean;
             executiveApproverRequired: boolean;
+            treatmentExpected: boolean;
         };
         /** @description Phase 17.1 (D-20, D-34; ASSESS-20 criterion 1): the Security Analyst's recommendation a decider's form is pre-filled from: the action, its advice, the suggested treatment owner and the suggested resolve date. Served before release only. */
         RiskRecommendation: {
@@ -8774,6 +10569,18 @@ export interface components {
                 toApprove: number;
             }[];
             lastDecisionId: string | null;
+            /** @description Phase 22 (22-07; D-11; 22-UI-SPEC 6.7): the criteria versions the open round recorded at submission; null with no round open, and for a round opened before Phase 22, which follows the code defaults. */
+            criteria: components["schemas"]["AcceptanceRoundCriteria"] | null;
+            /** @description Phase 22 (22-07; D-11; 22-UI-SPEC 6.7): whether the criteria the open round follows now evaluate differently from the configuration in force (the next submission takes the current criteria); false with no round open. */
+            criteriaDifferFromCurrent: boolean;
+        };
+        /** @description Phase 22 (22-07; D-11): the configuration an open acceptance round records once, at Submit final assessment, and every act of the round evaluates under: when it was taken and the version of each setting it read (0 for a setting the Admin never changed, the code default). */
+        AcceptanceRoundCriteria: {
+            /** Format: date-time */
+            takenAt: string;
+            scaleVersion: number;
+            appetiteVersion: number;
+            reviewPolicyVersion: number;
         };
         /** @description Phase 17.1 (D-48; UX-06 criterion 1): whether the viewer may take one of the assessment's review and acceptance acts now, decided by the operation's own rules in their non-throwing form, and the reason the operation would refuse it first. */
         AssessmentAllowedAction: {
@@ -9305,7 +11112,7 @@ export interface components {
             postedAt: string;
             characters: number;
         };
-        /** @description Who generated a record through an AI provider, when, with which provider, and the run behind the latest generation (null for one generated before run records existed). Analyst reads only. */
+        /** @description Who generated a record through an AI provider, when, with which provider, and the run behind the latest generation (null for one generated before run records existed); 22-15 (D-23): or, for a record started without AI, who started it, when and why (manualStart). Analyst reads only. */
         AiGenerationFacts: {
             /** Format: date-time */
             generatedAt: string | null;
@@ -9317,6 +11124,19 @@ export interface components {
             aiInputsChanged: components["schemas"]["AiInputsChanged"] | null;
             /** @description Questionnaire reads only (Phase 15 D-28, D-32): how many AI proposal items on the questionnaire wait for an analyst's decision, for a human Security Analyst who did not raise the request; null for any other analyst. Absent from an assessment's generation facts. */
             openProposals?: number | null;
+            /** @description 22-15 (D-23; X-80): how a record nobody generated began: the assigned analyst started it without AI, when and why, with every AI fact above null. Null for a generated record. Analyst reads only; the Requestor's and participants' views never carry it. */
+            manualStart: components["schemas"]["ManualStartFact"] | null;
+        };
+        /** @description 22-15 (D-23; X-80): a record started without AI by its assigned analyst: who started it (named while their account is active, else null), the start's instant and the closed reason generation was refused or unavailable. */
+        ManualStartFact: {
+            by: {
+                documentId: string;
+                displayName: string;
+            } | null;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            reason: "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "CONTEXT_TOO_LARGE" | "GENERATION_FAILED" | "GENERATION_INTERRUPTED";
         };
         /** @description Phase 13 D-29 and Phase 14 D-36: AI inputs changed since the last generation. The notes whose current AI-input mark differs from what the record's baseline (the completed context-wide run its generation.runId names, or the generation date of a record generated before run records existed) included, in sequence order, and the files whose current inclusion in the AI inputs differs from the same baseline's, in upload order; never their text. count is the notes changed plus the files changed. The signal is served when either list has an item, so one list may be empty but never both. Advisory and analyst-only. */
         AiInputsChanged: {
@@ -9551,7 +11371,7 @@ export interface components {
             holder: "requestor" | "participants" | "analyst" | "none";
             stage: {
                 /** @enum {string} */
-                key: "draft" | "submitted" | "questionnaire-generated" | "questionnaire-released" | "questionnaire-submitted" | "assessment-drafted" | "released-for-response" | "assessment-reviewed" | "awaiting-acceptance" | "closed" | "assessment-released";
+                key: "draft" | "submitted" | "questionnaire-generated" | "questionnaire-started" | "questionnaire-released" | "questionnaire-submitted" | "assessment-drafted" | "released-for-response" | "assessment-reviewed" | "awaiting-acceptance" | "closed" | "assessment-released";
                 label: string;
             };
             nextAction: {
@@ -9669,7 +11489,7 @@ export interface components {
         DashboardSummaryResponse: {
             data: components["schemas"]["DashboardSummary"];
         };
-        /** @description The analyst dashboard's figures on the server's UTC calendar date, today. dueSoonWindowDays is the due-soon window every treatment due state and treatment count uses. */
+        /** @description The analyst dashboard's figures on the server's UTC calendar date, today. dueSoonWindowDays is the due-soon window every treatment due state and treatment count uses. Phase 21 (D-18, D-21): failedAiRuns is served only to a viewer who holds the AI run read, and is otherwise absent; it is null when it could not be read, while every other figure is served. queueAgeing is the review queue's open requests now by stage and working days, and reviewsDue the released open acceptances by decision review state; each is null when it could not be read. */
         DashboardSummary: {
             /** Format: date */
             today: string;
@@ -9687,6 +11507,9 @@ export interface components {
                 high: number;
                 all: number;
             }[];
+            failedAiRuns?: components["schemas"]["DashboardFailedAiRuns"] | null;
+            queueAgeing: components["schemas"]["DashboardQueueAgeing"] | null;
+            reviewsDue: components["schemas"]["DashboardReviewsDue"] | null;
         };
         /** @description Work waiting in each analyst review list, each count equal to that list's total. requiresAttention, awaitingRequestor and generationInProgress are the team's Assessment Request queues. questionnairesReadyForReview counts the questionnaires whose answers are submitted. assessmentsDraft and assessmentsInReview count Risk Assessments by status. mine counts the requests the viewer holds (Phase 13 D-15). unassigned counts the requests that require attention and that nobody holds, equal to the requires-attention queue filtered by assignee=unassigned. */
         DashboardReviewQueue: {
@@ -9706,19 +11529,19 @@ export interface components {
             generationInProgress: number;
             withUnreadNotes: number;
         };
-        /** @description Open Risks by residual rating, in the Risk Register's two stages, never added together. released counts the open Risks whose risk assessment is released (approved, with an approval date and an approver); releasedAccepted counts those among them whose treatment action is Accept; underAssessment counts the open Risks whose risk assessment is a draft or in review, with no release facts. A draft's Accept never counts as accepted. Each count equals the Risk Register filtered by that residual rating, state=open and stage=released (with treatmentAction=Accept) or stage=under-assessment. */
+        /** @description Open Risks by residual rating, in the Risk Register's two stages, never added together. released counts the open Risks whose risk assessment is released (approved, with an approval date and an approver); releasedAccepted counts the confirmed acceptances among them, the Accepted risks view's list: treatment action Accept with a decision review outcome that is not not-confirmed (Phase 21, the follow-up amendment's item 1); underAssessment counts the open Risks whose risk assessment is a draft or in review, with no release facts. A draft's Accept never counts as accepted. Each count equals the Risk Register filtered by that residual rating, state=open and stage=released (with treatmentAction=Accept and decisionReview=confirmed for releasedAccepted) or stage=under-assessment. */
         DashboardRiskExposure: {
             released: components["schemas"]["RatingCounts"];
             releasedAccepted: components["schemas"]["RatingCounts"];
             underAssessment: components["schemas"]["RatingCounts"];
         };
-        /** @description Released open Risks rated High or Critical after treatment, where the risk assessment is released (approved, with an approval date and an approver); a Risk under assessment is never listed. Critical first, then target date ascending with undated Risks last, then Risk number. total counts every such Risk, equal to the Risk Register filtered by residualRating=Critical and by residualRating=High, each with state=open and stage=released, and truncated says rows is capped. */
+        /** @description Released open Risks rated High or Critical after treatment, where the risk assessment is released (approved, with an approval date and an approver); a Risk under assessment is never listed. Critical first, then governing date ascending (the treatment resolve date where recorded, else the target date) with undated Risks last, then Risk number. total counts every such Risk, equal to the Risk Register filtered by residualRating=Critical and by residualRating=High, each with state=open and stage=released, and truncated says rows is capped. */
         DashboardHighCriticalRisks: {
             rows: components["schemas"]["DashboardRiskRow"][];
             total: number;
             truncated: boolean;
         };
-        /** @description One released open High or Critical residual Risk. treatmentDueState is derived by the server on its UTC calendar date. */
+        /** @description One released open High or Critical residual Risk. treatmentDueState is derived by the server on its UTC calendar date. Phase 21 (the follow-up amendment's item 2): governingDate is the treatment's governing date, the resolve date where recorded, else the target date, null when neither is; the rows sort by it. It is always served and published as optional. */
         DashboardRiskRow: {
             documentId: string;
             riskNumber: string;
@@ -9728,6 +11551,29 @@ export interface components {
             /** Format: date */
             targetDate: string | null;
             treatmentDueState: components["schemas"]["TreatmentDueState"];
+            /** Format: date */
+            governingDate?: string | null;
+        };
+        /** @description Phase 21 (D-18, D-21; SC4): the failed and interrupted AI runs started in today and the six days before, in the Security Analyst's review scope (a run on a request returned to draft is not counted), equal to the AI assistance report's failedLastSevenDays.count and to the AI runs list it opens. windowStart is the window's first instant, UTC. */
+        DashboardFailedAiRuns: {
+            count: number;
+            /** Format: date-time */
+            windowStart: string;
+        };
+        /** @description Phase 21 (D-12, D-18, D-26): the review queue's open requests now, by stage and whole working days in it, equal to the Cycle times report's queueAgeing and history: team for every open request in the Security Analyst's review scope, yours for those assigned to the reading Security Analyst, each equal to the review queue filtered by stage and band (with assignee=me for yours). recordedFrom is the first date the stage history holds, null before any row; predatingOpen counts the open requests whose stage began before it. */
+        DashboardQueueAgeing: {
+            /** Format: date */
+            recordedFrom: string | null;
+            predatingOpen: number;
+            team: components["schemas"]["AgeingTable"];
+            yours: components["schemas"]["AgeingTable"];
+        };
+        /** @description Phase 21 (D-18, D-20, D-26): the released, open Risks with treatmentAction Accept in each decision review state on today, each equal to the Risk Register's total for stage=released&state=open&treatmentAction=Accept with that decisionReview: overdue, dueSoon (due-soon, the review date from today through the reminder lead), notConfirmed and reviewerMissing. */
+        DashboardReviewsDue: {
+            overdue: number;
+            dueSoon: number;
+            notConfirmed: number;
+            reviewerMissing: number;
         };
         /** @description Tracked open Risk treatments past their resolve date (the target date when none is recorded) or due within the window, over the risk-treatment-overdue and risk-treatment-due-soon alert predicates: overdue and dueSoon each equal the total of that kind's alert list and the Risk Register's dueState list, and total equals the list of both kinds. A Risk under assessment is never counted (Phase 20 D-04). */
         DashboardTreatmentsDue: {
@@ -9744,7 +11590,7 @@ export interface components {
          * @description The closed set of workflow events. A generated draft is advisory and names no one; a release names the Security Analyst who released it.
          * @enum {string}
          */
-        ActivityKind: "request-submitted" | "request-returned-to-draft" | "questionnaire-generated" | "questionnaire-released" | "questionnaire-returned-to-draft" | "assessment-draft-generated" | "assessment-released";
+        ActivityKind: "request-submitted" | "request-returned-to-draft" | "questionnaire-generated" | "questionnaire-started" | "questionnaire-released" | "questionnaire-returned-to-draft" | "assessment-draft-generated" | "assessment-released";
         /** @description One workflow event. recordType names the kind of record the event is about and documentId identifies it. identifier is its request, questionnaire or assessment number, and is null for a questionnaire that has no number. title is the request title, the questionnaire title, or the owning request's title for an assessment. actorDisplayName is the display name of the identity the event names, and is null when the event names no one or none is recorded. occurredAt is the instant the event was recorded. */
         ActivityItem: {
             kind: components["schemas"]["ActivityKind"];
@@ -9926,6 +11772,45 @@ export interface components {
             truncated: boolean;
             risksWithoutSystem: number;
         };
+        /** @description Phase 21 (D-20): one Information Asset with the released open High and Critical residual Risks that impact it; critical and high each equal the Risk Register's total for asset, that residualRating, state=open and stage=released. */
+        ExposedInformationAsset: {
+            documentId: string;
+            name: string;
+            critical: number;
+            high: number;
+            total: number;
+        };
+        /** @description Phase 21 (D-20): the Information Assets carrying the most released open High and Critical residual Risks, ordered as ExposedSystems: most Critical first, then most in total, then by name. total counts every such asset and truncated says rows is capped. */
+        ExposedInformationAssets: {
+            rows: components["schemas"]["ExposedInformationAsset"][];
+            total: number;
+            truncated: boolean;
+        };
+        /** @description Phase 21 (D-20): one Risk Type with its released open Risks: all equals the Risk Register's total for riskType, state=open and stage=released, and critical and high that total with the residualRating. */
+        RiskTypeExposureRow: {
+            riskTypeDocumentId: string;
+            name: string;
+            critical: number;
+            high: number;
+            all: number;
+        };
+        /** @description Phase 21 (D-20): the ten Risk Types with the most released open Risks, most first, then most Critical, then most High, then by name; total counts every Risk Type with at least one. */
+        RiskTypeExposure: {
+            rows: components["schemas"]["RiskTypeExposureRow"][];
+            total: number;
+        };
+        /** @description Phase 21 (D-20, D-26): released open Risks in each decision review state on today, each equal to the Risk Register's total for that decisionReview: overdue, dueSoon (due-soon), notConfirmed (not-confirmed) and reviewerMissing (reviewer-missing). */
+        ReviewStateCounts: {
+            overdue: number;
+            dueSoon: number;
+            notConfirmed: number;
+            reviewerMissing: number;
+        };
+        /** @description Phase 21 (D-20, D-26): the released open Risks with treatmentAction Accept by decision review state (accepted), and those among them that are exceptions (exceptions, with exception=yes), each equal to the Risk Register's total for stage=released, state=open, treatmentAction=Accept, that decisionReview and the report's scope. */
+        AcceptedReviews: {
+            accepted: components["schemas"]["ReviewStateCounts"];
+            exceptions: components["schemas"]["ReviewStateCounts"];
+        };
         /** @description Tracked open treatments (released, Treat, not withdrawn; Phase 20 D-09) that are not Complete, by due state on the server's today: overdue has a resolve date (the target date when none is recorded) before today, dueWithinWindow one from today to today plus dueWindowDays inclusive, later one after that, and noTargetDate none. Each part equals the Risk Register filtered by its dueState (overdue, due-soon, later, no-target-date), and overdue and dueWithinWindow equal the risk-treatment-overdue and risk-treatment-due-soon alert lists. The parts add up to total. */
         TreatmentDueStateCounts: {
             overdue: number;
@@ -9962,7 +11847,7 @@ export interface components {
         RiskExposureUnderAssessment: {
             byResidualRating: components["schemas"]["RatingCounts"];
         };
-        /** @description Released open Risks (those whose risk assessment is approved, with an approval date and an approver) by residual and by inherent rating, the accepted ones among them by residual rating, residual rating by treatment status, and the most exposed Information Systems; and, apart, the open Risks still under assessment. Each released count equals the Risk Register filtered by that rating (none for notRated), state=open and stage=released, with treatmentAction=Accept for acceptedByResidualRating; a draft's Accept never counts as accepted. today is the UTC calendar date the report was computed on. */
+        /** @description Released open Risks (those whose risk assessment is approved, with an approval date and an approver) by residual and by inherent rating, the accepted ones among them by residual rating, residual rating by treatment status, and the most exposed Information Systems; and, apart, the open Risks still under assessment. Each released count equals the Risk Register filtered by that rating (none for notRated), state=open and stage=released, with treatmentAction=Accept and decisionReview=confirmed for acceptedByResidualRating: the confirmed acceptances, so an acceptance not confirmed at its review is not counted (Phase 21, the follow-up amendment's item 1); a draft's Accept never counts as accepted. Phase 21 (D-15): heatMap is the Risk Register's heat map of the released open Risks with the report's scope, equal to GET /api/v1/risk_heat_map with stage=released, state=open and the same assessmentType, division and businessUnit; the Risks under assessment are not on it, and underAssessment's total counts them. Phase 21 (D-20, D-26): exposedInformationAssets, riskTypes and acceptedReviews count released open Risks with the report's scope, each figure equal to the Risk Register's total for its filters (asset, riskType with residualRating, or treatmentAction=Accept with decisionReview and, for exceptions, exception=yes). today is the UTC calendar date the report was computed on. */
         RiskExposureReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -9991,8 +11876,12 @@ export interface components {
                 }[];
                 total: number;
             };
+            heatMap: components["schemas"]["RiskHeatMap"];
+            exposedInformationAssets: components["schemas"]["ExposedInformationAssets"];
+            riskTypes: components["schemas"]["RiskTypeExposure"];
+            acceptedReviews: components["schemas"]["AcceptedReviews"];
         };
-        /** @description Tracked open treatments by due state, read with the one shared due-state rule over a window of dueWindowDays (the product's due-soon window, the alerts' window), open Risks by treatment status (derived for a tracked treatment), and the most overdue treatments. The due-state figures and the most overdue hold released tracked treatments only (Phase 20 D-04); the status figure includes Risks under assessment as well as released ones. today is the UTC calendar date the report was computed on. */
+        /** @description Tracked open treatments by due state, read with the one shared due-state rule over a window of dueWindowDays (the product's due-soon window, the alerts' window), open Risks by treatment status (derived for a tracked treatment), and the most overdue treatments. The due-state figures and the most overdue hold released tracked treatments only (Phase 20 D-04); the status figure includes Risks under assessment as well as released ones. Phase 21 (D-20, D-26): dueByTreatmentOwner counts the released tracked treatments overdue and due soon by treatment owner through the same rule and window, each figure equal to the Risk Register's total for stage=released, state=open, that treatmentOwner and dueState overdue or due-soon. today is the UTC calendar date the report was computed on. */
         TreatmentPerformanceReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -10005,8 +11894,9 @@ export interface components {
             dueState: components["schemas"]["TreatmentDueStateCounts"];
             treatmentStatus: components["schemas"]["TreatmentStatusCounts"];
             mostOverdue: components["schemas"]["MostOverdueTreatments"];
+            dueByTreatmentOwner: components["schemas"]["DueByTreatmentOwner"];
         };
-        /** @description Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from the first intake row, or the submission date where the stage history starts later, to release over the same period, and Assessment Requests by status as a current snapshot. today is the UTC calendar date the report was computed on. */
+        /** @description Risk Assessments released per UTC calendar month over the period months ending with the current month, which begins on periodStart, the median days from the first intake row, or the submission date where the stage history starts later, to release over the same period, and Assessment Requests by status as a current snapshot. Phase 21 (D-04, D-11): p90DaysToRelease is the same sample's 90th percentile. today is the UTC calendar date the report was computed on. */
         AssessmentThroughputReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -10031,8 +11921,26 @@ export interface components {
                     medianDaysToRelease: number | null;
                 }[];
             };
+            p90DaysToRelease: components["schemas"]["P90DaysToRelease"];
         };
-        /** @description Control Implementations on open Risks, released or under assessment, by implementation status and by effectiveness rating. today is the UTC calendar date the report was computed on. */
+        /** @description Phase 21 (D-20, D-26; G-16): the treatment owners with the most released tracked treatments overdue, then due soon, then by name; total counts every owner with at least one overdue or due soon. */
+        DueByTreatmentOwner: {
+            rows: components["schemas"]["DueByTreatmentOwnerRow"][];
+            total: number;
+        };
+        /** @description Phase 21 (D-20, D-26): one treatment owner's released tracked treatments overdue and due soon on today, each equal to the Risk Register's total for stage=released, state=open, treatmentOwner and that dueState; total is their sum. */
+        DueByTreatmentOwnerRow: {
+            treatmentOwner: components["schemas"]["RiskRegisterUser"];
+            overdue: number;
+            dueSoon: number;
+            total: number;
+        };
+        /** @description Phase 21 (D-04, D-11): the 90th percentile of medianDaysToRelease's one sample (its sampleSize and truncated apply), equal to the cycle-times report's timeToRelease.p90Days for the same period and scope; null under ten releases. submissionFallbackCount counts the releases timed from the submission date because their stage history starts later. */
+        P90DaysToRelease: {
+            value: number | null;
+            submissionFallbackCount: number;
+        };
+        /** @description Control Implementations on released open Risks, by implementation status and by effectiveness rating; underAssessment counts those on open Risks still under assessment apart, by implementation status, and the two are never added together. Phase 21 (21-16; F-W22): each figure follows the Risk Register list its row header opens, stage=released or stage=under-assessment with state=open. today is the UTC calendar date the report was computed on. */
         ControlEffectivenessReport: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -10043,6 +11951,11 @@ export interface components {
             today: string;
             implementationStatus: components["schemas"]["ControlStatusCounts"];
             effectivenessRating: components["schemas"]["EffectivenessCounts"];
+            underAssessment: components["schemas"]["ControlEffectivenessUnderAssessment"];
+        };
+        /** @description Phase 21 (21-16; F-W22): the Control Implementations on open Risks whose risk assessment is a draft or in review, by implementation status, apart from the released figures. */
+        ControlEffectivenessUnderAssessment: {
+            implementationStatus: components["schemas"]["ControlStatusCounts"];
         };
         /** @description Phase 21 (D-04, D-11): days from a request's first intake stage row, or its submission date where its stage history starts later, to release, over the releases in the period, newest first under the sample cap (truncated says so). medianDays and the nearest-rank p90Days are to one decimal; p90Days is null under ten releases and medianDays with none. submissionFallbackCount counts the sampled releases timed from the submission date. A release with neither is not sampled. */
         TimeToRelease: {
@@ -10449,6 +12362,11 @@ export interface components {
             requirements: components["schemas"]["ReleaseReadinessRequirement"][];
         };
         ReleaseReadinessRequirement: components["schemas"]["ReleaseReadinessAssessmentRequirement"] | components["schemas"]["ReleaseReadinessRiskRequirement"];
+        /**
+         * @description Phase 22 (22-07; D-11; 22-UI-SPEC 6.7): the setting a readiness requirement follows, so an item a configuration change raised says so: risk-appetite on executiveApprover and executiveApproverNotNeeded, rating-bands on ratingsFollowScale, peer-review on peerApproval; null on every other requirement.
+         * @enum {string|null}
+         */
+        ReadinessFollows: "risk-appetite" | "rating-bands" | "peer-review" | null;
         ReleaseReadinessAssessmentRequirement: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -10459,6 +12377,7 @@ export interface components {
             label: string;
             /** @enum {string} */
             state: "met" | "outstanding";
+            follows: components["schemas"]["ReadinessFollows"];
             destination?: string;
             /** @description Phase 17.2 (D-12): on the contest items only (contestPointsAnswered, noContestPointOpen), while outstanding: each open contest point by number, ascending, with the target label its stored snapshot holds. A point whose snapshot cannot be read still keeps the item outstanding and is left out of this list; the list is absent when no listed point remains. At most 100 points in each of the assessment's 20 acceptance rounds. */
             contestPoints?: {
@@ -10476,6 +12395,7 @@ export interface components {
             label: string;
             /** @enum {string} */
             state: "met" | "outstanding";
+            follows: components["schemas"]["ReadinessFollows"];
             riskNumber: string;
             destination: string;
             /** @description Release and close (Phase 17.1 D-41): who an outstanding decision waits on, by display name: its risk owner or its executive approver; empty when nobody named can act. Absent on every other requirement. */
@@ -10642,7 +12562,7 @@ export interface components {
             risks: components["schemas"]["AnalystRiskDetail"][];
             ownerLabels: components["schemas"]["ActiveUserSummary"][];
             releaseReadiness: components["schemas"]["ReleaseReadiness"];
-            /** @description Null when the assessment was never generated. */
+            /** @description Null when the assessment was neither generated nor started without AI (22-15, D-23: a draft started without AI carries manualStart with every AI fact null). */
             generation: components["schemas"]["AiGenerationFacts"] | null;
             aiProvenance: components["schemas"]["AssessmentAiProvenance"] | null;
             /** @description Phase 19 (D-14): whether the assessment is released, decided by the one released-assessment record-read check for an analyst: approved with its complete release facts, on an approved request. The analyst page offers the export and the print report only when it is true. */
@@ -10673,6 +12593,8 @@ export interface components {
             contestTargetVocabulary: components["schemas"]["ContestTargetVocabulary"] | null;
             riskTableMode: components["schemas"]["RiskTableMode"];
             riskScale: components["schemas"]["RiskScale"];
+            /** @description 22-26 (ruling 11; 17.1 WD-11): the residual ratings the current risk appetite gives an executive approver, in scale order, so the risk editor judges a rating chosen and not yet saved by the Admin's appetite. Each saved risk's need stays its authority.executiveApproverRequired. */
+            executiveApproverRatings: ("Low" | "Moderate" | "High" | "Critical")[];
         };
         /**
          * @description Phase 17 (D-05, D-06): the assessment's derived stage, never stored: released once released; else released for response while a response round is open; Phase 17.1 (D-47): else awaiting acceptance while an acceptance round is open; else with the Security Analyst once shared with its participants; else not shared (analyst views only).
@@ -11041,6 +12963,17 @@ export interface components {
                     at: string;
                     outcome: string | null;
                 } | null;
+                /**
+                 * @description 22-26 (ruling 11; follow-up item 4; 20 D-17): the part the reviewer holds, the first person the review act admits under the current risk appetite (the risk owner before the executive approver), or null when nobody can review.
+                 * @enum {string|null}
+                 */
+                reviewerPart: "risk-owner" | "executive-approver" | null;
+                /** @description 22-26 (ruling 11; follow-up item 4): the display name of the person reviewerPart names, or null when nobody can review or the name is not recorded. */
+                reviewerName: string | null;
+                /** @description 22-09 (ruling 12; follow-up item 7): the risk's decision reviews before the latest (which lastConfirmation names), newest first, at most 50. */
+                earlierReviews: components["schemas"]["EarlierDecisionReview"][];
+                /** @description 22-09 (ruling 12; follow-up item 7): how many decision reviews came before the latest, all of them, so a list cut at 50 says so. */
+                earlierReviewCount: number;
             } | null;
             /** @description Phase 20 (D-16): the latest residual review, or null. */
             residualReview: {
@@ -11344,14 +13277,23 @@ export interface components {
                 message: string;
                 details?: {
                     /**
-                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Closed list; a client that does not know a value falls back to its generic message.
+                     * @description The one rule that refused the operation: a workflow conflict (409), an identity-relative refusal (403: OWN_REQUEST, a request the caller raised; NOT_UPLOADER and NOT_REMOVER for a file), or a request attachment refusal (400 ATTACHMENT_EMPTY; 413 ATTACHMENT_TOO_LARGE; 415 ATTACHMENT_TYPE_NOT_ALLOWED, ATTACHMENT_CONTENT_MISMATCH, ATTACHMENT_MACRO_ENABLED, ATTACHMENT_ENCRYPTED, ATTACHMENT_LEGACY_OFFICE, ATTACHMENT_UNSUPPORTED_STRUCTURE (a ZIP-based file packaged in a way CSRM will not read) and ATTACHMENT_ACTIVE_CONTENT (an Office file carrying active content beyond macros); 422 ATTACHMENT_MALWARE_FOUND; 503 ATTACHMENT_BUSY, retryable (the file checks are busy, so nothing was done); 400 INSTRUCTION_TOO_LONG, INSTRUCTION_CHARACTERS_NOT_ALLOWED and INSTRUCTION_REPEATS_REQUESTOR_TEXT (an instruction to the AI that is too long, holds characters it may not, or repeats the Requestor's text); 409 for the others, among them Phase 16's risk curation refusals RISK_WITHDRAWN (the Risk is withdrawn, so it is read-only until reinstated), RISK_NOT_WITHDRAWN (every Risk named for reinstatement is already active), AI_ACCEPT_NOT_PERMITTED (confirming an AI-proposed Accept would leave the residual rating High or Critical) and REQUEST_HAS_ASSESSMENT (a request that holds a risk assessment is never deleted), and RISK_CURATION_UNDO_UNAVAILABLE (an Undo of a withdrawal or reinstatement that is no longer the acting analyst's own latest act on a named Risk); and Phase 19's 422 EXPORT_ROW_LIMIT (the export would hold more rows than the cap; served with details.rowCount and details.rowCap), 409 ASSESSMENT_NOT_RELEASED (an unreleased risk assessment the caller can read cannot be exported), 422 EXPORT_CELL_TOO_LONG (an xlsx export would hold a text cell longer than Excel's 32,767-character cell limit; served with details.column and details.cellLimit; the CSV holds the value whole), the import file refusals, served with details.found where it applies (415 IMPORT_FILE_TYPE, not a CSV or .xlsx file; 413 IMPORT_FILE_TOO_LARGE, more than 5 MB; 422 IMPORT_TOO_MANY_ROWS, more than 5,000 rows; 422 IMPORT_ENCODING_WINDOWS_1252, IMPORT_ENCODING_UTF16 and IMPORT_ENCODING_UNKNOWN, a file that is not UTF-8 text; 422 IMPORT_DELIMITER, columns separated by semicolons or tabs; 422 IMPORT_LEGACY_XLS, IMPORT_MACRO_WORKBOOK, IMPORT_ENCRYPTED_WORKBOOK and IMPORT_WORKBOOK_TOO_LARGE, a workbook CSRM will not open; 422 IMPORT_NO_HEADER, IMPORT_NO_ROWS, IMPORT_DUPLICATE_HEADER and IMPORT_MISSING_COLUMN, a header row CSRM cannot use), and the import commit's 409 IMPORT_DECISION_MISSING (a row matched by similar name has no decision) and 409 IMPORT_REVIEW_EXPIRED (the reviewed preview has expired or is unknown), and 422 IMPORT_CSV_MALFORMED (a CSV file the parser cannot read: an unclosed quote, an invalid closing quote, or a row with a different number of columns from the header; served with details.found.line when the parser reports the line)), and since Phase 17 the response round, participant and residual reassessment refusals: 409 RESPONSE_ROUND_OPEN (a response round is open), 409 RESPONSE_ROUND_NOT_OPEN (no response round is open, or the round named is not the open one), 409 RELEASE_FOR_RESPONSE_NOT_READY (the assessment is not ready to release for response; served in ReleaseForResponseNotReadyErrorResponse with details.outstanding), 409 OWNER_NOT_ELIGIBLE (the person named is not an eligible owner), 409 OWNER_IS_ASSIGNED_ANALYST (the request's assigned analyst cannot own a risk), 409 ACTOR_IS_RISK_OWNER (the analyst is named as owner of a risk of the assessment), 409 RESPONSE_ALREADY_SUBMITTED (the response was submitted in this round), 409 CONTROL_ALREADY_ON_RISK (the library control is already on the risk), 409 RESPONSES_UNDECIDED (a submitted response item still needs a decision), 409 RESPONSE_CHANGED (the response was saved elsewhere since it was read), 409 RESPONSE_INCOMPLETE (the response cannot be submitted yet; served in ResponseIncompleteErrorResponse with details.issues), 409 RESPONSE_ITEM_DECIDED (the item already has a different decision), 409 RESPONSE_DECISION_UNDO_UNAVAILABLE (the decision can no longer be undone), 409 RESPONSE_ROUND_LIMIT (the assessment has had its 20 rounds), 409 RESIDUAL_REASSESSMENT_NOT_ELIGIBLE (no risk is eligible for residual reassessment), 403 NOT_A_PARTICIPANT (the caller is not a participant of the assessment) and 403 RESPONSE_NOT_PERMITTED (the caller may not respond on that risk); and Phase 13's 409 REQUEST_UNASSIGNED (nobody is assigned to the request) and 403 NOT_ASSIGNED_ANALYST (another analyst is assigned to the request). Phase 17.1 adds 409 REVIEW_NOT_READY (the assessment is not ready to be marked reviewed; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 SUBMISSION_NOT_READY (the assessment is not ready to submit for acceptance; served in AcceptanceReadinessErrorResponse with details.outstanding), 409 REVIEW_NOT_CURRENT (the review named is not the current one, or it is already withdrawn), 409 PEER_APPROVAL_REQUIRED (only the peer approval the review policy requires is outstanding), 409 PEER_APPROVER_NOT_ELIGIBLE (the colleague named cannot approve this review), 403 NOT_PEER_APPROVER (the caller is not the colleague asked to approve the review), 409 ACCEPTANCE_ROUND_OPEN (an acceptance round is open, so the assessment cannot change until it is recalled), 409 ACCEPTANCE_ROUND_NOT_OPEN (no acceptance round is open), 409 ACCEPTANCE_ROUND_CHANGED (the acceptance round named is not the open one), 409 ACCEPTANCE_ROUND_LIMIT (the assessment has had its 20 acceptance rounds), 409 EXECUTIVE_APPROVER_NOT_ELIGIBLE (the person named cannot be the risk's executive approver; served in ExecutiveApproverRefusalErrorResponse with details.riskId and details.eligibility), 409 EXECUTIVE_APPROVER_NOT_NEEDED (the risk's residual rating needs no executive approver), 409 ACTOR_IS_EXECUTIVE_APPROVER (the analyst is named as executive approver of a risk of the assessment), 409 DECISION_NOT_AVAILABLE (that act is not available to the caller on the risk now), 409 DECISION_CHANGED (the decision named is no longer the standing one), 409 ACCEPT_NOT_AVAILABLE (Accept is not offered for a risk with a planned control implementation), 409 DECISION_FIELD_NOT_WRITABLE (the field is recorded from the decision at release and close), 409 RELEASE_NOT_READY (the assessment is not ready to release and close; served in ReleaseNotReadyErrorResponse with details.outstanding and details.risks) and 403 DECISION_NOT_PERMITTED (the caller may not decide that risk); and the assessment-side 409 ASSESSMENT_CHANGED (the assessment, its request or the risk changed since it was read), 409 ASSESSMENT_RECORD_UNAVAILABLE (the assessment's stored record cannot take changes), 409 AI_PROPOSAL_NOT_APPLICABLE (the AI proposal's values cannot be applied to the risk as they are), 409 RISK_LIMIT_REACHED (the assessment holds as many risks as it can) and 409 RELEASE_NOT_CONFIRMED (the release and close could not be confirmed). Phase 17.2 adds 403 CONTEST_POINT_NOT_RAISER (only the participant who raised the contest point may resolve, withdraw or undo it), 409 CONTEST_POINT_CLOSED (the contest point is resolved or withdrawn), 409 CONTEST_POINT_NOT_ANSWERED (the contest point has no answer to resolve yet), 409 CONTEST_POINT_CHANGED (the contest point's thread changed since it was read), 409 CONTEST_POINT_LIMIT (a contest point limit is reached; served in ContestPointLimitErrorResponse with details.limit), 403 SEND_BACK_NOT_PERMITTED (only a current risk owner or executive approver may send the assessment back), 409 SEND_BACK_NEEDS_OPEN_POINT (sending back needs an open contest point of the sender's own in the round) and 409 UNDO_NOT_AVAILABLE (the act can no longer be undone). Phase 18 adds 409 RISK_CHANGES_CONFLICT (a cell's base differs from its stored value; served in RiskChangesConflictErrorResponse with details.conflicts), 400 RISK_CHANGES_INVALID (a cell of the change set is invalid; served in RiskChangesInvalidErrorResponse with details.cells), 400 RISK_CHANGES_TOO_LARGE (the change set holds more rows or control entries than one call takes), 409 ASSESSMENT_RISK_LIMIT (the new risks would take the assessment past its 1,000 risks), 400 SCALE_VALUE_INVALID (a likelihood, consequence or rating is not one of its scale's labels), 400 RATING_SCALE_VALUES_REQUIRED (a rating needs both its likelihood and its consequence), 400 RATING_OVERRIDE_REASON_REQUIRED (a rating that differs from the one the matrix derives needs its reason), 409 RISK_IMPORT_DRIFTED (a risk the import targets changed or was withdrawn after the preview), 403 NOT_VIEW_OWNER (only the saved view's owner may change or delete it), 409 SAVED_VIEW_NAME_TAKEN (the owner already has a view of that name for the table), 409 SAVED_VIEW_LIMIT (the owner has as many views of the table as one person may keep) and 400 SAVED_VIEW_INVALID (the view's name, visibility or definition is invalid). Phase 20 adds 400 TREATMENT_EVIDENCE_REQUIRED (a completion needs the statement of what shows the treatment is done), 403 NOT_RISK_PERSON (a participant who reads the released record holds no part on this risk), 403 TREATMENT_FIELD_NOT_PERMITTED (only the risk owner or a Security Analyst changes a treatment's resolve date, plan or owner), 403 TREATMENT_ACT_NOT_PERMITTED (a control owner or an executive approver takes no treatment act), 409 RISK_NOT_RELEASED (the risk's assessment is not released, so its treatment is still a recommendation), 409 TREATMENT_NOT_TRACKED (the risk was accepted or withdrawn, so it has no treatment to track), 409 RISK_CLOSED (the risk is closed), 409 RISK_NOT_CLOSED (the risk is not closed, so it cannot be reopened), 409 TREATMENT_CHANGED (the treatment changed since the act's base was read, served in TreatmentConflictResponse with the current tracking facts), 409 TREATMENT_COMPLETE (the treatment is already complete), 409 TREATMENT_NOT_COMPLETE (the treatment is not complete, so it cannot be reopened), 409 COMPLETION_UNDO_UNAVAILABLE (only the completer may undo a completion, within 120 seconds), 409 ACTOR_IS_TREATMENT_OWNER (the Security Analyst is this risk's treatment owner), 409 REVIEW_NOT_APPLICABLE (the risk has no decision review), 409 REVIEW_NOT_DUE (the decision review is not open yet), 409 REVIEW_AUTHORITY_MISSING (nobody eligible holds the authority to review the decision) and 409 CONTROL_DELIVERY_NOT_ALLOWED (the control implementation's delivery cannot be recorded in its current state). Phase 21 adds 409 REQUEST_HAS_STAGE_HISTORY (the request has recorded stage history, so it is never deleted), 400 REPORT_RECORDS_QUERY_INVALID (a report drill-down's query names a parameter, value or combination its report key does not take) and 400 LIST_FILTER_INVALID (a Risk Register or review queue query names a filter, value, sort or page the list does not take). Phase 22 adds 409 CONFIGURATION_CHANGED (the Admin setting changed since its version was read; details.current is the current setting), 400 CONFIGURATION_INVALID (the setting's value or the reason breaks its rules; details.problems names each problem's path and code), 400 DIVISION_NOT_ON_LIST (a changed division names no active division on the Admin's list), 400 BUSINESS_UNIT_NOT_ON_LIST (a changed business unit names no active business unit of the chosen division), 409 LIST_LABEL_IN_USE (a request records the label, so it is retired and a new one added instead of renamed), 409 LIST_LABEL_TAKEN (the label is already on the list, compared trimmed, with inner whitespace collapsed and case ignored), 409 RISK_TYPE_RETIRED (the Risk Type is retired, so it cannot be newly chosen; a stored choice is kept), 409 VIEW_OWNER_NOT_ELIGIBLE (a shared view is transferred only to an active human Security Analyst), 409 SHARED_VIEW_CHANGED (the shared view changed since it was read) and 409 MANUAL_START_NOT_AVAILABLE (starting without AI is not available: generation is allowed, a job is queued or running, or the record exists, as details.because names). Closed list; a client that does not know a value falls back to its generic message.
                      * @enum {string}
                      */
-                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID";
+                    reason?: "REQUEST_NOT_SUBMITTED" | "REQUEST_WORK_STARTED" | "REQUEST_NOT_ELIGIBLE" | "ASSESSMENT_STARTED" | "ASSESSMENT_NOT_MUTABLE" | "QUESTIONNAIRE_NOT_SUBMITTED" | "QUESTIONNAIRE_NOT_ANSWERABLE" | "QUESTIONNAIRE_ALREADY_SUBMITTED" | "QUESTIONNAIRE_INCOMPLETE" | "QUESTIONNAIRE_HAS_NO_QUESTIONS" | "QUESTIONNAIRE_RELEASED" | "ALREADY_IN_ANALYST_REVIEW" | "DEFINITION_INVALID" | "DEFINITION_CONFLICT" | "HISTORY_UNAVAILABLE" | "QUESTION_REMOVED" | "QUESTION_HAS_DEPENDENTS" | "LAST_ACTIVE_QUESTION" | "ANSWER_DATA_INVALID" | "AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "AI_PROPOSAL_ALREADY_DECIDED" | "AI_SUGGESTION_CONTROL_CHANGED" | "AI_ACCEPT_WITH_PLANNED_CONTROL" | "AI_RUN_RECORD_UNAVAILABLE" | "OWN_REQUEST" | "ASSIGNMENT_CHANGED" | "ASSIGNEE_NOT_ELIGIBLE" | "ASSIGNMENT_REQUIRED" | "NOTES_CLOSED" | "NOTES_LIMIT_REACHED" | "REQUEST_HAS_NOTES" | "NOT_REQUEST_REQUESTOR" | "ATTACHMENTS_NOT_CONFIGURED" | "ATTACHMENTS_CLOSED" | "ATTACHMENT_NOTE_REQUIRED" | "ATTACHMENT_NOTE_INVALID" | "ATTACHMENT_LIMIT_REACHED" | "ATTACHMENT_LIFETIME_LIMIT_REACHED" | "ATTACHMENT_QUARANTINED" | "ATTACHMENT_BLOCKED" | "ATTACHMENT_REMOVED" | "ATTACHMENT_UNAVAILABLE" | "ATTACHMENT_INTEGRITY_FAILED" | "ATTACHMENT_TEXT_UNAVAILABLE" | "ATTACHMENT_NOT_TEXT_BEARING" | "REQUEST_HAS_ATTACHMENTS" | "ATTACHMENT_TOO_LARGE" | "ATTACHMENT_EMPTY" | "ATTACHMENT_TYPE_NOT_ALLOWED" | "ATTACHMENT_CONTENT_MISMATCH" | "ATTACHMENT_MACRO_ENABLED" | "ATTACHMENT_ENCRYPTED" | "ATTACHMENT_LEGACY_OFFICE" | "ATTACHMENT_MALWARE_FOUND" | "NOT_UPLOADER" | "NOT_REMOVER" | "ATTACHMENT_UNSUPPORTED_STRUCTURE" | "ATTACHMENT_ACTIVE_CONTENT" | "ATTACHMENT_BUSY" | "AI_PROPOSALS_OPEN" | "AI_PROPOSAL_STALE" | "QUESTIONNAIRE_HAS_ANALYST_CHANGES" | "QUESTION_ANSWERED" | "ASSESSMENT_DRAFT_IN_PROGRESS" | "AI_PROPOSAL_RUN_LIMIT" | "AI_PROPOSAL_UNDO_UNAVAILABLE" | "ANSWERED_QUESTION_AFFECTED" | "QUESTIONNAIRE_ANSWERED" | "INSTRUCTION_TOO_LONG" | "INSTRUCTION_CHARACTERS_NOT_ALLOWED" | "INSTRUCTION_REPEATS_REQUESTOR_TEXT" | "RISK_WITHDRAWN" | "RISK_NOT_WITHDRAWN" | "AI_ACCEPT_NOT_PERMITTED" | "REQUEST_HAS_ASSESSMENT" | "RISK_CURATION_UNDO_UNAVAILABLE" | "EXPORT_ROW_LIMIT" | "ASSESSMENT_NOT_RELEASED" | "EXPORT_CELL_TOO_LONG" | "IMPORT_FILE_TYPE" | "IMPORT_FILE_TOO_LARGE" | "IMPORT_TOO_MANY_ROWS" | "IMPORT_ENCODING_WINDOWS_1252" | "IMPORT_ENCODING_UTF16" | "IMPORT_ENCODING_UNKNOWN" | "IMPORT_DELIMITER" | "IMPORT_LEGACY_XLS" | "IMPORT_MACRO_WORKBOOK" | "IMPORT_ENCRYPTED_WORKBOOK" | "IMPORT_WORKBOOK_TOO_LARGE" | "IMPORT_NO_HEADER" | "IMPORT_NO_ROWS" | "IMPORT_DUPLICATE_HEADER" | "IMPORT_MISSING_COLUMN" | "IMPORT_DECISION_MISSING" | "IMPORT_REVIEW_EXPIRED" | "IMPORT_CSV_MALFORMED" | "RESPONSE_ROUND_OPEN" | "RESPONSE_ROUND_NOT_OPEN" | "RELEASE_FOR_RESPONSE_NOT_READY" | "OWNER_NOT_ELIGIBLE" | "OWNER_IS_ASSIGNED_ANALYST" | "ACTOR_IS_RISK_OWNER" | "RESPONSE_ALREADY_SUBMITTED" | "CONTROL_ALREADY_ON_RISK" | "RESPONSES_UNDECIDED" | "RESPONSE_CHANGED" | "RESPONSE_INCOMPLETE" | "RESPONSE_ITEM_DECIDED" | "RESPONSE_DECISION_UNDO_UNAVAILABLE" | "RESPONSE_ROUND_LIMIT" | "RESIDUAL_REASSESSMENT_NOT_ELIGIBLE" | "NOT_A_PARTICIPANT" | "RESPONSE_NOT_PERMITTED" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST" | "REVIEW_NOT_READY" | "SUBMISSION_NOT_READY" | "REVIEW_NOT_CURRENT" | "PEER_APPROVAL_REQUIRED" | "PEER_APPROVER_NOT_ELIGIBLE" | "NOT_PEER_APPROVER" | "ACCEPTANCE_ROUND_OPEN" | "ACCEPTANCE_ROUND_NOT_OPEN" | "ACCEPTANCE_ROUND_CHANGED" | "ACCEPTANCE_ROUND_LIMIT" | "EXECUTIVE_APPROVER_NOT_ELIGIBLE" | "EXECUTIVE_APPROVER_NOT_NEEDED" | "ACTOR_IS_EXECUTIVE_APPROVER" | "DECISION_NOT_AVAILABLE" | "DECISION_CHANGED" | "ACCEPT_NOT_AVAILABLE" | "DECISION_FIELD_NOT_WRITABLE" | "RELEASE_NOT_READY" | "DECISION_NOT_PERMITTED" | "ASSESSMENT_CHANGED" | "ASSESSMENT_RECORD_UNAVAILABLE" | "AI_PROPOSAL_NOT_APPLICABLE" | "RISK_LIMIT_REACHED" | "RELEASE_NOT_CONFIRMED" | "CONTEST_POINT_NOT_RAISER" | "CONTEST_POINT_CLOSED" | "CONTEST_POINT_NOT_ANSWERED" | "CONTEST_POINT_CHANGED" | "CONTEST_POINT_LIMIT" | "SEND_BACK_NOT_PERMITTED" | "SEND_BACK_NEEDS_OPEN_POINT" | "UNDO_NOT_AVAILABLE" | "RISK_CHANGES_CONFLICT" | "RISK_CHANGES_INVALID" | "RISK_CHANGES_TOO_LARGE" | "ASSESSMENT_RISK_LIMIT" | "SCALE_VALUE_INVALID" | "RATING_SCALE_VALUES_REQUIRED" | "RATING_OVERRIDE_REASON_REQUIRED" | "RISK_IMPORT_DRIFTED" | "NOT_VIEW_OWNER" | "SAVED_VIEW_NAME_TAKEN" | "SAVED_VIEW_LIMIT" | "SAVED_VIEW_INVALID" | "TREATMENT_EVIDENCE_REQUIRED" | "NOT_RISK_PERSON" | "TREATMENT_FIELD_NOT_PERMITTED" | "TREATMENT_ACT_NOT_PERMITTED" | "RISK_NOT_RELEASED" | "TREATMENT_NOT_TRACKED" | "RISK_CLOSED" | "RISK_NOT_CLOSED" | "TREATMENT_CHANGED" | "TREATMENT_COMPLETE" | "TREATMENT_NOT_COMPLETE" | "COMPLETION_UNDO_UNAVAILABLE" | "ACTOR_IS_TREATMENT_OWNER" | "REVIEW_NOT_APPLICABLE" | "REVIEW_NOT_DUE" | "REVIEW_AUTHORITY_MISSING" | "CONTROL_DELIVERY_NOT_ALLOWED" | "REQUEST_HAS_STAGE_HISTORY" | "REPORT_RECORDS_QUERY_INVALID" | "LIST_FILTER_INVALID" | "CONFIGURATION_CHANGED" | "CONFIGURATION_INVALID" | "DIVISION_NOT_ON_LIST" | "BUSINESS_UNIT_NOT_ON_LIST" | "LIST_LABEL_IN_USE" | "LIST_LABEL_TAKEN" | "RISK_TYPE_RETIRED" | "VIEW_OWNER_NOT_ELIGIBLE" | "SHARED_VIEW_CHANGED" | "MANUAL_START_NOT_AVAILABLE";
+                    /**
+                     * @description Phase 22 (22-14; D-22): with MANUAL_START_NOT_AVAILABLE, the one fact that blocks a start without AI: the record exists, a generation job is running, or generation is neither refused nor unavailable.
+                     * @enum {string}
+                     */
+                    because?: "generation-allowed" | "job-running" | "record-exists";
                 } & {
                     [key: string]: unknown;
                 };
             };
+        };
+        /** @description Phase 22 (22-14): the questionnaire a start without AI created, summarised as a generated questionnaire is; generatedDate and generatedBy are null. */
+        ManualQuestionnaireStartResponse: {
+            data: components["schemas"]["GeneratedQuestionnaireSummary"];
         };
         QuestionnaireGenerationJob: {
             jobId: string;
@@ -11408,7 +13350,7 @@ export interface components {
             assessmentDraft: components["schemas"]["RequestAssessmentDraftJob"] | null;
             aiPolicy: components["schemas"]["AiPolicyStatus"];
         };
-        /** @description D-29: the AI data policy the next generation for this request would apply. A refused status names its closed reason; the hub shows it in place of the action. */
+        /** @description D-29: the AI data policy the next generation for this request would apply. A refused status names its closed reason; the hub shows it in place of the action. 22-15 (D-03 item 8; D-22): manualStart says, for the questionnaire and the draft, whether the assigned analyst may start the record without AI instead, for this viewer. */
         AiPolicyStatus: {
             /** @enum {string} */
             status: "allowed" | "refused";
@@ -11418,6 +13360,23 @@ export interface components {
             /** @enum {string} */
             classificationSource: "assets" | "default";
             ceiling: ("Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive") | null;
+            manualStart: components["schemas"]["ManualStartStates"];
+        };
+        /** @description 22-15 (D-03 item 8; D-22; 22-UI-SPEC §11.1): the start without AI of each record, as this viewer reads it. Each is null while its card is not at its lifecycle point: the questionnaire's while the request is submitted, the draft's once the answers are submitted (and after the draft exists, which reads as not available). */
+        ManualStartStates: {
+            questionnaire: components["schemas"]["ManualStartState"] | null;
+            assessmentDraft: components["schemas"]["ManualStartState"] | null;
+        };
+        /** @description 22-15 (D-22): whether a start without AI is available and why (reason is null exactly when it is not: generation is allowed, a job is running or the record exists), whether this viewer may start it, what blocks them (13's assignee rule in its order: OWN_REQUEST, REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST), and who the assigned analyst is (null when nobody is assigned). The start operation re-checks every fact. */
+        ManualStartState: {
+            available: boolean;
+            reason: ("AI_CLASSIFICATION_ABOVE_CEILING" | "AI_POLICY_NOT_CONFIGURED" | "CONTEXT_TOO_LARGE" | "GENERATION_FAILED" | "GENERATION_INTERRUPTED") | null;
+            viewerMayStart: boolean;
+            blockedBy: ("OWN_REQUEST" | "REQUEST_UNASSIGNED" | "NOT_ASSIGNED_ANALYST") | null;
+            assignee: {
+                documentId: string;
+                displayName: string;
+            } | null;
         };
         RequestGenerationJobsResponse: {
             data: components["schemas"]["RequestGenerationJobs"];
@@ -12470,6 +14429,8 @@ export interface components {
             name: string;
             description?: string | null;
             applicableControls?: string[];
+            /** @description Phase 22 (D-18): whether the Risk Type is offered for new choices; a retired type stays on every risk that holds it. The import and export carry it as the Active column. */
+            isActive: boolean;
             /** Format: date-time */
             updatedAt: string;
             /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
@@ -12487,7 +14448,14 @@ export interface components {
         };
         RiskTypesAdministrationListResponse: {
             data: components["schemas"]["RiskTypesAdministrationRecord"][];
-            meta?: components["schemas"]["AdministrationListMeta"];
+            meta?: {
+                pagination: components["schemas"]["AdministrationPagination"];
+                /** @description The active and retired Risk Types the list's search finds, whichever status it shows (22-09; D-18). */
+                statusCounts: {
+                    active: number;
+                    retired: number;
+                };
+            };
         };
         RiskTypesAdministrationResponse: {
             data: components["schemas"]["RiskTypesAdministrationRecord"];
@@ -12614,10 +14582,19 @@ export interface components {
             containsLegalData?: boolean;
             containsCreditCardData?: boolean;
             comments?: string | null;
+            /** @description Phase 22 (D-21): the asset's optional owner, set by the Admin; null when it has none. Served on the detail, the list and the asset export. */
+            owner?: components["schemas"]["InformationAssetOwner"] | null;
             /** Format: date-time */
             updatedAt: string;
             /** @description Phase 20 (D-24; F-W8): on the administration list only; a record read, a selector or a picker never carries it. */
             usage?: components["schemas"]["ReferenceUsageCounts"] | null;
+        };
+        /** @description Phase 22 (D-21): the Information Asset's accountable owner as a record serves it: the person's documentId, display name (trimmed; null when blank or beyond the bound) and account status, so a departed owner reads as inactive. */
+        InformationAssetOwner: {
+            documentId: string;
+            displayName: string | null;
+            /** @enum {string} */
+            accountStatus: "active" | "inactive";
         };
         InformationAssetsAdministrationCreateInput: {
             name: string;
@@ -12633,6 +14610,8 @@ export interface components {
             containsLegalData?: boolean;
             containsCreditCardData?: boolean;
             comments?: string | null;
+            /** @description Phase 22 (D-21): the owner's IdamBox User documentId, any eligible person (an active person who is neither a registered source service nor a holder of the Security Analyst Agent role); null clears it. Anyone else is 400 naming owner, with nothing written. Owners are not importable. */
+            owner?: string | null;
         };
         InformationAssetsAdministrationUpdateInput: {
             name?: string;
@@ -12648,6 +14627,8 @@ export interface components {
             containsLegalData?: boolean;
             containsCreditCardData?: boolean;
             comments?: string | null;
+            /** @description Phase 22 (D-21): the owner's IdamBox User documentId, any eligible person (an active person who is neither a registered source service nor a holder of the Security Analyst Agent role); null clears it. Anyone else is 400 naming owner, with nothing written. Owners are not importable. */
+            owner?: string | null;
         };
         InformationAssetsAdministrationListResponse: {
             data: components["schemas"]["InformationAssetsAdministrationRecord"][];
@@ -13845,6 +15826,36 @@ export interface components {
             originalStartsAt: string | null;
             changeNote: string | null;
         };
+        LmsAdminSession: {
+            documentId: string;
+            class: {
+                documentId: string;
+                name: string;
+                subjectLevelName: string | null;
+            };
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** @enum {string} */
+            status: "SCHEDULED" | "CANCELLED";
+            /** @enum {string} */
+            kind: "REGULAR" | "MAKE_UP";
+            campus: null | {
+                documentId: string;
+                name: string;
+            };
+            room: string | null;
+            /** @description Only on SCHEDULED sessions; null on CANCELLED */
+            onlineLink: string | null;
+            /** Format: date-time */
+            makeUpForStartsAt: string | null;
+            /** Format: date-time */
+            originalStartsAt: string | null;
+            changeNote: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         LmsListSessionsResponse: {
             data: components["schemas"]["LmsSessionRow"][];
         };
@@ -14123,6 +16134,1086 @@ export interface components {
                 submittedAt: string;
             };
         };
+        LmsAdminEnrolment: {
+            documentId: string;
+            firstName: string;
+            lastName: string;
+            campus: {
+                documentId: string;
+                name: string;
+            } | null;
+            /** @enum {string} */
+            enrolmentStatus: "PENDING" | "APPROVED" | "REJECTED";
+            lifecycleStatus: ("APPLICANT" | "WAITLIST" | "TRIAL" | "PLACEMENT" | "ENROLLED" | "WITHDRAWN" | "TRANSFERRED" | "REJECTED") | null;
+            academicPeriod: {
+                documentId: string;
+                name: string;
+            } | null;
+            subjectLevel: {
+                documentId: string;
+                name: string;
+            } | null;
+            lmsClass: {
+                documentId: string;
+                name: string;
+            } | null;
+            provisionedUser: {
+                documentId: string;
+                displayName: string;
+            } | null;
+            lifecycleChangedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            contactPending: boolean;
+        };
+        LmsAdminEnrolmentDetail: {
+            documentId: string;
+            firstName: string;
+            lastName: string;
+            campus: {
+                documentId: string;
+                name: string;
+            } | null;
+            /** @enum {string} */
+            enrolmentStatus: "PENDING" | "APPROVED" | "REJECTED";
+            lifecycleStatus: ("APPLICANT" | "WAITLIST" | "TRIAL" | "PLACEMENT" | "ENROLLED" | "WITHDRAWN" | "TRANSFERRED" | "REJECTED") | null;
+            academicPeriod: {
+                documentId: string;
+                name: string;
+            } | null;
+            subjectLevel: {
+                documentId: string;
+                name: string;
+            } | null;
+            lmsClass: {
+                documentId: string;
+                name: string;
+            } | null;
+            provisionedUser: {
+                documentId: string;
+                displayName: string;
+            } | null;
+            lifecycleChangedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            contactPending: boolean;
+            contactEmail: string;
+            contactPhone: string | null;
+            guardianName: string | null;
+            guardianEmail: string | null;
+            guardianPhone: string | null;
+            familyEnrolmentId: string | null;
+            dateOfBirth: string | null;
+            yearLevel: string | null;
+            daySchool: string | null;
+            requestedConsents: {
+                AI_MARKING: boolean;
+                MEDIA: boolean;
+                COMMUNICATION: boolean;
+            } | null;
+            childHasOwnEmail: boolean | null;
+            predecessorId: string | null;
+            trial: {
+                sessionId: string;
+                outcome: ("ATTENDED" | "NO_SHOW" | "CANCELLED") | null;
+            } | null;
+            placement: {
+                assignmentId: string;
+                /** @enum {string} */
+                attemptStatus: "NONE" | "IN_PROGRESS" | "SUBMITTED";
+            } | null;
+            pendingContacts: {
+                decisionEventId: string;
+                action: string;
+                /** Format: date-time */
+                createdAt: string;
+                summary: string;
+                reason: string;
+                recipient: {
+                    name: string;
+                    phone: string | null;
+                    email: string | null;
+                };
+            }[];
+        };
+        LmsAdminPerson: {
+            documentId: string;
+            displayName: string;
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            accountStatus: "active" | "inactive";
+            lmsRoles: string[];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LmsAdminPersonDetail: {
+            documentId: string;
+            displayName: string;
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            accountStatus: "active" | "inactive";
+            lmsRoles: string[];
+            /** Format: date-time */
+            updatedAt: string;
+            learnerProfile: {
+                contactPhone?: string;
+                guardianName?: string;
+                /** Format: email */
+                guardianEmail?: string;
+                guardianPhone?: string;
+                /** @enum {string} */
+                gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+                /** Format: date */
+                dateOfBirth?: string;
+                homeAddress?: string;
+                daySchool?: string;
+                /** @enum {string} */
+                daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                campusId?: string;
+                /** Format: date-time */
+                updatedAt: string;
+            } | null;
+        };
+        LmsAdminFamily: {
+            student: {
+                documentId: string;
+                displayName: string;
+                /** Format: email */
+                email: string;
+                /** @enum {string} */
+                accountStatus: "active" | "inactive";
+                lmsRoles: string[];
+                /** Format: date-time */
+                updatedAt: string;
+            };
+            links: {
+                documentId: string;
+                guardian: {
+                    documentId: string;
+                    displayName: string;
+                    /** Format: email */
+                    email: string;
+                    /** @enum {string} */
+                    accountStatus: "active" | "inactive";
+                    lmsRoles: string[];
+                    /** Format: date-time */
+                    updatedAt: string;
+                };
+                /** @enum {string} */
+                relationship: "PARENT" | "GUARDIAN" | "CARER";
+                /** @enum {string} */
+                status: "ACTIVE" | "REVOKED";
+                source: string;
+                /** Format: date-time */
+                linkedAt: string;
+                revokedAt: string | null;
+                /** Format: date-time */
+                updatedAt: string;
+            }[];
+            consents: {
+                /** @enum {string} */
+                kind: "AI_MARKING" | "MEDIA" | "COMMUNICATION";
+                /** @enum {string} */
+                status: "GIVEN" | "WITHDRAWN" | "NOT_GIVEN";
+                recordedAt: string | null;
+                recordedVia: ("PARENT" | "ENROLMENT" | "CENTRE") | null;
+            }[];
+        };
+        LmsAdminClass: {
+            documentId: string;
+            className: string;
+            description: string | null;
+            startDate: string | null;
+            endDate: string | null;
+            academicPeriod: {
+                documentId: string;
+                name: string;
+            };
+            subjectLevel: {
+                documentId: string;
+                name: string;
+            };
+            campus: {
+                documentId: string;
+                name: string;
+            };
+            classDayTime: string | null;
+            zoomLink: string | null;
+            tutors: {
+                documentId: string;
+                displayName: string;
+                /** Format: email */
+                email: string;
+                /** @enum {string} */
+                accountStatus: "active" | "inactive";
+                lmsRoles: string[];
+                /** Format: date-time */
+                updatedAt: string;
+            }[];
+            studentCount: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LmsAdminAuditEvent: {
+            documentId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            actor: {
+                documentId: string | null;
+                displayName: string;
+                role: string;
+            };
+            action: string;
+            target: {
+                /** @enum {string} */
+                type: "enrolment" | "learner-profile" | "class" | "session" | "placement" | "import-preview" | "export" | "event-log";
+                documentId: string;
+                label: string;
+            };
+            student: {
+                documentId: string;
+                displayName: string;
+            } | null;
+            reason: string | null;
+            summary: string;
+            changes: {
+                field: string;
+                before: string | null;
+                after: string | null;
+            }[];
+            correlationId: string | null;
+        };
+        LmsAdminPlacementAssignment: {
+            documentId: string;
+            enrolmentId: string | null;
+            student: {
+                documentId: string;
+                displayName: string;
+            };
+            test: {
+                documentId: string;
+                title: string;
+                subjectLevel: {
+                    documentId: string;
+                    name: string;
+                };
+            };
+            /** @enum {string} */
+            purpose: "ENTRANCE" | "PLACEMENT";
+            /** Format: date-time */
+            assignedAt: string;
+            sentAt: string | null;
+            sendCount: number;
+            revokedAt: string | null;
+            /** @enum {string} */
+            attempt: "NONE" | "IN_PROGRESS" | "SUBMITTED";
+            /** Format: date-time */
+            updatedAt: string;
+            result: null | {
+                score: number;
+                /** @enum {integer} */
+                maxScore: 100;
+                /** Format: date-time */
+                submittedAt: string;
+            };
+        };
+        LmsAdminEnrolmentAction: {
+            enrolment: components["schemas"]["LmsAdminEnrolmentDetail"];
+            successor: components["schemas"]["LmsAdminEnrolmentDetail"] | null;
+            eventIds: string[];
+            /** @enum {string} */
+            passwordSetup?: "sent" | "failed" | "not-configured";
+        };
+        LmsAdminRosterRow: {
+            studentId: string;
+            displayName: string;
+            enrolmentId: string | null;
+            lifecycleStatus: ("APPLICANT" | "WAITLIST" | "TRIAL" | "PLACEMENT" | "ENROLLED" | "WITHDRAWN" | "TRANSFERRED" | "REJECTED") | null;
+            yearLevel: string | null;
+            campus: {
+                documentId: string;
+                name: string;
+            };
+            period: {
+                documentId: string;
+                name: string;
+            };
+        };
+        LmsAdminImportPreview: {
+            documentId: string;
+            /** @enum {string} */
+            kind: "STUDENTS" | "FAMILIES" | "CLASSES";
+            digest: string;
+            /** @enum {string} */
+            status: "READY" | "INVALID" | "COMMITTED" | "EXPIRED";
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            counts: {
+                rows: number;
+                creates: number;
+                errors: number;
+            };
+            rows: {
+                rowNumber: number;
+                key: string;
+                /** @enum {string} */
+                action: "CREATE" | "ERROR";
+                values: {
+                    studentKey?: string;
+                    firstName?: string;
+                    lastName?: string;
+                    email?: string;
+                    campusId?: string;
+                    /** Format: date */
+                    dateOfBirth?: string;
+                    /** @enum {string} */
+                    yearLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                    daySchool?: string;
+                    contactPhone?: string;
+                    guardianName?: string;
+                    guardianEmail?: string;
+                    guardianPhone?: string;
+                    subjectIds?: string[];
+                    familyKey?: string;
+                    childKey?: string;
+                    guardianFirstName?: string;
+                    guardianLastName?: string;
+                    /** @enum {string} */
+                    relationship?: "PARENT" | "GUARDIAN" | "CARER";
+                    privacyNoticeVersion?: string;
+                    childFirstName?: string;
+                    childLastName?: string;
+                    childEmail?: string;
+                    AI_MARKING?: boolean;
+                    MEDIA?: boolean;
+                    COMMUNICATION?: boolean;
+                    classKey?: string;
+                    className?: string;
+                    subjectLevelId?: string;
+                    academicPeriodId?: string;
+                    description?: string;
+                    /** Format: date */
+                    startDate?: string;
+                    /** Format: date */
+                    endDate?: string;
+                    classDayTime?: string;
+                    zoomLink?: string;
+                    tutorIds?: string[];
+                };
+                errors: {
+                    column: string;
+                    code: string;
+                    message: string;
+                }[];
+            }[];
+        };
+        LmsAdminImportPreviewPage: {
+            documentId: string;
+            /** @enum {string} */
+            kind: "STUDENTS" | "FAMILIES" | "CLASSES";
+            digest: string;
+            /** @enum {string} */
+            status: "READY" | "INVALID" | "COMMITTED" | "EXPIRED";
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            counts: {
+                rows: number;
+                creates: number;
+                errors: number;
+            };
+            rows: {
+                rowNumber: number;
+                key: string;
+                /** @enum {string} */
+                action: "CREATE" | "ERROR";
+                values: {
+                    studentKey?: string;
+                    firstName?: string;
+                    lastName?: string;
+                    email?: string;
+                    campusId?: string;
+                    /** Format: date */
+                    dateOfBirth?: string;
+                    /** @enum {string} */
+                    yearLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                    daySchool?: string;
+                    contactPhone?: string;
+                    guardianName?: string;
+                    guardianEmail?: string;
+                    guardianPhone?: string;
+                    subjectIds?: string[];
+                    familyKey?: string;
+                    childKey?: string;
+                    guardianFirstName?: string;
+                    guardianLastName?: string;
+                    /** @enum {string} */
+                    relationship?: "PARENT" | "GUARDIAN" | "CARER";
+                    privacyNoticeVersion?: string;
+                    childFirstName?: string;
+                    childLastName?: string;
+                    childEmail?: string;
+                    AI_MARKING?: boolean;
+                    MEDIA?: boolean;
+                    COMMUNICATION?: boolean;
+                    classKey?: string;
+                    className?: string;
+                    subjectLevelId?: string;
+                    academicPeriodId?: string;
+                    description?: string;
+                    /** Format: date */
+                    startDate?: string;
+                    /** Format: date */
+                    endDate?: string;
+                    classDayTime?: string;
+                    zoomLink?: string;
+                    tutorIds?: string[];
+                };
+                errors: {
+                    column: string;
+                    code: string;
+                    message: string;
+                }[];
+            }[];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminImportCommit: {
+            previewId: string;
+            /** @enum {string} */
+            kind: "STUDENTS" | "FAMILIES" | "CLASSES";
+            created: number;
+            documentIds: string[];
+            eventId: string;
+        };
+        LmsAdminPortalListEnrolmentsResponse: {
+            data: components["schemas"]["LmsAdminEnrolment"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalGetEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentDetail"];
+        };
+        LmsAdminPortalApproveEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** @enum {string} */
+                destination: "CLASS" | "WAITLIST";
+                classId?: string;
+                subjectLevelId?: string;
+                academicPeriodId?: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalApproveEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalRejectEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalRejectEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalPlaceEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                classId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalPlaceEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalBookTrialRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                sessionId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalBookTrialResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalCompleteTrialRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** @enum {string} */
+                outcome: "ATTENDED" | "NO_SHOW" | "CANCELLED";
+                reason: string;
+            };
+        };
+        LmsAdminPortalCompleteTrialResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalWithdrawEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalWithdrawEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalReenrolEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                targetClassId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalReenrolEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalTransferEnrolmentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                targetClassId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalTransferEnrolmentResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalRecordFamilyContactRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                decisionEventId: string;
+                /** @enum {string} */
+                channel: "PHONE" | "IN_PERSON" | "EMAIL";
+                /** Format: date-time */
+                contactedAt: string;
+                outcome: string;
+                sendReference?: string;
+            };
+        };
+        LmsAdminPortalRecordFamilyContactResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalResendPasswordSetupRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+            };
+        };
+        LmsAdminPortalResendPasswordSetupResponse: {
+            data: {
+                /** @enum {string} */
+                passwordSetup: "sent" | "failed" | "not-configured";
+            };
+        };
+        LmsAdminPortalListPeopleResponse: {
+            data: components["schemas"]["LmsAdminPerson"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalGetPersonResponse: {
+            data: components["schemas"]["LmsAdminPersonDetail"];
+        };
+        LmsAdminPortalUpdateLearnerProfileRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                profile: {
+                    contactPhone?: string;
+                    guardianName?: string;
+                    /** Format: email */
+                    guardianEmail?: string;
+                    guardianPhone?: string;
+                    /** @enum {string} */
+                    gender?: "MALE" | "FEMALE" | "NON_BINARY" | "PREFER_NOT_TO_SAY";
+                    /** Format: date */
+                    dateOfBirth?: string;
+                    homeAddress?: string;
+                    daySchool?: string;
+                    /** @enum {string} */
+                    daySchoolLevel?: "Y1" | "Y2" | "Y3" | "Y4" | "Y5" | "Y6" | "Y7" | "Y8" | "Y9" | "Y10" | "Y11" | "Y12";
+                    campusId?: string;
+                };
+            };
+        };
+        LmsAdminPortalUpdateLearnerProfileResponse: {
+            data: components["schemas"]["LmsAdminPersonDetail"];
+        };
+        LmsAdminPortalGetFamilyResponse: {
+            data: components["schemas"]["LmsAdminFamily"];
+        };
+        LmsAdminPortalLinkGuardianRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** Format: email */
+                guardianEmail: string;
+                /** @enum {string} */
+                relationship: "PARENT" | "GUARDIAN" | "CARER";
+                reason: string;
+            };
+        };
+        LmsAdminPortalLinkGuardianResponse: {
+            data: components["schemas"]["LmsAdminFamily"];
+        };
+        LmsAdminPortalRevokeGuardianRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalRevokeGuardianResponse: {
+            data: components["schemas"]["LmsAdminFamily"];
+        };
+        LmsAdminPortalRecordConsentRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** @enum {string} */
+                kind: "AI_MARKING" | "MEDIA" | "COMMUNICATION";
+                /** @enum {string} */
+                status: "GIVEN" | "WITHDRAWN";
+                reason: string;
+            };
+        };
+        LmsAdminPortalRecordConsentResponse: {
+            data: components["schemas"]["LmsAdminFamily"];
+        };
+        LmsAdminPortalGrantTutorRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalGrantTutorResponse: {
+            data: components["schemas"]["LmsAdminPerson"];
+        };
+        LmsAdminPortalRevokeTutorRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalRevokeTutorResponse: {
+            data: components["schemas"]["LmsAdminPerson"];
+        };
+        LmsAdminPortalGetLearnerHistoryResponse: {
+            data: components["schemas"]["LmsAdminAuditEvent"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalListClassesResponse: {
+            data: components["schemas"]["LmsAdminClass"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalGetClassResponse: {
+            data: components["schemas"]["LmsAdminClass"];
+        };
+        LmsAdminPortalCreateClassRequest: {
+            data: {
+                /** Format: uuid */
+                requestId: string;
+                className: string;
+                subjectLevelId: string;
+                academicPeriodId: string;
+                campusId: string;
+                description?: string;
+                /** Format: date */
+                startDate?: string;
+                /** Format: date */
+                endDate?: string;
+                classDayTime?: string;
+                zoomLink?: string;
+            };
+        };
+        LmsAdminPortalCreateClassResponse: {
+            data: components["schemas"]["LmsAdminClass"];
+        };
+        LmsAdminPortalUpdateClassRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                className?: string;
+                subjectLevelId?: string;
+                academicPeriodId?: string;
+                campusId?: string;
+                description?: string;
+                /** Format: date */
+                startDate?: string;
+                /** Format: date */
+                endDate?: string;
+                classDayTime?: string;
+                zoomLink?: string;
+            };
+        };
+        LmsAdminPortalUpdateClassResponse: {
+            data: components["schemas"]["LmsAdminClass"];
+        };
+        LmsAdminPortalSetClassTutorsRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                tutorIds: string[];
+                reason: string;
+            };
+        };
+        LmsAdminPortalSetClassTutorsResponse: {
+            data: components["schemas"]["LmsAdminClass"];
+        };
+        LmsAdminPortalGetRosterResponse: {
+            data: components["schemas"]["LmsAdminRosterRow"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalGetReferencesResponse: {
+            data: {
+                documentId: string;
+                name: string;
+                startDate?: string | null;
+                endDate?: string | null;
+            }[];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalListSessionsResponse: {
+            data: {
+                sessions: components["schemas"]["LmsAdminSession"][];
+            };
+        };
+        LmsAdminPortalGenerateSessionsRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                weekday: number;
+                startTime: string;
+                durationMinutes: number;
+                campusId?: string;
+                room?: string;
+                onlineLink?: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalGenerateSessionsResponse: {
+            data: {
+                createdIds: string[];
+                skipped: number;
+            };
+        };
+        LmsAdminPortalCancelSessionRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                changeNote: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalCancelSessionResponse: {
+            data: components["schemas"]["LmsAdminSession"];
+        };
+        LmsAdminPortalMoveSessionRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+                campusId?: string;
+                room?: string;
+                onlineLink?: string;
+                changeNote: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalMoveSessionResponse: {
+            data: components["schemas"]["LmsAdminSession"];
+        };
+        LmsAdminPortalBookMakeUpRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+                campusId?: string;
+                room?: string;
+                onlineLink?: string;
+                changeNote: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalBookMakeUpResponse: {
+            data: components["schemas"]["LmsAdminSession"];
+        };
+        LmsAdminPortalGetSessionRollResponse: components["schemas"]["LmsSessionRollResponse"];
+        LmsAdminPortalCorrectSessionRollRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string | null;
+                /** Format: uuid */
+                requestId: string;
+                entries: {
+                    studentId: string;
+                    /** @enum {string} */
+                    status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED";
+                    /** @enum {unknown} */
+                    absenceReason?: "SICK" | "FAMILY" | "APPOINTMENT" | "TRAVEL" | "OTHER" | null;
+                    note?: string | null;
+                }[];
+                reason: string;
+            };
+        };
+        LmsAdminPortalCorrectSessionRollResponse: components["schemas"]["LmsSessionRollResponse"];
+        LmsAdminPortalListPlacementTestsResponse: {
+            data: {
+                documentId: string;
+                title: string;
+                subjectLevel: {
+                    documentId: string;
+                    name: string;
+                };
+            }[];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalListPlacementAssignmentsResponse: {
+            data: components["schemas"]["LmsAdminPlacementAssignment"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
+        LmsAdminPortalAssignPlacementRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                testId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalAssignPlacementResponse: {
+            data: components["schemas"]["LmsAdminPlacementAssignment"];
+        };
+        LmsAdminPortalSendExamLinkRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+            };
+        };
+        LmsAdminPortalSendExamLinkResponse: {
+            data: {
+                assignmentId: string;
+                /** @enum {string} */
+                delivery: "sent" | "failed" | "not-configured";
+            };
+        };
+        LmsAdminPortalRevokePlacementRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalRevokePlacementResponse: {
+            data: components["schemas"]["LmsAdminPlacementAssignment"];
+        };
+        LmsAdminPortalCompletePlacementRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                assignmentId: string;
+                reason: string;
+            };
+        };
+        LmsAdminPortalCompletePlacementResponse: {
+            data: components["schemas"]["LmsAdminEnrolmentAction"];
+        };
+        LmsAdminPortalPreviewImportRequest: {
+            data: {
+                /** Format: uuid */
+                requestId: string;
+                /** @enum {string} */
+                kind: "STUDENTS" | "FAMILIES" | "CLASSES";
+            };
+        };
+        LmsAdminPortalPreviewImportResponse: {
+            data: components["schemas"]["LmsAdminImportPreview"];
+        };
+        LmsAdminPortalGetImportPreviewResponse: {
+            data: components["schemas"]["LmsAdminImportPreviewPage"];
+        };
+        LmsAdminPortalCommitImportRequest: {
+            data: {
+                /** Format: date-time */
+                expectedUpdatedAt: string;
+                /** Format: uuid */
+                requestId: string;
+                digest: string;
+            };
+        };
+        LmsAdminPortalCommitImportResponse: {
+            data: components["schemas"]["LmsAdminImportCommit"];
+        };
+        LmsAdminPortalExportRosterRequest: {
+            data: {
+                /** Format: uuid */
+                requestId: string;
+                classId: string;
+                /** @enum {string} */
+                format: "CSV" | "XLSX";
+            };
+        };
+        LmsAdminPortalExportGradebookRequest: {
+            data: {
+                /** Format: uuid */
+                requestId: string;
+                classId: string;
+                /** @enum {string} */
+                format: "CSV" | "XLSX";
+            };
+        };
+        LmsAdminPortalExportResultsRequest: {
+            data: {
+                /** Format: uuid */
+                requestId: string;
+                classId: string;
+                academicPeriodId: string;
+                /** @enum {string} */
+                format: "CSV" | "XLSX";
+            };
+        };
+        LmsAdminPortalListAuditEventsResponse: {
+            data: components["schemas"]["LmsAdminAuditEvent"][];
+            pagination: {
+                /** @default 1 */
+                page: number;
+                /** @default 25 */
+                pageSize: number;
+                total: number;
+                hasMore: boolean;
+            };
+        };
     };
     responses: {
         /** @description The Risk Register query or persisted projection is invalid */
@@ -14328,6 +17419,72 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "lms/get-exam-file": {
+        parameters: {
+            query?: never;
+            header: {
+                "x-lms-exam-token": string;
+            };
+            path: {
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private image owned by the bound test */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/gif": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Request refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Request refused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
     "lms/create-family-enrolment": {
         parameters: {
             query?: never;
@@ -20352,7 +23509,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Conflict. A request that holds a note or a file, removed and blocked files included, is never deleted: the closed reason REQUEST_HAS_NOTES (Phase 13 D-21) or REQUEST_HAS_ATTACHMENTS (Phase 14 D-04 item 11), and nothing is deleted. */
+            /** @description Conflict. A request that holds a risk assessment, a note, a file (removed and blocked files included) or recorded stage history is never deleted: the first of the closed reasons REQUEST_HAS_ASSESSMENT (Phase 16), REQUEST_HAS_NOTES (Phase 13 D-21), REQUEST_HAS_ATTACHMENTS (Phase 14 D-04 item 11) and REQUEST_HAS_STAGE_HISTORY (Phase 21 D-05) that applies is returned, in that order, and nothing is deleted. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -27883,9 +31040,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -28004,9 +31172,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -28087,7 +31266,87 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The draft cannot be queued now, with its reason in error.details.reason: QUESTIONNAIRE_NOT_SUBMITTED (the answers are not submitted), REQUEST_NOT_ELIGIBLE (the request is not at the questionnaire stage, or the questionnaire belongs to no request), ASSESSMENT_STARTED (an assessment already exists for the request), AI_POLICY_NOT_CONFIGURED or AI_CLASSIFICATION_ABOVE_CEILING (the AI data policy refuses the request), or AI_PROPOSALS_OPEN (an AI proposal on the questionnaire is still open). Nothing is queued. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/start-assessment-without-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the questionnaire */
+                questionnaireId: components["parameters"]["QuestionnaireId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The assessment draft started without AI */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualAssessmentStartResponse"];
+                };
+            };
+            /** @description The body is not {}. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the start without AI, it is not a human Security Analyst (an automation identity is refused), or the rule names the caller: OWN_REQUEST (a request the caller raised) or NOT_ASSIGNED_ANALYST (the request is assigned to another analyst). Nothing is written. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The questionnaire does not exist or is not readable to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description REQUEST_UNASSIGNED: the request has no assigned analyst; draft generation's own lifecycle refusals (the answers are not submitted, the request cannot be drafted, or a draft exists); MANUAL_START_NOT_AVAILABLE with details.because: record-exists (the request has an assessment), job-running (a draft job is queued or running) or generation-allowed (draft generation is neither refused nor unavailable). Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
         };
     };
     "questionnaire-workflow/get-questionnaire-questions": {
@@ -28342,9 +31601,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -28452,9 +31722,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -28543,6 +31824,77 @@ export interface operations {
             403: components["responses"]["QuestionnaireForbidden"];
             404: components["responses"]["QuestionnaireNotFound"];
             409: components["responses"]["QuestionnaireConflict"];
+        };
+    };
+    "assessment-workflow/start-questionnaire-without-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The questionnaire started without AI */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualQuestionnaireStartResponse"];
+                };
+            };
+            /** @description The body is not {}. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the start without AI, it is not a human Security Analyst (an automation identity is refused), or the rule names the caller: OWN_REQUEST (a request the caller raised) or NOT_ASSIGNED_ANALYST (the request is assigned to another analyst). Nothing is written. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireWorkflowErrorResponse"];
+                };
+            };
+            /** @description The request does not exist or is not readable to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireWorkflowErrorResponse"];
+                };
+            };
+            /** @description REQUEST_UNASSIGNED: the request has no assigned analyst; REQUEST_NOT_ELIGIBLE: the request is not submitted; MANUAL_START_NOT_AVAILABLE with details.because: record-exists (the request has a questionnaire), job-running (a generation job is queued or running) or generation-allowed (generation is neither refused nor unavailable). Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireWorkflowErrorResponse"];
+                };
+            };
         };
     };
     "questionnaire-generation/get-request-generation-jobs": {
@@ -28670,7 +32022,15 @@ export interface operations {
             400: components["responses"]["AssessmentBadRequest"];
             403: components["responses"]["AssessmentForbidden"];
             404: components["responses"]["AssessmentNotFound"];
-            409: components["responses"]["AssessmentConflict"];
+            /** @description The job cannot be retried now, with its reason in error.details.reason: ASSESSMENT_DRAFT_IN_PROGRESS (the job is queued or running, or another draft job for its questionnaire is), ASSESSMENT_STARTED (the job completed, so its assessment exists), or AI_POLICY_NOT_CONFIGURED or AI_CLASSIFICATION_ABOVE_CEILING (the AI data policy refuses the request). Nothing is queued. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
         };
     };
     "assessment-workflow/get-risk-assessments": {
@@ -28820,9 +32180,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -28906,9 +32277,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -29271,9 +32653,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -29551,6 +32944,8 @@ export interface operations {
                 sort?: "name:asc" | "name:desc" | "updatedAt:asc" | "updatedAt:desc";
                 page?: number;
                 pageSize?: 10 | 25 | 50 | 100;
+                /** @description The Administration list's Risk Type status filter (22-09; D-18): active, retired or all (the default). The picker read, which sends no query, offers active types only. */
+                status?: "active" | "retired" | "all";
             };
             header?: never;
             path?: never;
@@ -29837,9 +33232,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -30014,6 +33420,112 @@ export interface operations {
             };
         };
     };
+    "administration/retire-risk-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riskTypeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The Risk Type as it now stands, retired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskTypesAdministrationResponse"];
+                };
+            };
+            /** @description bad request: the body is not an empty object */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden: the signed-in identity does not hold the Admin role's Risk Type management, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
+    "administration/reinstate-risk-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riskTypeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The Risk Type as it now stands, active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskTypesAdministrationResponse"];
+                };
+            };
+            /** @description bad request: the body is not an empty object */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description forbidden: the signed-in identity does not hold the Admin role's Risk Type management, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministrationErrorResponse"];
+                };
+            };
+        };
+    };
     "administration/preview-risk-types-import": {
         parameters: {
             query?: never;
@@ -30122,7 +33634,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the template operation */
+            /** @description The signed-in identity does not hold the Admin role's template operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30187,7 +33699,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the error report operation */
+            /** @description The signed-in identity does not hold the Admin role's error report operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30196,7 +33708,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another analyst's or another collection's */
+            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another person's or another collection's */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -30281,7 +33793,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The signed-in identity may not export the Risk Types list: it is not a human Security Analyst holding both the export and the list read, or it is an automation identity, which every export refuses */
+            /** @description The signed-in identity may not export the Risk Types list: it is not a human Security Analyst or the Admin holding both the export and the list read, or it is an automation identity, which every export refuses */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30290,9 +33802,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -30598,7 +34121,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the template operation */
+            /** @description The signed-in identity does not hold the Admin role's template operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30663,7 +34186,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the error report operation */
+            /** @description The signed-in identity does not hold the Admin role's error report operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30672,7 +34195,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another analyst's or another collection's */
+            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another person's or another collection's */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -30759,7 +34282,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The signed-in identity may not export the Controls list: it is not a human Security Analyst holding both the export and the list read, or it is an automation identity, which every export refuses */
+            /** @description The signed-in identity may not export the Controls list: it is not a human Security Analyst or the Admin holding both the export and the list read, or it is an automation identity, which every export refuses */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -30768,9 +34291,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -31216,7 +34750,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the template operation */
+            /** @description The signed-in identity does not hold the Admin role's template operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31281,7 +34815,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the error report operation */
+            /** @description The signed-in identity does not hold the Admin role's error report operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31290,7 +34824,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another analyst's or another collection's */
+            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another person's or another collection's */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -31379,7 +34913,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The signed-in identity may not export the Information Systems list: it is not a human Security Analyst holding both the export and the list read, or it is an automation identity, which every export refuses */
+            /** @description The signed-in identity may not export the Information Systems list: it is not a human Security Analyst or the Admin holding both the export and the list read, or it is an automation identity, which every export refuses */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31388,9 +34922,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -31836,7 +35381,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the template operation */
+            /** @description The signed-in identity does not hold the Admin role's template operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31901,7 +35446,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description The signed-in identity is not a human Security Analyst holding the error report operation */
+            /** @description The signed-in identity does not hold the Admin role's error report operation */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31910,7 +35455,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdministrationErrorResponse"];
                 };
             };
-            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another analyst's or another collection's */
+            /** @description IMPORT_REVIEW_EXPIRED: the preview or result record is unknown, expired, another person's or another collection's */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -31999,7 +35544,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The signed-in identity may not export the Information Assets list: it is not a human Security Analyst holding both the export and the list read, or it is an automation identity, which every export refuses */
+            /** @description The signed-in identity may not export the Information Assets list: it is not a human Security Analyst or the Admin holding both the export and the list read, or it is an automation identity, which every export refuses */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -32008,9 +35553,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -32314,9 +35870,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -32926,9 +36493,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -33835,9 +37413,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -35406,9 +38995,20 @@ export interface operations {
                 };
             };
             404: components["responses"]["ReportNotFound"];
-            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole. No file is written */
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -35434,7 +39034,7 @@ export interface operations {
                 outcome?: "failed-or-interrupted" | "failed" | "interrupted" | "completed" | "any" | "confirmed" | "edited" | "dismissed-or-rejected" | "lapsed" | "still-proposed";
                 /** @description ai-assistance: only the runs of this operation. */
                 operation?: "questionnaire-generation" | "assessment-draft" | "questionnaire-proposals" | "question-rewrite" | "risk-suggestions" | "risk-rewrite" | "residual-reassessment";
-                /** @description ai-assistance: only the runs of this provider, its stored name exactly. */
+                /** @description ai-assistance: only the runs of this provider, its stored name exactly (any stored name, 1 to 200 characters). */
                 provider?: string;
                 /** @description ai-assistance: when the runs started: 7d (the default), today and the six days before; period, the period's months; or one month of the period (YYYY-MM), the current month to date included. Any other month is refused. */
                 window?: string;
@@ -40565,6 +44165,6204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-enrolments": {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "APPROVED" | "REJECTED";
+                lifecycleStatus?: "APPLICANT" | "WAITLIST" | "TRIAL" | "PLACEMENT" | "ENROLLED" | "WITHDRAWN" | "TRANSFERRED" | "REJECTED";
+                campusId?: string;
+                classId?: string;
+                academicPeriodId?: string;
+                contactPending?: boolean;
+                q?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListEnrolmentsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-approve-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalApproveEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalApproveEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-reject-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRejectEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRejectEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-place-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalPlaceEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalPlaceEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-book-trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalBookTrialRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalBookTrialResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-complete-trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCompleteTrialRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCompleteTrialResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-withdraw-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalWithdrawEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalWithdrawEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-reenrol-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalReenrolEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalReenrolEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-transfer-enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalTransferEnrolmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalTransferEnrolmentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-record-family-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRecordFamilyContactRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRecordFamilyContactResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-resend-password-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalResendPasswordSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalResendPasswordSetupResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-people": {
+        parameters: {
+            query?: {
+                q?: string;
+                role?: "Student" | "Tutor" | "Parent" | "LMS Administrator";
+                campusId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListPeopleResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetPersonResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-update-learner-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalUpdateLearnerProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalUpdateLearnerProfileResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetFamilyResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-link-guardian": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalLinkGuardianRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalLinkGuardianResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-revoke-guardian": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRevokeGuardianRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRevokeGuardianResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-record-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRecordConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRecordConsentResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-grant-tutor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalGrantTutorRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGrantTutorResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-revoke-tutor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRevokeTutorRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRevokeTutorResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-learner-history": {
+        parameters: {
+            query?: {
+                eventType?: "ENROLMENT_APPROVED" | "ENROLMENT_REJECTED" | "ENROLMENT_PLACED" | "ENROLMENT_TRIAL_BOOKED" | "ENROLMENT_TRIAL_COMPLETED" | "ENROLMENT_WITHDRAWN" | "ENROLMENT_REENROLMENT_CREATED" | "ENROLMENT_TRANSFERRED" | "ENROLMENT_TRANSFER_RECEIVED" | "FAMILY_CONTACT_RECORDED" | "FAMILY_CONTACT_CANCELLED" | "PASSWORD_SETUP_REQUESTED" | "LEARNER_PROFILE_UPDATED" | "GUARDIAN_LINKED" | "GUARDIAN_UNLINKED" | "CONSENT_RECORDED" | "TUTOR_ROLE_GRANTED" | "TUTOR_ROLE_REVOKED" | "CLASS_CREATED" | "CLASS_UPDATED" | "CLASS_TUTORS_CHANGED" | "SESSIONS_GENERATED" | "SESSION_CANCELLED" | "SESSION_MOVED" | "SESSION_MAKE_UP" | "ATTENDANCE_CORRECTED" | "PLACEMENT_ASSIGNED" | "PLACEMENT_LINK_REQUESTED" | "PLACEMENT_LINK_SENT" | "PLACEMENT_LINK_FAILED" | "PLACEMENT_REVOKED" | "PLACEMENT_COMPLETED" | "IMPORT_PREVIEWED" | "IMPORT_COMMITTED" | "DATA_EXPORTED" | "LEARNER_RECORD_OPENED";
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetLearnerHistoryResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-classes": {
+        parameters: {
+            query?: {
+                campusId?: string;
+                academicPeriodId?: string;
+                subjectLevelId?: string;
+                q?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListClassesResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-create-class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCreateClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCreateClassResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetClassResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-update-class": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalUpdateClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalUpdateClassResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-set-class-tutors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalSetClassTutorsRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalSetClassTutorsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-roster": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetRosterResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-references": {
+        parameters: {
+            query: {
+                kind: "campuses" | "academicPeriods" | "subjectLevels" | "tutors";
+                q?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetReferencesResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-sessions": {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                classId?: string;
+                campusId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListSessionsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-generate-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                classId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalGenerateSessionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGenerateSessionsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-cancel-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCancelSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCancelSessionResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-move-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalMoveSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalMoveSessionResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-book-make-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalBookMakeUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalBookMakeUpResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-session-roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetSessionRollResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-correct-session-roll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCorrectSessionRollRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCorrectSessionRollResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-placement-tests": {
+        parameters: {
+            query?: {
+                subjectLevelId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListPlacementTestsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-placement-assignments": {
+        parameters: {
+            query?: {
+                enrolmentId?: string;
+                testId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListPlacementAssignmentsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-assign-placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalAssignPlacementRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalAssignPlacementResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-send-exam-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalSendExamLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalSendExamLinkResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-revoke-placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalRevokePlacementRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalRevokePlacementResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-complete-placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCompletePlacementRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCompletePlacementResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-preview-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    data: {
+                        /** Format: uuid */
+                        requestId: string;
+                        /** @enum {string} */
+                        kind: "STUDENTS" | "FAMILIES" | "CLASSES";
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalPreviewImportResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            413: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-get-import-preview": {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                previewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalGetImportPreviewResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-commit-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                previewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalCommitImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalCommitImportResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-export-roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalExportRosterRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            413: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-export-gradebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalExportGradebookRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            413: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-export-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LmsAdminPortalExportResultsRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            413: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "lms/admin-list-audit-events": {
+        parameters: {
+            query?: {
+                actorId?: string;
+                action?: "ENROLMENT_APPROVED" | "ENROLMENT_REJECTED" | "ENROLMENT_PLACED" | "ENROLMENT_TRIAL_BOOKED" | "ENROLMENT_TRIAL_COMPLETED" | "ENROLMENT_WITHDRAWN" | "ENROLMENT_REENROLMENT_CREATED" | "ENROLMENT_TRANSFERRED" | "ENROLMENT_TRANSFER_RECEIVED" | "FAMILY_CONTACT_RECORDED" | "FAMILY_CONTACT_CANCELLED" | "PASSWORD_SETUP_REQUESTED" | "LEARNER_PROFILE_UPDATED" | "GUARDIAN_LINKED" | "GUARDIAN_UNLINKED" | "CONSENT_RECORDED" | "TUTOR_ROLE_GRANTED" | "TUTOR_ROLE_REVOKED" | "CLASS_CREATED" | "CLASS_UPDATED" | "CLASS_TUTORS_CHANGED" | "SESSIONS_GENERATED" | "SESSION_CANCELLED" | "SESSION_MOVED" | "SESSION_MAKE_UP" | "ATTENDANCE_CORRECTED" | "PLACEMENT_ASSIGNED" | "PLACEMENT_LINK_REQUESTED" | "PLACEMENT_LINK_SENT" | "PLACEMENT_LINK_FAILED" | "PLACEMENT_REVOKED" | "PLACEMENT_COMPLETED" | "IMPORT_PREVIEWED" | "IMPORT_COMMITTED" | "DATA_EXPORTED" | "LEARNER_RECORD_OPENED";
+                targetType?: "enrolment" | "learner-profile" | "class" | "session" | "placement" | "import-preview" | "export" | "event-log";
+                targetId?: string;
+                studentId?: string;
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsAdminPortalListAuditEventsResponse"];
+                };
+            };
+            /** @description Safe refusal */
+            400: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            401: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            403: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            404: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            409: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            429: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+            /** @description Safe refusal */
+            503: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmsError"];
+                };
+            };
+        };
+    };
+    "configuration/list-configuration-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The five configuration settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationSettingListResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's configuration operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/get-configuration-setting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The setting's key. */
+                settingKey: components["schemas"]["ConfigurationSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting with its recent changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationSettingDetailResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's configuration operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The key names no configuration setting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/update-configuration-setting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The setting's key. */
+                settingKey: components["schemas"]["ConfigurationSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigurationSettingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The setting as changed, with its recent changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationSettingDetailResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not { value, expectedVersion, reason }, the value breaks the setting's rules, or the reason is missing or longer than 500 characters; details.problems names each problem's path and code. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's configuration operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The key names no configuration setting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description CONFIGURATION_CHANGED: the setting's version is no longer the one read; details.current is the setting as it now stands. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/list-divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every division with its business units */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListsResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/create-division": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestListLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The division as added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not { label }, or the label is missing, blank or longer than 100 characters; details.problems names each problem's path and code. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description LIST_LABEL_TAKEN: a division, active or retired, already holds the label. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/create-business-unit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The division's id. */
+                divisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestListLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The unit's division, the unit added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not { label }, or the label is missing, blank or longer than 100 characters; details.problems names each problem's path and code. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no division */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description LIST_LABEL_TAKEN: a unit of this division, active or retired, already holds the label. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "assessment-workflow/get-request-form-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request form's lists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestFormMetadataResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No active IdamBox User resolves for the signed-in identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/update-division": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The division's id. */
+                divisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestListUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body holds both or neither of label and position, or another key; the label is blank or longer than 100 characters; the position is not a non-negative integer; or the entry is retired and the body moves it. details.problems names each problem's path and code. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no division */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description LIST_LABEL_TAKEN: another division already holds the label; or LIST_LABEL_IN_USE: a request holds the division, details.usedOn says how many. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/retire-division": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The division's id. */
+                divisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not empty; details.problems names each key. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no division */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/reinstate-division": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The division's id. */
+                divisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not empty; details.problems names each key. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no division */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/update-business-unit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The business unit's id. */
+                businessUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestListUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The unit's division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body holds both or neither of label and position, or another key; the label is blank or longer than 100 characters; the position is not a non-negative integer; or the entry is retired and the body moves it. details.problems names each problem's path and code. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no business unit */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description LIST_LABEL_TAKEN: another unit of the division already holds the label; or LIST_LABEL_IN_USE: a request holds the unit, details.usedOn says how many. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/retire-business-unit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The business unit's id. */
+                businessUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The unit's division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not empty; details.problems names each key. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no business unit */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/reinstate-business-unit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The business unit's id. */
+                businessUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The unit's division as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestListDivisionResponse"];
+                };
+            };
+            /** @description CONFIGURATION_INVALID: the body is not empty; details.problems names each key. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's request list operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no business unit */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "access-review/list-role-holders": {
+        parameters: {
+            query?: {
+                /** @description any-explicit (default): holders of an explicit CSRM role other than the Requestor birthright; admin, security-analyst or security-analyst-agent: that role's holders; requestor-only: the active users whose explicit roles are none or only CSRM's Requestor; all: every person in the review. */
+                role?: "any-explicit" | "admin" | "security-analyst" | "security-analyst-agent" | "requestor-only" | "all";
+                status?: "any" | "active" | "inactive";
+                /** @description any: only people with a review note; none: only people without one; absent: no filter. */
+                notes?: "any" | "none";
+                page?: number;
+                pageSize?: 10 | 25 | 50 | 100;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role summary and one page of people */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleHoldersResponse"];
+                };
+            };
+            /** @description A query parameter or value the read does not take */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's access review operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "access-review/export-role-holders": {
+        parameters: {
+            query: {
+                /** @description any-explicit (default): holders of an explicit CSRM role other than the Requestor birthright; admin, security-analyst or security-analyst-agent: that role's holders; requestor-only: the active users whose explicit roles are none or only CSRM's Requestor; all: every person in the review. */
+                role?: "any-explicit" | "admin" | "security-analyst" | "security-analyst-agent" | "requestor-only" | "all";
+                status?: "any" | "active" | "inactive";
+                /** @description any: only people with a review note; none: only people without one; absent: no filter. */
+                notes?: "any" | "none";
+                /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Role holders sheet and an About this export sheet). */
+                format: "csv" | "xlsx";
+                /** @description Comma-separated column keys of the Role holders closed export vocabulary, 1 to 40 unique keys, written in the view's canonical order whatever order is named. Absent: every column. An unknown or repeated key is a 400. */
+                columns?: string;
+                /** @description The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400. */
+                timeZone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The selected people as a file download: every person the read would show across all its pages, in its order, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of role-holders-{local date YYYY-MM-DD}.csv or .xlsx */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @description The data rows the file holds */
+                    "X-CSRM-Row-Count": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The export query is invalid: a filter the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's access review export, or it is an automation identity, which every export refuses */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "access-review/list-configuration-changes": {
+        parameters: {
+            query?: {
+                /** @description Repeatable: the changes in any of these areas. */
+                area?: ("configuration" | "request-lists" | "risk-types" | "controls" | "information-systems" | "information-assets" | "shared-views" | "role-assignment")[];
+                /** @description A fragment of the subject's label as recorded with the change, in any case. */
+                subject?: string;
+                /** @description With subjectRef: one subject's changes. One without the other is refused. */
+                subjectType?: "setting" | "division" | "business-unit" | "risk-type" | "control" | "information-system" | "information-asset" | "shared-view" | "user";
+                /** @description With subjectType: the subject's key (a setting's key, else the record's documentId). */
+                subjectRef?: string;
+                /** @description A person's documentId (the changes still linked to them; a departed person's changes keep only the name recorded with them), identity-platform (the Strapi admin panel's operators) or system (seeds and unattributed writes). */
+                changedBy?: string;
+                /** @description The first calendar day, UTC, inclusive; not after to. */
+                from?: string;
+                /** @description The last calendar day, UTC, inclusive. */
+                to?: string;
+                /** @description One import's batch id: the changes that import applied. */
+                batch?: string;
+                page?: number;
+                pageSize?: 10 | 25 | 50 | 100;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of recorded changes, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationChangeListResponse"];
+                };
+            };
+            /** @description A query parameter or value the read does not take */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's access review operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "access-review/export-configuration-changes": {
+        parameters: {
+            query: {
+                /** @description Repeatable: the changes in any of these areas. */
+                area?: ("configuration" | "request-lists" | "risk-types" | "controls" | "information-systems" | "information-assets" | "shared-views" | "role-assignment")[];
+                /** @description A fragment of the subject's label as recorded with the change, in any case. */
+                subject?: string;
+                /** @description With subjectRef: one subject's changes. One without the other is refused. */
+                subjectType?: "setting" | "division" | "business-unit" | "risk-type" | "control" | "information-system" | "information-asset" | "shared-view" | "user";
+                /** @description With subjectType: the subject's key (a setting's key, else the record's documentId). */
+                subjectRef?: string;
+                /** @description A person's documentId (the changes still linked to them; a departed person's changes keep only the name recorded with them), identity-platform (the Strapi admin panel's operators) or system (seeds and unattributed writes). */
+                changedBy?: string;
+                /** @description The first calendar day, UTC, inclusive; not after to. */
+                from?: string;
+                /** @description The last calendar day, UTC, inclusive. */
+                to?: string;
+                /** @description One import's batch id: the changes that import applied. */
+                batch?: string;
+                /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Change log sheet and an About this export sheet). */
+                format: "csv" | "xlsx";
+                /** @description Comma-separated column keys of the Change log closed export vocabulary, 1 to 40 unique keys, written in the view's canonical order whatever order is named. Absent: every column. An unknown or repeated key is a 400. */
+                columns?: string;
+                /** @description The viewer's IANA time zone, used for the file name's local date and the exported-at time. Absent: UTC, noted in the file. A zone the server does not know is a 400. */
+                timeZone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The selected changes as a file download: every change the read would show across all its pages, in its order, an unreadable row in its place, with the chosen columns as display values. A text value beginning with =, +, -, @, a tab or a line break starts with an apostrophe so it opens as text; an XLSX cell is always a typed value, never a formula. */
+            200: {
+                headers: {
+                    /** @description attachment, with an ASCII filename and the RFC 5987 UTF-8 filename* of change-log-{local date YYYY-MM-DD}.csv or .xlsx */
+                    "Content-Disposition": string;
+                    /** @description nosniff */
+                    "X-Content-Type-Options": "nosniff";
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    /** @description default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @description The data rows the file holds */
+                    "X-CSRM-Row-Count": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description The export query is invalid: a filter the list refuses, a page or pageSize, a missing or unknown format, an unknown or repeated column, or an unknown time zone. No reason is named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's access review export, or it is an automation identity, which every export refuses */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The export would hold more rows than one export may (EXPORT_ROW_LIMIT, with details.rowCount and details.rowCap); or EXPORT_CELL_TOO_LONG when format is xlsx and a text cell is longer than Excel's 32,767-character limit (with details.column and details.cellLimit), and the CSV holds the value whole; or the built file would be larger than 64 MiB (no reason code). No file is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description Two exports by this person are already running. No file is written; try again shortly. */
+            429: {
+                headers: {
+                    /** @description The seconds to wait before trying again */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/list-shared-views": {
+        parameters: {
+            query?: {
+                /** @description true: only views whose owner needs replacing; false: only views whose owner does not; absent: every shared view. */
+                ownerNeedsReplacing?: "true" | "false";
+                page?: number;
+                pageSize?: 10 | 25 | 50 | 100;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of shared views */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedViewListResponse"];
+                };
+            };
+            /** @description A query parameter or value the read does not take */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's shared view operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/rename-shared-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the shared view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedViewRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as it now stands, and the change log entry's id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedViewResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_INVALID: the body is not { name, expectedUpdatedAt }, the name is blank or longer than 80 characters, or the version is not a date-time. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's shared view operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no shared view, or the view is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, or it is no longer shared; SAVED_VIEW_NAME_TAKEN: the owner already has a view of that table with the name, ignoring case. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/unshare-shared-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the shared view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedViewUnshareRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as it now stands, and the change log entry's id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedViewResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_INVALID: the body is not { expectedUpdatedAt }, or the version is not a date-time. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's shared view operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no shared view, or the view is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, or it is no longer shared. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/restore-shared-view-sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the shared view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedViewRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as it now stands, and the change log entry's id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedViewResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_INVALID: the body is not { undoOf }. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's shared view operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no view, or the view is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description SHARED_VIEW_CHANGED: the view is shared, its owner changed, or undoOf is not this Admin's unshare, the view's newest change. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    "configuration/transfer-shared-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Strapi documentId of the shared view */
+                viewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedViewTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description The view as it now stands, and the change log entry's id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedViewResponse"];
+                };
+            };
+            /** @description SAVED_VIEW_INVALID: the body is not { ownerId, expectedUpdatedAt } or { ownerId, undoOf }, a value is malformed, or ownerId names the view's current owner. Nothing is written. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description No bearer credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The signed-in identity does not hold the Admin role's shared view operation, or it is an automation identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description The id names no shared view, or the view is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
+                };
+            };
+            /** @description VIEW_OWNER_NOT_ELIGIBLE: the new owner is not an active human Security Analyst; SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, it is no longer shared, or undoOf is not this Admin's newest transfer of the view back to ownerId; SAVED_VIEW_NAME_TAKEN: the new owner already has a view of that table with the name, ignoring case; SAVED_VIEW_LIMIT: the new owner already keeps 50 views of that table. Nothing is written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
         };

@@ -199,6 +199,7 @@ describe('aiGenerationFactsSchema', () => {
     providerVersion: '2',
     runId: 'run-1',
     aiInputsChanged: null,
+    manualStart: null,
   };
   /* Phase 13 D-29: the notes whose mark changed since the record's generation, by identity and change only. */
   const aiInputsChanged = {
@@ -221,6 +222,23 @@ describe('aiGenerationFactsSchema', () => {
     expect(aiGenerationFactsSchema.parse(facts)).not.toHaveProperty('openProposals');
     expect(aiGenerationFactsSchema.safeParse({ ...facts, openProposals: -1 }).success).toBe(false);
     expect(aiGenerationFactsSchema.safeParse({ ...facts, openProposals: 1.5 }).success).toBe(false);
+  });
+
+  /* 22-15 (D-23; X-80): a record started without AI carries the analyst, the instant and the reason, every AI fact null. */
+  it('accepts the manual start fact, or null, and refuses an unknown reason or key, or none at all', () => {
+    const manualStart = { by: { documentId: 'analyst-1', displayName: 'Morgan Analyst' }, at: '2026-10-05T00:00:00.000Z', reason: 'AI_CLASSIFICATION_ABOVE_CEILING' };
+    const started = { generatedAt: null, generatedBy: null, providerName: null, providerVersion: null, runId: null, aiInputsChanged: null, openProposals: 0, manualStart };
+    expect(aiGenerationFactsSchema.parse(started)).toEqual(started);
+    expect(aiGenerationFactsSchema.parse({ ...started, manualStart: { ...manualStart, by: null } }).manualStart?.by).toBeNull();
+    for (const reason of ['AI_POLICY_NOT_CONFIGURED', 'CONTEXT_TOO_LARGE', 'GENERATION_FAILED', 'GENERATION_INTERRUPTED']) {
+      expect(aiGenerationFactsSchema.safeParse({ ...started, manualStart: { ...manualStart, reason } }).success).toBe(true);
+    }
+    expect(aiGenerationFactsSchema.parse(facts).manualStart).toBeNull();
+    expect(aiGenerationFactsSchema.safeParse({ ...started, manualStart: { ...manualStart, reason: 'BY_CHOICE' } }).success).toBe(false);
+    expect(aiGenerationFactsSchema.safeParse({ ...started, manualStart: { ...manualStart, origin: 'manual' } }).success).toBe(false);
+    expect(aiGenerationFactsSchema.safeParse({ ...started, manualStart: { ...manualStart, at: 'yesterday' } }).success).toBe(false);
+    const { manualStart: _absent, ...withoutManualStart } = facts;
+    expect(aiGenerationFactsSchema.safeParse(withoutManualStart).success).toBe(false);
   });
 
   it('refuses a missing or unknown key', () => {

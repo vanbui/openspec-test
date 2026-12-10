@@ -1,26 +1,182 @@
 {
   "kind": "collectionType",
   "collectionName": "lms_enrolments",
-  "info": { "singularName": "lms-enrolment", "pluralName": "lms-enrolments", "displayName": "LMS Enrolment", "description": "Enrolment application; administrator only" },
-  "options": { "draftAndPublish": false },
+  "info": {
+    "singularName": "lms-enrolment",
+    "pluralName": "lms-enrolments",
+    "displayName": "LMS Enrolment",
+    "description": "Enrolment application; administrator only"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
   "pluginOptions": {},
   "attributes": {
-    "firstName": { "type": "string", "required": true, "private": true },
-    "lastName": { "type": "string", "required": true, "private": true },
-    "contactEmail": { "type": "email", "required": true, "private": true },
-    "contactPhone": { "type": "string", "private": true },
-    "guardianName": { "type": "string", "private": true },
-    "guardianEmail": { "type": "string", "private": true },
-    "guardianPhone": { "type": "string", "private": true },
-    "enrolmentStatus": { "type": "enumeration", "enum": ["PENDING", "APPROVED", "REJECTED"], "default": "PENDING", "required": true },
-    "campus": { "type": "relation", "relation": "manyToOne", "target": "api::lms-campus.lms-campus" },
-    "provisionedUser": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user", "private": true },
-    "familyEnrolment": { "type": "relation", "relation": "manyToOne", "target": "api::lms-family-enrolment.lms-family-enrolment", "inversedBy": "enrolments" },
-    "dateOfBirth": { "type": "date", "private": true },
-    "yearLevel": { "type": "enumeration", "enum": ["Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "Y10", "Y11", "Y12"] },
-    "daySchool": { "type": "string", "maxLength": 120, "private": true },
-    "subjects": { "type": "relation", "relation": "manyToMany", "target": "api::lms-subject.lms-subject" },
-    "requestedConsents": { "type": "json", "private": true },
-    "childHasOwnEmail": { "type": "boolean", "private": true }
+    "firstName": {
+      "type": "string",
+      "required": true,
+      "private": true
+    },
+    "lastName": {
+      "type": "string",
+      "required": true,
+      "private": true
+    },
+    "contactEmail": {
+      "type": "email",
+      "required": true,
+      "private": true
+    },
+    "contactPhone": {
+      "type": "string",
+      "private": true
+    },
+    "guardianName": {
+      "type": "string",
+      "private": true
+    },
+    "guardianEmail": {
+      "type": "string",
+      "private": true
+    },
+    "guardianPhone": {
+      "type": "string",
+      "private": true
+    },
+    "enrolmentStatus": {
+      "type": "enumeration",
+      "enum": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED"
+      ],
+      "default": "PENDING",
+      "required": true
+    },
+    "campus": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-campus.lms-campus"
+    },
+    "provisionedUser": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user",
+      "private": true
+    },
+    "familyEnrolment": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-family-enrolment.lms-family-enrolment",
+      "inversedBy": "enrolments"
+    },
+    "dateOfBirth": {
+      "type": "date",
+      "private": true
+    },
+    "yearLevel": {
+      "type": "enumeration",
+      "enum": [
+        "Y1",
+        "Y2",
+        "Y3",
+        "Y4",
+        "Y5",
+        "Y6",
+        "Y7",
+        "Y8",
+        "Y9",
+        "Y10",
+        "Y11",
+        "Y12"
+      ]
+    },
+    "daySchool": {
+      "type": "string",
+      "maxLength": 120,
+      "private": true
+    },
+    "subjects": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::lms-subject.lms-subject"
+    },
+    "requestedConsents": {
+      "type": "json",
+      "private": true
+    },
+    "childHasOwnEmail": {
+      "type": "boolean",
+      "private": true
+    },
+    "lifecycleStatus": {
+      "type": "enumeration",
+      "enum": [
+        "APPLICANT",
+        "WAITLIST",
+        "TRIAL",
+        "PLACEMENT",
+        "ENROLLED",
+        "WITHDRAWN",
+        "TRANSFERRED",
+        "REJECTED"
+      ]
+    },
+    "lmsClass": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-class.lms-class"
+    },
+    "academicPeriod": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-academic-period.lms-academic-period"
+    },
+    "subjectLevel": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-subject-level.lms-subject-level"
+    },
+    "predecessor": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-enrolment.lms-enrolment"
+    },
+    "trialSession": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-session.lms-session"
+    },
+    "placementAssignment": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lms-online-test-assignment.lms-online-test-assignment"
+    },
+    "lifecycleChangedAt": {
+      "type": "datetime"
+    },
+    "waitlistedAt": {
+      "type": "datetime"
+    },
+    "closedAt": {
+      "type": "datetime"
+    },
+    "decisionReason": {
+      "type": "string",
+      "maxLength": 500,
+      "private": true
+    },
+    "trialOutcome": {
+      "type": "enumeration",
+      "enum": [
+        "ATTENDED",
+        "NO_SHOW",
+        "CANCELLED"
+      ]
+    },
+    "pendingContacts": {
+      "type": "json",
+      "private": true
+    }
   }
 }

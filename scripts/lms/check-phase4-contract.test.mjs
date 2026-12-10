@@ -1,17 +1,22 @@
+import { EXAM_MEDIA_PATH, EXAM_MEDIA_SPEC, EXAM_MEDIA_INPUT, EXAM_MEDIA_ID, EXAM_MEDIA_ROUTE, EXAM_MEDIA_MATCHER, withoutExamMedia, checkExamMedia } from './exam-media-contract.mjs';
+import { withoutPhase20, PHASE20_ITEMS } from './phase20-contract.mjs';
+import { withoutPhase21 } from './phase21-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
-import { checkContract, repositorySnapshot, routeMetadata, servesOperation, TEST_DETAIL, TEST_DETAIL_RESPONSE, QUEUE_ADDITION } from './check-phase4-contract.mjs';
+import { checkContract, repositorySnapshot as currentRepositorySnapshot, routeMetadata, servesOperation, TEST_DETAIL, TEST_DETAIL_RESPONSE, QUEUE_ADDITION } from './check-phase4-contract.mjs';
 import { EXAM_ROWS, EXAM_SCHEMAS } from './exam-contract.mjs';
 import { PRACTICE_TOPICS, withoutPhase16 } from './phase16-contract.mjs';
 import { withoutPhase17, PHASE17_ITEMS } from './phase17-contract.mjs';
 import { withoutPhase19, PHASE19_ITEMS } from './phase19-contract.mjs';
 
+const repositorySnapshot = () => withoutExamMedia(withoutPhase21(currentRepositorySnapshot()));
+
 function inactiveSnapshot() {
-  const s = withoutPhase16(withoutPhase17(withoutPhase19(repositorySnapshot()), QUEUE_ADDITION));
+  const s = withoutPhase16(withoutPhase17(withoutPhase19(withoutPhase20(repositorySnapshot())), QUEUE_ADDITION));
   for (const row of EXAM_ROWS) {
     delete s.spec.paths[row.specPath]; delete s.inputs[row.operationId];
     for (const file of row.routeFiles) delete s.routes[file];
@@ -127,13 +132,13 @@ test('all 46 operation inputs have strict shared validators, including separate 
   for (const o of snapshot.ledger.operations.slice(1)) {
     const params = Object.fromEntries(Object.keys(o.parameters).map(key => [key, id]));
     const valid = { params, query: sample(o.query), body: o.request ? sample(o.request.schema) : undefined };
-    assert.doesNotThrow(() => validateLmsInput(o.operationId, valid), o.operationId);
-    assert.throws(() => validateLmsInput(o.operationId, { params: { ...params, forged: id }, body: o.request ? { data: {} } : undefined }));
-    assert.throws(() => validateLmsInput(o.operationId, { params, query: { populate: '*' } }));
-    for (const key of Object.keys(o.parameters)) assert.throws(() => validateLmsInput(o.operationId, { params: { ...params, [key]: '123' } }));
+    assert.doesNotThrow(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, valid), o.operationId);
+    assert.throws(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, { params: { ...params, forged: id }, body: o.request ? { data: {} } : undefined }));
+    assert.throws(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, { params, query: { populate: '*' } }));
+    for (const key of Object.keys(o.parameters)) assert.throws(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, { params: { ...params, [key]: '123' } }));
     if (o.request) {
-      assert.throws(() => validateLmsInput(o.operationId, { params, body: { data: { owner: id } } }));
-      assert.throws(() => validateLmsInput(o.operationId, { params, body: { data: {}, owner: id } }));
+      assert.throws(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, { params, body: { data: { owner: id } } }));
+      assert.throws(() => validateLmsInput(o.row === "47" ? "lms/legacy-admin-approve-enrolment" : o.operationId, { params, body: { data: {}, owner: id } }));
     }
   }
 });
@@ -441,9 +446,9 @@ test('installed test-detail activation verifies all contract and matrix surfaces
   const p17 = result.phase17.map(item => PHASE17_ITEMS[item]);
   // Phase 19 adds four operations and six schemas.
   const p19 = result.phase19.map(item => PHASE19_ITEMS[item]);
-  assert.equal(result.operations, 49 + EXAM_ROWS.length + 1 + p17.filter(item => item.operation).length + p19.length);
+  assert.equal(result.operations, 49 + EXAM_ROWS.length + 1 + p17.filter(item => item.operation).length + p19.length + result.phase20Operations.length);
   assert.equal(result.schemas, 95 + Object.keys(EXAM_SCHEMAS).length + 3 + p17.reduce((n, item) => n + Object.keys(item.added ?? {}).length, 0)
-    + p19.reduce((n, item) => n + Object.keys(item.added).length, 0));
+    + p19.reduce((n, item) => n + Object.keys(item.added).length, 0) + result.phase20.reduce((n, key) => n + Object.keys(PHASE20_ITEMS[key].added ?? {}).length, 0));
 });
 
 test('Phase 17: installed items compose only with their record approval lines, and the inverse restores the inactive state', () => {
@@ -480,7 +485,7 @@ test('Phase 16: the six approved items compose only with the single approval lin
   const result = checkContract(live(), { complete: true });
   assert.deepEqual(result.phase16, [1, 2, 4, 5]);
   assert.deepEqual(result.phase16Operations.map(row => row.operationId), [PRACTICE_TOPICS.operationId]);
-  const inactive = withoutPhase16(live());
+  const inactive = withoutPhase16(withoutPhase20(live()));
   inactive.phase16Approval = null;
   assert.deepEqual(checkContract(inactive).phase16, [], 'nothing installed needs no approval');
   for (const approval of [null, 'Operator approval: pending',
@@ -619,4 +624,136 @@ test('Phase 19: the four items compose only with both approval lines, refuse par
   tutor.functionIds.push('function.attendance.own');
   widened.catalogue.functions.find(fn => fn.id === 'function.attendance.own').roleIds.push('role.tutor');
   assert.throws(() => checkContract(widened), /Phase 19 (?:Function|function)/);
+});
+
+// Register mode is deliberate here: the host regenerates the served inventory after HTTP proof.
+// Inventory enforcement remains independently covered in phase21-register.test.mjs.
+test('Phase 21: closed approved register stages 49 rows and complete parity refuses pending work', () => {
+  const s = currentRepositorySnapshot();
+  const result = checkContract(s, { inventoryRequired: false });
+  assert.equal(result.phase21Operations.length, 49);
+  assert.equal(new Set(result.phase21Operations.map(row => row.functionAPI)).size, 49);
+  assert.equal(result.pending.length, 49 - result.phase21ServedOperations.length);
+  assert.throws(() => checkContract(s, { complete: true, inventoryRequired: false }), /Pending implementation/);
+});
+
+const phase21Mutations = {
+  'operation removed': s => { delete s.spec.paths['/v1/lms/admin/people'].get; },
+  'operation added': s => { s.spec.paths['/v1/lms/admin/secret'] = { get: { operationId: 'lms/admin-secret' } }; },
+  'duplicate public id': s => { s.spec.paths['/v1/lms/admin/people'].get.operationId = 'lms/admin-list-enrolments'; },
+  'wrong parameter': s => { s.spec.paths['/v1/lms/admin/people/{personId}'].get.parameters[0].schema.type = 'integer'; },
+  'wrong branch': s => { s.spec.paths['/v1/lms/admin/people'].get['x-lms-scope'].student = 'self'; },
+  'wrong field': s => { s.inputs['lms/admin-reject-enrolment'].request.schema.properties.data.properties.actor = { type: 'string' }; },
+  'create 200': s => { const op = s.spec.paths['/v1/lms/admin/classes'].post; op.responses['200'] = op.responses['201']; delete op.responses['201']; },
+  'wrong export MIME': s => { delete s.spec.paths['/v1/lms/admin/exports/roster'].post.responses['200'].content['text/csv; charset=utf-8']; },
+  'multipart JSON': s => { const op = s.spec.paths['/v1/lms/admin/imports/preview'].post; op.requestBody.content = { 'application/json': {} }; },
+  'served route removed': s => { s.routes['apps/backend/src/api/lms-enrolment/routes/admin.ts'] = []; },
+  'pending inventory removed': s => { s.inventory.lms.specOnly = s.inventory.lms.specOnly.filter(row => row.operationId !== 'lms/admin-export-results'); },
+  'served row marked pending': s => { s.phase21Status['lms/admin-list-enrolments'] = 'pending'; },
+  'pending falsely served': s => { s.phase21Status['lms/admin-export-results'] = 'served'; },
+  'roll session version substitution': s => { s.spec.paths['/v1/lms/admin/sessions/{sessionId}/roll'].put['x-lms-version-source'] = 'Session.updatedAt'; },
+  'broader nullable W': s => { s.inputs['lms/admin-reject-enrolment'].request.schema.properties.data.properties.expectedUpdatedAt.type = ['string', 'null']; },
+  'roll null removed': s => { s.inputs['lms/admin-correct-session-roll'].request.schema.properties.data.properties.expectedUpdatedAt.type = 'string'; },
+  'no-store missing': s => { delete s.spec.paths['/v1/lms/admin/people'].get.responses['200'].headers['Cache-Control']; },
+};
+for (const [name, mutate] of Object.entries(phase21Mutations)) test(`Phase 21 drift refuses ${name}`, () => {
+  const s = currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false }));
+});
+
+test('Phase 21 input validation keeps strict envelopes, UTC instants, UUIDs, nullable roll-only version and legacy approval', () => {
+  const body = { data: { expectedUpdatedAt: '2026-12-06T00:00:00.000Z', requestId: '12345678-1234-1234-1234-123456789abc', reason: 'Reviewed' } };
+  const params = { enrolmentId: id };
+  assert.doesNotThrow(() => validateLmsInput('lms/admin-reject-enrolment', { params, body }));
+  for (const data of [{ ...body.data, actor: id }, { ...body.data, requestId: 'bad' }, { ...body.data, expectedUpdatedAt: null },
+    { ...body.data, expectedUpdatedAt: '2026-12-06T01:00:00+01:00' }, { ...body.data, reason: ' ' }]) {
+    assert.throws(() => validateLmsInput('lms/admin-reject-enrolment', { params, body: { data } }));
+  }
+  assert.doesNotThrow(() => validateLmsInput('lms/admin-correct-session-roll', { params: { sessionId: id }, body: { data: { ...body.data, expectedUpdatedAt: null, entries: [] } } }));
+  assert.doesNotThrow(() => validateLmsInput('lms/legacy-admin-approve-enrolment', { params, body: { data: {} } }));
+});
+
+for (const [name, mutate] of Object.entries({
+  'Function owner': s => { s.catalogue.functionApis.find(api => api.id === 'functionApi.admin.listPeople').functionId = 'function.profile.profile'; },
+  'descriptor branch': s => { s.registry = s.registry.replace('"admin":"admin-people"', '"student":"self"'); },
+  'descriptor parameter': s => { s.registry = s.registry.replace('"params":["enrolmentId"]', '"params":["personId"]'); },
+  'birthright Role': s => { s.catalogue.roles.find(role => role.id === 'role.lms_administrator').birthright = true; },
+})) test(`Phase 21 closed catalogue refuses ${name}`, () => { const s = currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false })); });
+
+test('Phase 21: subtracting the closed delta preserves both distinct catalogue histories byte-for-byte canonically', async () => {
+  const { withoutPhase21Catalogue } = await import('./phase21-contract.mjs');
+  const { canonical } = await import('./verify-phase4-contract-batch.mjs');
+  const { createHash } = await import('node:crypto');
+  const files = [
+    ['apps/backend/src/bootstrap/idambox-lms-role-function-api-catalogue.json', [4, 30, 113], '06db98af9659f06e47c28178e608d8b26c612c02cafa1f79fd2eb97fc2156745'],
+    ['docs/migration/lms/idambox-lms-role-function-api-catalogue.draft.json', [3, 23, 87], 'c1d095b065f143ed8860dd5d714654c479f060ca4007fd11b07c063056f898d2'],
+  ];
+  for (const [file, counts, digest] of files) {
+    const current = JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
+    assert.deepEqual([current.roles.length, current.functions.length, current.functionApis.length], counts);
+    assert.equal(createHash('sha256').update(canonical(withoutPhase21Catalogue(current))).digest('hex'), digest);
+  }
+});
+
+function mediaSnapshot() {
+  const s = currentRepositorySnapshot();
+  s.spec.paths[EXAM_MEDIA_PATH] = structuredClone(EXAM_MEDIA_SPEC);
+  s.inputs[EXAM_MEDIA_ID] = structuredClone(EXAM_MEDIA_INPUT);
+  s.examTokenPolicy = EXAM_MEDIA_MATCHER;
+  s.routes[EXAM_MEDIA_ROUTE] = s.routes[EXAM_MEDIA_ROUTE].filter(r => r.path !== '/v1/lms/exam/files/:fileId');
+  s.routes[EXAM_MEDIA_ROUTE].push({ method: 'GET', path: '/v1/lms/exam/files/:fileId', handler: 'exam.file', config: `{ auth: false, policies: [
+    { name: 'global::idambox-app-enabled', config: { application: 'lms' } }, 'global::lms-exam-token' ] }` });
+  return s;
+}
+test('exam media is one independently approved non-Admin addition', () => {
+  const s = mediaSnapshot(), result = checkContract(s, { inventoryRequired: false });
+  assert.deepEqual(result.examMediaOperations.map(row => row.operationId), [EXAM_MEDIA_ID]);
+  assert.equal(result.phase21Operations.length, 49);
+  assert.equal(result.phase21ServedOperations.length, 45);
+});
+const mediaMutations = {
+  'missing approval': s => { s.examMediaApproval = null; },
+  'unapproved record': s => { s.examMediaApproval = s.examMediaApproval.replaceAll('approved as written', 'pending'); },
+  'second media path': s => { s.spec.paths['/v1/lms/exam/images/{fileId}'] = structuredClone(EXAM_MEDIA_SPEC); },
+  'wrong path': s => { s.spec.paths['/v1/lms/exam/file/{fileId}'] = s.spec.paths[EXAM_MEDIA_PATH]; delete s.spec.paths[EXAM_MEDIA_PATH]; },
+  'extra method': s => { s.spec.paths[EXAM_MEDIA_PATH].post = s.spec.paths[EXAM_MEDIA_PATH].get; },
+  'query token': s => { s.spec.paths[EXAM_MEDIA_PATH].get.parameters.push({ name: 'token', in: 'query', schema: { type: 'string' } }); },
+  'body': s => { s.spec.paths[EXAM_MEDIA_PATH].get.requestBody = { required: false }; },
+  'login': s => { s.spec.paths[EXAM_MEDIA_PATH].get.security = [{ idamboxKeycloakBearer: [] }]; },
+  'FunctionAPI': s => { s.catalogue.functionApis.push({ id: 'functionapi.lms.exam-file', url: 'GET:/api' + EXAM_MEDIA_PATH }); },
+  'Admin row': s => { s.phase21Status[EXAM_MEDIA_ID] = 'served'; s.spec.paths[EXAM_MEDIA_PATH].get.operationId = 'lms/admin-get-exam-file'; },
+  'broad matcher': s => { s.examTokenPolicy = s.examTokenPolicy.replace('{24}', '+'); },
+  'policy order': s => { s.routes[EXAM_MEDIA_ROUTE].at(-1).config = '{ auth: true, policies: [] }'; },
+  'wrong handler': s => { s.routes[EXAM_MEDIA_ROUTE].at(-1).handler = 'exam.session'; },
+  'wrong binding': s => { s.spec.paths[EXAM_MEDIA_PATH].get['x-lms-scope'].binding = 'student'; },
+  'SVG': s => { s.spec.paths[EXAM_MEDIA_PATH].get.responses['200'].content['image/svg+xml'] = { schema: { type: 'string' } }; },
+  'missing no-store': s => { delete s.spec.paths[EXAM_MEDIA_PATH].get.responses['200'].headers['Cache-Control']; },
+  'missing nosniff': s => { delete s.spec.paths[EXAM_MEDIA_PATH].get.responses['200'].headers['X-Content-Type-Options']; },
+  'missing retry': s => { delete s.spec.paths[EXAM_MEDIA_PATH].get.responses['429'].headers; },
+  'original envelope': s => { s.spec.paths['/v1/lms/exam/session'].get.parameters.push({ name: 'fileId', in: 'query' }); },
+};
+for (const [label, mutate] of Object.entries(mediaMutations)) test('exam media refuses ' + label, () => {
+  const s = mediaSnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false }));
+});
+for (const key of ['operationId', 'tags', 'servers', 'security', 'parameters', 'x-lms-row', 'x-lms-scope', 'x-lms-projection', 'responses'])
+  test('exam media refuses missing ' + key, () => {
+    const s = mediaSnapshot(); delete s.spec.paths[EXAM_MEDIA_PATH].get[key];
+    assert.throws(() => checkContract(s, { inventoryRequired: false }));
+  });
+
+const mediaDetailMutations = {
+  'fileId pattern': op => { op.parameters[0].schema.pattern = '.*'; },
+  'optional fileId': op => { op.parameters[0].required = false; },
+  'numeric id': op => { op.parameters[0].schema.type = 'integer'; },
+  'optional header': op => { op.parameters[1].required = false; },
+  'header rename': op => { op.parameters[1].name = 'authorization'; },
+  'binary schema': op => { op.responses['200'].content['image/png'].schema.format = 'uri'; },
+  'no-store value': op => { op.responses['200'].headers['Cache-Control'].schema.const = 'public'; },
+  'nosniff value': op => { op.responses['200'].headers['X-Content-Type-Options'].schema.const = 'sniff'; },
+  'retry minimum': op => { op.responses['429'].headers['Retry-After'].schema.minimum = -1; },
+};
+for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) mediaDetailMutations['missing ' + mime] = op => { delete op.responses['200'].content[mime]; };
+for (const code of ['400', '404', '429', '503']) mediaDetailMutations['error ' + code] = op => { op.responses[code].content['application/json'].schema.$ref = '#/components/schemas/LmsExamSessionResponse'; };
+for (const [name, mutate] of Object.entries(mediaDetailMutations)) test('exam media refuses ' + name, () => {
+  const s = mediaSnapshot(); mutate(s.spec.paths[EXAM_MEDIA_PATH].get);
+  assert.throws(() => checkContract(s, { inventoryRequired: false }));
 });

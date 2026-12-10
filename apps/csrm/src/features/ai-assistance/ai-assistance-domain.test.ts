@@ -6,7 +6,7 @@ import type { AiFieldReview } from '../assessments/assessment-schema';
 import { aiJobFailureCopy, aiPolicyCaption, aiPolicyRefusal, decisionRefusalRecovery, offersNotSure, questionOriginMarker,
   questionOriginIcon, releaseDescriptionFor, confirmToastMessage, fieldMarkerState, prefillNote, reviewBarState, treatmentActionNote, undoToastMessage, type AiPolicyStatus } from './ai-assistance-domain';
 
-const allowed: AiPolicyStatus = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null };
+const allowed: AiPolicyStatus = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } };
 
 describe('AI data policy presentation (12-UI-SPEC §11)', () => {
   it('captions an allowed policy, naming the default when no asset is classified', () => {

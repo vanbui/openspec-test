@@ -222,3 +222,49 @@ test("anonymous enrolment creates only one pending lead and acknowledges normali
     });
   } finally { await runtime.close(); }
 });
+
+test("retired approval/password routes refuse even a platform superuser session and stale stored permission", { timeout: 600_000 }, async () => {
+  const runtime = await bootLmsEndpointRuntime("retired_enrolment");
+  try {
+    const { strapi } = runtime;
+    const action = "admin::lms.enrolment.approve";
+    assert.equal(strapi.service("admin::permission").actionProvider.has(action), false);
+    const role = await strapi.db.query("admin::role").findOne({ where: { code: "strapi-super-admin" } });
+    assert.ok(role);
+    const permission = await strapi.db.query("admin::permission").create({ data: {
+      action, role: role.id, conditions: [], properties: {}, actionParameters: {},
+    } });
+    const admin = await strapi.db.query("admin::user").create({ data: {
+      firstname: "Retirement", lastname: "Operator", email: "retirement@example.test", isActive: true, roles: [role.id],
+    } });
+    const session = await strapi.sessionManager("admin").generateRefreshToken(String(admin.id), "retirement", { type: "session" });
+    const access = await strapi.sessionManager("admin").generateAccessToken(session.token);
+    assert.ok("token" in access);
+    const lead = await strapi.documents("api::lms-enrolment.lms-enrolment").create({ data: {
+      firstName: "Pending", lastName: "Retirement", contactEmail: "retirement-learner@example.test", enrolmentStatus: "PENDING",
+    } });
+    const before = await Promise.all(["api::idambox-user.idambox-user", "api::lms-event-log.lms-event-log"].map(uid => strapi.db.query(uid as UID.ContentType).count({})));
+    const student = await runtime.token(await runtime.subjectFor("lms.student.one@idambox.com"));
+    for (const bearer of [undefined, student, access.token]) for (const prefix of ["", "/api"]) {
+      for (const suffix of ["approve", "password-setup"]) {
+        const response = await runtime.request(`${prefix}/lms/enrolments/${lead.documentId}/${suffix}`, {
+          method: "POST", headers: { "content-type": "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          body: JSON.stringify({ data: {} }),
+        });
+        assert.ok([404, 405].includes(response.status), `${prefix}/${suffix}: ${response.status} ${await response.text()}`);
+      }
+    }
+    for (const data of [{ enrolmentStatus: "APPROVED" }, { lifecycleStatus: "WAITLIST" }, { provisionedUser: { connect: ["z".repeat(24)] } }]) {
+      const response = await runtime.request(`/content-manager/collection-types/api::lms-enrolment.lms-enrolment/${lead.documentId}`, {
+        method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${access.token}` }, body: JSON.stringify(data),
+      });
+      assert.equal(response.status, 400, await response.text());
+    }
+    assert.deepEqual(await Promise.all(["api::idambox-user.idambox-user", "api::lms-event-log.lms-event-log"].map(uid => strapi.db.query(uid as UID.ContentType).count({}))), before);
+    const saved = await strapi.documents("api::lms-enrolment.lms-enrolment").findOne({ documentId: lead.documentId, populate: ["provisionedUser"] });
+    assert.equal(saved?.enrolmentStatus, "PENDING"); assert.equal(saved?.provisionedUser, null);
+    await strapi.service("admin::permission").cleanPermissionsInDatabase();
+    assert.equal(await strapi.db.query("admin::permission").count({ where: { id: permission.id } }), 0);
+    assert.ok(strapi.service("admin::permission").actionProvider.has("admin::lms.online-test.author"));
+  } finally { await runtime.close(); }
+});

@@ -162,6 +162,23 @@ test("Maya's release is refused 403 and writes no row (D-07)", async () => {
   assert.deepEqual(await stageRows(h, requestId), before, "NO_ROW");
 });
 
+/*
+ * Phase 22 (22-14; ruling 21; P22-E1 item 6): the questionnaire start without AI is not a stage act. The questionnaire it
+ * writes is unreleased and the request stays submitted, so the stage stays intake and no row is written.
+ */
+test("Bob's questionnaire start without AI is verified not to change the stage: the request stays at intake and no row is written (22-14; ruling 21)", async () => {
+  const h = await harnessPromise;
+  const requestId = await janeSubmitted(h, "manual questionnaire start");
+  await h.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", requestId, { assignedAnalyst: h.users.analyst });
+  const before = await stageRows(h, requestId);
+  assert.deepEqual(before.map(shape), [{ stage: "intake", cause: "request-submitted", sequence: 1, enteredBy: h.users.owner, round: null }], "INTAKE");
+  // The deployment ceiling Public refuses the request's default classification (Internal), so the start is available.
+  const started = await h.withAiDataClassificationCeiling("Public", () => call(h, h.identities.analyst, "POST", `/api/v1/assessment_requests/${requestId}/start_questionnaire_without_ai`, {}));
+  expectStatus(started, 201, "STARTED_WITHOUT_AI");
+  assert.equal((await h.getRequest(requestId))?.requestStatus, "submitted", "STILL_SUBMITTED");
+  assert.deepEqual(await stageRows(h, requestId), before, "NO_ROW");
+});
+
 /* ---------------------------------------------------------------------------------------------------------------------
  * Acts 5 to 7: the answers' submission and their return to draft, and the draft persist (ruling 10; F-B10)
  * ------------------------------------------------------------------------------------------------------------------- */
@@ -248,11 +265,12 @@ test("the draft persist on submitted answers leaves the stage at drafting and wr
   assert.deepEqual(await stageRows(h, requestId), [], "NO_ROW");
 });
 
-test("the draft persist after Jane returned her answers while the job ran records drafting as assessment-drafted, by the initiating analyst at generatedDate (ruling 10; F-B10)", async () => {
+test("the draft persist after Jane returned her answers while the job ran records drafting as assessment-drafted, by the initiating analyst at its commit, never before the return (ruling 10; F-B10; MD-01)", async () => {
   const h = await harnessPromise;
   const { requestId, questionnaireId } = await answeredRequest(h, "PERSIST-RETURNED");
   const { assessmentId } = await h.withAssessmentDraftProviderOutput(async (proposal) => {
-    // The answers return to draft after the job read them and before it persists its draft.
+    // The answers return to draft after the job read them and before it persists its draft, strictly after its start.
+    await new Promise((resolve) => setTimeout(resolve, 25));
     expectStatus(await returnAnswersAsJane(h, questionnaireId), 200, "RETURN_WHILE_DRAFTING");
     return proposal;
   }, () => h.runAssessmentDraftJobFixture(questionnaireId, h.users.analyst));
@@ -263,8 +281,54 @@ test("the draft persist after Jane returned her answers while the job ran record
     { stage: "questionnaire", cause: "answers-returned-to-draft", sequence: 1, enteredBy: h.users.owner, round: null },
     { stage: "drafting", cause: "assessment-drafted", sequence: 2, enteredBy: h.users.analyst, round: null },
   ]);
-  assert.equal(instantOf(rows[1].enteredAt), instantOf(assessment?.generatedDate), "GENERATED_DATE");
+  // MD-01: the job's start stays the assessment's generatedDate; the stage row is stamped at the persist's commit, so it
+  // never precedes the return that committed while the job ran, and the entries never decrease by sequence.
+  assert.ok(instantOf(rows[1].enteredAt) >= instantOf(rows[0].enteredAt), "ENTERED_AT_NEVER_PRECEDES_THE_RETURN");
+  assert.ok(instantOf(rows[1].enteredAt) > instantOf(assessment?.generatedDate), "STAMPED_AT_THE_COMMIT_NOT_THE_JOB_START");
+  for (let index = 1; index < rows.length; index += 1) {
+    assert.ok(instantOf(rows[index].enteredAt) >= instantOf(rows[index - 1].enteredAt), `NON_DECREASING_AT_SEQUENCE_${rows[index].sequence}`);
+  }
   casesRun.add("assessment-drafted");
+});
+
+/*
+ * Phase 22 (22-14; ruling 21; P22-E1 item 6): the draft start without AI is the fourteenth act. It records through the
+ * recorder with the cause manual-start, after the request lock and at its own instant: on submitted answers, whose
+ * history already ends at drafting, the stage stays drafting and no row is written; on a history that lags its facts at
+ * questionnaire, it records drafting as manual-start, by the starting analyst.
+ */
+async function startDraftWithoutAi(h: Harness, questionnaireId: string): Promise<Reply> {
+  // The deployment ceiling Public refuses the UAT-A-like request's classification, so the start is available.
+  return h.withAiDataClassificationCeiling("Public", () => call(h, h.identities.analyst, "POST", questionnairePath(questionnaireId, "start_assessment_without_ai"), {}));
+}
+
+test("Bob's draft start without AI on submitted answers leaves the stage at drafting and writes no row; on a lagging history it records drafting as manual-start at the start's instant (22-14; ruling 21)", async () => {
+  const h = await harnessPromise;
+  const { requestId, questionnaireId } = await answeredRequest(h, "MANUAL-START");
+  await h.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", requestId, { assignedAnalyst: h.users.analyst });
+  expectStatus(await returnAnswersAsJane(h, questionnaireId), 200, "RETURN_ANSWERS");
+  expectStatus(await submitAnswersAsJane(h, questionnaireId), 200, "SUBMIT_ANSWERS");
+  const rowsBefore = await stageRows(h, requestId);
+  assert.deepEqual(rowsBefore.map(shape).map((row) => row.stage), ["questionnaire", "drafting"], "DRAFTING");
+  expectStatus(await startDraftWithoutAi(h, questionnaireId), 201, "STARTED");
+  assert.equal((await h.getRequest(requestId))?.requestStatus, "risk-assessment-drafted", "REQUEST_DRAFTED");
+  assert.deepEqual(await stageRows(h, requestId), rowsBefore, "NO_ROW");
+
+  const lagging = await answeredRequest(h, "MANUAL-START-LAGGING");
+  await h.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", lagging.requestId, { assignedAnalyst: h.users.analyst });
+  await h.createFixtureDocument(STAGE_UID, {
+    request: lagging.requestId, stage: "questionnaire", enteredAt: "2026-01-01T00:00:00.000Z", enteredBy: h.users.analyst,
+    cause: "questionnaire-released", sequence: 1,
+  });
+  const startedAt = Date.now();
+  expectStatus(await startDraftWithoutAi(h, lagging.questionnaireId), 201, "STARTED_ON_A_LAGGING_HISTORY");
+  const rows = await stageRows(h, lagging.requestId);
+  assert.deepEqual(rows.map(shape), [
+    { stage: "questionnaire", cause: "questionnaire-released", sequence: 1, enteredBy: h.users.analyst, round: null },
+    { stage: "drafting", cause: "manual-start", sequence: 2, enteredBy: h.users.analyst, round: null },
+  ], "MANUAL_START_ROW");
+  assert.ok(instantOf(rows[1].enteredAt) >= startedAt - 1_000 && instantOf(rows[1].enteredAt) <= Date.now(), "THE_START'S_INSTANT");
+  casesRun.add("manual-start");
 });
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -465,7 +529,7 @@ test("Riley's send back records rework as acceptance-round-returned, as Riley, a
   casesRun.add("acceptance-round-returned");
 });
 /* ---------------------------------------------------------------------------------------------------------------------
- * Acts 1 and 2 (21-03's), driven here too so that the coverage below enumerates all thirteen
+ * Acts 1 and 2 (21-03's), driven here too so that the coverage below enumerates all fourteen
  * ------------------------------------------------------------------------------------------------------------------- */
 
 test("Jane's submission records intake as request-submitted and her return to draft returned-to-draft at revertedAt (D-07; 21-03's acts 1 and 2)", async () => {
@@ -490,8 +554,8 @@ test("Jane's submission records intake as request-submitted and her return to dr
  * Coverage (D-07, D-28): every cause in STAGE_CAUSES was driven through the act STAGE_CAUSE_ACTS names, above
  * ------------------------------------------------------------------------------------------------------------------- */
 
-test("coverage: the causes driven above are exactly the thirteen STAGE_CAUSES, one act each (D-07, D-28)", () => {
-  assert.equal(STAGE_CAUSES.length, 13, "THIRTEEN_CAUSES");
+test("coverage: the causes driven above are exactly the fourteen STAGE_CAUSES, one act each (D-07, D-28; 22-14)", () => {
+  assert.equal(STAGE_CAUSES.length, 14, "FOURTEEN_CAUSES");
   assert.deepEqual(Object.keys(STAGE_CAUSE_ACTS).sort(), [...STAGE_CAUSES].sort(), "ONE_ACT_PER_CAUSE");
   assert.deepEqual(new Set(casesRun), new Set(STAGE_CAUSES), "EVERY_CAUSE_HAS_A_CASE");
 });

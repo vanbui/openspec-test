@@ -25,7 +25,7 @@ type RunningStrapi = {
   };
   destroy: () => Promise<void>;
 };
-type RoleList = Array<{ name?: string; functions?: Array<{ name?: string; functionApis?: Array<{ url?: string }> }> }>;
+type RoleList = Array<{ name?: string; birthright?: boolean; functions?: Array<{ name?: string; functionApis?: Array<{ url?: string }> }> }>;
 type Grants = { explicitRoles: RoleList; requestorRoles: RoleList; registeredSourceService: boolean } | null;
 
 const backendDir = path.resolve(__dirname, "..", "..", "..");
@@ -91,6 +91,9 @@ test("grants load per application from the database, isolated from the other app
     assert.equal(lmsUrls.length, 26);
     assert.ok(lmsUrls.every((url) => url?.startsWith("GET:/api/v1/lms/")), "FOREIGN_FUNCTION_POPULATED");
     assert.ok(!(lmsGrants?.explicitRoles[0].functions ?? []).some((fn) => fn.name === csrmFunction.name), "CROSS_APPLICATION_LINK_LOADED");
+
+    assert.equal(lmsGrants?.explicitRoles[0].birthright, false, "explicit Role carries its non-birthright evidence");
+    assert.equal(lmsGrants?.requestorRoles[0].birthright, true, "birthright evidence is separate from explicit admission");
 
     // Disabled, unknown and inactive applications yield no grants; the person still resolves.
     process.env.IDAMBOX_APP_LMS_ENABLED = "false";

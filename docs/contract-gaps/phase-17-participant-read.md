@@ -272,3 +272,7 @@ Decided in Phase 20 (20-CONTEXT D-06 and D-21) and written on 2026-11-23 by plan
 - **This amendment's reach:** the overlay changes no response shape, and `NOT_RISK_PERSON` is one closed reason on Phase 20's own operations (record 1). No existing operation, grant or content type changes here.
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
+
+## Phase 22 pointer (2026-12-06): the Security Analyst Agent's grants
+
+The Security Analyst Agent's explicit grants this record names are withdrawn by Phase 22 (docs/contract-gaps/phase-22-admin-role-and-access-review.md, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.

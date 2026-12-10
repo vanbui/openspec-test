@@ -7,10 +7,10 @@ import { CSRM_REFERENCE_USAGE_OPERATIONS } from "../operations";
  * their own router outside the route files lms's 02-07 counts, so its settings count stays as it was. Every route names
  * the shared idambox-keycloak strategy; the policy and each read's record rule decide.
  */
-/* The usage reads take the administration scope, as every administration route does; the suggestions take none. */
+/* The usage reads take the Administration read scope (Phase 22, 22-04: the human Security Analyst or the Admin); the suggestions take none. */
 const policies = (operation: string, administration: boolean) => [
   "global::csrm-app-enabled",
-  { name: "global::csrm-authorization", config: administration ? { operation, requireAnalystAdministrationScope: true } : { operation } },
+  { name: "global::csrm-authorization", config: administration ? { operation, requireAdministrationReadScope: true } : { operation } },
 ];
 
 const route = (path: string, handler: string, operation: string, administration = true) => ({

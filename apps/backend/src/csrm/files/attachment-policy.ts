@@ -1,7 +1,9 @@
+import { storedSettingValue } from "../configuration/configuration-store";
+
 /*
  * The attachment policy (14-03; D-09, D-10, D-22). One module holds what a request attachment may be: the allowed
- * types and their media types, the limits, the name rule and the retention constant. Decision 2 fixes these values,
- * so no setting exposes them; Phase 22's attachment retention Admin setting takes over the retention constant.
+ * types and their media types, the limits, the name rule and the retention point. Decision 2 fixes these values,
+ * so no setting exposes them; Phase 22's records retention setting takes over the retention (attachmentRetentionYears).
  */
 
 export const ATTACHMENT_TYPES = ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "png", "jpeg"] as const;
@@ -62,9 +64,18 @@ export const ATTACHMENT_LIMITS = Object.freeze({
 
 /**
  * D-22: how long attachments are kept after the request closes, and (Phase 20 D-18) treatment evidence after its risk's
- * closureDate: one configuration point for both holders. Phase 22's Admin setting takes this over.
+ * closureDate: the code default of the one configuration point for both holders. Phase 22 (D-17): every reader takes
+ * attachmentRetentionYears(), the Admin's records retention setting, which falls back to this default.
  */
 export const ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE = 7;
+
+/**
+ * Phase 22 (D-10, D-17): the retention in force, in years after closure, for both holders: the Admin's committed
+ * `record-retention` (22-05's store), else ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE.
+ */
+export function attachmentRetentionYears(): number {
+  return storedSettingValue("record-retention")?.years ?? ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE;
+}
 
 /** The longest display name kept, in UTF-16 code units. */
 export const ATTACHMENT_NAME_MAX_LENGTH = 255;

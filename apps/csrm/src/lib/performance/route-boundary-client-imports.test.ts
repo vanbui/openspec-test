@@ -22,7 +22,6 @@ const knownBoundaryImports: ReadonlyArray<readonly [boundary: string, module: st
   ['app/(app)/app/questionnaires/loading.tsx', 'src/features/questionnaires/questionnaire-list.tsx'],
   ['app/(app)/app/requests/(my-requests)/loading.tsx', 'src/features/requests/request-table.tsx'],
   ['app/(app)/app/review/requests/[documentId]/loading.tsx', 'src/features/assessments/assessment-detail.tsx'],
-  ['app/(app)/app/risks/(register)/loading.tsx', 'src/features/risks/risk-register-loading.tsx'],
   ['app/(app)/app/risks/[documentId]/error.tsx', 'src/features/risks/risk-details-states.tsx'],
   ['app/(app)/app/risks/[documentId]/loading.tsx', 'src/features/risks/risk-details-states.tsx'],
   /*
@@ -149,7 +148,6 @@ describe('route boundaries and client feature modules (17.2-PLAN-CHECK ruling 22
     const reached = firstClientModules(register).map(display);
     /* Two hops: the boundary -> app-shell.tsx (server) -> file-store.tsx (client). */
     expect(reached).toContain('src/features/attachments/file-store.tsx');
-    expect(reached).toContain('src/features/risks/risk-register-loading.tsx');
     /* It stops at a client module: the editor's boundary reaches no module behind the client components its skeleton renders. */
     expect(firstClientModules(resolve(webRoot, 'app/(app)/app/review/assessments/[documentId]/loading.tsx')).map(display)).not.toContain('src/features/assessments/assessment-editor.tsx');
   });

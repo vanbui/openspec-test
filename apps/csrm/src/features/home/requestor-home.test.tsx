@@ -482,6 +482,30 @@ describe('Requestor Home: With others', () => {
     expect(within(withOthers).queryByText(/RAR-2026-000225 · With the Security Analyst/)).toBeNull();
   });
 
+  /*
+   * MD-02 (21-REVIEW): the holder follows responses and decisions, while the stage follows rounds, so the analyst can hold
+   * a request whose stage began when the risk owners took it. Only a stage the Security Analyst holds (intake, drafting,
+   * rework; record 1's stage table) times the line; otherwise it keeps the submitted age.
+   */
+  it('times the Security Analyst’s line only from a stage the analyst holds, and keeps the submitted age in a round they do not (MD-02)', async () => {
+    withHolders(page([myRequest()]), page([
+      // An open response round whose responses are all submitted: with the analyst, in the stage the round opened.
+      withAnalystItem({ documentId: 'responded', requestNumber: 'RAR-2026-000231', title: 'All responses submitted', daysSinceSubmission: 40, inStage: { stage: 'response', enteredAt: '2026-11-21T09:00:00.000Z', workingDays: 9, calendarDays: 12 } }),
+      // An open acceptance round whose risks are all decided (17.1 D-49): with the analyst, in the stage the round opened.
+      withAnalystItem({ documentId: 'decided', requestNumber: 'RAR-2026-000232', title: 'All risks decided', daysSinceSubmission: 60, inStage: { stage: 'acceptance', enteredAt: '2026-11-25T09:00:00.000Z', workingDays: 6, calendarDays: 8 } }),
+      // A stage the analyst holds still times the line.
+      withAnalystItem({ documentId: 'rework', requestNumber: 'RAR-2026-000233', title: 'Back with Bob', daysSinceSubmission: 70, inStage: { stage: 'rework', enteredAt: '2026-11-29T09:00:00.000Z', workingDays: 3, calendarDays: 4 } }),
+    ]));
+
+    await renderHome();
+
+    const withOthers = section('With others');
+    expect(within(withOthers).getByText('RAR-2026-000231 · Submitted 40 days ago')).toBeInTheDocument();
+    expect(within(withOthers).getByText('RAR-2026-000232 · Submitted 60 days ago')).toBeInTheDocument();
+    expect(within(withOthers).queryByText(/RAR-2026-00023[12] · With the Security Analyst/)).toBeNull();
+    expect(within(withOthers).getByText('RAR-2026-000233 · With the Security Analyst for 4 days')).toBeInTheDocument();
+  });
+
   it('names how long each request has been submitted and shows the server’s sentence naming the Security Analyst', async () => {
     withHolders(page([myRequest()]), page([
       withAnalystItem({ documentId: 'today', requestNumber: 'RAR-2026-000211', title: 'Submitted today', daysSinceSubmission: 0 }),

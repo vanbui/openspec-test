@@ -397,3 +397,32 @@ test("BT-04: a person who is the executive approver and the treatment owner acts
   expectStatus(note, 201, "NOTE");
   assert.equal(dataOf(note).authorPart, "treatment-owner", "NOTE_PART");
 });
+
+/*
+ * Phase 22 (22-06; ruling 13; docs/contract-gaps/phase-20-followup-amendment.md item 3): a reopening that has no
+ * completion to name sends `base: { completedAt: null }`. A null base matches only a risk stored with no completion
+ * instant; on a risk with one it is stale, 409 TREATMENT_CHANGED with the current facts; a body without a base stays 400.
+ */
+test("a reopening of an earlier release stored Complete sends a null base; the same body on a completed risk is 409 TREATMENT_CHANGED (ruling 13)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  const reopenWith = (body: unknown) => send(h, h.identities.owner, "POST", treatment(f.treatRiskId, "/reopening"), body);
+  const nullBase = { reason: "Recorded complete before CSRM tracked it; the restore was never tested.", base: { completedAt: null } };
+  expectStatus(await reopenWith({ reason: "No base at all." }), 400, "NO_BASE");
+  await setRisk(h, f.treatRiskId, { treatmentProgress: null, treatmentStatus: "Complete", treatmentCompletedAt: null, treatmentCompletedBy: null, treatmentEvidence: null });
+  expectStatus(await reopenWith({ reason: "No base at all." }), 400, "NO_BASE_STORED_COMPLETE");
+  const reopened = await reopenWith(nullBase);
+  expectStatus(reopened, 200, "NULL_BASE_STORED_COMPLETE");
+  assert.equal(dataOf(reopened).progress, "In Progress", "REOPENED_PROGRESS");
+
+  const done = await send(h, h.identities.owner, "POST", treatment(f.treatRiskId, "/completion"), { evidenceStatement: "Restore test report RT-11", base: { progress: "In Progress" } });
+  expectStatus(done, 200, "COMPLETE");
+  const before = await snapshot(h, f.treatRiskId);
+  const stale = await reopenWith(nullBase);
+  expectRefusal(stale, 409, "TREATMENT_CHANGED", "NULL_BASE_ON_A_COMPLETION");
+  const current = ((stale.body.error as Json).details as Json).current as Json;
+  assert.equal(current.progress, "Complete", "THE_CURRENT_FACTS");
+  assert.equal((current.completion as Json).at, (dataOf(done).completion as Json).at, "THE_CURRENT_COMPLETION");
+  assert.deepEqual(await snapshot(h, f.treatRiskId), before, "A_STALE_NULL_BASE_CHANGED_PERSISTENCE");
+  expectStatus(await reopenWith({ ...nullBase, base: { completedAt: "not an instant" } }), 400, "AN_UNREADABLE_INSTANT_STAYS_400");
+});

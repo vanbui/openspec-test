@@ -2,8 +2,10 @@ import { admittedFunctionApiGrants, type GateState } from "../../../platform/fun
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
 import { APPLICATION_SLUGS } from "../../../platform/application-slugs";
 import {
+  ADMIN_ONLY_OPERATIONS,
   HUMAN_ANALYST_ONLY_OPERATIONS,
   SERVICE_IDENTITY_REFUSED_OPERATIONS,
+  hasAdminOperation,
   hasHumanAnalystOperation,
   hasOperation,
   admitEffectiveGrants,
@@ -44,7 +46,10 @@ function effectiveRoles(grants: EffectiveGrants): RoleGrant[] {
  * reads) are not applied here, so this list can name an operation the policy
  * then refuses on the call, never the reverse. The web anchors each export
  * capability to both the export and its list read (19-06), and the policy
- * enforces every route-level check on each call (BE2-04).
+ * enforces every route-level check on each call (BE2-04). Phase 22 (22-04;
+ * D-02): an Admin-only operation is granted through the Admin Role alone, as
+ * the policy's Admin-only scope decides it, so the list never names one the
+ * policy then refuses.
  */
 export function isOperationGranted(grants: EffectiveGrants, operation: string): boolean {
   if (!hasOperation(effectiveRoles(grants), operation)) return false;
@@ -53,6 +58,7 @@ export function isOperationGranted(grants: EffectiveGrants, operation: string): 
     && !isEligiblePerson({ accountStatus: "active", roles: grants.explicitRoles, registeredSourceService: grants.registeredSourceService })) {
     return false;
   }
+  if (ADMIN_ONLY_OPERATIONS.has(operation)) return hasAdminOperation(grants.explicitRoles, operation);
   return !HUMAN_ANALYST_ONLY_OPERATIONS.has(operation) || hasHumanAnalystOperation(grants.explicitRoles, operation);
 }
 

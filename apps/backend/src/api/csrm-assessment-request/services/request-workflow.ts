@@ -27,6 +27,7 @@ type WorkflowStrapi = RequestLockStrapi & {
 };
 
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
+import { checkRequestListValues, type DivisionEntry } from "../../../csrm/configuration/request-lists";
 import { withRequestLock, type RequestLockStrapi } from "./request-lock";
 import { withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { PERSON_FIELDS } from "./request-people";
@@ -39,6 +40,8 @@ export class AssessmentRequestWorkflowError extends Error {
     message = "CSRM assessment request workflow is denied.",
     readonly status = 400,
     readonly reason?: ConflictReason,
+    /* Phase 22 (22-10; D-19): the request field a list refusal names (DIVISION_NOT_ON_LIST, BUSINESS_UNIT_NOT_ON_LIST). */
+    readonly field?: "division" | "businessUnit",
   ) {
     super(message);
     this.name = "AssessmentRequestWorkflowError";
@@ -118,6 +121,38 @@ export function requestorWritableData(data: unknown): WorkflowData {
   return writable;
 }
 
+const LIST_REFUSALS = {
+  DIVISION_NOT_ON_LIST: "CSRM assessment request division is not on the list.",
+  BUSINESS_UNIT_NOT_ON_LIST: "CSRM assessment request business unit is not on the list.",
+} as const;
+
+/** Whether a request body names the division or the business unit, so its write must read the lists (D-19). */
+export function namesRequestListField(data: unknown): boolean {
+  return isRecord(data) && (data.division !== undefined || data.businessUnit !== undefined);
+}
+
+/**
+ * Phase 22 (22-10; D-19, D-04 reversing 20 D-22's free text): the written data under the request field rule, 22-02's
+ * checkRequestListValues. A division or business unit set to a value other than the stored one must name an active
+ * entry, the unit inside the request's division, and is written as the list's label; an unchanged stored value, listed
+ * or not, and a cleared one are accepted, so an earlier draft still saves and submits. Only the fields the body names are
+ * written: a recorded value is never rewritten. A refusal is 400 with its reason and field, before anything is written.
+ * `divisions` is the lists as read, unlocked, before the write; with none read, a new value is refused.
+ */
+function withRequestListValues(writable: WorkflowData, stored: WorkflowData, divisions: readonly DivisionEntry[]): WorkflowData {
+  if (writable.division === undefined && writable.businessUnit === undefined) return writable;
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const next: { division?: string | null; businessUnit?: string | null } = {};
+  if (writable.division !== undefined) next.division = writable.division as string | null;
+  if (writable.businessUnit !== undefined) next.businessUnit = writable.businessUnit as string | null;
+  const checked = checkRequestListValues({ stored: { division: text(stored.division), businessUnit: text(stored.businessUnit) }, next, divisions });
+  if (!checked.ok) throw new AssessmentRequestWorkflowError(LIST_REFUSALS[checked.reason], 400, checked.reason, checked.field);
+  const written: WorkflowData = { ...writable };
+  if (writable.division !== undefined) written.division = checked.values.division;
+  if (writable.businessUnit !== undefined) written.businessUnit = checked.values.businessUnit;
+  return written;
+}
+
 /**
  * The data of every new assessment request, whoever creates it (T-08-A1). Requestor is every
  * identity's birthright, so the Security Analyst and the analyst service agent create as Requestors
@@ -129,12 +164,13 @@ export function prepareRequestorCreate(
   data: unknown,
   requestorDocumentId: unknown,
   requestNumber: string,
+  divisions: readonly DivisionEntry[] = [],
 ): WorkflowData {
   if (typeof requestorDocumentId !== "string" || requestorDocumentId.length === 0) {
     throw new AssessmentRequestWorkflowError("CSRM assessment request data is invalid.");
   }
   return {
-    ...requestorWritableData(data),
+    ...withRequestListValues(requestorWritableData(data), {}, divisions),
     requestor: requestorDocumentId,
     requestNumber,
     requestStatus: "draft",
@@ -146,6 +182,7 @@ export function prepareRequestorUpdate(
   persisted: PersistedRequest,
   data: unknown,
   submittedAt: Date = new Date(),
+  divisions: readonly DivisionEntry[] = [],
 ): WorkflowData {
   if (persisted.requestStatus !== "draft") throw new AssessmentRequestWorkflowError();
   if (!isRecord(data)) throw new AssessmentRequestWorkflowError("CSRM assessment request data is invalid.");
@@ -155,7 +192,7 @@ export function prepareRequestorUpdate(
     throw new AssessmentRequestWorkflowError();
   }
 
-  const writable = requestorWritableData(data);
+  const writable = withRequestListValues(requestorWritableData(data), persisted, divisions);
   if (targetStatus === "submitted") {
     return { ...writable, requestStatus: "submitted", submittedDate: submittedAt.toISOString() };
   }
@@ -185,6 +222,7 @@ export function prepareAnalystUpdate(
   data: unknown,
   submittedAt: Date = new Date(),
   actorDocumentId?: unknown,
+  divisions: readonly DivisionEntry[] = [],
 ): WorkflowData {
   if (!isRecord(data)) throw new AssessmentRequestWorkflowError("CSRM assessment request data is invalid.");
   if (data.requestStatus === "submitted") {
@@ -194,6 +232,6 @@ export function prepareAnalystUpdate(
     }
   }
   return data.requestStatus === undefined
-    ? requestorWritableData(data)
-    : prepareRequestorUpdate(persisted, data, submittedAt);
+    ? withRequestListValues(requestorWritableData(data), persisted, divisions)
+    : prepareRequestorUpdate(persisted, data, submittedAt, divisions);
 }

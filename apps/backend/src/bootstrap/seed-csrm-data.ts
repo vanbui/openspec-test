@@ -32,8 +32,6 @@ const CONTROL_TITLE_BASES = ["framework", "descriptive"] as const;
 const CONTROL_TITLE_MIN_LENGTH = 3;
 const CONTROL_TITLE_MAX_LENGTH = 100;
 const CONTROL_QUERY_PAGE_SIZE = 1_000;
-// The Controls contract bound on a description (ControlsAdministrationRecord in the specification).
-const CONTROL_DESCRIPTION_MAX_LENGTH = 10_000;
 const CSRM_APPLICATION = {
   name: "IdamBox CSRM",
   slug: CSRM_APPLICATION_SLUG,
@@ -79,29 +77,8 @@ export type ControlSeed = {
   sourceData: JsonObject;
 };
 
-// A stored control: any field an operator cleared reads as null.
-type ExistingControl = { [Field in keyof ControlSeed]?: ControlSeed[Field] | null } & {
-  documentId: string;
-};
-
-// The optional control fields, which an operator may clear.
-type ClearableControlField = "controlReference" | "description" | "frameworkSource" | "frameworkVersion";
-
-// What a seeded start writes over a stored control: the seed, with each value an operator owns kept as stored.
-type ReconciledControlSeed = Omit<ControlSeed, ClearableControlField> & {
-  [Field in ClearableControlField]: string | null | undefined;
-};
-
-const CONTROL_SEED_FIELDS = [
-  "controlNumber",
-  "controlReference",
-  "description",
-  "framework",
-  "frameworkSource",
-  "frameworkVersion",
-  "name",
-  "sourceData",
-] as const;
+// A stored control, as the create-only seed reads it: its number, to know it exists.
+type ExistingControl = { controlNumber?: string | null; documentId: string };
 
 function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -272,9 +249,10 @@ export function parseControlTitles(
 }
 
 /*
- * supersededTitles keeps each title an earlier seed stored for a control, so a seeded start can recognise a
- * name it wrote (10-23 walkthrough fix 3). It may list only controls the file titles, each with a non-empty
- * list of well-formed titles other than the current one.
+ * supersededTitles keeps each title an earlier seed stored for a control (10-23 walkthrough fix 3). It may list only
+ * controls the file titles, each with a non-empty list of well-formed titles other than the current one. Since 22-08
+ * (ruling 8) the seed is create-only and no longer renames a stored control; the title file is still read and checked
+ * whole, so the list stays valid for anyone reading it.
  */
 function parseSupersededTitles(
   sourceFile: string,
@@ -593,187 +571,6 @@ export function createControlSeeds(
   });
 }
 
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableJson(item)).join(",")}]`;
-  }
-
-  if (isJsonObject(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
-      .join(",")}}`;
-  }
-
-  return JSON.stringify(value ?? null);
-}
-
-/*
- * The seed-owned-value rule (10-23 walkthrough fixes 2 and 3; WR-101). The seed keeps the catalogue entry and
- * catalogue block it read in sourceData, which no Administration write can change, so the value it wrote for a
- * field is the one that stored entry gives. A seeded start replaces only a stored value equal to that
- * (APP-13's over-long text, for one, or a reference from an earlier catalogue). Any other stored value is an
- * operator's own, and a seeded start keeps it: an edited reference or framework fact, and a cleared (null)
- * description, reference, version or source the seed would have filled. Two exceptions: a description beyond
- * the Controls contract bound is replaced whoever stored it, because no valid write can store one; and where
- * no stored entry says what the seed wrote, a blank value is filled and any other value kept.
- */
-function storedCatalogueEntry(existingControl: ExistingControl): JsonObject | undefined {
-  const sourceData: unknown = existingControl.sourceData;
-
-  return isJsonObject(sourceData) && isJsonObject(sourceData.control)
-    ? sourceData.control
-    : undefined;
-}
-
-function storedCatalogueFramework(existingControl: ExistingControl): JsonObject | undefined {
-  const sourceData: unknown = existingControl.sourceData;
-
-  return isJsonObject(sourceData) &&
-    isJsonObject(sourceData.catalogue) &&
-    isJsonObject(sourceData.catalogue.framework)
-    ? sourceData.catalogue.framework
-    : undefined;
-}
-
-const OPERATOR_OWNABLE_CONTROL_FIELDS = [
-  "controlReference",
-  "description",
-  "framework",
-  "frameworkSource",
-  "frameworkVersion",
-] as const;
-
-type OperatorOwnableControlField = (typeof OPERATOR_OWNABLE_CONTROL_FIELDS)[number];
-
-// The value the seed wrote for a field, from the stored entry; undefined when no stored entry says.
-const SEED_WRITTEN_VALUE: Record<
-  OperatorOwnableControlField,
-  (existingControl: ExistingControl) => { value: string | undefined } | undefined
-> = {
-  controlReference: (existingControl) => {
-    const entry = storedCatalogueEntry(existingControl);
-    return entry ? { value: controlReference(entry) } : undefined;
-  },
-  description: (existingControl) => {
-    const entry = storedCatalogueEntry(existingControl);
-    return entry ? { value: controlDescription(entry) } : undefined;
-  },
-  framework: (existingControl) => {
-    const framework = storedCatalogueFramework(existingControl);
-    return framework ? { value: nonBlankString(framework.name) } : undefined;
-  },
-  frameworkSource: (existingControl) => {
-    const framework = storedCatalogueFramework(existingControl);
-    return framework ? { value: catalogueFrameworkSource(framework) } : undefined;
-  },
-  frameworkVersion: (existingControl) => {
-    const framework = storedCatalogueFramework(existingControl);
-    return framework ? { value: catalogueFrameworkVersion(framework) } : undefined;
-  },
-};
-
-// The operator's own stored value for a field, or undefined when the seed's current value replaces it.
-function operatorValue(
-  existingControl: ExistingControl,
-  field: OperatorOwnableControlField,
-): { value: string | null } | undefined {
-  const stored: unknown = existingControl[field];
-  const storedValue = typeof stored === "string" ? stored : null;
-
-  if (
-    field === "description" &&
-    storedValue !== null &&
-    storedValue.length > CONTROL_DESCRIPTION_MAX_LENGTH
-  ) {
-    return undefined;
-  }
-
-  const seedWritten = SEED_WRITTEN_VALUE[field](existingControl);
-
-  if (!seedWritten) {
-    return storedValue === null || storedValue.trim().length === 0
-      ? undefined
-      : { value: storedValue };
-  }
-
-  return storedValue === (seedWritten.value ?? null)
-    ? undefined
-    : { value: storedValue };
-}
-
-/*
- * The same ownership test for a name (10-23 walkthrough fix 3). A stored name the seed wrote is the bare
- * number, the name its stored catalogue entry gives, or the number with a title an earlier seed stored
- * (the title file's supersededTitles). A seeded start replaces those with the current name; any other
- * non-blank name is an operator's own, and a seeded start keeps it.
- */
-function operatorName(
-  existingControl: ExistingControl,
-  supersededTitles: Map<string, string[]>,
-): string | undefined {
-  const stored: unknown = existingControl.name;
-  const controlNumber = existingControl.controlNumber;
-
-  if (typeof stored !== "string" || stored.trim().length === 0 || !controlNumber) {
-    return undefined;
-  }
-
-  const seedWrittenNames = new Set([
-    controlNumber,
-    ...(supersededTitles.get(controlNumber) ?? []).map(
-      (title) => `${controlNumber} — ${title}`,
-    ),
-  ]);
-  const seededEntry = storedCatalogueEntry(existingControl);
-  const seededLabel = seededEntry ? catalogueLabel(seededEntry) : undefined;
-
-  if (seededLabel) {
-    seedWrittenNames.add(`${controlNumber} — ${seededLabel}`);
-  }
-
-  return seedWrittenNames.has(stored) ? undefined : stored;
-}
-
-function reconciledControlSeed(
-  existingControl: ExistingControl,
-  controlSeed: ControlSeed,
-  supersededTitles: Map<string, string[]>,
-): ReconciledControlSeed {
-  const reconciled: ReconciledControlSeed = { ...controlSeed };
-
-  for (const field of OPERATOR_OWNABLE_CONTROL_FIELDS) {
-    const kept = operatorValue(existingControl, field);
-
-    if (!kept) {
-      continue;
-    }
-
-    if (field === "framework") {
-      // A required field is never stored cleared; a stored framework name the seed did not write is kept.
-      if (kept.value !== null) {
-        reconciled.framework = kept.value;
-      }
-    } else {
-      reconciled[field] = kept.value;
-    }
-  }
-
-  const name = operatorName(existingControl, supersededTitles);
-
-  return name === undefined ? reconciled : { ...reconciled, name };
-}
-
-function controlNeedsUpdate(
-  existingControl: ExistingControl,
-  controlSeed: ReconciledControlSeed,
-): boolean {
-  return CONTROL_SEED_FIELDS.some(
-    (field) =>
-      stableJson(existingControl[field]) !== stableJson(controlSeed[field]),
-  );
-}
-
 async function findExistingControls(
   strapi: Core.Strapi,
 ): Promise<Map<string, ExistingControl>> {
@@ -783,7 +580,7 @@ async function findExistingControls(
 
   while (true) {
     const controls = (await controlService.findMany({
-      fields: [...CONTROL_SEED_FIELDS],
+      fields: ["controlNumber"],
       limit: CONTROL_QUERY_PAGE_SIZE,
       sort: ["controlNumber:asc"],
       start,
@@ -803,43 +600,27 @@ async function findExistingControls(
   }
 }
 
+/*
+ * Phase 22 (22-08; D-04, D-06; ruling 8): the control seed is create-only. It creates each vendored control the store
+ * does not hold and leaves every stored control exactly as stored, so an Admin's edit survives every start and a later
+ * vendored correction reaches an existing control through the Admin's import. It writes no change row (record 2).
+ */
 async function seedCsrmControls(
   strapi: Core.Strapi,
   controlSeeds: ControlSeed[],
-  supersededTitles: Map<string, string[]>,
 ) {
   const controlService = strapi.documents("api::csrm-control.csrm-control");
   const existingControls = await findExistingControls(strapi);
   let created = 0;
-  let updated = 0;
 
   for (const controlSeed of controlSeeds) {
-    const existingControl = existingControls.get(controlSeed.controlNumber);
-
-    if (!existingControl) {
-      await controlService.create({ data: controlSeed });
-      created += 1;
-      continue;
-    }
-
-    const reconciledSeed = reconciledControlSeed(
-      existingControl,
-      controlSeed,
-      supersededTitles,
-    );
-
-    if (controlNeedsUpdate(existingControl, reconciledSeed)) {
-      await controlService.update({
-        documentId: existingControl.documentId,
-        // The generated input type omits null, which these optional attributes store when cleared.
-        data: reconciledSeed as Parameters<typeof controlService.update>[0]["data"],
-      });
-      updated += 1;
-    }
+    if (existingControls.has(controlSeed.controlNumber)) continue;
+    await controlService.create({ data: controlSeed });
+    created += 1;
   }
 
   strapi.log.info(
-    `IdamBox CSRM control seed complete: ${controlSeeds.length} controls (${created} created, ${updated} updated, ${controlSeeds.length - created - updated} unchanged)`,
+    `IdamBox CSRM control seed complete: ${controlSeeds.length} controls (${created} created, ${controlSeeds.length - created} existing)`,
   );
 }
 
@@ -1112,7 +893,7 @@ export async function seedCsrmData(strapi: Core.Strapi) {
   const informationSystemService = strapi.documents("api::csrm-information-system.csrm-information-system");
   const informationAssetService = strapi.documents("api::csrm-information-asset.csrm-information-asset");
 
-  await seedCsrmControls(strapi, controlSeeds, controlLibrary.supersededTitles);
+  await seedCsrmControls(strapi, controlSeeds);
 
   const seededRoles = await seedCapabilityCatalogue(strapi);
 

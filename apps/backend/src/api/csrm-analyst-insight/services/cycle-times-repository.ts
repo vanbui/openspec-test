@@ -9,11 +9,11 @@ import { addUtcDays, isUtcDate, normalizeDateTime, utcDateToInstant } from "../.
 import type { AgeBand } from "../../../csrm/insights/working-days";
 import { OPEN_REQUEST_STAGES, REQUEST_STAGES, type OpenRequestStage, type RequestStage } from "../../../csrm/stage-history/stage-derivation";
 import {
+  ageBandCountColumns,
   firstIntakeSubquery,
   joinLatestStage,
   readStageEpisodes,
   stageHistoryRecordedFrom,
-  whereAgeBand,
   wholeCountOf,
   type StageEpisodeRow,
 } from "../../../csrm/stage-history/stage-history-read";
@@ -385,8 +385,16 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
       }
       case "days-to-first-answer": {
         // Per point first answered in the period (its first `answer` entry by sequence): from its raising to that answer,
-        // for the points whose round is in the analyst's scope.
-        const firstAnswers = await firstAnswersPostedIn(contestReads, periodStart, asOf, THROUGHPUT_SAMPLE_CAP);
+        // for the points whose round is in the analyst's scope. MD-05 (b): the in-scope acceptance rounds (a contest point
+        // is raised only in one) opened before the period's end are read first, and the answers are read on them only,
+        // so the scope applies before the cap.
+        const scopedRounds = await inScopeRound(rounds(), scope)
+          .where("ar.kind", "acceptance")
+          .where("ar.opened_at", "<", asOf)
+          .select("ar.document_id as round_document_id")
+          .orderBy("ar.id", "asc") as RecordValue[];
+        const firstAnswers = await firstAnswersPostedIn(contestReads, periodStart, asOf, THROUGHPUT_SAMPLE_CAP,
+          scopedRounds.flatMap((row) => (typeof row.round_document_id === "string" ? [row.round_document_id] : [])));
         const roundIds = [...new Set(firstAnswers.answers.flatMap((answer) => (answer.roundDocumentId === null ? [] : [answer.roundDocumentId])))];
         const inScope = new Map<string, RecordValue>();
         for (let index = 0; index < roundIds.length; index += ROUND_ID_CHUNK) {
@@ -484,24 +492,26 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
   }
 
   async function ageingTable(today: string, scope: ReportScope, viewerId?: number): Promise<{ table: AgeingTable; notRecorded: number }> {
-    const counted = (rows: readonly RecordValue[]) => new Map(rows.map((row) => [row.stage, wholeCountOf(row.total)]));
     const recordedBands = AGEING_BANDS.filter((band): band is Exclude<AgeBand, "not-recorded"> => band !== "not-recorded");
-    const [byBand, notRecordedRow, totalRow] = await Promise.all([
-      Promise.all(recordedBands.map(async (band) => counted(await whereAgeBand(openRequests(scope, viewerId), band, today, "ls")
+    // MD-04 (part): every band of every stage, and the not-recorded count, in one grouped read (whereAgeBand's bounds as
+    // count columns), plus the open bucket's total: two queries per table where there were six.
+    const [byStage, totalRow] = await Promise.all([
+      openRequests(scope, viewerId)
         .groupBy("ls.stage")
-        .select("ls.stage as stage")
-        .countDistinct({ total: "r.id" }) as RecordValue[]))),
-      whereAgeBand(openRequests(scope, viewerId), "not-recorded", today, "ls").countDistinct({ total: "r.id" }).first() as Promise<RecordValue | undefined>,
+        .select("ls.stage as stage", ...ageBandCountColumns(connection, today, "r.id", "ls")) as Promise<RecordValue[]>,
       openRequests(scope, viewerId).countDistinct({ total: "r.id" }).first() as Promise<RecordValue | undefined>,
     ]);
+    const stageRows = new Map(byStage.map((row) => [row.stage, row]));
     const rows: AgeingTable["rows"] = [];
     for (const stage of OPEN_REQUEST_STAGES as readonly OpenRequestStage[]) {
       const bands = Object.fromEntries(AGEING_BANDS.map((band) => [band, 0])) as Record<AgeBand, number>;
-      recordedBands.forEach((band, index) => { bands[band] = byBand[index].get(stage) ?? 0; });
+      const counts = stageRows.get(stage);
+      recordedBands.forEach((band) => { bands[band] = counts === undefined ? 0 : wholeCountOf(counts[band] ?? 0); });
       const total = Object.values(bands).reduce((sum, count) => sum + count, 0);
       if (total > 0) rows.push({ stage, bands, total });
     }
-    return { table: { rows, total: wholeCountOf(totalRow?.total ?? 0) }, notRecorded: wholeCountOf(notRecordedRow?.total ?? 0) };
+    const notRecorded = byStage.reduce((sum, row) => sum + wholeCountOf(row["not-recorded"] ?? 0), 0);
+    return { table: { rows, total: wholeCountOf(totalRow?.total ?? 0) }, notRecorded };
   }
 
   async function queueAgeing(input: { today: string; viewerId: number | null; scope: ReportScope }): Promise<QueueAgeingFigures> {

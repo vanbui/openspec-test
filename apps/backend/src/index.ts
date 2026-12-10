@@ -18,6 +18,8 @@ import { seedAssessmentNavigationLifecycle } from './bootstrap/seed-assessment-n
 import { seedRiskRegisterWorkflow } from './bootstrap/seed-risk-register-workflow';
 import { seedTreatmentReminders } from './bootstrap/seed-treatment-reminders';
 import { seedAnalystInsights } from './bootstrap/seed-analyst-insights';
+import { seedManagementMetrics } from './bootstrap/seed-management-metrics';
+import { seedRequestLists } from './bootstrap/seed-request-lists';
 import { seedRequestAttachmentStates } from './bootstrap/seed-request-attachment-states';
 import { seedDevelopmentApiToken } from './bootstrap/seed-development-api-token';
 import { readCsrmReminderSettings, startCsrmReminders, type CsrmReminderSettings } from './csrm/reminders/reminder-schedule';
@@ -55,14 +57,18 @@ import { createVideoDeleteHandler, createVideoUploadHandler, registerVideoUpload
 import { composeProductionJobs } from './platform/jobs/production-registry';
 import { startJobWorker, stopJobWorker } from './platform/jobs/lifecycle';
 import { startPasswordSetupDispatcher, stopPasswordSetupDispatcher } from './iam/password-setup/dispatcher';
+import { loadConfigurationStore } from './api/csrm-configuration-setting/services/configuration-settings';
+import { registerRoleChangeRecording } from './csrm/configuration/register-role-change-recording';
+import { registerReferenceChangeRecording } from './csrm/configuration/register-reference-change-recording';
+import { runWithChangeSource } from './csrm/configuration/change-source';
 import { assertApplicationRoutePolicies, collectApiRoutes, readApplicationEnablement } from './platform/application-config';
-import { startLmsEnrolmentApprovalAction, registerLmsEnrolmentApprovalRoute } from './lms/enrolment/admin-routes';
 import { registerEnrolmentDatabaseGuard } from './lms/model/people';
+import { backfillLmsEnrolments } from './lms/enrolment/backfill';
+import { readPasswordSetupLifespanHours } from './lms/enrolment/password-setup';
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from './lms/admin/exam-links';
 import { examPublicUrlWarning, readExamConfig } from './lms/exam/config';
 import { startLmsAdminExtensionActions, registerLmsAdminExtensionRoutes } from './lms/admin/extensions';
-import { startLmsTimetableActions, registerLmsTimetableRoutes } from './lms/timetable/admin';
-import { startLmsFamilyActions, registerLmsFamilyRoutes, registerLearnerRecordReadHook } from './lms/family/admin';
+import { startLmsHistoryAction, registerLmsHistoryRoute, registerLearnerRecordReadHook } from './lms/family/admin';
 import { startLmsRetention, stopLmsRetention } from './lms/family/retention';
 
 // The deferred AI run sweep each booted instance scheduled, stopped when that instance is destroyed (WR-01).
@@ -98,20 +104,24 @@ export default {
     // Quick task 261119-cxl (D-01): inside the LMS rules middleware, a new video file sets PENDING and enqueues the
     // Vimeo upload in the save's transaction; the save itself makes no Vimeo request.
     registerVideoUploadTrigger(strapi);
-    // Before any bootstrap: the admin bootstrap removes stored grants for actions it does not know yet.
-    startLmsEnrolmentApprovalAction(strapi);
     if (readApplicationEnablement().enabled.lms) {
+      readPasswordSetupLifespanHours();
       readExamConfig();
       const publicUrlWarning = examPublicUrlWarning();
       if (publicUrlWarning) strapi.log.warn(publicUrlWarning);
     }
     startLmsExamLinkActions(strapi);
     startLmsAdminExtensionActions(strapi);
-    startLmsTimetableActions(strapi);
     // lms-phase-20-families-consent items 11 and 12.
-    startLmsFamilyActions(strapi);
+    startLmsHistoryAction(strapi);
     // Inert unless IDAMBOX_KEYCLOAK_PROVISIONING=true; incomplete Keycloak config stops the boot.
     registerIdamboxUserProvisioning(strapi);
+    // Phase 22 (22-11; D-08; ruling 19): always on and registered last, so it is the innermost document middleware, inside
+    // registerIdentityWrites' transaction: every change to who holds a CSRM role writes its change row in that transaction.
+    registerRoleChangeRecording(strapi);
+    // Phase 22 (22-11; the pilot's ruling P22-E1 item 7): reference data edited in the Strapi admin panel is recorded with
+    // its operator, as the Admin's operations record theirs; it acts on admin-panel sessions only, so nothing is recorded twice.
+    registerReferenceChangeRecording(strapi);
     readKeycloakSyncConfig();
     // Inert unless IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION=true; incomplete config stops the boot (docs/adr/0004).
     const tokenVerification = readKeycloakTokenVerificationConfig();
@@ -122,11 +132,9 @@ export default {
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     registerEnrolmentDatabaseGuard(strapi);
-    await registerLmsEnrolmentApprovalRoute(strapi);
     await registerLmsExamLinkRoutes(strapi);
     await registerLmsAdminExtensionRoutes(strapi);
-    await registerLmsTimetableRoutes(strapi);
-    await registerLmsFamilyRoutes(strapi);
+    await registerLmsHistoryRoute(strapi);
     registerLearnerRecordReadHook(strapi);
     registerScimRoutes(strapi);
     await ensureJobDatabaseInvariants(strapi);
@@ -140,12 +148,16 @@ export default {
     await migrateApplicationRoles(strapi);
     await backfillGrantsGeneration(strapi);
     await ensureLmsDatabaseInvariants(strapi);
+    await backfillLmsEnrolments(strapi);
     // PostgreSQL-only optional query indexes; no SQL on SQLite, every boot mode (D-24, record 03-15).
     await ensureLmsIndexes(strapi);
     // D-37: unconditional, before any seed, so no boot leaves registration open.
     await disableUsersPermissionsRegistration(strapi);
     // Administration commands keep the invariants above and skip seeds, fixtures and workers (boot-mode.ts).
     if (isAdministrationBoot()) return;
+    // Phase 22 (22-05; D-10): the Admin's committed settings, loaded once into the in-memory store before any worker,
+    // reconciliation or seed reads configuration; a stored value no rule checks stops the boot. Nothing is written here.
+    await loadConfigurationStore(strapi);
     startPasswordSetupDispatcher(strapi);
     // D-20 and WR-01: runs a previous process left `running` are marked interrupted once they are past the AI request
     // bound, now and once more when the bound has passed since this boot. A younger run may be live in another
@@ -153,31 +165,40 @@ export default {
     await reconcileInterruptedAiRuns(strapi);
     deferredAiRunReconciliations.set(strapi, scheduleDeferredAiRunReconciliation(strapi));
     logSeedPlan(strapi);
-    await seedCoreData(strapi);
-    await seedCsrmData(strapi);
-    await seedIamData(strapi);
-    // Phase 14 (WR-605): the request files no browser journey can reach (waiting, blocked, and on a released request),
-    // seeded first among Jane's fixtures so its requests are her least recently updated and displace none of theirs.
-    await seedRequestAttachmentStates(strapi);
-    // The Phase 7 fixture runs before the other development fixtures Jane owns,
-    // so its requests are her least recently updated and never displace theirs
-    // from her default list, which sorts by last update.
-    await seedAnalystInsights(strapi);
-    await seedQuestionnaireWorkflow(strapi);
-    await seedAssessmentWorkflow(strapi);
-    await seedAssessmentNavigationLifecycle(strapi);
-    await seedRiskRegisterWorkflow(strapi);
-    // Phase 20 (20-14; SC5): the time-relative reminder fixtures, reconciled to today before the start-up reminder run.
-    await seedTreatmentReminders(strapi);
-    // LMS seeds run after every CSRM and IAM seed and fixture, so CSRM fixture ordering is unchanged (record 03-11).
-    await seedLmsData(strapi);
-    await seedLmsReferenceData(strapi);
-    await seedLmsDevelopmentData(strapi);
-    // Opt-in Phase 7 UAT scenario (IDAMBOX_SEED_LMS_UAT=true); test boots leave it off.
-    // The CSRM fixtures above load with the development identity or IDAMBOX_SEED_CSRM_UAT=true (seed-plan.ts).
-    await seedLmsUatScenario(strapi);
-    await reconcileDevelopmentPublicPermissions(strapi);
-    await seedDevelopmentApiToken(strapi);
+    // Phase 22 (22-11; D-08, D-26): every role change a seed makes is recorded with the system source `seed`.
+    await runWithChangeSource("seed", async () => {
+      await seedCoreData(strapi);
+      await seedCsrmData(strapi);
+      await seedIamData(strapi);
+      // Phase 14 (WR-605): the request files no browser journey can reach (waiting, blocked, and on a released request),
+      // seeded first among Jane's fixtures so its requests are her least recently updated and displace none of theirs.
+      await seedRequestAttachmentStates(strapi);
+      // The Phase 7 fixture runs before the other development fixtures Jane owns,
+      // so its requests are her least recently updated and never displace theirs
+      // from her default list, which sorts by last update.
+      await seedAnalystInsights(strapi);
+      await seedQuestionnaireWorkflow(strapi);
+      await seedAssessmentWorkflow(strapi);
+      await seedAssessmentNavigationLifecycle(strapi);
+      await seedRiskRegisterWorkflow(strapi);
+      // Phase 20 (20-14; SC5): the time-relative reminder fixtures, reconciled to today before the start-up reminder run.
+      await seedTreatmentReminders(strapi);
+      // Phase 21 (21-18; D-08, D-28): the time-relative management metrics fixture, after the earlier CSRM fixtures; its
+      // requests take an updatedAt older than every other fixture of Jane's, so they displace none of theirs.
+      await seedManagementMetrics(strapi);
+      // Phase 22 (22-10; D-19; ruling 8): the request lists every development and browser request names, create-only and
+      // without a change row, after every CSRM fixture and before the LMS seeds.
+      await seedRequestLists(strapi);
+      // LMS seeds run after every CSRM and IAM seed and fixture, so CSRM fixture ordering is unchanged (record 03-11).
+      await seedLmsData(strapi);
+      await seedLmsReferenceData(strapi);
+      await seedLmsDevelopmentData(strapi);
+      // Opt-in Phase 7 UAT scenario (IDAMBOX_SEED_LMS_UAT=true); test boots leave it off.
+      // The CSRM fixtures above load with the development identity or IDAMBOX_SEED_CSRM_UAT=true (seed-plan.ts).
+      await seedLmsUatScenario(strapi);
+      await reconcileDevelopmentPublicPermissions(strapi);
+      await seedDevelopmentApiToken(strapi);
+    });
     // Phase 20 (D-26; ruling 7): the start-up reminder run, then the daily job, only where CSRM is enabled; never fails boot.
     // The run is loaded here, at its first use, so its imports never change the order the CSRM modules load in at start
     // (a cycle through the notification service read a request-status constant before it was defined).

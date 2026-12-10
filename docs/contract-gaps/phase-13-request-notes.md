@@ -340,3 +340,7 @@ Decided in Phase 17 (17-CONTEXT D-18; G-11) and written on 2026-11-06 by plan 17
 - **Backward compatibility:** csrm only. One added refusal on an existing operation, returned only once a Security Analyst is named as a risk owner, which no assessment holds before this phase; the mark's request, response, log and window are unchanged.
 
 Phase 17 amendment status: **approved by the pilot on 2026-11-06** (G-6). What the pilot checked: the AI-input mark is refused on note create and to a named owner, and notes stay with the Requestor and the analysts.
+
+## Phase 22 pointer (2026-12-06): the Security Analyst Agent's grants
+
+The Security Analyst Agent's explicit grants this record names are withdrawn by Phase 22 (docs/contract-gaps/phase-22-admin-role-and-access-review.md, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.

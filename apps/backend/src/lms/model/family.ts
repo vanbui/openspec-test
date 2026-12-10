@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { effectiveRelationIds, persistedRelationIds } from "./effective-relations";
@@ -27,15 +28,21 @@ const YEAR_LEVELS = new Set(["Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9
  * request input or content-manager edit can grant it; every link and consent change goes through a service that also
  * appends its event (items 1, 2 and 12).
  */
-const trustedWrites = new WeakMap<object, Set<string>>();
-export async function withTrustedFamilyWrite<T>(host: object, studentDocumentId: string, write: () => Promise<T>): Promise<T> {
-  const active = trustedWrites.get(host) ?? new Set<string>();
-  trustedWrites.set(host, active);
-  if (active.has(studentDocumentId)) throw new LmsDomainError("LMS_FAMILY_CHANGE_IN_PROGRESS", "This learner's family records are already changing.");
-  active.add(studentDocumentId);
-  try { return await write(); } finally { active.delete(studentDocumentId); }
+type FamilyWrite = { host: Core.Strapi; student: string; trx: Knex.Transaction; active: boolean };
+const trustedWrites = new AsyncLocalStorage<FamilyWrite>();
+export async function withTrustedFamilyWrite<T>(host: Core.Strapi, studentDocumentId: string, write: () => Promise<T>): Promise<T> {
+  if (!host.db.inTransaction()) return host.db.transaction(() => withTrustedFamilyWrite(host, studentDocumentId, write));
+  const cap: FamilyWrite = { host, student: studentDocumentId, trx: (await host.db.transaction()).get(), active: true };
+  try { return await trustedWrites.run(cap, write); } finally { cap.active = false; }
 }
-const trusted = (host: object, studentDocumentId: string | undefined) => !!studentDocumentId && !!trustedWrites.get(host)?.has(studentDocumentId);
+const trusted = (host: object, studentDocumentId: string | undefined) => {
+  const cap = trustedWrites.getStore();
+  return !!cap && cap.active && cap.host === host && cap.student === studentDocumentId;
+};
+async function databaseAuthority(host: Core.Strapi): Promise<FamilyWrite | null> {
+  const cap = trustedWrites.getStore();
+  return cap?.active && cap.host === host && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx ? cap : null;
+}
 
 const value = (context: LmsRuleContext, current: LmsRow | null, field: string): unknown => {
   const next = context.params.data?.[field];
@@ -180,4 +187,79 @@ export function registerFamilySerialization(strapi: Core.Strapi): void {
       return next();
     });
   });
+}
+
+/** Guard scalar and relation-only persistence below the Document Service, including unmanaged inverse edits. */
+export function registerFamilyDatabaseGuard(host: Core.Strapi, translate: (error: unknown) => unknown): void {
+  const family = [LMS_GUARDIAN_LINK_UID, LMS_LEARNER_CONSENT_UID];
+  const fail = (): never => { try { return actionRequired(); } catch (error) { throw translate(error); } };
+  const guard = async (event: { action: string; model: { uid: string }; params: { where?: Record<string, unknown>; data?: Record<string, unknown> } }) => {
+    const cap = await databaseAuthority(host);
+    if (!cap || !["beforeCreate", "beforeUpdate"].includes(event.action)) return fail();
+    if (event.action === "beforeUpdate") {
+      const row = await host.db.query(event.model.uid as UID.ContentType).findOne({ where: event.params.where, populate: ["student"] }) as LmsRow | null;
+      if ((row?.student as LmsRow | null)?.documentId !== cap.student) return fail();
+    }
+  };
+  host.db.lifecycles.subscribe({ models: family, beforeCreate: guard, beforeUpdate: guard, beforeDelete: guard,
+    beforeCreateMany: guard, beforeUpdateMany: guard, beforeDeleteMany: guard });
+  const manager = host.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  const inverseCache = new Map<unknown, string[]>();
+  const inverses = (uid: unknown) => {
+    if (!inverseCache.has(uid)) {
+      const attrs = typeof uid === "string" && host.db.metadata.has(uid) ? host.db.metadata.get(uid).attributes : {};
+      inverseCache.set(uid, Object.entries(attrs).filter(([, attr]) => family.includes((attr as { target?: string }).target ?? "")).map(([key]) => key));
+    }
+    return inverseCache.get(uid)!;
+  };
+  if (!manager) return;
+  for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
+    const original = manager[method];
+    manager[method] = async function (uid, id, data, ...rest) {
+      if (family.includes(String(uid))) {
+        const cap = await databaseAuthority(host);
+        if (!cap || method === "deleteRelations") return fail();
+        // Every relation write must belong to this learner, including direct entity-manager calls.
+        const values = data && typeof data === "object" ? data as Record<string, unknown> : {};
+        const student = await host.db.query(USER as UID.ContentType).findOne({ where: { documentId: cap.student } });
+        if (!student) return fail();
+        if ("student" in values) {
+          const raw = values.student;
+          const delta = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+          const refs = delta && ("set" in delta || "connect" in delta) ? delta.set ?? delta.connect : raw;
+          const entries = Array.isArray(refs) ? refs : [refs];
+          if (delta?.disconnect && (delta.disconnect as unknown[]).length) return fail();
+          if (entries.length !== 1) return fail();
+          const ref = entries[0];
+          const key = ref && typeof ref === "object" ? (ref as { id?: unknown; documentId?: unknown }).id ?? (ref as { documentId?: unknown }).documentId : ref;
+          if (key !== student.id && key !== cap.student) return fail();
+        } else {
+          const row = await host.db.query(uid as UID.ContentType).findOne({ where: { id }, populate: ["student"] }) as LmsRow | null;
+          if ((row?.student as LmsRow | null)?.documentId !== cap.student) return fail();
+        }
+      } else {
+        const fields = inverses(uid), values = data && typeof data === "object" ? data as Record<string, unknown> : {};
+        if (fields.length && (method === "deleteRelations" || fields.some(field => field in values))) return fail();
+      }
+      return original.call(this, uid, id, data, ...rest);
+    };
+  }
+}
+
+/** Acquire before reading current links/consents; SQLite reserves its writer and PostgreSQL locks the learner. */
+export async function lockFamilyLearner(host: Core.Strapi, student: string): Promise<void> {
+  const trx = (await host.db.transaction()).get();
+  const meta = host.db.metadata.get(USER as UID.ContentType);
+  const column = (meta.attributes.documentId as { columnName: string }).columnName;
+  await host.db.getConnection(meta.tableName).transacting(trx).where(column, student).update({ [column]: trx.ref(column) });
+}
+
+/** Legacy/Parent changes invalidate the portal's learner-profile family version too. */
+export async function touchFamilyVersion(host: Core.Strapi, student: string): Promise<void> {
+  const uid = "api::lms-learner-profile.lms-learner-profile";
+  const profile = await host.db.query(uid).findOne({ where: { idamboxUser: { documentId: student } } });
+  if (!profile) return; // Provisioning may not have created the profile yet.
+  await host.documents(uid).update({ documentId: profile.documentId, data: {
+    updatedAt: new Date(Math.max(Date.now(), new Date(String(profile.updatedAt)).getTime() + 1)).toISOString(),
+  } } as never);
 }

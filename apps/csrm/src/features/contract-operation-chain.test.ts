@@ -228,14 +228,15 @@ describe('contract operation chain', () => {
     }
   });
 
-  it('calls the eight CSV import operations through the contract, served for the human Security Analyst only (D-06)', () => {
+  // Phase 22 (22-04; D-02, D-06): the reference writes, the imports among them, are the Admin's alone.
+  it('calls the eight CSV import operations through the contract, served for the Admin only (D-06; Phase 22 D-02)', () => {
     expect(IMPORT_OPERATIONS).toHaveLength(8);
     for (const key of IMPORT_OPERATIONS) {
       const [method, path] = key.split(' ');
       const callers = scan.calls.filter((call) => call.method === method && call.path === path).map((call) => call.file);
       expect(callers, key).toEqual(['src/features/administration/administration-service.ts']);
       const row = servedRowFor({ method, path });
-      expect(row?.roleIds, key).toEqual(['role.security_analyst']);
+      expect(row?.roleIds, key).toEqual(['role.admin']);
       expect(row?.webCallers, key).toEqual(['src/features/administration/administration-service.ts']);
     }
   });

@@ -11,7 +11,7 @@
  * can show it failing.
  */
 
-export type ProvenanceActor = "owner" | "other" | "riskOwner" | "analyst" | "serviceAgent" | "noIdentity" | "noToken";
+export type ProvenanceActor = "owner" | "other" | "riskOwner" | "analyst" | "serviceAgent" | "noIdentity" | "noToken" | "admin";
 
 /** What a cited test must name to send a request as the actor. */
 export const ACTOR_IDENTITY_REFERENCES: Readonly<Record<ProvenanceActor, RegExp | null>> = {
@@ -23,6 +23,8 @@ export const ACTOR_IDENTITY_REFERENCES: Readonly<Record<ProvenanceActor, RegExp 
   serviceAgent: /\bidentities\.serviceAnalystAgent\b/,
   noIdentity: null,
   noToken: null,
+  // Phase 22 (22-04; D-02, D-05): the Admin, the eighth caller.
+  admin: /\bidentities\.admin\b/,
 };
 
 export type ProbeProvenance = {

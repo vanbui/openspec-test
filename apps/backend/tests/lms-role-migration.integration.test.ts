@@ -242,16 +242,21 @@ test("a normal boot of this release upgrades a previous-release database in the 
       const { resolveSourcePrincipal } = require(path.join(backendDir, "dist", "src", "iam", "identity", "source-principal"));
       const applications = Object.fromEntries((await strapi.db.query(APPLICATION).findMany()).map((row) => [row.slug as string, row.documentId]));
       assert.ok(applications.csrm && applications.iam && applications.lms, "SLUGS_NOT_CANONICAL");
+      // CSRM Phase 22 (22-04; D-02): this release's catalogue seed adds csrm's Admin Role, owned by csrm, beside the
+      // Roles the previous release held.
       const expected = {
         "Security Analyst": { slug: "csrm", birthright: false, key: null, owner: applications.csrm },
         "Security Analyst Agent": { slug: "csrm", birthright: false, key: null, owner: applications.csrm },
         Requestor: { slug: "csrm", birthright: true, key: applications.csrm, owner: applications.csrm },
         "Identity Provisioning": { slug: "iam", birthright: false, key: null, owner: applications.iam },
+        Admin: { slug: "csrm", birthright: false, key: null, owner: applications.csrm },
       };
       assert.deepEqual(await owners(strapi), expected);
       // A normal boot also runs this release's catalogue seed, which may grant Functions the previous release did not
       // have. The migration itself keeps every id, member and previous grant, and grants no previous Function anew.
-      const previousGrants = withoutNewFunctions(await roleSnapshot(strapi), previousFunctions);
+      // Roles this release's seed adds (csrm's Admin, CSRM Phase 22) are not the previous release's to compare.
+      const previousRoles = (await roleSnapshot(strapi)).filter((role) => before.some((kept) => kept.documentId === role.documentId));
+      const previousGrants = withoutNewFunctions(previousRoles, previousFunctions);
       assert.deepEqual(previousGrants, before, "IDS_MEMBERS_OR_FUNCTIONS_CHANGED");
       const seeded = await roleSnapshot(strapi);
       assert.deepEqual(await jobRows(strapi), [], "LEGACY_WORK_TRANSFERRED");

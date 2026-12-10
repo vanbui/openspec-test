@@ -2,6 +2,14 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cp, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { DisposableDatabase } from "./lms-disposable-database";
+
+/** Rebase only the disposable SQLite filename when the same database is opened by an isolated release copy. */
+export function databaseForRuntime(database: DisposableDatabase, backendDir: string, appDir: string): DisposableDatabase {
+  if (database.dialect !== "sqlite") return database;
+  const filename = path.resolve(backendDir, database.environment.DATABASE_FILENAME);
+  return { ...database, environment: { ...database.environment, DATABASE_FILENAME: path.relative(appDir, filename) } };
+}
 
 /*
  * A disposable copy of the backend with the approved Phase 1 schema overlaid (records 1, 2, 3 and 5), for plan

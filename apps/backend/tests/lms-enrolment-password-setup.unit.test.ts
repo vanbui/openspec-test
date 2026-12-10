@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Core } from "@strapi/strapi";
-import { readPasswordSetupLifespanHours } from "../src/lms/enrolment/password-setup";
-import { startLmsEnrolmentApprovalAction } from "../src/lms/enrolment/admin-routes";
+import { claimPasswordSetupAttempt, passwordSetupAttemptAvailable, setPasswordSetupClockForTests, readPasswordSetupLifespanHours } from "../src/lms/enrolment/password-setup";
 
 const MESSAGE = "LMS_PASSWORD_SETUP_LIFESPAN_HOURS must be an integer from 1 to 168.";
 
@@ -16,18 +14,21 @@ test("the password-setup lifespan is 72 hours by default and 1 to 168 hours othe
   }
 });
 
-test("an invalid lifespan stops registration when LMS is on and is not read when LMS is off", () => {
-  const host = { service: () => ({ actionProvider: { registerMany: async () => undefined } }) } as unknown as Core.Strapi;
-  const saved = { lms: process.env.IDAMBOX_APP_LMS_ENABLED, hours: process.env.LMS_PASSWORD_SETUP_LIFESPAN_HOURS };
+test("availability does not reserve a send; the committed attempt expires at one minute", () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  let now = 1_000;
   try {
-    process.env.LMS_PASSWORD_SETUP_LIFESPAN_HOURS = "999";
-    process.env.IDAMBOX_APP_LMS_ENABLED = "true";
-    assert.throws(() => startLmsEnrolmentApprovalAction(host), { message: MESSAGE });
-    process.env.IDAMBOX_APP_LMS_ENABLED = "false";
-    assert.doesNotThrow(() => startLmsEnrolmentApprovalAction(host));
+    setPasswordSetupClockForTests(() => now);
+    assert.equal(passwordSetupAttemptAvailable("test-enrolment"), true);
+    assert.equal(passwordSetupAttemptAvailable("test-enrolment"), true);
+    assert.equal(claimPasswordSetupAttempt("test-enrolment"), true);
+    assert.equal(passwordSetupAttemptAvailable("test-enrolment"), false);
+    assert.equal(claimPasswordSetupAttempt("test-enrolment"), false);
+    now += 59_999; assert.equal(passwordSetupAttemptAvailable("test-enrolment"), false);
+    now++; assert.equal(passwordSetupAttemptAvailable("test-enrolment"), true);
   } finally {
-    for (const [name, value] of [["IDAMBOX_APP_LMS_ENABLED", saved.lms], ["LMS_PASSWORD_SETUP_LIFESPAN_HOURS", saved.hours]] as const) {
-      if (value === undefined) delete process.env[name]; else process.env[name] = value;
-    }
+    setPasswordSetupClockForTests(null);
+    if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
   }
 });

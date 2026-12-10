@@ -11,6 +11,9 @@
  * - Who acts, in which order and when an act still stands is decision-sequence.ts's single definition (allowedActFor,
  *   standingActs, deriveAcceptanceState); the authority and review date come from the appetite (risk-scale.ts); the
  *   fingerprint and snapshot from decision-fingerprint.ts over the risk loaded with DECISION_SCOPE_POPULATE.
+ * - Phase 22 (22-07; D-11; ruling 10): the appetite is the open round's criteria snapshot (round-criteria.ts's
+ *   criteriaFor), passed explicitly to every rule, so an Admin's change during the round never moves its acts; a
+ *   snapshot that cannot be read fails the batch closed before anything is written.
  * - Each act is one new CsrmRiskDecision row. Nothing here updates or deletes a decision row: a revision adds a row that
  *   supersedes the earlier one, and an item byte-equal to the actor's standing act is `unchanged`.
  * - The risk's acceptanceState is written from deriveAcceptanceState in the same transaction as its rows (D-33).
@@ -33,7 +36,8 @@ import {
 import { DECISION_FINGERPRINT_VERSION, currentDecisionFingerprintOf, decisionFingerprint, decisionSnapshot } from "../../../csrm/decision-fingerprint";
 import { addUtcMonths, isUtcDate, utcToday } from "../../../csrm/insights/utc-date";
 import { isEligiblePerson, type EligiblePersonUser } from "../../../csrm/people/eligible-person";
-import { acceptanceAuthority, reviewDateFor, scaleLabel, type AcceptanceAuthority, type RiskRating } from "../../../csrm/risk-scale";
+import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
+import { acceptanceAuthority, reviewDateFor, scaleLabel, type AcceptanceAuthority, type RiskAppetite, type RiskRating } from "../../../csrm/risk-scale";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
@@ -250,6 +254,21 @@ function partFor(authority: AcceptanceAuthority, act: RiskDecisionAct): Decision
   return act === "decide" && authority === "executive-exception" ? "executive-approver" : "risk-owner";
 }
 
+/** What an act records under `appetite` (22-07; D-26, D-36): the authority, its part, and whether it completes it. */
+export type DecisionTerms = { authority: AcceptanceAuthority; part: DecisionPart; completes: boolean; reviewDate: string | null };
+
+/**
+ * The terms of `act` on a risk at `rating` under `appetite`, the open round's criteria (22-07; ruling 10): the authority
+ * the rating needs, the part the act is made in, whether it completes the authority and, if so, its review date, `today`
+ * (the act's UTC calendar date) plus the rating's interval. The recorded `authority` and `reviewDate` are these.
+ */
+export function decisionTermsFor(input: { rating: RiskRating; act: RiskDecisionAct; today: string; appetite: RiskAppetite }): DecisionTerms {
+  const authority = acceptanceAuthority(input.rating, input.appetite);
+  const part = partFor(authority, input.act);
+  const completes = completesAuthority(authority, part, input.act);
+  return { authority, part, completes, reviewDate: completes ? reviewDateFor(input.rating, input.today, input.appetite) : null };
+}
+
 
 
 function storedText(value: unknown): string | null {
@@ -307,7 +326,7 @@ type PlannedAct = {
   item: RiskDecisionItem;
   risk: RecordValue;
   rating: RiskRating;
-  authority: AcceptanceAuthority;
+  terms: DecisionTerms;
   part: DecisionPart;
   own: StoredDecisionRow | null;
   approvesId: string | null;
@@ -376,6 +395,8 @@ export async function recordRiskDecisions(input: {
     }
 
     const open = assessment.openAcceptanceRound as OpenAcceptanceRound | null;
+    // 22-07 (D-11; ruling 10): every rule below reads the round's own criteria, read once; unreadable fails closed here.
+    const appetite = open ? criteriaAppetite(criteriaFor(open)) : null;
     const scope = new Map((await loadDecisionScopeRisks(strapi, assessmentDocumentId)).map((risk) => [String(risk.documentId), risk]));
     const rows = (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf);
 
@@ -390,8 +411,8 @@ export async function recordRiskDecisions(input: {
       // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it.
       const rating = scaleLabel("rating", risk.residualRating);
       if (rating === null) malformed();
-      const authority = acceptanceAuthority(rating);
-      const part = partFor(authority, item.act);
+      const terms = decisionTermsFor({ rating, act: item.act, today, appetite: appetite as RiskAppetite });
+      const part = terms.part;
       const standing = standingActs(rows.filter((row) => row.riskId === item.riskId));
       const own = standing.find((row) => row.part === part && row.act === item.act) ?? null;
       // D-34: a repeat of the actor's own standing act is unchanged, and writes nothing. Code review BW-03: only the
@@ -403,7 +424,7 @@ export async function recordRiskDecisions(input: {
         unchanged.push({ riskId: item.riskId, decisionId: own.id });
         continue;
       }
-      const allowed = allowedActFor({ rating, standing, actor, act: item.act, roundNumber: open.number });
+      const allowed = allowedActFor({ rating, standing, actor, act: item.act, roundNumber: open.number, appetite: appetite as RiskAppetite });
       if (!allowed.allowed) {
         if (allowed.reason === "DECISION_NOT_PERMITTED") {
           throw new AssessmentWorkflowError(403, "CSRM risk decision is not permitted on this Risk.", "DECISION_NOT_PERMITTED");
@@ -427,7 +448,7 @@ export async function recordRiskDecisions(input: {
       }
       // D-30: the executive approver's decision on a Critical risk is an exception, and always says why.
       if (part === "executive-approver" && item.act === "decide" && item.rationale === null) invalid();
-      planned.push({ item, risk, rating, authority, part, own, approvesId: approved?.id ?? null });
+      planned.push({ item, risk, rating, terms, part, own, approvesId: approved?.id ?? null });
     }
 
     const round = open as OpenAcceptanceRound;
@@ -436,10 +457,9 @@ export async function recordRiskDecisions(input: {
     const applied: RiskDecisionBatchResult["applied"] = [];
     const asked: Array<{ riskId: string; decisionId: string; approverId: string; revised: boolean }> = [];
     const states = new Map<string, unknown>([...scope].map(([riskId, risk]) => [riskId, risk.acceptanceState ?? null]));
-    for (const { item, risk, rating, authority, part, own, approvesId } of planned) {
+    for (const { item, risk, rating, terms, part, own, approvesId } of planned) {
       const revision = nextRevisionOf(own, round.number);
-      const completing = completesAuthority(authority, part, item.act);
-      const reviewDate = completing ? reviewDateFor(rating, today) : null;
+      const { authority, reviewDate } = terms;
       const fingerprint = decisionFingerprint(risk);
       const created = await documents(strapi, DECISION_UID).create({ data: {
         risk: item.riskId,
@@ -472,7 +492,7 @@ export async function recordRiskDecisions(input: {
         supersedesId: own?.id ?? null, approvesId, voidsIds: null, fingerprint, fingerprintVersion: DECISION_FINGERPRINT_VERSION,
         roundNumber: round.number, reviewDate, recordedAt,
       });
-      const acceptanceState = deriveAcceptanceState({ rating, rows: rows.filter((row) => row.riskId === item.riskId), currentFingerprint: currentDecisionFingerprintOf(risk) });
+      const acceptanceState = deriveAcceptanceState({ rating, rows: rows.filter((row) => row.riskId === item.riskId), currentFingerprint: currentDecisionFingerprintOf(risk), appetite: appetite as RiskAppetite });
       await documents(strapi, RISK_UID).update({ documentId: item.riskId, data: { acceptanceState } });
       states.set(item.riskId, acceptanceState);
       applied.push({ riskId: item.riskId, decisionId, act: item.act, revision, acceptanceState });
@@ -565,11 +585,15 @@ export async function assertAcceptanceStateMatchesRows(strapi: DocumentReader, a
   });
   const scope = new Map((await loadDecisionScopeRisks(strapi, assessmentDocumentId)).map((risk) => [String(risk.documentId), risk]));
   const rows = (await loadDecisionRows(strapi, assessmentDocumentId)).map(decisionRowFactsOf);
-  const open = (await documents(strapi, "api::csrm-assessment-round.csrm-assessment-round").findMany({
-    filters: { assessment: { documentId: { $eq: assessmentDocumentId } }, kind: { $eq: "acceptance" }, closedAt: { $null: true } },
-    fields: ["documentId"],
+  // 22-07 (D-11): the cached state was written under the newest acceptance round's criteria (open, or the last one closed).
+  const [latest] = await documents(strapi, "api::csrm-assessment-round.csrm-assessment-round").findMany({
+    filters: { assessment: { documentId: { $eq: assessmentDocumentId } }, kind: { $eq: "acceptance" } },
+    fields: ["documentId", "closedAt", "criteria"],
+    sort: ["number:desc"],
     limit: 1,
-  })).length > 0;
+  });
+  const open = latest !== undefined && (latest.closedAt === null || latest.closedAt === undefined);
+  const appetite = criteriaAppetite(criteriaFor(latest ?? { criteria: null }));
   const mismatches: AcceptanceStateMismatch[] = [];
   for (const stored of all) {
     const riskId = String(stored.documentId);
@@ -587,7 +611,7 @@ export async function assertAcceptanceStateMatchesRows(strapi: DocumentReader, a
       if (open || standingActs(own).length > 0) mismatches.push({ riskId, stored: state, expected: "any-unset-without-acts" });
       continue;
     }
-    const expected = deriveAcceptanceState({ rating, rows: own, currentFingerprint: currentDecisionFingerprintOf(risk) });
+    const expected = deriveAcceptanceState({ rating, rows: own, currentFingerprint: currentDecisionFingerprintOf(risk), appetite });
     if (state !== expected) mismatches.push({ riskId, stored: state, expected });
   }
   return mismatches;

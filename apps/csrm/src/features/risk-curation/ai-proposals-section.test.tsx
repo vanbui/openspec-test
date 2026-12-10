@@ -377,7 +377,7 @@ describe('the section by assessment state (§2.4, §12.1)', () => {
   });
 
   it('the AI policy refusal shows Phase 12’s alert in place of the start form while decisions remain', () => {
-    renderClient(withProposals, { policy: { status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED', requestClassification: 'Internal', classificationSource: 'default', ceiling: null } });
+    renderClient(withProposals, { policy: { status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED', requestClassification: 'Internal', classificationSource: 'default', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } });
     expect(screen.getByText('AI generation isn’t available for this request')).toBeInTheDocument();
     expect(screen.queryByLabelText('Instruction for the AI (optional)')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add to assessment: Payment files altered before signing' })).toBeInTheDocument();

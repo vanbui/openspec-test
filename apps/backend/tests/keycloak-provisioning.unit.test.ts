@@ -236,10 +236,11 @@ test("Strapi register skips Keycloak entirely when provisioning is disabled", as
     const fake = fakeStrapi();
     const { calls } = await withKeycloakEnv(flag === undefined ? {} : { IDAMBOX_KEYCLOAK_PROVISIONING: flag }, () =>
       withFetchForbidden(() => application.register({ strapi: fake.strapi })));
-    // Only the always-on identity write guard (02-07), grant cache invalidation (LMS 01-07) and the LMS video upload
-    // trigger (quick task 261119-cxl, registered for every application and inert outside its two LMS content types);
-    // no Keycloak provisioning.
-    assert.equal(fake.middlewares.length, 3, "only the identity write guard, grant invalidation and the video upload trigger are registered");
+    // Only the always-on identity write guard (02-07), grant cache invalidation (LMS 01-07), the LMS video upload
+    // trigger (quick task 261119-cxl, registered for every application and inert outside its two LMS content types) and
+    // CSRM's role-change and admin-panel reference recorders (22-11; D-08, P22-E1 item 7; always on, inert outside users,
+    // roles and admin-panel reference writes); no Keycloak provisioning.
+    assert.equal(fake.middlewares.length, 5, "only the identity write guard, grant invalidation, the video upload trigger and CSRM's two change recorders are registered");
     assert.equal(calls, 0, "no network call is made");
     // The one line register() writes is the attachment settings summary (14-03); Keycloak writes nothing.
     const keycloakInfo = fake.logs.info.filter((line) => !line.startsWith("CSRM attachments"));

@@ -395,7 +395,7 @@ describe('the Risk form on the served scale (18-15)', () => {
       const mia = { documentId: 'mia-id', displayName: 'Mia Mine' };
       const stored = strapiStore({ executiveApprover: pat.documentId });
       const searchOwners = vi.fn(async () => ({ ok: true as const, data: [mia] }));
-      const approverOf = (current: { documentId: string; displayName: string }) => ({ required: true, current, notEligibleFor: () => () => null });
+      const approverOf = (current: { documentId: string; displayName: string }) => ({ required: true, current, neededAt: ['High', 'Critical'] as const, notEligibleFor: () => () => null });
       const { rerender } = render(editor({ approver: approverOf(pat), searchOwners }));
       const picker = await screen.findByRole('combobox', { name: 'Executive approver' });
       await userEvent.clear(picker);
@@ -416,7 +416,7 @@ describe('the Risk form on the served scale (18-15)', () => {
       // Cara named herself before the page was read again: the form still serves Pat.
       const stored = strapiStore({ executiveApprover: cara.documentId });
       const searchOwners = vi.fn(async () => ({ ok: true as const, data: [mia] }));
-      render(editor({ approver: { required: true, current: pat, notEligibleFor: () => () => null }, options: { ...options, users: [pat, cara] }, searchOwners }));
+      render(editor({ approver: { required: true, current: pat, neededAt: ['High', 'Critical'], notEligibleFor: () => () => null }, options: { ...options, users: [pat, cara] }, searchOwners }));
       const picker = await screen.findByRole('combobox', { name: 'Executive approver' });
       await userEvent.clear(picker);
       await userEvent.type(picker, 'Mi');

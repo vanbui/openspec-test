@@ -3,7 +3,7 @@
  *
  * Every stored likelihood and consequence is read through `scalePosition`, the one on-the-scale rule: a position is on
  * the scale only when Phase 18's reader (`readScaleValue`, through `scaleLabel`) reads it `on-scale`, trimming and
- * case-folding first. An empty value (null, undefined, blank) and an off-scale value both read `not-on-scale`, so
+ * case-folding first, and only spaces are trimmed, as the register's SQL TRIM trims them (LW-04). An empty value (null, undefined, blank) and an off-scale value both read `not-on-scale`, so
  * "not on the scale" means missing or off the scale everywhere: here and in the register's `not-on-scale` position
  * filter, which reads positions the same way (21-12).
  *
@@ -43,6 +43,10 @@ export function scalePosition(kind: "likelihood", stored: unknown): Likelihood |
 export function scalePosition(kind: "consequence", stored: unknown): Consequence | NotOnScale;
 export function scalePosition(kind: "likelihood" | "consequence", stored: unknown): Likelihood | Consequence | NotOnScale;
 export function scalePosition(kind: "likelihood" | "consequence", stored: unknown): Likelihood | Consequence | NotOnScale {
+  // Phase 21 code review LW-04 (D-26): the register's position filter trims spaces only (SQL TRIM), so a value with any
+  // other whitespace at an edge (a tab, a line break, a no-break space) is off the scale here too, and each cell and each
+  // not-on-scale figure equals its list.
+  if (typeof stored === "string" && stored.replace(/^ +| +$/g, "") !== stored.trim()) return NOT_ON_SCALE;
   const label = kind === "likelihood" ? scaleLabel("likelihood", stored) : scaleLabel("consequence", stored);
   return label ?? NOT_ON_SCALE;
 }

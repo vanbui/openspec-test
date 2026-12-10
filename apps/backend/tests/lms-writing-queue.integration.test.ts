@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -117,7 +118,7 @@ test("awaiting-marking uses the current Tutor branch before count and stable pag
     });
 
     await t.test("Student enrolment elsewhere cannot widen the Tutor queue; default union and owner projection remain", async () => {
-      await strapi.documents(CLASS).update({ documentId: classB.documentId, data: { students: { connect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classB.documentId, data: { students: { connect: [tutor.documentId] } } }));
       const body = await list("queue=awaiting-marking&pageSize=100");
       assert.equal(body.meta.pagination.total, expected.length);
       assert.ok(!body.data.some(row => row.documentId === unrelatedOwn.documentId));
@@ -144,20 +145,20 @@ test("awaiting-marking uses the current Tutor branch before count and stable pag
     await t.test("dual LMS Tutor and CSRM Analyst has only fresh linked-class authority", async () => {
       const unlinked = await list(filter, dualToken);
       assert.equal(unlinked.meta.pagination.total, 0);
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [dual.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [dual.documentId] } } }));
       try {
         const body = await list(`${filter}&pageSize=100`, dualToken);
         assert.equal(body.meta.pagination.total, expected.length + 1, "other Tutor's own submission belongs to this Tutor's queue");
       } finally {
-        await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [dual.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [dual.documentId] } } }));
       }
       assert.equal((await list(filter, dualToken)).meta.pagination.total, 0);
     });
 
     await t.test("membership and parent moves are re-resolved for every queue request", async () => {
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       try { assert.equal((await list(filter)).meta.pagination.total, 0); }
-      finally { await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } }); }
+      finally { await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { connect: [tutor.documentId] } } })); }
       await strapi.documents(MODULE).update({ documentId: moduleA.documentId, data: { lmsClass: classB.documentId } });
       try { assert.equal((await list(filter)).meta.pagination.total, baselineQueue.meta.pagination.total); }
       finally { await strapi.documents(MODULE).update({ documentId: moduleA.documentId, data: { lmsClass: classA.documentId } }); }

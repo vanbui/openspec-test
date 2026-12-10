@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
+import { assertPlacementResponse } from "./helpers/lms-placement-response";
 import { bootExamRuntime, TOKEN, type ExamRow } from "./helpers/lms-exam-runtime";
 import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsMatrixLedger, assertLmsRefusal,
   assertLmsResponse, lmsLedger, type LmsMatrixRow, type LmsMatrixActor } from "./helpers/lms-endpoint-runtime";
@@ -133,9 +134,110 @@ export const LMS_MATRIX_ROWS: LmsMatrixRow[] = [
   ,{"row": "record-child-consents", "method": "PUT", "path": "/api/v1/lms/children/{studentId}/consents", "security": "bearer+grant", "functionAPI": "functionApi.family.recordChildConsents", "scope": {"resource": "child", "kind": "action", "parent": "linked-child"}, "projection": "child-consents", "actors": {"student1": 403, "student2": 403, "tutor": 403, "unlinkedTutor": 403, "dualCsrm": 403, "dualLmsUnlinked": 403, "dualLmsLinked": 403, "anonymous": 401, "noLms": 403, "inactive": 403, "invalidSignature": 403, "expired": 403, "appDisabled": 403, "seedDisabled": 403, "adminNoSession": null, "adminNoPermission": null, "adminPermitted": null}}
 ];
 
+LMS_MATRIX_ROWS.push({ row: "admin-list-enrolments", method: "GET", path: "/api/v1/lms/admin/enrolments", security: "bearer+grant",
+  functionAPI: "functionApi.admin.listEnrolments", scope: { resource: "enrolment", kind: "collection", params: [], admin: "admin-enrolments", writable: [] } as unknown as Record<string, string>,
+  projection: "admin-enrolment", actors: { student1: 403, student2: 403, tutor: 403, unlinkedTutor: 403, dualCsrm: 403,
+    dualLmsUnlinked: 403, dualLmsLinked: 403, anonymous: 401, noLms: 403, inactive: 403, invalidSignature: 403, expired: 403,
+    appDisabled: 403, seedDisabled: 403, adminNoSession: 403, adminNoPermission: 403, adminPermitted: 403,
+    administratorOne: 200, administratorTwo: 200, parentOnly: 403, copiedAdmin: 403, sourcePrincipal: 403, administratorCsrm: 403 } });
+
+for (const entry of [
+  { row: "admin-get-learner-history", path: "/api/v1/lms/admin/people/{personId}/history", functionAPI: "functionApi.admin.getLearnerHistory", resource: "learner-profile", kind: "entity", params: ["personId"], admin: "admin-people", projection: "admin-learner-profile" },
+  { row: "admin-list-audit-events", path: "/api/v1/lms/admin/audit_events", functionAPI: "functionApi.admin.listAuditEvents", resource: "event-log", kind: "collection", params: [], admin: "admin-audit", projection: "admin-event-log" },
+]) LMS_MATRIX_ROWS.push({ row: entry.row, method: "GET", path: entry.path, security: "bearer+grant", functionAPI: entry.functionAPI,
+  scope: { resource: entry.resource, kind: entry.kind, params: entry.params, admin: entry.admin, writable: [] } as unknown as Record<string, string>,
+  projection: entry.projection, actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({ row: "admin-list-classes", method: "GET", path: "/api/v1/lms/admin/classes", security: "bearer+grant", functionAPI: "functionApi.admin.listClasses", scope: {"resource": "class", "kind": "collection", "params": [], "admin": "admin-classes", "writable": []} as unknown as Record<string, string>, projection: "admin-class", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-get-references", method: "GET", path: "/api/v1/lms/admin/references", security: "bearer+grant", functionAPI: "functionApi.admin.getReferences", scope: {"resource": "class", "kind": "collection", "params": [], "admin": "admin-classes", "writable": []} as unknown as Record<string, string>, projection: "admin-class", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-approve-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/approve", security: "bearer+grant", functionAPI: "functionApi.admin.approveEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "destination", "classId", "subjectLevelId", "academicPeriodId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({ row: "admin-get-enrolment", method: "GET", path: "/api/v1/lms/admin/enrolments/{enrolmentId}", security: "bearer+grant", functionAPI: "functionApi.admin.getEnrolment", scope: {"resource": "enrolment", "kind": "entity", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": []} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-reject-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/reject", security: "bearer+grant", functionAPI: "functionApi.admin.rejectEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-withdraw-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/withdraw", security: "bearer+grant", functionAPI: "functionApi.admin.withdrawEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-reenrol-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/reenrol", security: "bearer+grant", functionAPI: "functionApi.admin.reenrolEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "targetClassId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-transfer-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/transfer", security: "bearer+grant", functionAPI: "functionApi.admin.transferEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "targetClassId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-place-enrolment", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/place", security: "bearer+grant", functionAPI: "functionApi.admin.placeEnrolment", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "classId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-record-family-contact", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/family_contact", security: "bearer+grant", functionAPI: "functionApi.admin.recordFamilyContact", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "decisionEventId", "channel", "contactedAt", "outcome", "sendReference"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-resend-password-setup", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/password_setup", security: "bearer+grant", functionAPI: "functionApi.admin.resendPasswordSetup", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
 test("matrix is exactly the approved ledger including test detail before any HTTP boot", () => {
   assertLmsMatrixLedger(LMS_MATRIX_ROWS);
-  for (const row of LMS_MATRIX_ROWS) assert.equal(Object.keys(row.actors).length, 17, row.row);
+  for (const row of LMS_MATRIX_ROWS) assert.equal(Object.keys(row.actors).length, row.row.startsWith("admin-") ? 23 : 17, row.row);
+});
+
+
+LMS_MATRIX_ROWS.push({ row: "admin-book-trial", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/trial", security: "bearer+grant", functionAPI: "functionApi.admin.bookTrial", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "sessionId", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({ row: "admin-complete-trial", method: "POST", path: "/api/v1/lms/admin/enrolments/{enrolmentId}/trial_outcome", security: "bearer+grant", functionAPI: "functionApi.admin.completeTrial", scope: {"resource": "enrolment", "kind": "action", "params": ["enrolmentId"], "admin": "admin-enrolments", "writable": ["expectedUpdatedAt", "requestId", "outcome", "reason"]} as unknown as Record<string, string>, projection: "admin-enrolment", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({ row: "admin-list-sessions", method: "GET", path: "/api/v1/lms/admin/sessions", security: "bearer+grant", functionAPI: "functionApi.admin.listSessions", scope: { resource: "session", kind: "collection", params: [], admin: "admin-timetable", writable: [] } as unknown as Record<string, string>, projection: "admin-session", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+// Row 47 remains literal historical proof for the contract inverse; it is no longer mounted.
+LMS_MATRIX_ROWS.splice(LMS_MATRIX_ROWS.findIndex(row => row.row === "47"), 1);
+
+LMS_MATRIX_ROWS.push({ row: "admin-list-people", method: "GET", path: "/api/v1/lms/admin/people", security: "bearer+grant", functionAPI: "functionApi.admin.listPeople", scope: {"resource": "learner-profile", "kind": "collection", "params": [], "admin": "admin-people", "writable": []} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-get-person", method: "GET", path: "/api/v1/lms/admin/people/{personId}", security: "bearer+grant", functionAPI: "functionApi.admin.getPerson", scope: {"resource": "learner-profile", "kind": "entity", "params": ["personId"], "admin": "admin-people", "writable": []} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-update-learner-profile", method: "PUT", path: "/api/v1/lms/admin/people/{personId}/learner_profile", security: "bearer+grant", functionAPI: "functionApi.admin.updateLearnerProfile", scope: {"resource": "learner-profile", "kind": "action", "params": ["personId"], "admin": "admin-people", "writable": ["expectedUpdatedAt", "requestId", "profile"]} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+// Sorted after every push, so each row sits at its ledger position.
+LMS_MATRIX_ROWS.push({ row: "admin-get-family", method: "GET", path: "/api/v1/lms/admin/people/{personId}/family", security: "bearer+grant", functionAPI: "functionApi.admin.getFamily", scope: {"resource": "learner-profile", "kind": "entity", "params": ["personId"], "admin": "admin-people", "writable": []} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-link-guardian", method: "POST", path: "/api/v1/lms/admin/people/{personId}/guardians", security: "bearer+grant", functionAPI: "functionApi.admin.linkGuardian", scope: {"resource": "learner-profile", "kind": "action", "params": ["personId"], "admin": "admin-people", "writable": ["expectedUpdatedAt", "requestId", "guardianEmail", "relationship", "reason"]} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-revoke-guardian", method: "POST", path: "/api/v1/lms/admin/guardian_links/{linkId}/revoke", security: "bearer+grant", functionAPI: "functionApi.admin.revokeGuardian", scope: {"resource": "learner-profile", "kind": "action", "params": ["linkId"], "admin": "admin-people", "writable": ["expectedUpdatedAt", "requestId", "reason"]} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-record-consent", method: "POST", path: "/api/v1/lms/admin/people/{personId}/consents", security: "bearer+grant", functionAPI: "functionApi.admin.recordConsent", scope: {"resource": "learner-profile", "kind": "action", "params": ["personId"], "admin": "admin-people", "writable": ["expectedUpdatedAt", "requestId", "kind", "status", "reason"]} as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({ row: "admin-grant-tutor", method: "POST", path: "/api/v1/lms/admin/people/{personId}/tutor_role", security: "bearer+grant", functionAPI: "functionApi.admin.grantTutor", scope: { resource: "learner-profile", kind: "action", params: ["personId"], admin: "admin-people", writable: ["expectedUpdatedAt", "requestId", "reason"] } as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-revoke-tutor", method: "POST", path: "/api/v1/lms/admin/people/{personId}/tutor_role/revoke", security: "bearer+grant", functionAPI: "functionApi.admin.revokeTutor", scope: { resource: "learner-profile", kind: "action", params: ["personId"], admin: "admin-people", writable: ["expectedUpdatedAt", "requestId", "reason"] } as unknown as Record<string, string>, projection: "admin-learner-profile", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+for (const [row, suffix, action] of [["admin-get-class", "", "getClass"], ["admin-get-roster", "/roster", "getRoster"]]) {
+  LMS_MATRIX_ROWS.push({ row, method: "GET", path: `/api/v1/lms/admin/classes/{classId}${suffix}`, security: "bearer+grant",
+    functionAPI: `functionApi.admin.${action}`, scope: { resource: "class", kind: "entity", params: ["classId"], admin: "admin-classes", writable: [] } as unknown as Record<string, string>,
+    projection: "admin-class", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+}
+
+for (const create of [true, false]) {
+  const writable = [...(create ? ["requestId"] : ["expectedUpdatedAt", "requestId"]), "className", "subjectLevelId", "academicPeriodId", "campusId", "description", "startDate", "endDate", "classDayTime", "zoomLink"];
+  const actors = { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors };
+  if (create) for (const key of Object.keys(actors)) if (actors[key as keyof typeof actors] === 200) (actors as Record<string, number | null>)[key] = 201;
+  LMS_MATRIX_ROWS.push({ row: `admin-${create ? "create" : "update"}-class`, method: create ? "POST" : "PUT", path: `/api/v1/lms/admin/classes${create ? "" : "/{classId}"}`,
+    security: "bearer+grant", functionAPI: `functionApi.admin.${create ? "createClass" : "updateClass"}`, scope: { resource: "class", kind: create ? "create" : "action", params: create ? [] : ["classId"], admin: "admin-classes", writable } as unknown as Record<string, string>,
+    projection: "admin-class", actors });
+}
+
+LMS_MATRIX_ROWS.push({ row: "admin-set-class-tutors", method: "PUT", path: "/api/v1/lms/admin/classes/{classId}/tutors", security: "bearer+grant",
+  functionAPI: "functionApi.admin.setClassTutors", scope: { resource: "class", kind: "action", params: ["classId"], admin: "admin-classes", writable: ["expectedUpdatedAt", "requestId", "tutorIds", "reason"] } as unknown as Record<string, string>,
+  projection: "admin-class", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({ row: "admin-generate-sessions", method: "POST", path: "/api/v1/lms/admin/classes/{classId}/sessions/generate", security: "bearer+grant", functionAPI: "functionApi.admin.generateSessions",
+  scope: { resource: "session", kind: "action", params: ["classId"], admin: "admin-timetable", writable: ["expectedUpdatedAt", "requestId", "weekday", "startTime", "durationMinutes", "campusId", "room", "onlineLink", "reason"] } as unknown as Record<string, string>,
+  projection: "admin-session", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+for (const [path, name, handler] of [["cancel", "cancel-session", "cancelSession"], ["move", "move-session", "moveSession"], ["make_up", "book-make-up", "bookMakeUp"]]) {
+  LMS_MATRIX_ROWS.push({ row: `admin-${name}`, method: "POST", path: `/api/v1/lms/admin/sessions/{sessionId}/${path}`, security: "bearer+grant",
+    functionAPI: `functionApi.admin.${handler}`, scope: { resource: "session", kind: "action", params: ["sessionId"], admin: "admin-timetable",
+      writable: ["expectedUpdatedAt", "requestId", ...(path === "cancel" ? [] : ["startsAt", "endsAt", "campusId", "room", "onlineLink"]), "changeNote", "reason"] } as unknown as Record<string, string>,
+    projection: "admin-session", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+}
+
+for (const [name, method, handler] of [["get-session-roll", "GET", "getSessionRoll"], ["correct-session-roll", "PUT", "correctSessionRoll"]]) {
+  LMS_MATRIX_ROWS.push({ row: `admin-${name}`, method, path: "/api/v1/lms/admin/sessions/{sessionId}/roll", security: "bearer+grant",
+    functionAPI: `functionApi.admin.${handler}`, scope: { resource: "session", kind: method === "GET" ? "entity" : "action", params: ["sessionId"], admin: "admin-timetable",
+      writable: method === "GET" ? [] : ["expectedUpdatedAt", "requestId", "entries", "reason"] } as unknown as Record<string, string>,
+    projection: "admin-session", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+}
+
+LMS_MATRIX_ROWS.push({"row": "admin-list-placement-tests", "method": "GET", "path": "/api/v1/lms/admin/placement_tests", "security": "bearer+grant", "functionAPI": "functionApi.admin.listPlacementTests", scope: {"resource": "placement", "kind": "collection", "params": [], "admin": "admin-placement", "writable": []} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({"row": "admin-list-placement-assignments", "method": "GET", "path": "/api/v1/lms/admin/placement_assignments", "security": "bearer+grant", "functionAPI": "functionApi.admin.listPlacementAssignments", scope: {"resource": "placement", "kind": "collection", "params": [], "admin": "admin-placement", "writable": []} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({"row": "admin-assign-placement", "method": "POST", "path": "/api/v1/lms/admin/enrolments/{enrolmentId}/placement_assignments", "security": "bearer+grant", "functionAPI": "functionApi.admin.assignPlacement", scope: {"resource": "placement", "kind": "action", "params": ["enrolmentId"], "admin": "admin-placement", "writable": ["expectedUpdatedAt", "requestId", "testId", "reason"]} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({"row": "admin-send-exam-link", "method": "POST", "path": "/api/v1/lms/admin/placement_assignments/{assignmentId}/exam_link", "security": "bearer+grant", "functionAPI": "functionApi.admin.sendExamLink", scope: {"resource": "placement", "kind": "action", "params": ["assignmentId"], "admin": "admin-placement", "writable": ["expectedUpdatedAt", "requestId"]} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({"row": "admin-revoke-placement", "method": "POST", "path": "/api/v1/lms/admin/placement_assignments/{assignmentId}/revoke", "security": "bearer+grant", "functionAPI": "functionApi.admin.revokePlacement", scope: {"resource": "placement", "kind": "action", "params": ["assignmentId"], "admin": "admin-placement", "writable": ["expectedUpdatedAt", "requestId", "reason"]} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+LMS_MATRIX_ROWS.push({"row": "admin-complete-placement", "method": "POST", "path": "/api/v1/lms/admin/enrolments/{enrolmentId}/placement_complete", "security": "bearer+grant", "functionAPI": "functionApi.admin.completePlacement", scope: {"resource": "placement", "kind": "action", "params": ["enrolmentId"], "admin": "admin-placement", "writable": ["expectedUpdatedAt", "requestId", "assignmentId", "reason"]} as unknown as Record<string, string>, "projection": "admin-placement", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors } });
+
+LMS_MATRIX_ROWS.push({"row": "admin-preview-import", "method": "POST", "path": "/api/v1/lms/admin/imports/preview", "security": "bearer+grant", "functionAPI": "functionApi.admin.previewImport", scope: {"resource": "import-preview", "kind": "create", "params": [], "admin": "admin-import", "writable": ["requestId", "kind"]} as unknown as Record<string, string>, "projection": "admin-import-preview", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors, administratorOne: 201, administratorTwo: 201 } });
+LMS_MATRIX_ROWS.push({"row": "admin-get-import-preview", "method": "GET", "path": "/api/v1/lms/admin/imports/{previewId}", "security": "bearer+grant", "functionAPI": "functionApi.admin.getImportPreview", scope: {"resource": "import-preview", "kind": "entity", "params": ["previewId"], "admin": "admin-import", "writable": []} as unknown as Record<string, string>, "projection": "admin-import-preview", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors, administratorOne: 200, administratorTwo: 200 } });
+
+LMS_MATRIX_ROWS.sort((a, b) => lmsLedger.findIndex(row => row.row === a.row) - lmsLedger.findIndex(row => row.row === b.row));
+
+test("matrix ledger includes only reached served operations with exact security descriptors", () => {
+  assertLmsMatrixLedger(LMS_MATRIX_ROWS);
 });
 
 test("all LMS operations exercise real actor admission, scope, projections and refusal isolation", { timeout: 600_000 }, async t => {
@@ -149,6 +251,40 @@ test("all LMS operations exercise real actor admission, scope, projections and r
     runtime = await bootLmsEndpointRuntime("lms_matrix", { IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: directory });
     const fixtures = await createLmsMatrixFixtures(runtime, t);
     try {
+      await t.test("placement admitted malformed and foreign identifiers have uniform refusal", async () => {
+        for (const actor of ["administratorOne", "administratorTwo"] as const) {
+          const operation = lmsLedger.find(row => row.row === "admin-assign-placement")!;
+          for (const id of ["bad", "z".repeat(24), fixtures.classA.documentId]) {
+            const request = await fixtures.prepare(operation, actor);
+            request.path = request.path.replace(/enrolments\/[^/]+\//, `enrolments/${id}/`);
+            await assertLmsRefusal(runtime!, request, 404, fixtures, `placement/${actor}/${id}`);
+          }
+          for (const id of ["z".repeat(24), fixtures.classA.documentId]) {
+            const request = await fixtures.prepare(operation, actor);
+            const body = JSON.parse(String(request.init.body));
+            body.data.testId = id;
+            request.init.body = JSON.stringify(body);
+            await assertLmsRefusal(runtime!, request, 404, fixtures, `placement/${actor}/foreign-test`);
+          }
+          for (const row of ["admin-revoke-placement", "admin-complete-placement"]) {
+            const operation = lmsLedger.find(entry => entry.row === row)!;
+            for (const id of ["bad", "z".repeat(24), fixtures.classA.documentId]) {
+              const request = await fixtures.prepare(operation, actor);
+              request.path = request.path.replace(row === "admin-revoke-placement" ? /placement_assignments\/[^/]+\// : /enrolments\/[^/]+\//,
+                `${row === "admin-revoke-placement" ? "placement_assignments" : "enrolments"}/${id}/`);
+              await assertLmsRefusal(runtime!, request, 404, fixtures, `${row}/${actor}/${id}`);
+            }
+          }
+          for (const [row, filter] of [["admin-list-placement-tests", "subjectLevelId"], ["admin-list-placement-assignments", "enrolmentId"], ["admin-list-placement-assignments", "testId"]]) {
+            const operation = lmsLedger.find(entry => entry.row === row)!;
+            for (const id of ["bad", "z".repeat(24), fixtures.classA.documentId]) {
+              const request = await fixtures.prepare(operation, actor);
+              request.path = request.path.split("?")[0] + `?${filter}=${id}`;
+              await assertLmsRefusal(runtime!, request, 404, fixtures, `placement/${row}/${filter}`);
+            }
+          }
+        }
+      });
       for (const row of LMS_MATRIX_ROWS) {
         const operation = lmsLedger.find(operation => operation.row === row.row)!;
         for (const [name, expected] of Object.entries(row.actors)) {
@@ -171,6 +307,32 @@ test("all LMS operations exercise real actor admission, scope, projections and r
               } else {
                 const response = await runtime!.request(request.path, request.init);
                 const value = await assertLmsResponse(operation, response, expected, fixtures.bytes);
+                if (row.row === "admin-list-enrolments") {
+                  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+                  // Rows prepared earlier in the matrix add newer leads, so the fixture leads may sit past the default page:
+                  // campus scope is about visibility, not position, so read every page with the same admitted request.
+                  const seen = (value as { data: { documentId: string }[] }).data.map(item => item.documentId);
+                  for (let page = 1; ; page += 1) {
+                    const next = await runtime!.request(`${request.path.split("?")[0]}?pageSize=100&page=${page}`, request.init);
+                    assert.equal(next.status, 200);
+                    const body = await next.json() as { data: { documentId: string }[]; pagination: { hasMore: boolean } };
+                    seen.push(...body.data.map(item => item.documentId));
+                    if (!body.pagination.hasMore) break;
+                  }
+                  for (const lead of [fixtures.lead, fixtures.secondLead]) assert.ok(seen.includes(lead.documentId), "both campuses visible");
+                  for (const secret of fixtures.privateValues) assert.equal(JSON.stringify(value).includes(secret), false);
+                }
+                if (row.projection === "admin-placement") {
+                  assertPlacementResponse(value, fixtures.privateValues);
+                  if (["admin-list-placement-assignments", "admin-assign-placement", "admin-revoke-placement"].includes(row.row)) {
+                    const data = (value as { data: unknown }).data;
+                    for (const assignment of (Array.isArray(data) ? data : [data]) as Array<{ result: unknown }>) {
+                      assert.ok(Object.prototype.hasOwnProperty.call(assignment, "result"), "placement result is required, including when null");
+                      if (row.row === "admin-revoke-placement") assert.equal((assignment.result as { score: number; maxScore: number }).score, 73);
+                      if (assignment.result !== null) assert.deepEqual(Object.keys(assignment.result as object).sort(), ["maxScore", "score", "submittedAt"]);
+                    }
+                  }
+                }
                 if (row.row === "test-detail") {
                   const walk = (item: unknown): void => {
                     if (!item || typeof item !== "object") return;
@@ -195,6 +357,41 @@ test("all LMS operations exercise real actor admission, scope, projections and r
           });
         }
       }
+      await t.test("import exact Function revocation refuses both operations for both Administrators", async () => {
+        const host = runtime!.strapi;
+        const requests = [];
+        for (const actor of ["administratorOne", "administratorTwo"] as const) for (const row of ["admin-preview-import", "admin-get-import-preview"]) {
+          const operation = lmsLedger.find(entry => entry.row === row)!;
+          requests.push(await fixtures.prepare(operation, actor));
+        }
+        const role = await host.db.query("api::role.role").findOne({ where: { documentId: fixtures.adminActors.admin.documentId }, populate: ["functions"] });
+        const functions = role.functions as { documentId: string; menuPath: string }[];
+        const target = functions.find(fn => fn.menuPath === "Admin:Data:Import")!;
+        assert.ok(target);
+        try {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.filter(fn => fn !== target).map(fn => fn.documentId) } } } as never);
+          for (const request of requests) await assertLmsRefusal(runtime!, request, 403, fixtures, "import/exact-grant-removed");
+        } finally {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.map(fn => fn.documentId) } } } as never);
+        }
+      });
+      await t.test("placement exact Function removed from the Administrator Role refuses all six routes", async () => {
+        const host = runtime!.strapi;
+        const role = await host.db.query("api::role.role").findOne({ where: { documentId: fixtures.adminActors.admin.documentId }, populate: ["functions"] });
+        const functions = role.functions as { documentId: string; menuPath: string }[];
+        const placement = functions.find(fn => fn.menuPath === "Admin:Placement")!;
+        assert.ok(placement);
+        try {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.filter(fn => fn !== placement).map(fn => fn.documentId) } } } as never);
+          for (const row of ["admin-list-placement-tests", "admin-list-placement-assignments", "admin-assign-placement", "admin-send-exam-link", "admin-revoke-placement", "admin-complete-placement"]) {
+            const operation = lmsLedger.find(entry => entry.row === row)!;
+            const request = await fixtures.prepare(operation, "administratorOne");
+            await assertLmsRefusal(runtime!, request, 403, fixtures, `${row}/exact-grant-removed`);
+          }
+        } finally {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.map(fn => fn.documentId) } } } as never);
+        }
+      });
     } finally { fixtures.restore(); }
   } finally {
     try { await runtime?.close(); } finally { await rm(directory, { recursive: true, force: true }); }

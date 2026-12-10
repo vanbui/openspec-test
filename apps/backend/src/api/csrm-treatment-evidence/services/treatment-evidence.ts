@@ -34,7 +34,7 @@ import { ATTACHMENT_EVENT_LOG_SCHEMA_VERSION, appendAttachmentEvent, recordAttac
  * Upload and removal write through withReleasedRiskMutation (the locks and the one release baseline) with their
  * history rows (evidence-added, evidence-removed, evidence-restored). The slow work, reading, screening and storing the
  * bytes, runs before the locks; a refusal under them deletes the stored bytes. Retention is Phase 14's one configuration
- * point, ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE years after the risk's closureDate.
+ * point, attachmentRetentionYears() years after the risk's closureDate (Phase 22 D-17: the Admin's records retention).
  */
 
 const EVIDENCE_UID = "api::csrm-treatment-evidence.csrm-treatment-evidence";

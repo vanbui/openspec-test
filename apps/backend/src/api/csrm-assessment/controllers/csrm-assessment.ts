@@ -16,6 +16,7 @@ import {
   loadAnalystAssessmentOwnerLabels,
   loadAnalystAssessmentRiskDetails,
   RiskWorkflowError,
+  riskTypeRetiredDetails,
 } from "../../csrm-risk/services/risk-workflow";
 import {
   ASSESSMENT_DETAIL_QUERY,
@@ -464,8 +465,9 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       return { data };
     } catch (error) {
       if (error instanceof AssessmentDraftWorkflowError || error instanceof AssessmentDraftRegistryError) {
-        // IN-104: a retry the AI data policy refuses names its closed reason, as the enqueue does (D-28).
-        return safeError(ctx, error.status, error.message, error instanceof AssessmentDraftWorkflowError ? error.reason : undefined);
+        // IN-104: a retry the AI data policy refuses names its closed reason, as the enqueue does (D-28); 22-14 (ruling
+        // 17): so does a retry the registry refuses (ASSESSMENT_DRAFT_IN_PROGRESS, ASSESSMENT_STARTED).
+        return safeError(ctx, error.status, error.message, error.reason);
       }
       throw error;
     }
@@ -652,6 +654,13 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
         if (!documentId || !analystDocumentId || !request) return safeError(ctx, 400, "Proposal decision data is invalid.");
         return { data: await decideAiProposalsWorkflow({ strapi: strapi as never, assessmentDocumentId: documentId, analystDocumentId, humanAnalyst: humanAnalystFact(ctx), body: request.body }) };
       } catch (error) {
+        // Phase 22 (22-09; D-18; ruling 12): RISK_TYPE_RETIRED names the retired type the accepted proposal names.
+        const retired = riskTypeRetiredDetails(error);
+        if (retired) {
+          if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, (error as Error).message, retired);
+          ctx.status = 409;
+          return { data: null, error: { status: 409, name: "ConflictError", message: (error as Error).message, details: retired } };
+        }
         if (error instanceof AssessmentScopeError || error instanceof AssessmentWorkflowError) {
           return safeError(ctx, error.status, error.message, error instanceof AssessmentWorkflowError ? error.reason : undefined);
         }

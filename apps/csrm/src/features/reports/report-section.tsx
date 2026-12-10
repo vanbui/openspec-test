@@ -43,8 +43,8 @@ export function ReportSection({ caption, chart, children, description, empty, id
   const headingId = `${id}-heading`;
 
   return (
-    <Card className="min-w-0 gap-0 py-5">
-      <section aria-labelledby={headingId} className="@container min-w-0 px-5" data-slot="report-section" id={id}>
+    <Card className="min-w-0 gap-0 py-4 sm:py-5">
+      <section aria-labelledby={headingId} className="@container min-w-0 px-4 sm:px-5" data-slot="report-section" id={id}>
         <h2 className="micro-label text-muted-foreground" id={headingId}>{caption}</h2>
         <p className="mt-1 text-sm text-foreground-secondary">{description}</p>
         <div className="mt-4 space-y-4">
@@ -82,8 +82,8 @@ export function ReportSection({ caption, chart, children, description, empty, id
 /** A loading section in the same card: caption and description bars, bar rows, then table rows. */
 export function ReportSectionSkeleton() {
   return (
-    <Card className="min-w-0 gap-0 py-5" data-slot="report-section-skeleton">
-      <div className="space-y-4 px-5">
+    <Card className="min-w-0 gap-0 py-4 sm:py-5" data-slot="report-section-skeleton">
+      <div className="space-y-4 px-4 sm:px-5">
         <div className="space-y-2">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-5 w-full max-w-md" />

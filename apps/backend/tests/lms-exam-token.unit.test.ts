@@ -94,3 +94,59 @@ test("ordinary database writes cannot mutate tokens or delivery bookkeeping", as
     params: { where: { id: 7 }, data: { sendCount: 0 } } });
 });
 
+
+test("residual admission accepts only unbound MODULE and refuses every ENTRANCE purpose", async () => {
+  const { assertLegacyExamPurpose, preparePlacementExamLink, PLACEMENT_SEND_OPERATION } = await import("../src/lms/exam/token-service");
+  for (const row of [{ purpose: "PLACEMENT" }, { purpose: "MODULE", enrolment: { documentId: "a".repeat(24) } }]) assert.throws(() => assertLegacyExamPurpose(row), { status: 404 });
+  for (const purpose of [undefined, null]) assert.doesNotThrow(() => assertLegacyExamPurpose({ onlineTest: { testType: "MODULE" }, purpose, enrolment: null }));
+  for (const row of [{}, { onlineTest: { testType: "ENTRANCE" } }, { onlineTest: { testType: "MODULE" }, purpose: "ENTRANCE" }]) assert.throws(() => assertLegacyExamPurpose(row), { status: 404 });
+  const { host } = capabilityHost();
+  await assert.rejects(preparePlacementExamLink(host, "a".repeat(24), { kind: "idambox", documentId: "b".repeat(24), operation: PLACEMENT_SEND_OPERATION }), /LMS_ADMIN_REQUEST_MUTATION_REQUIRED/);
+});
+
+test("placement delivery write has no legacy sender relation and consumes one versioned assignment update", async () => {
+  const { host, trx, assignmentModel } = capabilityHost();
+  const binding = { host, trx, assignmentId: 7, targetId: 7, purpose: "assignment-placement-send" as const };
+  const values = { sentAt: "2026-12-10T00:00:00.000Z", sendCount: 1 };
+  await runExamWrite(binding, values, async data => {
+    assert.equal(await consumeExamDatabaseWrite(host, { action: "beforeUpdateMany", model: assignmentModel, params: { where: { id: 7 }, data } }), false);
+    assert.equal(await consumeExamDatabaseWrite(host, { action: "beforeUpdate", model: assignmentModel, params: { where: { id: 8 }, data } }), false);
+    assert.equal(await consumeExamDatabaseWrite(host, { action: "beforeUpdate", model: assignmentModel, params: { where: { id: 7 }, data } }), true);
+  });
+  await assert.rejects(runExamWrite(binding, { ...values, lastSentBy: 1 }, async () => undefined), /LMS_EXAM_CAPABILITY_INVALID/);
+});
+
+test("exam media matches one raw lowercase documentId without broadening the original four operations", async () => {
+  const { examOperation, EXAM_OPERATIONS } = await import("../src/policies/lms-exam-token");
+  const { validateLmsInput } = await import("../src/lms/http/schemas");
+  const id = "abc123".repeat(4), base = "/api/v1/lms/exam/files/";
+  assert.equal(Object.keys(EXAM_OPERATIONS).length, 4);
+  for (const [key, operation] of Object.entries(EXAM_OPERATIONS)) {
+    const [method, route] = key.split(":");
+    assert.equal(examOperation(method, route), operation);
+    assert.equal(examOperation(method, route.toUpperCase() + "/"), operation);
+  }
+  for (const route of [base + id, base + id + "/", "/API/V1/LMS/EXAM/FILES/" + id]) assert.equal(examOperation("GET", route), "get-exam-file");
+  for (const raw of [id.toUpperCase(), id.slice(1), id + "a", id + ".png", id + "/extra", id + "//", id + "%2f", id + "%5C", "%61".repeat(24)])
+    assert.equal(examOperation("GET", base + raw), undefined);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) assert.equal(examOperation(method, base + id), undefined);
+  validateLmsInput("lms/get-exam-file", { params: { fileId: id } });
+  for (const input of [{ params: { fileId: id.toUpperCase() } }, { params: { fileId: id }, query: { token: "refused" } },
+    { params: { fileId: id }, body: { token: "refused" } }, { params: { fileId: id }, querystring: "token=refused" }])
+    assert.throws(() => validateLmsInput("lms/get-exam-file", input), { status: 400 });
+});
+
+test("media URL logger boundary hides rejected query credentials and keeps private error headers", async () => {
+  const { default: logger } = await import("../src/middlewares/scim-request-logger");
+  const headers = new Map<string, string>(); let rawCalls = 0;
+  const host = { middleware: () => () => async (_ctx: unknown, next: () => Promise<void>) => { rawCalls++; await next(); } };
+  const boundary = logger({}, { strapi: host as never });
+  const context = (route: string) => ({ path: route, set: (key: string, value: string) => { headers.set(key, value); } });
+  for (const route of ['/api/v1/lms/exam/files/' + 'a'.repeat(24), '/API/V1/LMS/EXAM/FILES/invalid']) {
+    await assert.rejects(boundary(context(route) as never, async () => { throw new Error('closed refusal'); }), /closed refusal/);
+    assert.equal(headers.get('Cache-Control'), 'no-store'); assert.equal(headers.get('X-Content-Type-Options'), 'nosniff');
+  }
+  assert.equal(rawCalls, 0);
+  await boundary(context('/api/v1/lms/exam/session') as never, async () => {});
+  assert.equal(rawCalls, 1);
+});

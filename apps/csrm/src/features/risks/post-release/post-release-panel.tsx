@@ -78,7 +78,7 @@ export function PostReleasePanel({ detail, evidence, notes, riskScale = null, se
   const accepted = detail.treatmentAction === 'Accept';
   const treated = tracking.applicable && !accepted;
   const open = closure === null;
-  const reviewer = detail.residualRating ? registerDecisionReviewerOf(detail, detail.residualRating) : null;
+  const reviewer = registerDecisionReviewerOf(detail);
   const residual = detail.residualReview;
   /* WT-11 (§3.4, §4.2): the room for evidence where the analyst may add it, for the note composer and the completion form. */
   const evidenceRoom = evidence !== null && open && acts.includes('add-evidence') ? Math.max(0, evidence.meta.limits.maxActive - evidence.meta.limits.active) : null;

@@ -55,10 +55,10 @@ test("rating order and Accept policy use the same scale", () => {
  */
 test("the default appetite is decision 8's table, frozen, behind the getter (D-26, D-58)", () => {
   assert.deepEqual(DEFAULT_RISK_APPETITE, {
-    Low: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
-    Moderate: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
-    High: { authority: "risk-owner-with-executive-approval", reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true },
-    Critical: { authority: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true },
+    Low: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
+    Moderate: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
+    High: { authority: "risk-owner-with-executive-approval", reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: true },
+    Critical: { authority: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true },
   }, "APPETITE_DEFAULT_CHANGED");
   assert.equal(Object.isFrozen(DEFAULT_RISK_APPETITE), true);
   for (const rating of ["Low", "Moderate", "High", "Critical"] as const) assert.equal(Object.isFrozen(DEFAULT_RISK_APPETITE[rating]), true, rating);
@@ -87,8 +87,8 @@ test("reviewDateFor adds the rating's interval in UTC calendar months, clamping 
 test("a custom appetite passed last changes every answer, and never the AI's Accept rule (the Phase 22 seam)", () => {
   const widened: RiskAppetite = {
     ...DEFAULT_RISK_APPETITE,
-    High: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
-    Moderate: { authority: "risk-owner", reviewIntervalMonths: 9, exception: false, executiveApproverRequired: false },
+    High: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
+    Moderate: { authority: "risk-owner", reviewIntervalMonths: 9, exception: false, executiveApproverRequired: false, treatmentExpected: false },
   };
   assert.equal(acceptanceAuthority("High", widened), "risk-owner");
   assert.equal(executiveApproverRequired("High", widened), false);
@@ -96,9 +96,16 @@ test("a custom appetite passed last changes every answer, and never the AI's Acc
   assert.equal(reviewDateFor("High", "2026-08-31", widened), "2027-08-31");
   assert.equal(reviewDateFor("Moderate", "2026-05-31", widened), "2027-02-28");
   assert.equal(isException("Critical", widened), true);
-  // acceptProposalAllowed takes no appetite: widening the owner's authority never lets the AI propose Accept for High.
-  assert.equal(acceptProposalAllowed.length, 1);
-  assert.equal(acceptProposalAllowed("High"), false);
-  assert.equal(acceptProposalAllowed("Critical"), false);
-  assert.equal(acceptProposalAllowed("Moderate"), true);
+  // Phase 22 (D-14): acceptProposalAllowed reads the appetite passed last, but only to narrow decision 8's Low or
+  // Moderate limit: widening the owner's authority never lets the AI propose Accept for High or Critical.
+  assert.equal(acceptProposalAllowed.length, 1, "THE_APPETITE_STAYS_OPTIONAL");
+  assert.equal(acceptProposalAllowed("High", widened), false);
+  assert.equal(acceptProposalAllowed("Critical", widened), false);
+  assert.equal(acceptProposalAllowed("Moderate", widened), true);
+  const tightened: RiskAppetite = {
+    ...DEFAULT_RISK_APPETITE,
+    Moderate: { authority: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: true },
+  };
+  assert.equal(acceptProposalAllowed("Moderate", tightened), false, "A_TIGHTENED_APPETITE_NARROWS_THE_AI");
+  assert.equal(acceptProposalAllowed("Low", tightened), true);
 });

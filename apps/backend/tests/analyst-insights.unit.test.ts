@@ -753,11 +753,13 @@ const TIED_REQUEST_EARLIER_ID = activityItem("request-submitted", "assessment-re
 const NEWEST = activityItem("questionnaire-released", "questionnaire", "q-1", "2026-09-21T08:00:00.000Z");
 const ACTIVITY_INPUT = Object.freeze([OLDEST, TIED_REQUEST_LATER_ID, TIED_ASSESSMENT, TIED_REQUEST_EARLIER_ID, NEWEST]);
 
-test("the recent activity kinds are the seven closed workflow events", () => {
+// 22-15 Task 3 (P22-E1 item 6, option (a)): a questionnaire started without AI is its own event, after the generated one.
+test("the recent activity kinds are the eight closed workflow events", () => {
   assert.deepEqual([...ACTIVITY_KINDS], [
     "request-submitted",
     "request-returned-to-draft",
     "questionnaire-generated",
+    "questionnaire-started",
     "questionnaire-released",
     "questionnaire-returned-to-draft",
     "assessment-draft-generated",

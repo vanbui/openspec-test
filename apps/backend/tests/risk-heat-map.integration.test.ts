@@ -299,3 +299,28 @@ test("the register export takes the position and exception filters: the list's r
   const [, offScaleAbout] = await readExportWorkbook(new Uint8Array(await offScale.arrayBuffer()));
   assert.ok(String(new Map(offScaleAbout.rows.map((row) => [String(row[0]), String(row[1])])).get("Filters")).split("\n").includes("Inherent consequence: Not on the scale"), "EXPORT_FILTER_CHIP_NOT_ON_SCALE");
 });
+
+/*
+ * Phase 21 code review LW-04 (D-26; F-W2): the fold trims spaces only, as the register's SQL TRIM does, so a stored
+ * position with a tab (or another non-space whitespace) at its edge reads off the scale in both, and the cell and the
+ * not-on-scale figure each still equal their lists.
+ */
+test("a tab-suffixed stored position reads off the scale in the heat map and in the register alike (LW-04)", async () => {
+  const harness = await harnessPromise;
+  const division = "P21 LW-04 tab position";
+  const { released } = await scope(harness, division);
+  const likely = await risk(harness, released, position(["Possible", "Major"], ["Likely", "Major"]));
+  const spaced = await risk(harness, released, position(["Possible", "Major"], [" Likely ", "Major"]));
+  const tabbed = await risk(harness, released, position(["Possible", "Major"], ["Likely\t", "Major"]));
+  const base = `stage=released&state=open&division=${encodeURIComponent(division)}`;
+  const served = await read(harness, `${HEAT_MAP_PATH}?${base}`);
+  assert.equal(served.status, 200, `LW04_HEAT_MAP_READ_FAILED: ${JSON.stringify(served.body)}`);
+  const residual = (served.body.data as Json).residual as Side;
+  const listed = await read(harness, `/api/v1/risks?${base}&residualLikelihood=Likely&sort=riskNumber:asc&pageSize=50`);
+  assert.deepEqual((listed.body.data as Json[]).map((row) => String(row.documentId)).sort(), [likely, spaced].sort(), "LW04_THE_LIKELY_LIST");
+  assert.equal(countOf(residual, "Likely", "Major"), 2, "LW04_THE_LIKELY_CELL_COUNTS_THE_TAB");
+  assert.equal(countOf(residual, "Likely", "Major"), await listTotal(harness, `${base}&residualLikelihood=Likely&residualConsequence=Major`), "LW04_THE_CELL_IS_NOT_ITS_LIST");
+  const offScale = await read(harness, `/api/v1/risks?${base}&residualLikelihood=not-on-scale&pageSize=50`);
+  assert.deepEqual((offScale.body.data as Json[]).map((row) => String(row.documentId)), [tabbed], "LW04_THE_TAB_IS_NOT_OFF_THE_SCALE_IN_THE_LIST");
+  assert.equal(residual.offScale.likelihood, 1, "LW04_THE_TAB_IS_NOT_OFF_THE_SCALE_IN_THE_HEAT_MAP");
+});

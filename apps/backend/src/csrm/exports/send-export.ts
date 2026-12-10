@@ -1,6 +1,6 @@
 import { isUtcDate } from "../insights/utc-date";
 import { sendStoredFile, type DownloadContext } from "../files/send-stored-file";
-import { ExportForbiddenError, ExportQueryError, ExportRefusalError } from "./export-errors";
+import { ExportBusyError, ExportFileTooLargeError, ExportForbiddenError, ExportQueryError, ExportRefusalError } from "./export-errors";
 
 /*
  * The export file response (19-04; D-10, D-37; phase-19-exports-and-export-log.md, "File Responses"). A 200 is the
@@ -63,16 +63,27 @@ export async function resolveExportActor(strapi: unknown, state: unknown): Promi
   return { documentId, displayName: user.displayName };
 }
 
-/** The part of Koa's context an error response writes. */
-export type ExportErrorContext = { status: number; body: unknown };
+/** The part of Koa's context an error response writes: `set` writes the busy refusal's `Retry-After`. */
+export type ExportErrorContext = { status: number; body: unknown; set?: (field: string, value: string) => void };
+
+/** The seconds a busy refusal asks the person to wait before trying again (22-12; ruling 15). */
+export const EXPORT_BUSY_RETRY_AFTER_SECONDS = 5;
 
 /**
  * Writes an export refusal in the AssessmentWorkflowErrorResponse envelope and returns true: an invalid query is a 400
  * with a safe message and no reason; a closed refusal carries `details.reason` (and the row limit its count and cap);
- * a missing identity is a 403. Any other error returns false, so the controller rethrows it.
+ * a missing identity is a 403; a third concurrent export by one person is a 429 with `Retry-After` and a built file
+ * over the byte bound a 422, both with no reason (22-12; ruling 15). Any other error returns false, so the controller
+ * rethrows it.
  */
 export function sendExportError(ctx: ExportErrorContext, error: unknown): boolean {
-  if (error instanceof ExportQueryError || error instanceof ExportForbiddenError) {
+  if (error instanceof ExportBusyError) ctx.set?.("Retry-After", String(EXPORT_BUSY_RETRY_AFTER_SECONDS));
+  if (
+    error instanceof ExportQueryError
+    || error instanceof ExportForbiddenError
+    || error instanceof ExportBusyError
+    || error instanceof ExportFileTooLargeError
+  ) {
     ctx.status = error.status;
     ctx.body = { data: null, error: { status: error.status, name: error.name, message: error.message } };
     return true;

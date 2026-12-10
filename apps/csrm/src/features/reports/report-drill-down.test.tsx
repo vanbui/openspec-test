@@ -237,6 +237,26 @@ describe('the drill-down’s states', () => {
     expect(await titleFor(query)).toBe('Cycle Times Report | IdamBox CSRM');
   });
 
+  /*
+   * U-2 (21-SECURITY): the key is the route's. A `key` in the address never overrides it, so a query valid for another
+   * key's rules never reaches Strapi: the address takes no key parameter, and Z1's stale link explains it with no read.
+   */
+  it.each([
+    ['another key whose rules the query meets', { key: 'risk-trend', point: '2026-03', rating: 'High' }],
+    ['another key whose rules the query breaks', { key: 'ai-assistance', stage: 'intake' }],
+    ['the route’s own key repeated', { key: 'cycle-times', stage: 'intake' }],
+  ])('explains a key in the address (%s) as a stale link, with no read (U-2)', async (_case, query) => {
+    await renderRecords(query);
+
+    expect(mocks.getReportRecords).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1, name: 'Cycle times' })).toBeInTheDocument();
+    const state = screen.getByRole('alert');
+    expect(state).toHaveTextContent(staleLink);
+    expect(within(state).getByRole('link', { name: 'Back to Cycle times' })).toHaveAttribute('href', '/app/reports/cycle-times');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(await titleFor(query)).toBe('Cycle Times Report | IdamBox CSRM');
+  });
+
   it('explains a link Strapi refuses as stale', async () => {
     mocks.getReportRecords.mockResolvedValue({ data: null, error: { message: 'Report records query is invalid.', status: 400, reason: 'REPORT_RECORDS_QUERY_INVALID' } });
 
@@ -451,7 +471,7 @@ describe('the AI runs drill-down', () => {
   });
 
   it('explains a filter outside the closed set as a stale link, with no read', async () => {
-    for (const query of [{ outcome: 'running' }, { operation: 'unknown' }, { provider: 'Alpha' }, { window: '7days' }, { division: 'Retail Banking' }, { stage: 'intake' }]) {
+    for (const query of [{ outcome: 'running' }, { operation: 'unknown' }, { provider: 'a'.repeat(201) }, { window: '7days' }, { division: 'Retail Banking' }, { stage: 'intake' }]) {
       const { unmount } = await renderRecords(query, 'ai-assistance');
       expect(screen.getByText('This link doesn’t match a figure any more. Go back to AI assistance and choose the figure again.')).toBeInTheDocument();
       unmount();

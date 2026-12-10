@@ -4,7 +4,7 @@ import { issueExamLink, revokeAssignment, examFailure } from "../exam/token-serv
 import { registerAssignmentRoutes } from "./assignments/routes";
 
 const actions = [
-  { uid: "lms.exam-link.send", pluginName: "admin", section: "plugins", displayName: "Send LMS exam links", subCategory: "LMS" },
+  { uid: "lms.module-exam-link.send", pluginName: "admin", section: "plugins", displayName: "Send LMS module exam links", subCategory: "LMS" },
   { uid: "lms.test-assignment.manage", pluginName: "admin", section: "plugins", displayName: "Manage LMS test assignments", subCategory: "LMS" },
 ];
 const pending = new WeakMap<Core.Strapi, Promise<{ error?: unknown }>>();
@@ -14,7 +14,7 @@ export function startLmsExamLinkActions(host: Core.Strapi): void {
     .then(() => ({}), (error: unknown) => ({ error })));
 }
 type Context = {
-  state: { user?: { id: number }; session?: { id: string } }; params: Record<string, string>; query?: unknown; querystring?: string;
+  state: { user?: { id: number }; session?: { id: string }; userAbility?: { can: (action: string) => boolean } }; params: Record<string, string>; query?: unknown; querystring?: string;
   request: { body?: unknown }; body?: unknown;
 };
 
@@ -37,7 +37,12 @@ export async function registerLmsExamLinkRoutes(host: Core.Strapi): Promise<void
   if (registration?.error) throw registration.error;
   const route = (path: string, action: string, operation: typeof issueExamLink | typeof revokeAssignment) => ({
     method: "POST", path, handler: async (ctx: Context) => {
+      if (!isApplicationEnabled("lms")) return examFailure(404);
       const input = validateExamLinkAdminRequest(ctx);
+      if (!ctx.state.userAbility?.can(action)) throw Object.assign(new Error("Forbidden."), { status: 403, expose: true, name: "ForbiddenError" });
+      const assignment = await host.db.query("api::lms-online-test-assignment.lms-online-test-assignment").findOne({
+        where: { documentId: input.assignmentId, onlineTest: { testType: "MODULE" } }, select: ["id"] });
+      if (!assignment) return examFailure(404);
       ctx.body = await operation(host, input.assignmentId, input.adminId);
     }, config: { policies: [
       { name: "global::idambox-app-enabled", config: { application: "lms" } }, "admin::isAuthenticatedAdmin",
@@ -45,8 +50,8 @@ export async function registerLmsExamLinkRoutes(host: Core.Strapi): Promise<void
     ], auth: { scope: [action] } },
   });
   host.server.routes({ type: "admin", prefix: "/lms", routes: [
-    route("/test-assignments/:assignmentId/exam-link", "admin::lms.exam-link.send", issueExamLink),
-    route("/test-assignments/:assignmentId/revoke", "admin::lms.test-assignment.manage", revokeAssignment),
+    route("/module-test-assignments/:assignmentId/exam-link", "admin::lms.module-exam-link.send", issueExamLink),
+    route("/module-test-assignments/:assignmentId/revoke", "admin::lms.test-assignment.manage", revokeAssignment),
   ] } as unknown as Parameters<Core.Strapi["server"]["routes"]>[0]);
   // 08-10: list and create share the manage action and the same registration.
   registerAssignmentRoutes(host);

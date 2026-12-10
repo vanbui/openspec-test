@@ -39,8 +39,8 @@ export function ExecutiveApproverField({ labelSuffix = null, notEligible, onValu
   );
 }
 
-/** §2.6: under the residual rating, the approver a save with a rating below High clears, and why. */
-export function ExecutiveApproverClearingLine({ approver, rating }: { approver: ActiveUser | null; rating: string | null | undefined }) {
-  const line = approverClearingLine(rating, approver);
+/** §2.6: under the residual rating, the approver a save with a rating the served appetite gives none clears, and why. */
+export function ExecutiveApproverClearingLine({ approver, neededAt, rating }: { approver: ActiveUser | null; neededAt: readonly string[]; rating: string | null | undefined }) {
+  const line = approverClearingLine(rating, approver, neededAt);
   return line ? <p aria-live="polite" className="text-xs text-foreground-secondary">{line}</p> : null;
 }

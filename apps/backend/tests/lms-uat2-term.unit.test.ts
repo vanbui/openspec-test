@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { applicantWrite } from "../src/lms/enrolment/lead-write";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { seedLmsUatScenario } from "../src/bootstrap/seed-lms-uat-writing";
@@ -11,6 +13,7 @@ type Row = { id: number; documentId: string; [key: string]: unknown };
  * up front, as seedLmsDevelopmentData and the reference seed leave them.
  */
 function fakeStrapi() {
+  const transactions = new AsyncLocalStorage<object>();
   let next = 1;
   const rows = new Map<number, Row>();
   const byLookup = new Map<string, Row>();
@@ -29,7 +32,10 @@ function fakeStrapi() {
     dirs: { app: { root: "/nonexistent" }, static: { public: "/nonexistent/public" } },
     config: { get: () => undefined },
     db: {
-      transaction: async (work: (input: { trx: unknown }) => Promise<unknown>) => work({ trx: { ref: (name: string) => name } }),
+      inTransaction: () => !!transactions.getStore(),
+      transaction: async (work?: (input: { trx: unknown }) => Promise<unknown>): Promise<unknown> => work
+        ? transactions.run(transactions.getStore() ?? { ref: (name: string) => name }, () => work({ trx: transactions.getStore() }))
+        : { get: () => transactions.getStore() },
       metadata: { get: () => ({ tableName: "lms_campuses", attributes: { documentId: { columnName: "document_id" } } }) },
       getConnection: () => { const chain = { transacting: () => chain, where: () => chain, update: async () => 1 }; return chain; },
       query: (uid: string) => ({
@@ -55,6 +61,7 @@ function fakeStrapi() {
     },
     documents: (uid: string) => ({
       create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (uid === "api::lms-enrolment.lms-enrolment" && data.lifecycleStatus === "APPLICANT") assert.equal(await applicantWrite(strapi as never, data, true), true);
         creates.push(uid);
         const row = make({ ...data, tiers: data.tiers ?? [] });
         const lookup = pending.get(uid);

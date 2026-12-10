@@ -1,4 +1,4 @@
-import { deriveRating, highestRating, type Consequence, type Likelihood } from "../../../csrm/risk-scale";
+import { acceptProposalAllowed, deriveRating, highestRating, type Consequence, type Likelihood } from "../../../csrm/risk-scale";
 import type { AssessmentContext, AssessmentContextRecords } from "../../../csrm/ai/assessment-context";
 import { parseAssessmentDraftProposal, sortRiskProposals, STATEMENT_FIELDS, type AssessmentDraftProvider, type AssessmentRiskDraftProposal } from "./assessment-draft-provider";
 
@@ -20,7 +20,15 @@ function makeRisk(input: BuildInput, values: RiskInput): AssessmentRiskDraftProp
   const type = records.riskTypes.find((row) => row.name === values.riskTypeName);
   const applicable = Array.isArray(type?.applicableControls) ? type.applicableControls : [];
   const candidates = context.allowed.controlCandidates;
-  const numbers = values.treatmentAction === "Accept" ? [] : values.riskTypeName === null
+  const residualRating = deriveRating(values.residualLikelihood, values.highestResidualConsequence);
+  /*
+   * Phase 22 (D-13, D-14): the scale and appetite in force may no longer let the AI propose Accept for this residual
+   * rating (a tightened band or appetite); the proposal is then Treat with `accept-not-permitted`, as the hosted
+   * adapter narrows it, so the fixed proposal never fails the Accept rule it is checked against.
+   */
+  const acceptNotPermitted = values.treatmentAction === "Accept" && !acceptProposalAllowed(residualRating);
+  const treatmentAction = acceptNotPermitted ? "Treat" : values.treatmentAction ?? "Treat";
+  const numbers = treatmentAction === "Accept" ? [] : values.riskTypeName === null
     ? Object.keys(candidates).slice(0, 2)
     : applicable.map((row) => string(row.controlNumber)).filter((number) => number in candidates).slice(0, 5);
   const suggestedControls = [...new Set(numbers)].map((controlNumber) => ({
@@ -32,10 +40,10 @@ function makeRisk(input: BuildInput, values: RiskInput): AssessmentRiskDraftProp
     proposalKey: "", ...draftValues, informationSystem: values.informationSystem ?? null, informationAsset: values.informationAsset ?? null,
     dataClassification: asset?.classification ?? null,
     inherentRating: deriveRating(values.inherentLikelihood, values.highestInherentConsequence),
-    residualRating: deriveRating(values.residualLikelihood, values.highestResidualConsequence),
-    treatmentAction: values.treatmentAction ?? "Treat",
-    treatmentPlan: values.treatmentPlan ?? "Review the suggested controls and record the analyst-approved treatment plan.",
-    sources, uncitedClaims: uncitedClaims ?? [], suggestedControls, adjustments: [],
+    residualRating,
+    treatmentAction,
+    treatmentPlan: (acceptNotPermitted ? undefined : values.treatmentPlan) ?? "Review the suggested controls and record the analyst-approved treatment plan.",
+    sources, uncitedClaims: uncitedClaims ?? [], suggestedControls, adjustments: acceptNotPermitted ? ["accept-not-permitted"] : [],
   };
 }
 type SelectedRecord = Record<string, unknown>;

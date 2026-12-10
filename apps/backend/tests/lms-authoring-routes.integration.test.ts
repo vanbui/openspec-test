@@ -41,8 +41,10 @@ test("admin HTTP authoring, reviewed import and frozen definitions", { timeout: 
   try {
     const author = await token("authoring-author", [AUTHOR, IMPORT]), importer = await token("authoring-importer", [IMPORT]), other = await token("authoring-other", []);
     const request = async (path: string, method = "GET", body?: unknown, bearer = author) => runtime.request(`/lms/online-tests${path}`, { method, headers: { Authorization: `Bearer ${bearer}`, ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }) }, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
-    const level = await host.db.query("api::lms-subject-level.lms-subject-level").findOne({ where: {} }); assert.ok(level);
-    let payload: AuthoringTestInput = { title: "Authoring fixture", type: "entrance", deliveryMode: "online", subjectLevelDocumentId: level.documentId,
+    // Strapi-admin authoring is MODULE-only after 21-16 Task 3: the shared fixture authors a MODULE test on its own module.
+    const fixtureClass = await host.db.query("api::lms-class.lms-class").findOne({ where: {} }); assert.ok(fixtureClass);
+    const fixtureModule = await host.documents("api::lms-module.lms-module").create({ data: { title: "Authoring fixture module", moduleType: "LESSON", orderIndex: 96, lmsClass: fixtureClass.documentId } } as never) as unknown as { documentId: string };
+    let payload: AuthoringTestInput = { title: "Authoring fixture", type: "module", deliveryMode: "online", moduleDocumentId: fixtureModule.documentId, subjectLevelDocumentId: null,
       durationSeconds: 600, questions: [{ questionType: "single", body: "One plus one?", points: 1, order: 1, imageIds: [], knowledgePointDocumentIds: [], options: [{ text: "Two", isCorrect: true, imageId: null }, { text: "Three", isCorrect: false, imageId: null }] }],
       passages: [{ body: "Passage to read", imageIds: [], questions: [{ questionType: "single", body: "What is this?", points: 1, order: 2, imageIds: [], knowledgePointDocumentIds: [], options: [{ text: "Passage", isCorrect: true, imageId: null }, { text: "Other", isCorrect: false, imageId: null }] }] }] };
     let saved: LoadedTestOutput;
@@ -62,8 +64,9 @@ test("admin HTTP authoring, reviewed import and frozen definitions", { timeout: 
       assert.equal(saved.questions[0].options[0].isCorrect, true);
       assert.equal((await request(`/${saved.documentId}`)).status, 200);
       const list = await request("?page=1&pageSize=25"); assert.equal(list.status, 200);
-      const choices = await list.clone().json() as { targets: { subjectLevels: { documentId: string; label: string }[] } };
-      assert.ok(choices.targets.subjectLevels.some(target => target.documentId === level.documentId && target.label.length > 0));
+      const choices = await list.clone().json() as { targets: { modules: { documentId: string; label: string }[]; subjectLevels: unknown[] } };
+      assert.ok(choices.targets.modules.some(target => target.documentId === fixtureModule.documentId && target.label.length > 0));
+      assert.deepEqual(choices.targets.subjectLevels, []);
       assert.equal((await list.json() as { data: { documentId: string; questionCount: number }[] }).data.find(x => x.documentId === saved.documentId)?.questionCount, 2);
     });
     await t.test("a 2.5 MiB authoring save reaches its handler; oversized, malformed and other routes keep their bounds", { timeout: 300000 }, async () => {
@@ -97,7 +100,7 @@ test("admin HTTP authoring, reviewed import and frozen definitions", { timeout: 
       assert.equal(await host.documents(TEST).count({}), before);
 
       // The shared parser keeps its JSON limit everywhere else, and for an authoring request without Authorization.
-      for (const [path, headers] of [["/lms/test-assignments", { Authorization: `Bearer ${author}` }], ["/api/v1/csrm/assessments", {}], ["/lms/online-tests", {}]] as const) {
+      for (const [path, headers] of [["/lms/module-test-assignments", { Authorization: `Bearer ${author}` }], ["/api/v1/csrm/assessments", {}], ["/lms/online-tests", {}]] as const) {
         const response = await runtime.request(path, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: text });
         assert.equal(response.status, 413, path);
       }
@@ -115,10 +118,28 @@ test("admin HTTP authoring, reviewed import and frozen definitions", { timeout: 
       const response = await request("/import", "POST", form, importer); assert.equal(response.status, 200, await response.clone().text());
       const imported = (await response.json() as { data: { payload: AuthoringTestInput; unavailable: boolean } }).data;
       assert.equal(imported.unavailable, false); assert.equal(await host.documents(TEST).count({}), before);
-      payload = { ...imported.payload, type: "entrance", moduleDocumentId: null, subjectLevelDocumentId: level.documentId };
+      payload = { ...imported.payload, type: "module", moduleDocumentId: fixtureModule.documentId, subjectLevelDocumentId: null };
       const create = await request("", "POST", { data: payload }); assert.equal(create.status, 200, await create.clone().text());
       const created = (await create.json() as { data: LoadedTestOutput }).data;
       assert.equal(created.questions.length, 1); assert.equal(created.passages.length, 1); assert.equal(created.passages[0].questions.length, 1);
+      assert.equal((await request(`/${created.documentId}`, "DELETE")).status, 200);
+    });
+    await t.test("retirement preserves MODULE authoring and reviewed import with mathematical text", async () => {
+      // This boot seeds no modules, so the retained MODULE path gets its own, under any seeded class.
+      const lmsClass = await host.db.query("api::lms-class.lms-class").findOne({ where: {} }); assert.ok(lmsClass);
+      const module = await host.documents("api::lms-module.lms-module").create({ data: { title: "Retained MODULE", moduleType: "LESSON", orderIndex: 97, lmsClass: lmsClass.documentId } } as never) as unknown as { documentId: string };
+      const form = new FormData(); form.append("file", new Blob([new Uint8Array(compositeDocx())]), "module-fixture.docx");
+      const preview = await request("/import", "POST", form, importer); assert.equal(preview.status, 200, await preview.clone().text());
+      const imported = (await preview.json() as { data: { payload: AuthoringTestInput } }).data.payload;
+      const body = "Solve $x^2 = 4$ using \\(x = \\pm 2\\).";
+      const modulePayload: AuthoringTestInput = { ...imported, title: "Retained MODULE", type: "module", moduleDocumentId: module.documentId,
+        subjectLevelDocumentId: null, questions: imported.questions.map(question => ({ ...question, body })) };
+      const response = await request("", "POST", { data: modulePayload }); assert.equal(response.status, 200, await response.clone().text());
+      const created = (await response.json() as { data: LoadedTestOutput }).data;
+      const loaded = await request(`/${created.documentId}`); assert.equal(loaded.status, 200);
+      const result = (await loaded.json() as { data: LoadedTestOutput }).data;
+      assert.equal(result.type, "module"); assert.equal(result.moduleDocumentId, module.documentId);
+      assert.equal(result.questions[0].body, body);
       assert.equal((await request(`/${created.documentId}`, "DELETE")).status, 200);
     });
     await t.test("pagination, malformed upload, and unknown request data fail closed", async () => {

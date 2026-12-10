@@ -256,7 +256,7 @@ function assertReleasable(questionnaire: RecordValue): void {
   const stageConflict = requestStageConflict(request);
   if (stageConflict) throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be released.", stageConflict);
   try {
-    const definition = parseQuestionnaireDefinition(questionnaire.questions);
+    const definition = definitionOrEmpty(questionnaire.questions);
     if (activeQuestionnaireDefinition(definition).length === 0) {
       throw new QuestionnaireGovernanceError(409, "CSRM questionnaire cannot be released without an active question.", "QUESTIONNAIRE_HAS_NO_QUESTIONS");
     }
@@ -616,12 +616,22 @@ export function validateDefinition(definition: QuestionnaireDefinitionQuestion[]
   })));
 }
 
+/*
+ * Phase 22 (22-14; G-20; docs/contract-gaps/phase-22-manual-start.md "Approved Compatibility Extension"): a questionnaire
+ * started without AI has no question rows, and the analyst adds its first question through QUES-08. Only an empty list
+ * reads as the empty definition; any stored question still goes through the closed parser, and the release still
+ * refuses a questionnaire without an active question (QUESTIONNAIRE_HAS_NO_QUESTIONS).
+ */
+function definitionOrEmpty(questions: unknown): QuestionnaireDefinitionQuestion[] {
+  return Array.isArray(questions) && questions.length === 0 ? [] : parseQuestionnaireDefinition(questions);
+}
+
 export async function addQuestionnaireQuestion(input: GovernanceWorkflowInput): Promise<RecordValue> {
   const payload = parseQuestionMutationPayload(input.body, "add");
   return runGovernanceMutation(input, async () => {
     const questionnaire = await loadGovernanceQuestionnaire(input);
     assertQuestionMutationStage(questionnaire);
-    const definition = parseQuestionnaireDefinition(questionnaire.questions);
+    const definition = definitionOrEmpty(questionnaire.questions);
     // One key rule for manual and AI additions (Phase 15 D-13): unique among every key, removed questions included.
     const questionKey = allocateQuestionKey(payload.questionText as string, createBatchAllocation(definition));
     const question: QuestionnaireDefinitionQuestion = {

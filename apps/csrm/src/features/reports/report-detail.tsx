@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ReportScopeFilters } from './report-presentation';
+import type { ReportScopeFilters, ReportTileFigures } from './report-presentation';
 import type { ReactNode } from 'react';
 
 import { KpiTile, KpiTileStrip } from '@/components/csrm/kpi-tile';
@@ -34,7 +34,8 @@ export { ReportBreadcrumb, ReportDetailLoading, ReportDetailSkeleton } from './r
  */
 export function ReportDetailLayout({ action, children, copy }: { action?: ReactNode; children: ReactNode; copy: ReportCopy }) {
   return (
-    <div className={readingPageClassName} data-slot="report-page">
+    // Phase 21 (21-17; X-73): the report prints as the A4 report document (X-31's hooks), without its chevrons.
+    <div className={`${readingPageClassName} print:[&_.lucide-chevron-right]:hidden`} data-report-document="" data-slot="report-page">
       <ReportTransitionProvider>
         <ReportBreadcrumb title={copy.title} />
         <PageHeader action={action} description={copy.description} title={copy.title} />
@@ -66,9 +67,21 @@ function ReportSections({ filters, report }: { filters: ReportScopeFilters; repo
 const summaryHeadingId = 'report-summary-heading';
 
 /** A report as the server computed it: the as-at line, the Summary tiles, then the sections. */
-export function ReportDetailFrame({ filterRow, filters = {}, report }: { /** Phase 20 (20-20): the page's filter row, a client module the loading boundary must not import. */ filterRow?: ReactNode; filters?: ReportScopeFilters; report: Report }) {
+export function ReportDetailFrame({
+  filterRow,
+  filters = {},
+  report,
+  tileFigures = {},
+}: {
+  /** Phase 20 (20-20): the page's filter row, a client module the loading boundary must not import. */
+  filterRow?: ReactNode;
+  filters?: ReportScopeFilters;
+  report: Report;
+  /** P21-E10 (D-26): tile figures read beside the report, each the count of the list its tile opens. */
+  tileFigures?: ReportTileFigures;
+}) {
   const asAt = asAtLabel(report.today);
-  const tiles = reportKpiTiles(report, filters);
+  const tiles = reportKpiTiles(report, filters, tileFigures);
 
   return (
     <div className="space-y-8" data-slot="report-detail">

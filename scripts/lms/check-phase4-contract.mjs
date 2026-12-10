@@ -1,3 +1,4 @@
+import { EXAM_MEDIA_RECORD, EXAM_MEDIA_ROW, mediaActive, withoutExamMedia, checkExamMedia } from './exam-media-contract.mjs';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import { canonical, parseManifest, MANIFEST } from './verify-phase4-contract-bat
 import { EXAM_RECORD, EXAM_SCHEMAS, EXAM_HEADER, EXAM_ROWS, examAddition } from './exam-contract.mjs';
 import { PHASE16_RECORD, phase16Items, phase16Compose, phase16Operations, phase16Baseline, phase16SpecPath } from './phase16-contract.mjs';
 import { PHASE19_RECORD, PHASE19_MAINTENANCE_RECORD, PHASE19_NEW_FUNCTIONS, PHASE19_ROLE_IDS, phase19Items, phase19Compose, phase19NewRows } from './phase19-contract.mjs';
+import { PHASE21_RETIREMENTS, PHASE21_RECORD, PHASE21_ROWS, PHASE21_STATUS, phase21Active, withoutPhase21, checkPhase21 } from './phase21-contract.mjs';
 import { PHASE20_RECORD, PHASE20_DECISION_RECORDS, PHASE20_NEW_FUNCTIONS, PHASE20_NEW_ROLE, PHASE20_ROLE_IDS, phase20Items, phase20Compose, phase20NewRows, phase20Baseline } from './phase20-contract.mjs';
 import { PHASE17_RECORD, PHASE17_AMEND_RECORD, PHASE17_NEW_FUNCTIONS, phase17Items, phase17Compose, phase17Operations, phase17Baseline, phase17SpecPath, phase17Grants, phase17NewRows, phase17MatrixOperations } from './phase17-contract.mjs';
 
@@ -312,7 +314,10 @@ export function repositorySnapshot(root = ROOT) {
   for (const operation of [...ledger.operations, ...EXAM_ROWS]) for (const path of operation.routeFiles) {
     if (!(path in routes) && existsSync(resolve(root, path))) routes[path] = routeMetadata(read(path));
   }
-  return { ledger, examApproval: existsSync(resolve(root, EXAM_RECORD)) ? read(EXAM_RECORD) : null,
+  return { ledger, examMediaApproval: existsSync(resolve(root, EXAM_MEDIA_RECORD)) ? read(EXAM_MEDIA_RECORD) : null,
+    examTokenPolicy: read('apps/backend/src/policies/lms-exam-token.ts'), retirementSources: Object.fromEntries([...PHASE21_RETIREMENTS.flatMap(row => [...row.files, ...(row.sourceFiles ?? []), ...Object.keys(row.forbiddenSources ?? {})]),
+      'apps/backend/src/index.ts', 'apps/backend/src/admin/app.tsx', 'apps/backend/src/lms/admin/extensions.ts'].map(file =>
+      [file, existsSync(resolve(root, file)) ? read(file) : null])), phase21Approval: existsSync(resolve(root, PHASE21_RECORD)) ? read(PHASE21_RECORD) : null, phase21Status: structuredClone(PHASE21_STATUS), examApproval: existsSync(resolve(root, EXAM_RECORD)) ? read(EXAM_RECORD) : null,
     queueApproval: existsSync(resolve(root, QUEUE_RECORD)) ? read(QUEUE_RECORD) : null,
     feedbackApproval: existsSync(resolve(root, FEEDBACK_RECORD)) ? read(FEEDBACK_RECORD) : null, testDetailApproval: existsSync(resolve(root, 'docs/contract-gaps/lms-student-test-detail.md'))
     ? read('docs/contract-gaps/lms-student-test-detail.md') : null,
@@ -335,7 +340,18 @@ export function repositorySnapshot(root = ROOT) {
     matrixSource: existsSync(resolve(root, MATRIX)) ? read(MATRIX) : null };
 }
 
-export function checkContract(snapshot, { complete = false } = {}) {
+export function checkContract(snapshot, { complete = false, inventoryRequired = true } = {}) {
+  if (phase21Active(snapshot)) {
+    const pending = checkPhase21(snapshot, { complete, same, need, installedConfig, servesOperation, inventoryRequired });
+    const historical = checkContract(withoutPhase21(snapshot), { complete, inventoryRequired });
+    return { ...historical, ...(!inventoryRequired ? { status: 'operation register loaded; served inventory not verified' } : {}), phase21Operations: PHASE21_ROWS, phase21ServedOperations: PHASE21_ROWS.filter(row => snapshot.phase21Status[row.operationId] === 'served'),
+      operations: historical.operations + PHASE21_ROWS.length, schemas: Object.keys(snapshot.schemas).length, pending: [...historical.pending, ...pending] };
+  }
+  if (mediaActive(snapshot)) {
+    checkExamMedia(snapshot, { same, need, installedConfig, inventoryRequired });
+    const historical = checkContract(withoutExamMedia(snapshot), { complete, inventoryRequired });
+    return { ...historical, examMediaOperations: [EXAM_MEDIA_ROW], operations: historical.operations + 1 };
+  }
   const { spec, baselineSpec, schemas, inputs, catalogue, baselineCatalogue, registry, baselineRegistry, routes } = snapshot;
   need(snapshot.ledger.operations.length === 47, 'Missing ledger operation');
   const detail = testDetailAddition(snapshot);
@@ -608,6 +624,10 @@ function installedConfig(source, constants = {}) {
 }
 
 export function checkMatrix(snapshot) {
+  if (phase21Active(snapshot)) {
+    checkPhase21(snapshot, { complete: false, same, need, installedConfig, servesOperation, inventoryRequired: false });
+    return checkMatrix(withoutPhase21(snapshot));
+  }
   const matrix = matrixMetadata(snapshot.matrixSource);
   const detail = testDetailAddition(snapshot);
   const phase16 = phase16Operations(phase16Items(snapshot, need), []);
@@ -652,7 +672,8 @@ export function checkMatrix(snapshot) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    need(process.argv.slice(2).length === 1 && ['--contract', '--complete'].includes(process.argv[2]), 'Use --contract or --complete');
-    console.log(JSON.stringify(checkContract(repositorySnapshot(), { complete: process.argv[2] === '--complete' })));
+    need(process.argv.slice(2).length === 1 && ['--contract', '--complete', '--register'].includes(process.argv[2]), 'Use --contract, --complete or --register');
+    // Test fixtures and the inventory writer need operation metadata before regeneration can verify inventory drift.
+    console.log(JSON.stringify(checkContract(repositorySnapshot(), { complete: process.argv[2] === '--complete', inventoryRequired: process.argv[2] !== '--register' })));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

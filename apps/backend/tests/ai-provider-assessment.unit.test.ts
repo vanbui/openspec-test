@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildAssessmentContext } from "../src/csrm/ai/assessment-context";
 import { deriveRating } from "../src/csrm/risk-scale";
-import { ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS, openaiCompatibleAssessmentDraftProvider, assessmentDraftWireSchema, toAssessmentDraftProposal } from "../src/api/csrm-assessment/services/openai-compatible-assessment-draft-provider";
+import { ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS, assessmentDraftSystemPrompt, openaiCompatibleAssessmentDraftProvider, assessmentDraftWireSchema, toAssessmentDraftProposal } from "../src/api/csrm-assessment/services/openai-compatible-assessment-draft-provider";
 import { compareRiskTypeNames, parseAssessmentDraftProposal, sortRiskProposals, STATEMENT_FIELDS } from "../src/api/csrm-assessment/services/assessment-draft-provider";
 import { deterministicAssessmentDraftProvider } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
 import { AssessmentDraftJobFailure } from "../src/api/csrm-assessment/services/assessment-draft-registry";
@@ -50,10 +50,12 @@ test("the assessment provider logs its completion transcript only with the flag 
     });
     const sent = server.requests[1].body as Record<string, any>;
     assert.deepEqual(logs.map((entry) => JSON.parse(entry)), [
-      { event: "csrm.ai.completion.prompt", schemaName: "assessment_draft_proposal", systemPrompt: ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS, userPrompt: context.userPrompt },
+      { event: "csrm.ai.completion.prompt", schemaName: "assessment_draft_proposal", systemPrompt: assessmentDraftSystemPrompt(), userPrompt: context.userPrompt },
       { event: "csrm.ai.completion.response", schemaName: "assessment_draft_proposal", content: body, finishReason: "stop", refusal: null },
     ], "TRANSCRIPT_NOT_LOGGED_IN_DEVELOPMENT");
-    assert.deepEqual([sent.messages[0].content, sent.messages[1].content], [ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS, context.userPrompt], "the transcript is the prompt that was sent");
+    assert.deepEqual([sent.messages[0].content, sent.messages[1].content], [assessmentDraftSystemPrompt(), context.userPrompt], "the transcript is the prompt that was sent");
+    // Phase 22 (D-13; B-W1): the system prompt is the fixed rules, then the scale in force, built when the request is.
+    assert.ok(assessmentDraftSystemPrompt().startsWith(`${ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS}\n\nRating scale`), "THE_RULES_THEN_THE_SCALE");
     assert.ok(!logs.some((entry) => entry.includes(server.baseURL) || entry.includes(key)), "TRANSCRIPT_NAMED_THE_ENDPOINT_OR_THE_KEY");
     for (const [nodeEnv, csrmEnvironment] of RUNTIMES_OUTSIDE_DEVELOPMENT) {
       logs.length = 0;

@@ -1,15 +1,16 @@
 'use client';
 
 import type { SortingState } from '@tanstack/react-table';
-import { Archive, ChevronDown } from 'lucide-react';
+import { Archive, ChevronDown, Grid3x3, Table2, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertUrgencyBadge } from '@/components/csrm/alert-urgency-badge';
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
 import { RecordLink } from '@/components/csrm/record-link';
 import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
+import { SegmentedControl } from '@/components/csrm/segmented-control';
 import { StatusBadge, statusLabel } from '@/components/csrm/status-badge';
 import { EmptyState, ErrorState, PermissionDeniedState } from '@/components/states/states';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -19,7 +20,7 @@ import { decisionReviewStateLabels, riskPartLabels } from '@/features/treatment/
 import type { ResolvedView, SavedViewSummary } from '@/features/risk-table/risk-table-view';
 import type { RelationSearch } from './risk-relation-combobox';
 import { loadViewsMenu } from '@/features/risk-table/views-menu-loader';
-import { formatRiskTargetDate, isAcceptedRiskRow, riskRegisterCardMarker, riskRegisterClosedCaption, riskRegisterScopeLabel, riskRegisterSortValues, riskRegisterStageMarker, riskRegisterWithdrawnNotice, type RiskTreatmentDueState } from './risk-domain';
+import { formatRiskTargetDate, isAcceptedRiskRow, riskRegisterCardMarker, riskRegisterClosedCaption, riskRegisterScopeLabel, riskRegisterSortValues, riskRegisterStageMarker, riskRegisterWithdrawnNotice, type RegisterDisplay, type RiskTreatmentDueState } from './risk-domain';
 import { columnChoiceOfView, REGISTER_BUILT_IN_VIEWS, REGISTER_COLUMN_KEYS, REGISTER_COLUMN_LIST_KEY, REGISTER_OFFERED_KEYS, REGISTER_STANDARD_COLUMNS, REGISTER_VIEW_KEY, registerQueryOfView, registerViewModified, registerViewOfQuery, rememberedRegisterView, rememberRegisterView } from './register-views';
 import type { RiskRegisterItem, RiskRegisterPayload, RiskRegisterQuery } from './risk-schema';
 import { riskRegisterFilterChips } from './risk-register-chips';
@@ -43,6 +44,10 @@ export type RiskRegisterTableProps = {
   today?: string;
   /** The address carried no parameter at all, so the last view used may apply (a remembered view never replaces an address). */
   addressEmpty?: boolean;
+  /** 21-13 (D-15; UI-D17): the page's display, kept in the address while the filters change; never part of a view. */
+  display?: RegisterDisplay;
+  /** The heat map the server page rendered, drawn in the table's place in the heat-map display (form 15). */
+  heatMap?: ReactNode;
 };
 
 /*
@@ -52,12 +57,15 @@ export type RiskRegisterTableProps = {
 const ViewsMenu = dynamic(() => loadViewsMenu().then((module) => module.ViewsMenu), { ssr: false });
 const defaultChoice = REGISTER_COLUMN_KEYS.map((id) => ({ id, header: id, defaultVisible: REGISTER_STANDARD_COLUMNS.includes(id) }));
 
-const filterKeys = ['q', 'treatmentStatus', 'inherentRating', 'residualRating', 'riskOwner', 'treatmentOwner', 'assessment', 'system', 'asset', 'mitigationStatus', 'state', 'stage', 'treatmentAction', 'dueState', 'assessmentType', 'division', 'businessUnit', 'control', 'riskType', 'progress', 'decisionReview', 'mitigationEffectiveness', 'impactedSystem', 'targetDateFrom', 'targetDateTo'] as const;
+/* 21-13 (UI-SPEC §6; X-9): `Show as`'s two displays, the address's `display` values. */
+const displayOptions = [{ value: 'table', label: 'Table', icon: Table2 }, { value: 'heat-map', label: 'Heat map', icon: Grid3x3 }] as const;
+
+const filterKeys = ['q', 'treatmentStatus', 'inherentRating', 'residualRating', 'riskOwner', 'treatmentOwner', 'assessment', 'system', 'asset', 'mitigationStatus', 'state', 'stage', 'treatmentAction', 'dueState', 'assessmentType', 'division', 'businessUnit', 'control', 'riskType', 'progress', 'decisionReview', 'inherentLikelihood', 'inherentConsequence', 'residualLikelihood', 'residualConsequence', 'exception', 'mitigationEffectiveness', 'impactedSystem', 'targetDateFrom', 'targetDateTo'] as const;
 
 function riskHref(documentId: string) { return `/app/risks/${encodeURIComponent(documentId)}`; }
 function assessmentHref(documentId: string) { return `/app/review/assessments/${encodeURIComponent(documentId)}`; }
 
-function searchParametersFor(query: RiskRegisterQuery): URLSearchParams {
+function searchParametersFor(query: RiskRegisterQuery, display?: RegisterDisplay): URLSearchParams {
   const params = new URLSearchParams();
   for (const key of filterKeys) {
     const value = query[key];
@@ -66,6 +74,7 @@ function searchParametersFor(query: RiskRegisterQuery): URLSearchParams {
   params.set('sort', query.sort);
   if (query.page > 1) params.set('page', String(query.page));
   params.set('pageSize', String(query.pageSize));
+  if (display === 'heat-map') params.set('display', display);
   return params;
 }
 
@@ -129,14 +138,14 @@ export function RiskRegisterInvalidFilterState() {
   );
 }
 
-export function RiskRegisterTable({ addressEmpty = false, densityUserId, pagination, pickerOptions, query, risks, savedViews = [], searchRelations, selectedLabels, state, today = '' }: RiskRegisterTableProps) {
+export function RiskRegisterTable({ addressEmpty = false, densityUserId, display, heatMap, pagination, pickerOptions, query, risks, savedViews = [], searchRelations, selectedLabels, state, today = '' }: RiskRegisterTableProps) {
   const pathname = usePathname();
   const router = useRouter();
   const outOfRange = pagination.total > 0 && query.page > Math.max(1, pagination.pageCount);
   const resolvedState = outOfRange ? 'loading' : state ?? (risks.length ? 'populated' : 'empty');
-  const navigate = (next: RiskRegisterQuery) => router.replace(`${pathname}?${searchParametersFor(next).toString()}`, { scroll: false });
+  const navigate = (next: RiskRegisterQuery) => router.replace(`${pathname}?${searchParametersFor(next, display).toString()}`, { scroll: false });
   const resetPage = (changes: Partial<RiskRegisterQuery>) => navigate({ ...query, ...changes, page: 1 });
-  const clearFilters = () => resetPage({ q: '', treatmentStatus: undefined, inherentRating: undefined, residualRating: undefined, riskOwner: undefined, treatmentOwner: undefined, assessment: undefined, system: undefined, asset: undefined, mitigationStatus: undefined, state: undefined, stage: undefined, treatmentAction: undefined, dueState: undefined, assessmentType: undefined, division: undefined, businessUnit: undefined, control: undefined, riskType: undefined, progress: undefined, decisionReview: undefined, mitigationEffectiveness: undefined, impactedSystem: undefined, targetDateFrom: undefined, targetDateTo: undefined });
+  const clearFilters = () => resetPage({ q: '', treatmentStatus: undefined, inherentRating: undefined, residualRating: undefined, riskOwner: undefined, treatmentOwner: undefined, assessment: undefined, system: undefined, asset: undefined, mitigationStatus: undefined, state: undefined, stage: undefined, treatmentAction: undefined, dueState: undefined, assessmentType: undefined, division: undefined, businessUnit: undefined, control: undefined, riskType: undefined, progress: undefined, decisionReview: undefined, inherentLikelihood: undefined, inherentConsequence: undefined, residualLikelihood: undefined, residualConsequence: undefined, exception: undefined, mitigationEffectiveness: undefined, impactedSystem: undefined, targetDateFrom: undefined, targetDateTo: undefined });
 
   /*
    * Phase 20 (20-21; D-23; X-59, X-61): the register's views. The view in use is the one last chosen in this browser
@@ -221,14 +230,26 @@ export function RiskRegisterTable({ addressEmpty = false, densityUserId, paginat
     { id: 'reviewBy', accessorKey: 'decisionReview', header: 'Review by', enableSorting: true, cell: (_value, risk) => optionalDate(risk.decisionReview?.date) },
   ];
   const removeFilter = (id: string) => resetPage({ [id]: id === 'q' ? '' : undefined });
+  const heatMapDisplay = display === 'heat-map';
+  // Show as keeps every filter and the search; the table opens at its first page (UI-SPEC §6).
+  const showAs = <SegmentedControl label="Show as" onValueChange={(next: RegisterDisplay) => router.replace(`${pathname}?${searchParametersFor({ ...query, page: 1 }, next).toString()}`, { scroll: false })} options={displayOptions} value={display ?? 'table'} />;
   const pill = <Button className="rounded-full" onClick={() => void loadViewsMenu().then(() => setMenu('open'), () => undefined)} onFocus={() => void loadViewsMenu().catch(() => undefined)} onPointerEnter={() => void loadViewsMenu().catch(() => undefined)} size="sm" type="button" variant="outline">View: {current.name}<ChevronDown aria-hidden="true" /></Button>;
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2 max-md:hidden" onKeyDownCapture={readColumns} onPointerDownCapture={readColumns}>
-      {menu === 'open' ? <ViewsMenu builtIns={REGISTER_BUILT_IN_VIEWS} current={current} defaultOpen definition={working} modified={registerViewModified(current.definition, working)} offeredKeys={REGISTER_OFFERED_KEYS} onReset={() => showView(current)} onSelect={showView} onViewsChange={(update) => setViews(update)} viewKey={REGISTER_VIEW_KEY} views={views} /> : pill}
+    <div className="flex flex-wrap items-center gap-2">
+      {showAs}
+      {/* The heat map has no View:, Columns, density or pagination (UI-SPEC §6); a view never sets the display (UI-D17). */}
+      {heatMapDisplay ? null : <div className="max-md:hidden" onKeyDownCapture={readColumns} onPointerDownCapture={readColumns}>{menu === 'open' ? <ViewsMenu builtIns={REGISTER_BUILT_IN_VIEWS} current={current} defaultOpen definition={working} modified={registerViewModified(current.definition, working)} offeredKeys={REGISTER_OFFERED_KEYS} onReset={() => showView(current)} onSelect={showView} onViewsChange={(update) => setViews(update)} viewKey={REGISTER_VIEW_KEY} views={views} /> : pill}</div>}
     </div>
     <RiskRegisterFilters activeCount={filters.length} disabled={resolvedState === 'loading'} onChange={resetPage} pickerOptions={pickerOptions} query={query} searchRelations={searchRelations} />
     {withdrawnList ? <p className="flex items-start gap-2 text-sm text-foreground-secondary"><Archive aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{riskRegisterWithdrawnNotice}</p> : null}
-    <DataTable key={tableKey} ariaLabel="Risk Register results" columnChoice={{ listKey: REGISTER_COLUMN_LIST_KEY, offered: columns.map((column) => ({ id: column.id ?? column.accessorKey, header: column.header, defaultVisible: REGISTER_STANDARD_COLUMNS.includes(column.id ?? column.accessorKey) })) }} columns={columns} data={[...risks]} densityUserId={densityUserId} filters={filters} getRowId={(risk) => risk.documentId} onClearFilter={removeFilter} onClearFilters={clearFilters} onPageChange={(page) => navigate({ ...query, page })} onPageSizeChange={(pageSize) => resetPage({ pageSize: pageSize as RiskRegisterQuery['pageSize'] })} onSortingChange={(sorting) => resetPage({ sort: sortFor(sorting) })} page={pagination.page} pageSize={pagination.pageSize} pageSizeOptions={[10, 25, 50]} renderMobileCard={(risk) => <article className="space-y-3"><div className="flex flex-wrap items-start justify-between gap-3"><span className="inline-flex min-w-0 grow basis-24 flex-wrap items-center gap-2"><RecordLink className="inline-flex min-h-11 items-center tabular-nums" href={riskHref(risk.documentId)}>{risk.riskNumber}</RecordLink>{withdrawnBadge}</span><TreatmentStatus status={risk.treatmentStatus} /></div><p className="line-clamp-3 text-sm text-foreground">{risk.riskStatement ?? 'Not provided'}</p><dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-muted-foreground">Inherent</dt><dd>{risk.inherentRating ? <RiskRatingBadge rating={risk.inherentRating} /> : 'Not provided'}</dd></div><div><dt className="text-muted-foreground">Residual</dt><dd>{risk.residualRating ? <RiskRatingBadge rating={risk.residualRating} /> : 'Not provided'}</dd></div><div><dt className="text-muted-foreground">Treatment owner</dt><dd>{risk.treatmentOwner?.displayName ?? 'Unassigned'}</dd></div><div><dt className="text-muted-foreground">Target date</dt><dd><TargetDate dueState={risk.treatmentDueState} value={risk.targetDate} /></dd></div></dl><RelatedAssessment linkClassName="inline-flex min-h-11 items-center text-sm" marker={riskRegisterCardMarker(risk)} risk={risk} /></article>} sorting={sortingFor(query.sort)} state={resolvedState} loadingLabel="Loading Risk Register" stateSlots={{ empty: <EmptyState filtered={filters.length > 0} noun="Risks" onClearFilters={clearFilters} />, error: <ErrorState noun="the Risk register" retry={() => router.refresh()} />, permission: <RiskRegisterAccessDenied /> }} totalCount={pagination.total} />
+    {heatMapDisplay ? <>
+      {/* The table's chips and Clear filters, drawn here so the shared data table is unchanged. */}
+      {filters.length > 0 ? <div className="flex flex-wrap items-center gap-2">
+        {filters.map((filter) => <span className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-muted px-2 text-xs text-foreground" key={filter.id}>{filter.label}: {filter.value}<Button aria-label={`Remove ${filter.label} filter`} data-print="hidden" onClick={() => removeFilter(filter.id)} size="icon-xs" type="button" variant="ghost"><X aria-hidden="true" /></Button></span>)}
+        <Button data-print="hidden" onClick={clearFilters} size="sm" type="button" variant="link">Clear filters</Button>
+      </div> : null}
+      {heatMap}
+    </> : <DataTable key={tableKey} ariaLabel="Risk Register results" columnChoice={{ listKey: REGISTER_COLUMN_LIST_KEY, offered: columns.map((column) => ({ id: column.id ?? column.accessorKey, header: column.header, defaultVisible: REGISTER_STANDARD_COLUMNS.includes(column.id ?? column.accessorKey) })) }} columns={columns} data={[...risks]} densityUserId={densityUserId} filters={filters} getRowId={(risk) => risk.documentId} onClearFilter={removeFilter} onClearFilters={clearFilters} onPageChange={(page) => navigate({ ...query, page })} onPageSizeChange={(pageSize) => resetPage({ pageSize: pageSize as RiskRegisterQuery['pageSize'] })} onSortingChange={(sorting) => resetPage({ sort: sortFor(sorting) })} page={pagination.page} pageSize={pagination.pageSize} pageSizeOptions={[10, 25, 50]} renderMobileCard={(risk) => <article className="space-y-3"><div className="flex flex-wrap items-start justify-between gap-3"><span className="inline-flex min-w-0 grow basis-24 flex-wrap items-center gap-2"><RecordLink className="inline-flex min-h-11 items-center tabular-nums" href={riskHref(risk.documentId)}>{risk.riskNumber}</RecordLink>{withdrawnBadge}</span><TreatmentStatus status={risk.treatmentStatus} /></div><p className="line-clamp-3 text-sm text-foreground">{risk.riskStatement ?? 'Not provided'}</p><dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-muted-foreground">Inherent</dt><dd>{risk.inherentRating ? <RiskRatingBadge rating={risk.inherentRating} /> : 'Not provided'}</dd></div><div><dt className="text-muted-foreground">Residual</dt><dd>{risk.residualRating ? <RiskRatingBadge rating={risk.residualRating} /> : 'Not provided'}</dd></div><div><dt className="text-muted-foreground">Treatment owner</dt><dd>{risk.treatmentOwner?.displayName ?? 'Unassigned'}</dd></div><div><dt className="text-muted-foreground">Target date</dt><dd><TargetDate dueState={risk.treatmentDueState} value={risk.targetDate} /></dd></div></dl><RelatedAssessment linkClassName="inline-flex min-h-11 items-center text-sm" marker={riskRegisterCardMarker(risk)} risk={risk} /></article>} sorting={sortingFor(query.sort)} state={resolvedState} loadingLabel="Loading Risk Register" stateSlots={{ empty: <EmptyState filtered={filters.length > 0} noun="Risks" onClearFilters={clearFilters} />, error: <ErrorState noun="the Risk register" retry={() => router.refresh()} />, permission: <RiskRegisterAccessDenied /> }} totalCount={pagination.total} />}
   </div>;
 }

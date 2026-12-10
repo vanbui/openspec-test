@@ -111,7 +111,9 @@ before(async () => {
   // The edit share's fields: on the assessment one edited and one accepted (one still proposed), on the active Risk the
   // same, and on the withdrawn Risk one edited, which is in no figure.
   const fact = (state: string, day: string) => ({ state, by: bob, at: `2026-10-${day}T00:00:00.000Z` });
+  // 22-14: an AI-drafted assessment carries its generation date; the edit share samples only such assessments.
   await harness.updateFixtureDocument(INSIGHT_FIXTURE_UIDS.assessment as never, assessment, {
+    generatedDate: "2026-09-30T00:00:00.000Z",
     aiProvenance: { schemaVersion: 1, runId: ids["O-edited"], proposalKey: "assessment", fields: { summary: fact("edited", "01"), overallRating: fact("accepted", "02"), overallRiskRationale: { state: "proposed" } } },
   });
   const riskProvenance = (fields: Record<string, unknown>) => ({ schemaVersion: 1, runId: ids.K, proposalKey: "risk-1", fields, uncitedClaims: [], suggestions: [], adjustments: [] });
@@ -208,4 +210,84 @@ test("AI health folds the period's runs by month, by operation and provider and 
   const september = await repo.aiRunRecords({ today: clock.today, period: 6, outcome: "still-proposed", window: "2026-09" });
   assert.deepEqual(september.rows.map((row) => row.runDocumentId), [ids["O-open"]], "SEPTEMBER_STILL_PROPOSED");
   assert.deepEqual(health.editShare, { share: 50, sampleSize: 4, truncated: false }, "EDIT_SHARE");
+});
+
+/*
+ * Phase 21 code review MD-05 (D-26): above the health read's cap, the month and operation-and-provider figures are still
+ * the exact counts their lists total, because they are counted in SQL over bound month bounds; only the proposal
+ * outcomes come from the capped read, and each still equals its list, which reads the same capped runs. The cap is
+ * injected small so the read is cut over these fixtures.
+ */
+test("above the health read's cap, every month and every operation-and-provider figure equals its exact list (MD-05)", async () => {
+  const harness = await harnessPromise;
+  const capped = await harness.withBackendFixture(async (backend) => module().createAiAssistanceRepository(backend, { healthRunCap: 2 }));
+  const health = await capped.aiAssistance({ today: clock.today, period: 6 });
+  assert.equal(health.truncated, true, "THE_HEALTH_READ_IS_CAPPED");
+  assert.deepEqual(health.months.map((month) => [month.monthStart, month.runs, month.failedOrInterrupted, month.failureRate]), [
+    ["2026-06-01", 0, 0, null],
+    ["2026-07-01", 0, 0, null],
+    ["2026-08-01", 0, 0, null],
+    ["2026-09-01", 5, 0, 0],
+    ["2026-10-01", 0, 0, null],
+    ["2026-11-01", 10, 7, 70],
+  ], "CAPPED_HEALTH_MONTHS");
+  for (const month of health.months) {
+    const window = month.monthStart.slice(0, 7) as `${number}-${number}`;
+    const runs = await capped.aiRunRecords({ today: clock.today, period: 6, outcome: "any", window, pageSize: 50 });
+    assert.equal(runs.figure.count, month.runs, `MONTH_RUNS_${window}`);
+    const failed = await capped.aiRunRecords({ today: clock.today, period: 6, outcome: "failed-or-interrupted", window, pageSize: 50 });
+    assert.equal(failed.figure.count, month.failedOrInterrupted, `MONTH_FAILED_${window}`);
+  }
+  assert.equal(health.byOperationAndProvider.reduce((sum, group) => sum + group.runs, 0), 15, "CAPPED_GROUP_TOTAL");
+  assert.deepEqual(health.byOperationAndProvider.find((group) => group.operation === "assessment-draft"), { operation: "assessment-draft", providerName: "deterministic", runs: 8, completed: 4, failed: 2, interrupted: 1, failureRate: 37.5 }, "CAPPED_ASSESSMENT_DRAFT_GROUP");
+  for (const group of health.byOperationAndProvider) {
+    for (const outcome of ["completed", "failed", "interrupted"] as const) {
+      const list = await capped.aiRunRecords({ today: clock.today, period: 6, outcome, operation: group.operation, provider: group.providerName, window: "period", pageSize: 50 });
+      assert.equal(list.figure.count, group[outcome], `GROUP_${group.operation}_${outcome}`);
+    }
+  }
+  // The proposal outcomes read the capped runs, and each still equals its list, which reads the same runs.
+  for (const [outcome, key] of [["confirmed", "confirmed"], ["edited", "edited"], ["dismissed-or-rejected", "dismissedOrRejected"], ["lapsed", "lapsed"], ["still-proposed", "stillProposed"]] as const) {
+    const list = await capped.aiRunRecords({ today: clock.today, period: 6, outcome, window: "period", pageSize: 50 });
+    assert.equal(list.figure.count, health.outcomes[key], `CAPPED_${outcome}`);
+    assert.equal(list.figure.truncated, true, `CAPPED_${outcome}_TRUNCATED`);
+  }
+});
+
+/*
+ * Phase 22 (22-14; D-23; C-W5): a draft started without AI holds the manual provenance member and no generation date. The
+ * edit share samples only assessments with a generation date, so a started draft takes no sample slot and adds no field.
+ */
+test("a draft started without AI takes no edit share sample slot and adds no field (22-14; C-W5)", async () => {
+  const harness = await harnessPromise;
+  const request = await createInsightRequest(harness, { number: "REQ-AI-MANUAL", status: "under-review" });
+  const started = await createInsightAssessment(harness, { requestDocumentId: request, number: "ASM-AI-MANUAL", status: "draft" });
+  await harness.updateFixtureDocument(INSIGHT_FIXTURE_UIDS.assessment as never, started, {
+    aiProvenance: { schemaVersion: 2, start: { origin: "manual", by: harness.users.analyst, at: "2026-11-17T00:00:00.000Z", reason: "GENERATION_FAILED" } },
+  });
+  type Query = { findMany: (input: Record<string, unknown>) => Promise<unknown[]> };
+  const assessmentReads: Record<string, unknown>[] = [];
+  const health = await harness.withBackendFixture(async (backend) => {
+    const strapi = backend as { db: { query: (uid: string) => Query } };
+    const db = new Proxy(strapi.db, {
+      get(target, key) {
+        if (key !== "query") return Reflect.get(target, key);
+        return (uid: string) => {
+          const query = target.query(uid);
+          if (uid !== INSIGHT_FIXTURE_UIDS.assessment) return query;
+          return new Proxy(query, {
+            get: (inner, name) => (name === "findMany"
+              ? (input: Record<string, unknown>) => { assessmentReads.push(input); return inner.findMany(input); }
+              : Reflect.get(inner, name)),
+          });
+        };
+      },
+    });
+    const spied = new Proxy(backend as object, { get: (target, key) => (key === "db" ? db : Reflect.get(target, key)) });
+    return module().createAiAssistanceRepository(spied).aiAssistance({ today: clock.today, period: 6 });
+  });
+  assert.deepEqual(health.editShare, { share: 50, sampleSize: 4, truncated: false }, "THE_STARTED_DRAFT_CHANGED_THE_EDIT_SHARE");
+  const sample = assessmentReads.find((read) => Array.isArray(read.select) && (read.select as string[]).includes("aiProvenance"));
+  assert.ok(sample, "NO_EDIT_SHARE_SAMPLE_READ");
+  assert.deepEqual((sample.where as Record<string, unknown>).generatedDate, { $notNull: true }, "A_STARTED_DRAFT_TAKES_A_SAMPLE_SLOT");
 });

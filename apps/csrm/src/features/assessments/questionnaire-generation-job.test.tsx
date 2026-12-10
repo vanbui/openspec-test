@@ -296,7 +296,7 @@ const releasedHint = 'This questionnaire has been released to the Requestor. To 
  * to this card as a slot, which the card sets above its idle action or its state line. The signal offers no action.
  */
 describe('the AI-inputs signal on the questionnaire card', () => {
-  const allowedPolicy = { status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: null } as const;
+  const allowedPolicy = { status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const slot = <p data-testid="ai-inputs-slot">AI inputs changed since this questionnaire was generated</p>;
 
   it('sets the slot above the idle action', () => {
@@ -678,9 +678,9 @@ describe('retry rights, a failed jobs read and the reported status', () => {
 
 /* 12-UI-SPEC §11.1 and §11.2, D-29: the served AI data policy gates the idle action. */
 describe('questionnaire generation under the AI data policy', () => {
-  const restricted = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null } as const;
-  const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public' } as const;
-  const notConfigured = { status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED', requestClassification: 'Internal', classificationSource: 'default', ceiling: null } as const;
+  const restricted = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
+  const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public', manualStart: { questionnaire: null, assessmentDraft: null } } as const;
+  const notConfigured = { status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED', requestClassification: 'Internal', classificationSource: 'default', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const aboveCeilingText = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
   const notConfiguredText = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.';
 
@@ -735,8 +735,8 @@ describe('questionnaire generation under the AI data policy', () => {
  * gates them as it gates Generate.
  */
 describe('questionnaire generation the AI data policy refuses', () => {
-  const stale = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null } as const;
-  const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public' } as const;
+  const stale = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
+  const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public', manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const fixedAboveCeiling = 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
   const namedAboveCeiling = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
   const notConfigured = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.';

@@ -163,6 +163,7 @@ test("Jane lists her draft's file with the add facts, Bob sees it without the ad
   assert.deepEqual(janeBody.meta, {
     total: 1,
     removed: 0,
+    retentionYears: 7,
     add: {
       canAdd: true, refusal: null, window: "intake", needsNote: false, remaining: 19, activeCount: 1, storedCount: 1, limits: LIMITS, allowedTypes: ALLOWED_TYPES,
     },
@@ -192,6 +193,7 @@ test("Jane lists her draft's file with the add facts, Bob sees it without the ad
     meta: {
       total: 0,
       removed: 0,
+      retentionYears: 7,
       add: {
         canAdd: true, refusal: null, window: "after-submission", needsNote: true, remaining: 20, activeCount: 0, storedCount: 0, limits: LIMITS, allowedTypes: ALLOWED_TYPES,
       },
@@ -1741,4 +1743,36 @@ test("a request holding a file, a removed one included, cannot be deleted (REQUE
   const deleted = await harness.request({ path: `/api/csrm-assessment-requests/${encodeURIComponent(empty)}`, identity: harness.identities.analyst, init: { method: "DELETE" } });
   assert.ok(deleted.status >= 200 && deleted.status < 300, `UNEXPECTED_EMPTY_DELETE_STATUS_${deleted.status}`);
   assert.equal(await harness.getRequest(empty), null, "UNEXPECTED_EMPTY_REQUEST_KEPT");
+});
+
+/*
+ * Phase 22 (22-06; D-17): the files list serves the records retention in force, the Admin's `record-retention` or decision
+ * 2's seven years, so the files section can state it. The test restores the setting in its own teardown.
+ */
+test("Jane's files list carries the retention in force: seven years, then the Admin's ten (D-17)", async () => {
+  const harness = await harnessPromise;
+  const settingPath = "/api/v1/configuration_settings/record-retention";
+  const requestId = await seedRequest("submitted");
+  try {
+    const before = await json(await list(requestId, harness.identities.owner));
+    assert.equal((before.meta as Json).retentionYears, 7, "THE_BUILT_RETENTION");
+    const current = (await json(await harness.request({ path: settingPath, identity: harness.identities.admin }))).data as Json;
+    const stored = await harness.request({
+      path: settingPath,
+      identity: harness.identities.admin,
+      init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value: { schemaVersion: 1, years: 10 }, expectedVersion: current.version, reason: "Records policy RP-4 revised" }) },
+    });
+    assert.equal(stored.status, 200, "THE_ADMIN_STORES_TEN_YEARS");
+    const after = await json(await list(requestId, harness.identities.owner));
+    assert.equal((after.meta as Json).retentionYears, 10, "THE_ADMINS_RETENTION");
+    const analyst = await json(await list(requestId, harness.identities.analyst));
+    assert.equal((analyst.meta as Json).retentionYears, 10, "THE_ANALYST_READS_THE_SAME_RETENTION");
+  } finally {
+    await harness.withBackendFixture(async (backend) => {
+      const query = (uid: string) => (backend as unknown as { db: { query: (uid: string) => { deleteMany: (input: Json) => Promise<unknown> } } }).db.query(uid);
+      await query("api::csrm-configuration-change.csrm-configuration-change").deleteMany({ where: {} });
+      await query("api::csrm-configuration-setting.csrm-configuration-setting").deleteMany({ where: {} });
+    });
+    (require(path.join(path.resolve(__dirname, "..", "..", ".."), "dist", "src", "csrm", "configuration", "configuration-store.js")) as { resetConfigurationStore: () => void }).resetConfigurationStore();
+  }
 });

@@ -1,15 +1,25 @@
+import { registerImportPreviewGuard } from "./model/import-preview";
+import { registerModuleAdminGuard } from "./model/module-admin";
+import { consumePlacementBinding, placementBindingRelations } from "./admin/placement/service";
+import { registerAttendanceRecorderGuard } from "./model/attendance-recorder";
+import { registerTutorAuthorityGuard } from "./model/tutor-authority";
+import { registerClassMembershipGuard } from "./enrolment/membership";
 import type { Core, UID } from "@strapi/strapi";
+import { lifecycleRelationWrite } from "./enrolment/lifecycle";
+import { successorRelationWrite } from "./enrolment/successors";
+import { approvalRelationWrite } from "./enrolment/approve";
+import { insideLmsEventAppend } from "./audit/event-log";
 import { LMS_EXAM_ATTEMPT_TOKEN_UID, LMS_ONLINE_TEST_ASSIGNMENT_UID, LMS_ONLINE_TEST_ATTEMPT_UID, attemptDefinitionLifecycle, attemptRules, refuseExamTokenWrite, examTokenDatabaseWrite, assignmentDeliveryDatabaseWrite } from "./model/attempt";
 import { examTokenRelationWriteInProgress } from "./exam/capability";
 import { registerDefinitionLocks } from "./attempts/definition-lock";
-import { classRules } from "./model/class";
+import { registerClassSerialization, registerClassReferenceGuard, classRules } from "./model/class";
 import { contentRules } from "./model/content";
 import { onlineTestRules } from "./model/online-test";
-import { LMS_EVENT_LOG_UID, peopleRules, refuseEventLogDatabaseWrite, registerLearnerProfileSerialization } from "./model/people";
+import { LMS_EVENT_LOG_UID, assertEventSubjectPair, peopleRules, refuseEventLogDatabaseWrite, registerLearnerProfileSerialization } from "./model/people";
 import { practiceRules, registerPracticeMastery } from "./model/practice";
 import { referenceRules } from "./model/reference";
-import { registerTimetableSerialization, timetableRules } from "./model/timetable";
-import { familyRules, registerFamilySerialization } from "./model/family";
+import { registerTimetableSerialization, registerSessionChangeGuard, timetableRules } from "./model/timetable";
+import { familyRules, registerFamilySerialization, registerFamilyDatabaseGuard } from "./model/family";
 import { LMS_WRITING_SUBMISSION_UID, assertAdvisoryRelationRestated, writingReleaseLifecycle, writingRules } from "./model/writing";
 import { advisoryRelationWriteInProgress } from "./writing/feedback-authority";
 import { reviewedWritingRelationWriteInProgress } from "./writing/transitions";
@@ -60,6 +70,7 @@ export function registerLmsModel(strapi: Core.Strapi): void {
   registerPracticeMastery(strapi);
   registerLearnerProfileSerialization(strapi);
   registerTimetableSerialization(strapi);
+  registerClassSerialization(strapi);
   registerFamilySerialization(strapi);
   strapi.documents.use(async (context, next) => {
     if (!rules.has(context.uid) || !LMS_WRITE_ACTIONS.some((action) => action === context.action)) return next();
@@ -131,6 +142,7 @@ export function registerLmsModel(strapi: Core.Strapi): void {
   });
   registerExamTokenRelationGuard(strapi, validationError);
   registerAdvisoryRelationGuard(strapi, validationError);
+  registerEnrolmentAssociationGuard(strapi, validationError);
   strapi.db.lifecycles.subscribe({
     models: [LMS_WRITING_SUBMISSION_UID],
     beforeCreate: releaseGuard,
@@ -140,8 +152,11 @@ export function registerLmsModel(strapi: Core.Strapi): void {
   });
   // The event log is append-only below the Document Service too; subscribed before the generic bulk guard so its
   // own refusal code wins for bulk writes.
-  const eventGuard = (action: string) => async () => {
-    try { refuseEventLogDatabaseWrite(action); } catch (error) { throw validationError(error); }
+  const eventGuard = (action: string) => async (event: { params: { data?: Record<string, unknown> } }) => {
+    try {
+      refuseEventLogDatabaseWrite(action);
+      if (action === "beforeCreate") assertEventSubjectPair(event.params.data ?? {});
+    } catch (error) { throw validationError(error); }
   };
   strapi.db.lifecycles.subscribe({
     models: [LMS_EVENT_LOG_UID],
@@ -154,6 +169,83 @@ export function registerLmsModel(strapi: Core.Strapi): void {
     beforeUpdateMany: bulkGuard,
     beforeDeleteMany: bulkGuard,
   });
+  // After the generic bulk and dependants guards, so their established refusal codes win for a class that
+  // still has dependants; the membership guard then refuses any remaining unmanaged membership change.
+  registerClassMembershipGuard(strapi, validationError);
+  registerFamilyDatabaseGuard(strapi, validationError);
+  registerTutorAuthorityGuard(strapi, validationError);
+  registerClassReferenceGuard(strapi, validationError);
+  registerSessionChangeGuard(strapi, validationError);
+  registerAttendanceRecorderGuard(strapi, validationError);
+  registerModuleAdminGuard(strapi, validationError);
+  registerImportPreviewGuard(strapi, validationError);
+  const manager = strapi.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  if (manager) for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
+    const original = manager[method];
+    manager[method] = async function (uid, ...args) {
+      if (uid === LMS_EVENT_LOG_UID && (method === "deleteRelations" || !insideLmsEventAppend())) {
+        try { refuseEventLogDatabaseWrite("update"); } catch (error) { throw validationError(error); }
+      }
+      return original.call(this, uid, ...args);
+    };
+  }
+}
+
+/** One-way operational associations have no editable inverse; relation-manager calls still require authority. */
+export function registerEnrolmentAssociationGuard(strapi: Core.Strapi, translate: (error: unknown) => unknown): void {
+  const enrolment = "api::lms-enrolment.lms-enrolment";
+  const fields = ["provisionedUser", "lmsClass", "academicPeriod", "subjectLevel", "predecessor", "trialSession", "placementAssignment"];
+  const manager = strapi.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  // Inverse sides of the protected enrolment relations, per model, computed once: this manager is shared, so every
+  // relation write (CSRM's included) passes here. Unregistered plugin models (upload in the CSRM matrix) have none.
+  const inverseCache = new Map<unknown, string[]>();
+  const inverseEnrolmentFields = (uid: unknown): string[] => {
+    let cached = inverseCache.get(uid);
+    if (!cached) {
+      const attributes = typeof uid === "string" && strapi.db.metadata.has(uid) ? strapi.db.metadata.get(uid).attributes : {};
+      cached = Object.entries(attributes).filter(([, value]) => {
+        const relation = value as { target?: string; mappedBy?: string; inversedBy?: string };
+        return relation.target === enrolment && fields.includes(relation.mappedBy ?? relation.inversedBy ?? "");
+      }).map(([name]) => name);
+      inverseCache.set(uid, cached);
+    }
+    return cached;
+  };
+  if (!manager) return;
+  for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
+    const original = manager[method];
+    manager[method] = async function (uid, id, data, ...rest) {
+      const inverseFields = inverseEnrolmentFields(uid);
+      const protectedFields = uid === enrolment ? fields : uid === LMS_ONLINE_TEST_ASSIGNMENT_UID ? ["enrolment"] : inverseFields;
+      const values = data && typeof data === "object" ? data as Record<string, unknown> : {};
+      if (protectedFields.length && !(uid === LMS_ONLINE_TEST_ASSIGNMENT_UID && await placementBindingRelations(strapi, id)) && !(uid === enrolment && (await approvalRelationWrite(strapi, id) || await lifecycleRelationWrite(strapi, id) || (method === "attachRelations" && await successorRelationWrite(strapi, id))))) {
+        if (method === "deleteRelations" || protectedFields.some(field => values[field] != null)) {
+          try { throw new LmsDomainError("LMS_ENROLMENT_TRANSITION_FORBIDDEN", "Operational associations require a trusted workflow."); } catch (error) { throw translate(error); }
+        }
+        // Explicit null is a disconnect too, even when no lifecycle callback is reached.
+        if (protectedFields.some(field => field in values)) {
+          const row = await strapi.db.query(uid as UID.ContentType).findOne({ where: { id }, populate: protectedFields });
+          if (row && protectedFields.some(field => field in values && row[field] != null)) {
+            try { throw new LmsDomainError("LMS_ENROLMENT_TRANSITION_FORBIDDEN", "Operational associations cannot be disconnected."); } catch (error) { throw translate(error); }
+          }
+        }
+      }
+      return original.call(this, uid, id, data, ...rest);
+    };
+  }
+  strapi.db.lifecycles.subscribe({ models: [LMS_ONLINE_TEST_ASSIGNMENT_UID],
+    beforeCreate: event => refuseAssignmentAssociation(event.params.data),
+    beforeUpdate: async event => { if (!await consumePlacementBinding(strapi, event)) refuseAssignmentAssociation(event.params.data); },
+    beforeCreateMany: event => refuseAssignmentAssociation(event.params.data),
+    beforeUpdateMany: event => refuseAssignmentAssociation(event.params.data),
+  });
+}
+
+function refuseAssignmentAssociation(data: unknown): void {
+  if (Array.isArray(data)) { for (const row of data) refuseAssignmentAssociation(row); return; }
+  if (data && typeof data === "object" && ("purpose" in data || "enrolment" in data)) {
+    throw validationError(new LmsDomainError("LMS_SERVER_OWNED_FIELD", "Placement associations require a trusted workflow."));
+  }
 }
 
 /** Relation-only writes must not detach or rebind an issued token below its lifecycle. */

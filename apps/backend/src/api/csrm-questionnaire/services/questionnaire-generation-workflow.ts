@@ -9,7 +9,7 @@ import { lockRequestAndQuestionnaire } from "./questionnaire-row-locks";
 import { openProposalSummary } from "./questionnaire-proposal-gates";
 import { CSRM_AI_PROVIDER_MODE } from "../../../csrm/ai-provider-selection";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
-import { latestAssessmentDraftJobForQuestionnaire, projectAssessmentDraftJob } from "../../csrm-assessment/services/assessment-workflow";
+import { assessmentDraftLifecyclePoint, latestAssessmentDraftJobForQuestionnaire, projectAssessmentDraftJob } from "../../csrm-assessment/services/assessment-workflow";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../../csrm/generation-job-viewer";
 import { buildAssessmentContextFor, failureAttachmentIds, failureAttachmentsEntry, resolveContextAttachments, type ContextAttachmentReader, type ResolvedContextAttachment } from "../../../csrm/ai/assessment-context-loader";
 import { AssessmentContextTooLargeError } from "../../../csrm/ai/assessment-context";
@@ -18,6 +18,7 @@ import { createRunningAiRun, completeAiRun, failAiRun, runProposalEnvelope } fro
 import type { Core } from "@strapi/strapi";
 import { InstructionShapeError, parseAnalystInstruction, repeatsRequestorText, type SlotInstruction } from "../../../csrm/ai/analyst-instruction";
 import { loadRequestorTextCorpus } from "./questionnaire-proposals-workflow";
+import { assertManualStartAssignee, assertManualStartAvailable, manualQuestionnaireTitle, manualStartAvailability, manualStartStateFor, type ManualStartCaller, type ManualStartStates } from "../../../csrm/generation/manual-start";
 
 type RecordValue = Record<string, unknown>; const record = (value: unknown): value is RecordValue => typeof value === "object" && value !== null && !Array.isArray(value);
 type Documents = { findOne: (query: RecordValue) => Promise<RecordValue | null>; findMany: (query: RecordValue) => Promise<RecordValue[]>; create: (query: { data: RecordValue }) => Promise<RecordValue>; update: (query: { documentId: string; data: RecordValue }) => Promise<RecordValue>; delete: (query: { documentId: string }) => Promise<void> };
@@ -264,7 +265,11 @@ export const getQuestionnaireGenerationJob = (input: { strapi: Strapi; jobId: st
  */
 export async function getRequestGenerationJobs(input: { strapi: Strapi; requestId: string; viewerDocumentId: string; humanAnalyst?: boolean }): Promise<RecordValue> {
   const viewer = actor(input.viewerDocumentId, input.humanAnalyst);
-  const request = await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({ documentId: input.requestId, populate: { questionnaire: true, informationAssets: true, requestor: { fields: ["documentId"] } } });
+  const request = await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({ documentId: input.requestId, populate: {
+    questionnaire: true, informationAssets: true, requestor: { fields: ["documentId"] },
+    // 22-15 (D-22): the manual start state reads the draft and names the assignee.
+    assessment: { fields: ["documentId"] }, assignedAnalyst: { fields: ["documentId", "displayName"] },
+  } });
   if (!request) throw new QuestionnaireGenerationWorkflowError(404, "Assessment request was not found.");
   const latest = registry(input.strapi).latestForRequest(input.requestId, viewer);
   let generation: { job: QuestionnaireGenerationJobRecord; canRetry: boolean; questionnaire: RecordValue | null } | null = null;
@@ -285,8 +290,32 @@ export async function getRequestGenerationJobs(input: { strapi: Strapi; requestI
   const assessmentDraft = draft ? { job: projectAssessmentDraftJob(draft.job, facts(draft.job.initiatingAnalystDocumentId, draft.canRetry), names), canRetry: draft.canRetry } : null;
   // D-29: the policy the next enqueue would apply, so the hub never offers a generation the server would refuse.
   const assets = Array.isArray(request.informationAssets) ? request.informationAssets.filter(record) : [];
-  const aiPolicy = evaluateAiDataPolicy({ assets, ...readAiDataPolicyConfiguration(input.strapi) });
-  return { questionnaireGeneration, assessmentDraft, aiPolicy };
+  const policy = evaluateAiDataPolicy({ assets, ...readAiDataPolicyConfiguration(input.strapi) });
+  // 22-15 (D-03 item 8; D-22): whether this viewer may start each record without AI, and who can.
+  const manualStart = await requestManualStartStates(input.strapi, request, questionnaireId, { documentId: viewer.documentId, humanAnalyst: viewer.canReadAllQuestionnaireGenerationJobs });
+  return { questionnaireGeneration, assessmentDraft, aiPolicy: { ...policy, manualStart } };
+}
+
+/*
+ * 22-15 (D-03 item 8; D-22; 22-UI-SPEC §11.1): each card's manual start state, at its own lifecycle point, else null:
+ * the questionnaire's while the request is submitted (generation's own eligibility), the draft's where draft generation's
+ * lifecycle rule admits it (assessmentDraftLifecyclePoint). The request is the jobs read's, with its requestor and
+ * assignee, so both states name the same people.
+ */
+async function requestManualStartStates(strapi: Strapi, request: RecordValue, questionnaireId: string | null, viewer: ManualStartCaller): Promise<ManualStartStates> {
+  const questionnaire = request.requestStatus === "submitted"
+    ? await manualStartStateFor(strapi as never, { kind: "questionnaire", request, viewer })
+    : null;
+  const draftPoint = questionnaireId ? await assessmentDraftLifecyclePoint(strapi as never, questionnaireId) : null;
+  const assessmentDraft = draftPoint && relationId(draftPoint.request.documentId) === relationId(request.documentId)
+    ? await manualStartStateFor(strapi as never, {
+      kind: "assessment-draft",
+      request: { ...draftPoint.request, requestor: request.requestor, assignedAnalyst: request.assignedAnalyst },
+      questionnaire: draftPoint.questionnaire,
+      viewer,
+    })
+    : null;
+  return { questionnaire, assessmentDraft };
 }
 /*
  * IN-104 and WR-308 (D-28): a retry is a new attempt, so the AI data policy that refuses an enqueue refuses a retry the
@@ -326,5 +355,54 @@ export function assertActiveGenerationCapacity(ids: readonly string[]): readonly
 /** A sorted, bounded snapshot of the request ids with a queued or running generation job in this process. */
 export function activeQuestionnaireGenerationRequestIds(strapi: Strapi): readonly string[] {
   return assertActiveGenerationCapacity(registry(strapi).activeRequestIds());
+}
+/*
+ * Phase 22 (22-14; D-22): the failure code of the request's current generation job in this process, or null. A context
+ * over its bound fails the job before any run is written (CONTEXT_TOO_LARGE), so the manual start reads it here. The
+ * registry is process-local (R-08-36): after a restart the analyst's next generation fails the same way and the start is
+ * offered again.
+ */
+export function latestQuestionnaireGenerationFailureCode(strapi: Strapi, requestId: string): string | null {
+  const latest = registry(strapi).latestForRequest(requestId, { documentId: "manual-start-availability", canReadAllQuestionnaireGenerationJobs: true });
+  return latest && latest.job.status === "failed" ? latest.job.failure?.code ?? null : null;
+}
+
+/*
+ * Phase 22 (22-14; G-20; D-22, D-23; ruling 21; P22-E1 item 6; docs/contract-gaps/phase-22-manual-start.md): the
+ * request's assigned analyst starts its questionnaire without AI. Under the request lock (lockRequestAndQuestionnaire,
+ * the order every questionnaire mutation takes), in this order: the request (404), the assignee rule (OWN_REQUEST,
+ * REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST), generation's own lifecycle point (409 REQUEST_NOT_ELIGIBLE: a submitted
+ * request), then the start's availability (409 MANUAL_START_NOT_AVAILABLE with `because`). It writes an empty
+ * questionnaire titled for the request, with no generation date, generator or provider, whose governance log holds the
+ * one internal entry started-without-ai (the analyst, the instant taken after the lock, the reason). It writes no AI run
+ * and no request status: the request stays submitted, as a generated questionnaire leaves it, and is no stage act.
+ */
+export async function startQuestionnaireWithoutAi(input: { strapi: Strapi; requestId: string; caller: ManualStartCaller }): Promise<RecordValue> {
+  const { strapi, requestId, caller } = input;
+  if (!caller.documentId) throw new QuestionnaireGenerationWorkflowError(403, "Questionnaire generation is denied.");
+  const requests = strapi.documents("api::csrm-assessment-request.csrm-assessment-request");
+  const questionnaires = strapi.documents("api::csrm-questionnaire.csrm-questionnaire");
+  const questionnaireId = await strapi.db.transaction(async ({ trx }) => {
+    await lockRequestAndQuestionnaire(strapi, requestId, trx);
+    const request = await requests.findOne({ documentId: requestId, populate: { questionnaire: true, informationAssets: true, requestor: { fields: ["documentId"] }, assignedAnalyst: { fields: ["documentId"] } } });
+    if (!request) throw new QuestionnaireGenerationWorkflowError(404, "Assessment request was not found.");
+    await assertManualStartAssignee(strapi as never, { request, caller });
+    if (request.requestStatus !== "submitted") throw new QuestionnaireGenerationWorkflowError(409, "Assessment request is not eligible for questionnaire generation.", "REQUEST_NOT_ELIGIBLE");
+    const reason = assertManualStartAvailable(await manualStartAvailability(strapi as never, { kind: "questionnaire", request }));
+    const at = new Date().toISOString();
+    const governanceLog = appendGovernanceEvent(null, { schemaVersion: 1, kind: "started-without-ai", at, by: caller.documentId, reason });
+    const requestNumber = typeof request.requestNumber === "string" && request.requestNumber.length > 0 ? request.requestNumber : requestId;
+    const created = await createWithQuestionnaireNumber((questionnaireNumber) => questionnaires.create({ data: {
+      questionnaireNumber,
+      title: manualQuestionnaireTitle(requestNumber),
+      assessmentRequest: requestId,
+      governanceLog,
+    } }));
+    if (typeof created.documentId !== "string") throw new Error("Questionnaire persistence failed.");
+    return created.documentId;
+  });
+  const stored = await questionnaires.findOne({ documentId: questionnaireId, populate: { generatedBy: true } });
+  if (!stored) throw new QuestionnaireGenerationWorkflowError(409, "Started questionnaire could not be loaded.");
+  return projectGeneratedQuestionnaire(stored);
 }
 export { QuestionnaireGenerationRegistryError };

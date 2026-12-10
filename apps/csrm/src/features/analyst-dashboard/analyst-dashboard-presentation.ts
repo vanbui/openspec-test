@@ -18,12 +18,18 @@ import type { KpiTileIconTone } from '@/components/csrm/kpi-tile';
 import { alertsClearedDescription } from '../alerts/alert-presentation';
 import { assessmentRequestHref } from '../assessments/assessment-domain';
 import type { AssessmentRating } from '../assessments/assessment-schema';
+import { formatHistoryLine } from '../reports/metrics-format';
+import { REPORT_DEFAULT_PERIODS } from '../reports/report-periods';
+import { aiRunsHref, queueAgeingViews, type AgeingTableView } from '../reports/report-presentation';
 import { formatRiskTargetDate } from '../risks/risk-domain';
 import type {
   ActivityItem,
   ActivityKind,
   ActivityRecordType,
+  DashboardFailedAiRuns,
+  DashboardQueueAgeing,
   DashboardReviewQueue,
+  DashboardReviewsDue,
   DashboardRiskExposure,
   DashboardSummary,
 } from './analyst-dashboard-schema';
@@ -32,6 +38,7 @@ import type {
   AnalystDashboardUnits,
   DashboardAlertList,
   DashboardKpiCounts,
+  DashboardUnit,
 } from './analyst-dashboard-service';
 
 /*
@@ -137,7 +144,7 @@ export function dashboardKpiTiles(counts: DashboardKpiCounts, dueSoonWindowDays:
 /* ------------------------------------------------------------------- widgets */
 
 // Phase 20 (20-19): exposureByType is part of the Risk exposure widget, not a widget of its own.
-export type DashboardWidgetKey = Exclude<keyof AnalystDashboardUnits, 'kpi' | 'exposureByType'>;
+export type DashboardWidgetKey = Exclude<keyof AnalystDashboardUnits, 'kpi' | 'exposureByType' | 'failedAiRuns'>;
 
 /**
  * The widgets in DOM and reading order (D-18, Phase 11 UI-SPEC §5.3): the queue first, then the
@@ -145,7 +152,11 @@ export type DashboardWidgetKey = Exclude<keyof AnalystDashboardUnits, 'kpi' | 'e
  */
 export const dashboardWidgetOrder = [
   'reviewQueue',
+  // Phase 21 (21-15; 21-UI-SPEC §8): Queue ageing follows Review queue, its pair in the two-column grid.
+  'queueAgeing',
   'treatmentsDue',
+  // Phase 21 (21-15; 21-UI-SPEC §8): Reviews due follows Treatments due, its pair in the two-column grid.
+  'reviewsDue',
   'upcomingDueDates',
   'topAlerts',
   'riskExposure',
@@ -183,6 +194,17 @@ export function dashboardWidgetCopy(dueSoonWindowDays: number): Record<Dashboard
       errorNoun: 'the review queue',
       empty: null,
       links: [],
+    },
+    // Phase 21 (21-15; D-12, D-18; 21-UI-SPEC §8): the team's and the viewer's open requests by stage and working days.
+    queueAgeing: {
+      heading: 'Queue ageing',
+      headingId: 'analyst-dashboard-queue-ageing-heading',
+      icon: TimerIcon,
+      description: 'Open requests by stage and working days in it. Drafts aren’t counted.',
+      errorNoun: 'queue ageing',
+      // The island draws its own cleared state for the table shown (Team or Yours), so this copy is that state's.
+      empty: { noun: 'open requests', description: 'Submitted requests appear here by stage.' },
+      links: [{ label: 'Open cycle times', href: '/app/reports/cycle-times' }],
     },
     riskExposure: {
       heading: 'Risk exposure',
@@ -222,6 +244,16 @@ export function dashboardWidgetCopy(dueSoonWindowDays: number): Record<Dashboard
         { label: 'View overdue treatments', href: '/app/alerts?kind=risk-treatment-overdue' },
         { label: 'View treatments due soon', href: '/app/alerts?kind=risk-treatment-due-soon' },
       ],
+    },
+    // Phase 21 (21-15; D-18, D-20; 21-UI-SPEC §8): acceptances whose decision review needs attention, released only.
+    reviewsDue: {
+      heading: 'Reviews due',
+      headingId: 'analyst-dashboard-reviews-due-heading',
+      icon: CalendarClockIcon,
+      description: 'Accepted risks and exceptions whose review is overdue, due soon or not confirmed. Released Risks only.',
+      errorNoun: 'reviews due',
+      empty: { noun: 'reviews due', description: 'Accepted risks appear here as their review date nears.' },
+      links: [],
     },
     upcomingDueDates: {
       heading: 'Upcoming due dates',
@@ -267,7 +299,8 @@ export type ReviewQueueRow = {
   accessibleName: string;
 };
 
-export type ReviewQueueGroup = { key: string; caption: string; rows: ReviewQueueRow[] };
+/** A group's rows; `unavailableNoun` names a row whose own read failed, shown as its compact error after the rows. */
+export type ReviewQueueGroup = { key: string; caption: string; rows: ReviewQueueRow[]; unavailableNoun?: string };
 
 export function queueRow(key: string, label: string, count: number, href: string, noun: { one: string; other: string }): ReviewQueueRow {
   return { key, label, count, countText: formatCount(count), href, accessibleName: `${label}: ${counted(count, noun.one, noun.other)}` };
@@ -277,6 +310,19 @@ const requestNoun = { one: 'Assessment Request', other: 'Assessment Requests' };
 /** The With new notes row names whose requests it counts (UI-SPEC §3). */
 const assignedRequestNoun = { one: 'Assessment Request assigned to you', other: 'Assessment Requests assigned to you' };
 const questionnaireNoun = { one: 'Questionnaire', other: 'Questionnaires' };
+const aiRunNoun = { one: 'AI run', other: 'AI runs' };
+
+/** Completes "We couldn’t load {noun}" for the failed runs row alone (§7.2). */
+export const failedAiRunsErrorNoun = 'failed AI runs';
+
+/*
+ * Phase 21 (21-15; D-18, D-21, D-26; 21-UI-SPEC §8, §10): the team's failed AI runs of the last seven days, opening the
+ * runs drill-down where the AI assistance report's own Failed in the last 7 days tile links at its default period (one
+ * builder, so the two are equal). Zero renders, as every Home row does (11 §8.1 rule 2).
+ */
+function failedAiRunsRow(figure: DashboardFailedAiRuns): ReviewQueueRow {
+  return queueRow('failed-ai-runs', 'Failed in the last 7 days', figure.count, aiRunsHref({}, REPORT_DEFAULT_PERIODS['ai-assistance']), aiRunNoun);
+}
 export const assessmentNoun = { one: 'Risk Assessment', other: 'Risk Assessments' };
 
 /**
@@ -296,8 +342,16 @@ export const assessmentNoun = { one: 'Risk Assessment', other: 'Risk Assessments
  *
  * Plan 17.1-16 (UI-D14): the Home may end `Assigned to you` with rows of its own reads (Peer approvals for you), each
  * the total of the list it opens.
+ *
+ * Phase 21 (21-15; 21-UI-SPEC §8): the team's group ends, after `Generation in progress`, with `Failed in the last 7
+ * days` when the summary carries the figure: absent for a viewer without the AI run read, and its own compact error when
+ * its read failed.
  */
-export function reviewQueueGroups(queue: DashboardReviewQueue, assignedRows: readonly ReviewQueueRow[] = []): ReviewQueueGroup[] {
+export function reviewQueueGroups(
+  queue: DashboardReviewQueue,
+  assignedRows: readonly ReviewQueueRow[] = [],
+  failedAiRuns?: DashboardUnit<DashboardFailedAiRuns>,
+): ReviewQueueGroup[] {
   return [
     {
       key: 'assigned-to-you',
@@ -318,7 +372,9 @@ export function reviewQueueGroups(queue: DashboardReviewQueue, assignedRows: rea
         queueRow('requires-attention', 'Requires attention', queue.requiresAttention, '/app/review/requests', requestNoun),
         queueRow('awaiting-requestor', 'Awaiting the business', queue.awaitingRequestor, '/app/review/requests?queue=awaiting-requestor', requestNoun),
         queueRow('generation-in-progress', 'Generation in progress', queue.generationInProgress, '/app/review/requests?queue=generation-in-progress', requestNoun),
+        ...(failedAiRuns?.status === 'ready' ? [failedAiRunsRow(failedAiRuns.data)] : []),
       ],
+      ...(failedAiRuns?.status === 'unavailable' ? { unavailableNoun: failedAiRunsErrorNoun } : {}),
     },
     {
       key: 'questionnaires',
@@ -381,15 +437,16 @@ function releasedExposureHref(residualRating: AssessmentRating | 'none'): string
 }
 
 /**
- * "{n} accepted", opening the row's released list with `treatmentAction=Accept`, named "{n} accepted {Rating}
- * {Risk|Risks}"; null at zero, so an accepted link shows only above zero (UI-SPEC §9.2).
+ * "{n} accepted", opening the row's released list of confirmed acceptances, the Accepted risks view's own filters
+ * (`treatmentAction=Accept&decisionReview=confirmed`; 21-15, the follow-up amendment's item 1, ruling 17), named
+ * "{n} accepted {Rating} {Risk|Risks}"; null at zero, so an accepted link shows only above zero (UI-SPEC §9.2).
  */
 function acceptedLink(count: number, residualRating: AssessmentRating | 'none', labelText: string): BarChartSecondaryLink | null {
   if (count <= 0) return null;
   const label = `${formatCount(count)} accepted`;
   return {
     label,
-    href: `${releasedExposureHref(residualRating)}&treatmentAction=Accept`,
+    href: `${releasedExposureHref(residualRating)}&treatmentAction=Accept&decisionReview=confirmed`,
     accessibleName: `${label} ${labelText} ${count === 1 ? 'Risk' : 'Risks'}`,
   };
 }
@@ -502,9 +559,10 @@ export function exposureByTypeRows(list: DashboardSummary['exposureByAssessmentT
 
 /* ------------------------------------------------------ High and Critical Risks */
 
-export type DashboardTargetDate =
-  | { kind: 'dated'; lead: 'Target date'; text: string; dateTime: string }
-  | { kind: 'undated'; text: 'No target date' };
+/** The row's governing date in 20-UI-SPEC's due phrases (21-UI-SPEC pilot amendment item 3). */
+export type DashboardResolveDate =
+  | { kind: 'dated'; lead: 'Resolve by'; text: string; dateTime: string }
+  | { kind: 'undated'; text: 'No resolve date' };
 
 export type HighCriticalRiskRow = {
   documentId: string;
@@ -512,16 +570,26 @@ export type HighCriticalRiskRow = {
   href: string;
   statement: string | null;
   rating: 'Critical' | 'High';
-  targetDate: DashboardTargetDate;
+  /** Null only when the server did not serve the governing date: the row then states no date. */
+  resolveDate: DashboardResolveDate | null;
   /** The server's D-04 due state says overdue: the row carries the dense urgency marker. */
   overdue: boolean;
 };
 
 /**
- * The High and Critical residual Risks in the server's order: Critical first, then soonest target date. 20-review WA-07
- * (the pilot's ruling, option b, 2026-12-02): the summary serves each row's target date only, so the row keeps
- * `Target date` and `No target date`; it never says `No resolve date` from the target date.
+ * The High and Critical residual Risks in the server's order: Critical first, then the soonest governing date. 21-15 (the
+ * follow-up amendment's item 2, WA-07 option (a); G-16): each row reads the governing date the summary serves, the
+ * resolve date where recorded, else the target date: `Resolve by {date}` or `No resolve date`. A row served without it
+ * states no date, so the target date is never read as a resolve date.
  */
+function resolveDate(governingDate: string | null | undefined): DashboardResolveDate | null {
+  if (governingDate === undefined) return null;
+  return governingDate === null
+    ? { kind: 'undated', text: 'No resolve date' }
+    : { kind: 'dated', lead: 'Resolve by', text: formatRiskTargetDate(governingDate), dateTime: governingDate };
+}
+
+/** The High and Critical rows in the server's order, each with its governing date and its overdue marker. */
 export function highCriticalRiskRows(list: DashboardSummary['highCriticalRisks']): HighCriticalRiskRow[] {
   return list.rows.map((risk) => ({
     documentId: risk.documentId,
@@ -529,9 +597,7 @@ export function highCriticalRiskRows(list: DashboardSummary['highCriticalRisks']
     href: `/app/risks/${encodeURIComponent(risk.documentId)}`,
     statement: risk.riskStatement,
     rating: risk.residualRating,
-    targetDate: risk.targetDate === null
-      ? { kind: 'undated', text: 'No target date' }
-      : { kind: 'dated', lead: 'Target date', text: formatRiskTargetDate(risk.targetDate), dateTime: risk.targetDate },
+    resolveDate: resolveDate(risk.governingDate),
     overdue: risk.treatmentDueState === 'overdue',
   }));
 }
@@ -566,6 +632,8 @@ const activityVerbs = {
   'request-submitted': 'submitted',
   'request-returned-to-draft': 'returned to draft',
   'questionnaire-generated': null,
+  // 22-15 Task 3 (22-UI-SPEC pilot amendment 11): the analyst who started it is named when served.
+  'questionnaire-started': 'started without AI',
   'questionnaire-released': 'released to the Requestor',
   'questionnaire-returned-to-draft': 'returned to draft',
   'assessment-draft-generated': null,
@@ -631,6 +699,55 @@ export function recentActivityNote(activity: DashboardSummary['recentActivity'])
   return activity.truncated ? `Showing the ${formatCount(activity.rows.length)} most recent events` : null;
 }
 
+/* ------------------------------------------------------------- reviews due */
+
+const reviewNoun = { one: 'review', other: 'reviews' };
+
+/** The four review states in the register's filter order, each with its summary figure and its row label (20-UI-SPEC). */
+const reviewsDueStates = [
+  { key: 'overdue', label: 'Overdue', figure: 'overdue' },
+  { key: 'due-soon', label: 'Due soon', figure: 'dueSoon' },
+  { key: 'not-confirmed', label: 'Not confirmed', figure: 'notConfirmed' },
+  { key: 'reviewer-missing', label: 'Reviewer needed', figure: 'reviewerMissing' },
+] as const satisfies readonly { key: string; label: string; figure: keyof DashboardReviewsDue }[];
+
+/**
+ * Phase 21 (21-15; D-20, D-26; 21-UI-SPEC §8): one link row per review state, zero included, each opening the register's
+ * released open acceptances in that state, the list whose total Strapi counted. Named `{state}: {n} {review|reviews}`.
+ */
+export function reviewsDueRows(reviewsDue: DashboardReviewsDue): ReviewQueueRow[] {
+  return reviewsDueStates.map((state) => queueRow(
+    state.key,
+    state.label,
+    reviewsDue[state.figure],
+    `/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=${state.key}`,
+    reviewNoun,
+  ));
+}
+
+/** Reviews due is cleared when no review state counts a Risk. */
+export function reviewsDueIsEmpty(reviewsDue: DashboardReviewsDue): boolean {
+  return reviewsDueStates.every((state) => reviewsDue[state.figure] === 0);
+}
+
+/* ------------------------------------------------------------ queue ageing */
+
+/** Queue ageing as the Home widget draws it: the history line, and 21-08's team and Yours tables (D-12, D-26). */
+export type DashboardQueueAgeingView = { history: string | null; team: AgeingTableView; yours: AgeingTableView };
+
+/**
+ * Phase 21 (21-15; D-12, D-26): the summary's queue ageing in 21-08's views, every href and name computed here on the
+ * server, each non-zero cell opening the open review queue by its stage and band (Yours with `assignee=me`). The history
+ * line is the Cycle times report's, and none before the stage history starts.
+ */
+export function dashboardQueueAgeingView(ageing: DashboardQueueAgeing): DashboardQueueAgeingView {
+  const { recordedFrom, predatingOpen } = ageing;
+  return {
+    history: recordedFrom === null ? null : formatHistoryLine({ recordedFrom, predatingOpen }),
+    ...queueAgeingViews(ageing),
+  };
+}
+
 /* ------------------------------------------------------ guarded empty fixture */
 
 /**
@@ -657,6 +774,8 @@ export function emptyAnalystDashboard(dueSoonWindowDays: number): AnalystDashboa
           unassigned: 0,
         },
       },
+      queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } } },
+      reviewsDue: { status: 'ready', data: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 } },
       riskExposure: { status: 'ready', data: { released: noRisks, releasedAccepted: noRisks, underAssessment: noRisks } },
       highCritical: { status: 'ready', data: { rows: [], total: 0, truncated: false } },
       treatmentsDue: { status: 'ready', data: { rows: [], total: 0 } },

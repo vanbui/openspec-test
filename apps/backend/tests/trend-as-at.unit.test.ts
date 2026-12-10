@@ -57,6 +57,21 @@ test("closure and reopen rows decide whether the risk is closed then", () => {
   assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-06-01" }), [closed("2026-08-02T09:00:00.000Z", "2026-08-02")], END_OF_JUNE, TODAY), { counted: true, rating: "High" }, "a first later closure means open at the instant");
 });
 
+/*
+ * Phase 21 code review LW-03: a closure written without a row after the latest reopen (a legacy or import path) still
+ * closes the risk from its UTC day, as the live register reads it; before that day the risk is open, and a reopen
+ * followed by a recorded closure row is read from the rows alone.
+ */
+test("a closure date set after the latest reopen, with no row, closes the risk from its day (LW-03)", () => {
+  const rows = [closed("2026-05-10T09:00:00.000Z", "2026-05-10"), reopened("2026-06-20T09:00:00.000Z", "2026-05-10")];
+  assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-06-25" }), rows, END_OF_JUNE, TODAY), { counted: false }, "closed on 25 June, after the reopen");
+  assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-06-25" }), rows, utcDateToInstant("2026-06-23"), TODAY), { counted: true, rating: "High" }, "open between the reopen and the closure day");
+  assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-06-20" }), rows, END_OF_JUNE, TODAY), { counted: false }, "closed again on the reopen's own day");
+  assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2027-01-10" }), rows, utcDateToInstant("2026-12-04"), TODAY), { counted: false }, "a future closure counts from today, as the register reads it now");
+  assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2027-01-10" }), rows, END_OF_JUNE, TODAY), { counted: true, rating: "High" }, "open before today");
+  assert.deepEqual(foldRiskAsAt(candidate(), rows, END_OF_JUNE, TODAY), { counted: true, rating: "High" }, "no closure date: open after the reopen");
+});
+
 test("a closure with no row counts from its UTC day, a future one from today", () => {
   assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-06-30" }), [], END_OF_JUNE, TODAY), { counted: false }, "the month's last day");
   assert.deepEqual(foldRiskAsAt(candidate({ closureDate: "2026-07-01" }), [], END_OF_JUNE, TODAY), { counted: true, rating: "High" });

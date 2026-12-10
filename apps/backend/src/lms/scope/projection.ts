@@ -281,11 +281,12 @@ const PROJECTORS: Readonly<Record<string, Projector>> = Object.freeze({
   "campus": (record) => pick(record, ["documentId", "name"]),
 });
 
-/** Resources no human caller may see in any shape. */
+/** Raw projections remain denied; reviewed Administrator DTO services own enrolment/event responses. */
 export const LMS_PROJECTION_DENIED_RESOURCES = Object.freeze(["enrolment", "event-log", "writing-ai-settings", "exam-attempt-token"] as const);
 
 /** Build the caller's view of one record; an unknown or denied resource throws LMS_PROJECTION_DENIED. */
 export function projectForCaller(resource: string, record: unknown, decision: LmsProjectionDecision): LmsProjectedRecord {
+  if (decision.branches.includes("admin")) throw new LmsProjectionDenied();
   if (!Object.prototype.hasOwnProperty.call(PROJECTORS, resource) || !isRow(record)) throw new LmsProjectionDenied();
   return PROJECTORS[resource](record, decision);
 }

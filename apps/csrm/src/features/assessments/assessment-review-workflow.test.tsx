@@ -34,7 +34,7 @@ import { questionnaireGenerationAction } from '@/features/requests/request-domai
 import { proposalsFixture } from '../questionnaire-ai/test-fixtures';
 
 /* D-29: the policy the jobs read serves for a request the AI may receive. */
-const allowedPolicy = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null } as const;
+const allowedPolicy = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
 
 const request: AssessmentRequestQueueItem = {
   documentId: 'request/id with spaces',

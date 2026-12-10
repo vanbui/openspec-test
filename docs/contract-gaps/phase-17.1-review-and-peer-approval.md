@@ -267,3 +267,20 @@ Decided by the pilot's ruling 11 of 2026-11-17 (18-PLAN-CHECK iteration 2; F-B14
 - **Backward compatibility:** csrm only. Two added enumeration values on csrm's own read; `AssessmentReviewState` is a `PHASE17_1_CONTRACT_DELTA` key stripped whole, so it needs no before-image, and the iam- and lms-owned digests and `USER_BEARER_OPERATION_COUNT` 129 are unchanged. No stored entry is rewritten.
 
 Phase 18 amendment status: **approved by the pilot on 2026-11-19** (G-6). The pilot checked the kinds `table-saved` and `import-committed`, with the envelope's shape unchanged, and `REVIEW_SCOPE_V2`.
+
+## Phase 22 amendment (2026-12-06): the review policy setting
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The settings are in `docs/contract-gaps/phase-22-configuration-and-change-log.md` (record 2). This record's own text above is unchanged except as this section states.
+
+- **The source:** `reviewPolicy()` returns the setting `review-policy` (`peerApproval: "critical" | "high" | "all" | "off"`; default `critical`, `DEFAULT_REVIEW_POLICY`); `off` is allowed (decision 17), with its reason.
+- **Read through the round's snapshot:** an acceptance round evaluates peer approval under the policy it opened under (`criteria.reviewPolicy`); "Mark reviewed" and submission readiness use the current policy, and readiness marks an item that follows it (`follows: "peer-review"`).
+- **The Admin is never a peer approver:** naming the Admin is refused 409 `PEER_APPROVER_NOT_ELIGIBLE` (17.1 D-13), because the predicate needs the human analyst role (record 1).
+- **The draft start and retry reasons** this record re-deferred to Phase 22 are built in 22-14 (ruling 17; record 4).
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** the getter's source only; no schema, operation or reason change.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

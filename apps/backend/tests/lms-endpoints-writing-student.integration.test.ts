@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -130,7 +131,7 @@ test("Student writing HTTP lifecycle, retries, transactional refusal and parent 
       await refused(() => request("PUT", `/${row.documentId}`, { data: { submissionText: "Moved" } }));
       for (const id of [row.documentId, submitted.documentId]) await refused(() => request("POST", `/${id}/submit`, { data: {} }));
       await strapi.documents(HOMEWORK).update({ documentId: homework.documentId, data: { module: moduleA.documentId } });
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [person.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [person.documentId] } } }));
       for (const id of [row.documentId, submitted.documentId]) await refused(() => request("POST", `/${id}/submit`, { data: {} }));
     });
     assert.equal(providerCalls, 0);

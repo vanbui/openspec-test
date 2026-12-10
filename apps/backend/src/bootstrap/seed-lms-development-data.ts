@@ -1,3 +1,4 @@
+import { withSeedClassMemberships } from "../lms/enrolment/membership";
 import type { Core } from "@strapi/strapi";
 import { DEVELOPMENT_FIXTURE_SUBJECTS, developmentFixtureSubject } from "../keycloak/development-fixture-subjects";
 import { subjectLevelKey } from "../lms/model/reference";
@@ -15,7 +16,7 @@ const CLASS = "api::lms-class.lms-class";
 const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 
 type FixtureEmail = keyof typeof DEVELOPMENT_FIXTURE_SUBJECTS;
-type Person = { key: "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst"; email: FixtureEmail; username: string; firstName: string; lastName: string };
+type Person = { key: "studentOne" | "studentTwo" | "tutor" | "tutorAnalyst" | "adminOne" | "adminTwo"; email: FixtureEmail; username: string; firstName: string; lastName: string };
 type Row = { id: number; documentId: string; [attribute: string]: unknown };
 
 // The D-27 people of the approved record (lms-domain-seeds-people, "Development people and realm fixture").
@@ -28,7 +29,16 @@ export const LMS_DEVELOPMENT_PEOPLE: readonly Person[] = Object.freeze([
 
 export const LMS_DEVELOPMENT_CLASSES = Object.freeze([
   { className: "LMS Development Class A", subject: "English", grade: 3, students: ["studentOne"], tutors: ["tutor"] },
-  { className: "LMS Development Class B", subject: "Maths", grade: 3, students: ["studentTwo"], tutors: ["tutorAnalyst"] },
+  { className: "LMS Development Class B", subject: "Maths", grade: 3, students: ["studentTwo"], tutors: ["tutorAnalyst", "adminTwo"] },
+] as const);
+
+/**
+ * lms Phase 21 (21-07): Administrator One holds only the explicit LMS Administrator Role; Administrator Two also
+ * teaches Class B and is Student Two's Parent, so combined-role navigation and self refusals have a real person.
+ */
+export const LMS_PHASE21_ADMINS: readonly Person[] = Object.freeze([
+  { key: "adminOne", email: "lms.admin.one@idambox.com", username: "lms.admin.one", firstName: "Administrator", lastName: "One" },
+  { key: "adminTwo", email: "lms.admin.two@idambox.com", username: "lms.admin.two", firstName: "Administrator", lastName: "Two" },
 ] as const);
 
 export const LMS_DEVELOPMENT_PERIOD = Object.freeze({ year: 2026, periodType: "TERM", sequence: 1 } as const);
@@ -88,9 +98,12 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
   }
   if (!tutorRole) fail("LMS_DEV_FIXTURE_PREREQUISITE_MISSING");
   const analystRole = await query(ROLE).findOne({ where: { name: "Security Analyst", application: { slug: "csrm" } } });
+  const adminRole = await query(ROLE).findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } } });
+  const parentRole = await query(ROLE).findOne({ where: { name: "Parent", application: { slug: "lms" } } });
+  if (!adminRole || !parentRole) fail("LMS_DEV_FIXTURE_PREREQUISITE_MISSING");
 
   const people = new Map<Person["key"], string>();
-  for (const person of LMS_DEVELOPMENT_PEOPLE) {
+  for (const person of [...LMS_DEVELOPMENT_PEOPLE, ...LMS_PHASE21_ADMINS]) {
     const matches = await query(USER).findMany({
       where: { $or: [{ email: person.email }, { username: person.username }, { externalSubject: DEVELOPMENT_FIXTURE_SUBJECTS[person.email] }] },
       populate: { roles: true },
@@ -98,6 +111,8 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
     if (new Set(matches.map((row) => row.documentId)).size > 1) fail("LMS_DEV_FIXTURE_IDENTITY_CONFLICT");
     const wanted: string[] = [];
     if (person.key === "tutor" || person.key === "tutorAnalyst") wanted.push(tutorRole.documentId);
+    if (person.key === "adminOne" || person.key === "adminTwo") wanted.push(adminRole!.documentId);
+    if (person.key === "adminTwo") wanted.push(tutorRole.documentId, parentRole!.documentId);
     if (person.key === "tutorAnalyst") {
       if (analystRole) wanted.push(analystRole.documentId);
       else strapi.log.info(SECURITY_ANALYST_SKIPPED);
@@ -126,16 +141,15 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
     if (found.length > 1) fail("LMS_DEV_FIXTURE_IDENTITY_CONFLICT");
     const current = found[0];
     if (!current) {
-      await docs(CLASS).create({ data: { className: entry.className, subjectLevel: pairs.get(entry.className)!.documentId, academicPeriod: period.documentId, ...members } });
+      await withSeedClassMemberships(strapi, () => docs(CLASS).create({ data: { className: entry.className, subjectLevel: pairs.get(entry.className)!.documentId, academicPeriod: period.documentId, ...members } }));
       continue;
     }
     const same = (left: string[], right: string[]) => left.length === right.length && left.every((id) => right.includes(id));
     if (!same(ids(current.students), members.students) || !same(ids(current.tutors), members.tutors)) {
-      await docs(CLASS).update({ documentId: current.documentId, data: members });
+      await withSeedClassMemberships(strapi, () => docs(CLASS).update({ documentId: current.documentId, data: members }));
     }
   }
   // lms-phase-20-personas: the five personas, their Roles and year levels, and Parent One's links.
-  const parentRole = await query(ROLE).findOne({ where: { name: "Parent", application: { slug: "lms" } } });
   const personaIds = new Map<string, string>();
   for (const persona of LMS_PHASE20_PERSONAS) {
     const matches = await query(USER).findMany({ where: { $or: [{ email: persona.email }, { username: persona.username },
@@ -166,6 +180,7 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
     const child = email === "lms.student.one@idambox.com" ? people.get("studentOne")! : personaIds.get(email)!;
     await linkGuardian(strapi, { guardian: parent, student: child, relationship: "PARENT", source: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
   }
+  await linkGuardian(strapi, { guardian: people.get("adminTwo")!, student: people.get("studentTwo")!, relationship: "PARENT", source: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
   // lms-phase-20-ai-consent item 2: existing learners default to "not given"; the seeded Students the AI journeys use
   // have recorded consent, written once (a later withdrawal is never overwritten by a reboot).
   for (const key of ["studentOne", "studentTwo"] as const) {
@@ -173,7 +188,7 @@ export async function seedLmsDevelopmentData(strapi: Core.Strapi): Promise<void>
     if (await query(LMS_LEARNER_CONSENT_UID).findOne({ where: { student: { documentId: student }, kind: "AI_MARKING" } })) continue;
     await recordConsent(strapi, { student, kind: "AI_MARKING", status: "GIVEN", via: "CENTRE", actorDocumentId: null, actorRole: "Seed" });
   }
-  strapi.log.info(`IdamBox LMS development data seed complete: people ${LMS_DEVELOPMENT_PEOPLE.map((person) => person.username).join(", ")} and classes `
+  strapi.log.info(`IdamBox LMS development data seed complete: people ${[...LMS_DEVELOPMENT_PEOPLE, ...LMS_PHASE21_ADMINS].map((person) => person.username).join(", ")} and classes `
     + `${LMS_DEVELOPMENT_CLASSES.map((entry) => `${entry.className} (${entry.subject} Grade ${entry.grade})`).join(", ")} `
     + `for ${LMS_DEVELOPMENT_PERIOD.year} ${LMS_DEVELOPMENT_PERIOD.periodType} ${LMS_DEVELOPMENT_PERIOD.sequence} reconciled`);
 }

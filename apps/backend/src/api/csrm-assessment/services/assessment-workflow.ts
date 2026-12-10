@@ -2,7 +2,7 @@ import { submittedQuestionAnswers, QuestionnaireNotSubmittedError, buildAssessme
 import { AssessmentContextTooLargeError } from "../../../csrm/ai/assessment-context";
 import { aiPolicyRefusalMessage, evaluateAiDataPolicy, readAiDataPolicyConfiguration } from "../../../csrm/ai/data-policy";
 import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, AiRunRecordError, runProposalEnvelope, type AiRunDecisionEvent } from "../../csrm-ai-run/services/ai-run-record";
-import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, applyAiFieldEdit, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "./ai-provenance";
+import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, aiDraftedAssessmentProvenance, applyAiFieldEdit, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, type AssessmentAiProvenanceV1, type AssessmentManualStartProvenance, type AssessmentProvenance, type RiskAiProvenanceV1 } from "./ai-provenance";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import type { Core } from "@strapi/strapi";
 import { createWithRiskNumber } from "../../csrm-risk/services/risk-number";
@@ -15,7 +15,8 @@ import { parseAssessmentDraftProposal, type AssessmentDraftProposal, type Assess
 import { deterministicAssessmentDraftProvider } from "./deterministic-assessment-draft-provider";
 import { openaiCompatibleAssessmentDraftProvider } from "./openai-compatible-assessment-draft-provider";
 import { CSRM_AI_PROVIDER_MODE } from "../../../csrm/ai-provider-selection";
-import { isRiskRating, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, RISK_RATINGS, scaleLabel, type RatingWriteRefusal, type RiskRating } from "../../../csrm/risk-scale";
+import { isRiskRating, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, RISK_RATINGS, scaleLabel, type RatingWriteRefusal, type RiskAppetite, type RiskRating } from "../../../csrm/risk-scale";
+import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
 import { activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { DATA_CLASSIFICATIONS } from "../../../csrm/ai/data-policy";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../../csrm/generation-job-viewer";
@@ -34,6 +35,7 @@ import { projectReleaseAndCloseReadiness, type ProjectedReadiness, type Readines
 import { newestRoundDecisionId } from "./acceptance-projection";
 import type { StoredDecisionRow } from "./acceptance-rounds";
 import type { StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
+import { assertManualStartAssignee, assertManualStartAvailable, manualStartAvailability, type ManualStartCaller } from "../../../csrm/generation/manual-start";
 
 type RecordValue = Record<string, unknown>;
 
@@ -568,9 +570,10 @@ function releaseReadinessRisks(risks: readonly unknown[]): unknown[] {
 /*
  * CR-01: the review of AI proposals a record's stored aiProvenance asks for. Null (or absent) is a record from before
  * AI provenance and asks for none. Any other value that does not parse closed stands for AI proposals whose review can
- * no longer be shown, so it fails closed: the review stays outstanding until an administrator repairs the record.
+ * no longer be shown, so it fails closed: the review stays outstanding until an administrator repairs the record. A draft
+ * started without AI (22-14; C-W5) parses with no AI field and asks for none.
  */
-function aiReviewOf(stored: unknown, parse: (value: unknown) => AssessmentAiProvenanceV1 | RiskAiProvenanceV1 | null): "none" | "met" | "outstanding" {
+function aiReviewOf(stored: unknown, parse: (value: unknown) => AssessmentProvenance | RiskAiProvenanceV1 | null): "none" | "met" | "outstanding" {
   if (stored === null || stored === undefined) return "none";
   const envelope = parse(stored);
   if (!envelope) return "outstanding";
@@ -943,7 +946,8 @@ export async function updateAssessment(input: {
     editDescriptor: ASSESSMENT_FIELDS_EDIT,
     mutate: async ({ assessment }) => {
       const data = parseWritableAssessmentFields(input.body);
-      const provenance = parseAssessmentAiProvenance(assessment.aiProvenance);
+      // 22-14 (C-W5): a draft started without AI holds no AI field; its saves leave the stored envelope as it is.
+      const provenance = aiDraftedAssessmentProvenance(assessment.aiProvenance);
       const valueChanged = provenance ? Object.keys(data).filter((field) => data[field] !== assessment[field]) : [];
       const at = new Date().toISOString();
       // D-21, verifier W-3: who edits decides each changed AI field's review state, in this transaction with its run event.
@@ -1026,6 +1030,11 @@ export type ReleaseAndCloseReadinessFacts<T extends DecisionRowFacts = DecisionR
   risks: readonly ReleaseAndCloseRiskFacts<T>[];
   /** Phase 17.2 (D-12): every contest point of the assessment, every round's (loadContestPointsForAssessment). */
   openContestPoints: readonly ReadinessContestPointFacts[];
+  /**
+   * Phase 22 (22-07; D-11; ruling 10): the appetite each risk's decision state is derived under: the open round's
+   * criteria snapshot during a round, the appetite in force otherwise.
+   */
+  appetite: RiskAppetite;
 };
 
 /**
@@ -1038,15 +1047,19 @@ export type ReleaseAndCloseReadinessFacts<T extends DecisionRowFacts = DecisionR
  */
 export function projectReleaseReadiness<T extends DecisionRowFacts>(facts: ReleaseAndCloseReadinessFacts<T>): ProjectedReadiness {
   if (!facts.mutable) return { ready: false, requirements: [] };
-  const base = projectReleaseAndCloseReadiness({ openAcceptanceRoundNumber: facts.openAcceptanceRoundNumber, risks: facts.risks, openContestPoints: facts.openContestPoints });
+  const base = projectReleaseAndCloseReadiness(
+    { openAcceptanceRoundNumber: facts.openAcceptanceRoundNumber, risks: facts.risks, openContestPoints: facts.openContestPoints },
+    { appetite: facts.appetite },
+  );
   const rounds = facts.responseRounds;
   const undecided = rounds.undecidedCount > 0;
   const kept: ReadinessRequirement[] = [
-    { scope: "assessment", ...NO_ROUND_OPEN_REQUIREMENT, state: rounds.openRoundNumber === null ? "met" : "outstanding" },
+    { scope: "assessment", ...NO_ROUND_OPEN_REQUIREMENT, state: rounds.openRoundNumber === null ? "met" : "outstanding", follows: null },
     {
       scope: "assessment",
       ...RESPONSES_DECIDED_REQUIREMENT,
       state: undecided ? "outstanding" : "met",
+      follows: null,
       ...(undecided && isNonEmptyString(rounds.firstUndecidedRiskId) ? { destination: `${riskDestination(rounds.firstUndecidedRiskId)}-responses` } : {}),
     },
   ];
@@ -1192,6 +1205,9 @@ export async function releaseAssessment(input: {
       if (open.number !== tokens.roundNumber) {
         throw new AssessmentWorkflowError(409, "CSRM acceptance round is not the round this release names.", "ACCEPTANCE_ROUND_CHANGED");
       }
+      // 22-07 (D-11; ruling 10): the closing round's criteria snapshot governs readiness, the valid decisions and the
+      // fields release writes (the exception flag), whatever the Admin changed since the round opened.
+      const appetite = criteriaAppetite(criteriaFor(open));
       const now = (input.now ?? (() => new Date()))();
       const facts = await loadAcceptanceReadFacts(input.strapi, input.assessmentDocumentId, now);
       // Code review BW-01: null is the token of a round that holds no decision row, compared exactly like a string, so a
@@ -1209,16 +1225,17 @@ export async function releaseAssessment(input: {
         responseRounds: await releaseReadinessRoundFacts(input.strapi, input.assessmentDocumentId, responseRoundFactOf(assessment)),
         risks,
         openContestPoints,
+        appetite,
       });
       if (!readiness.ready) releaseNotReady(readiness, risks, openContestPoints);
       const decided = risks.map((risk) => {
         // 18-REVIEW BS-02 (E-12 decision 3): the stored rating read through readScaleValue, as readiness reads it (projectReleaseAndCloseReadiness).
         const rating = scaleLabel("rating", risk.residualRating);
         const valid = rating !== null
-          ? validDecisionOf({ rating, rows: risk.rows, currentFingerprint: risk.currentFingerprint })
+          ? validDecisionOf({ rating, rows: risk.rows, currentFingerprint: risk.currentFingerprint, appetite })
           : null;
         if (!valid || rating === null) throw new Error("CSRM assessment release readiness and its decisions disagree.");
-        return { riskId: String(risk.documentId), valid, fields: mapDecisionToRiskFields({ decision: decisionToMap(valid), rating }) };
+        return { riskId: String(risk.documentId), valid, fields: mapDecisionToRiskFields({ decision: decisionToMap(valid), rating, appetite }) };
       });
 
       // 8. The writes, in one transaction with sequential awaits (research Pitfall 16).
@@ -1410,11 +1427,16 @@ function submittedAnswers(questionnaire: RecordValue): ReturnType<typeof submitt
   try {
     return submittedQuestionAnswers(questionnaire);
   } catch (error) {
-    if (error instanceof QuestionnaireNotSubmittedError) throw new AssessmentDraftWorkflowError(409, error.message);
+    if (error instanceof QuestionnaireNotSubmittedError) throw new AssessmentDraftWorkflowError(409, error.message, "QUESTIONNAIRE_NOT_SUBMITTED");
     throw error;
   }
 }
 
+/*
+ * Phase 22 (22-14; ruling 17; 10 W-1): each 409 names its reason: REQUEST_NOT_ELIGIBLE (no request, or the request is
+ * not at the questionnaire stage), ASSESSMENT_STARTED (an assessment exists and the request has moved past its draft)
+ * and QUESTIONNAIRE_NOT_SUBMITTED (the answers are not submitted).
+ */
 async function loadDraftTarget(strapi: AssessmentDraftStrapi, questionnaireDocumentId: string) {
   if (typeof questionnaireDocumentId !== "string" || questionnaireDocumentId.length === 0) {
     throw new AssessmentDraftWorkflowError(400, "CSRM questionnaire identifier is invalid.");
@@ -1426,20 +1448,35 @@ async function loadDraftTarget(strapi: AssessmentDraftStrapi, questionnaireDocum
   if (!questionnaire) throw new AssessmentDraftWorkflowError(404, "CSRM questionnaire was not found.");
   const request = isRecord(questionnaire.assessmentRequest) ? questionnaire.assessmentRequest : null;
   if (!request || typeof request.documentId !== "string") {
-    throw new AssessmentDraftWorkflowError(409, "CSRM questionnaire cannot generate an assessment draft.");
+    throw new AssessmentDraftWorkflowError(409, "CSRM questionnaire cannot generate an assessment draft.", "REQUEST_NOT_ELIGIBLE");
   }
   const existingAssessmentId = relationDocumentId(request.assessment);
   if (existingAssessmentId) {
     if (request.requestStatus !== "risk-assessment-drafted") {
-      throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft already exists.");
+      throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft already exists.", "ASSESSMENT_STARTED");
     }
     return { questionnaire, request, existingAssessmentId };
   }
   if (request.requestStatus !== "questionnaire-in-progress") {
-    throw new AssessmentDraftWorkflowError(409, "CSRM questionnaire cannot generate an assessment draft.");
+    throw new AssessmentDraftWorkflowError(409, "CSRM questionnaire cannot generate an assessment draft.", "REQUEST_NOT_ELIGIBLE");
   }
   submittedAnswers(questionnaire);
   return { questionnaire, request, existingAssessmentId: null };
+}
+
+/**
+ * 22-15 (D-03 item 8; D-22): the questionnaire's draft target when draft generation's own lifecycle rule admits it
+ * (loadDraftTarget: the answers submitted on a questionnaire-in-progress request, or the draft already made on a
+ * risk-assessment-drafted one), else null, so the jobs read serves the draft card's manual start state only there.
+ */
+export async function assessmentDraftLifecyclePoint(strapi: AssessmentDraftStrapi, questionnaireDocumentId: string): Promise<{ questionnaire: RecordValue; request: RecordValue } | null> {
+  try {
+    const target = await loadDraftTarget(strapi, questionnaireDocumentId);
+    return { questionnaire: target.questionnaire, request: target.request };
+  } catch (error) {
+    if (error instanceof AssessmentDraftWorkflowError) return null;
+    throw error;
+  }
 }
 
 async function lockAssessmentRequest(strapi: AssessmentDraftStrapi, documentId: string, transaction: unknown): Promise<void> {
@@ -1519,19 +1556,25 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   const envelope = runProposalEnvelope(proposal as unknown as RecordValue, proposal.adjustments);
   if (!envelope) throw new AssessmentDraftJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
   /*
-   * Phase 21 (ruling 10; F-B10): the draft persist records the request's move to drafting, at the assessment's
-   * generatedDate and as the initiating analyst. Read at call time: the stage history's fact reader imports this module.
+   * Phase 21 (ruling 10; F-B10): the draft persist records the request's move to drafting as the initiating analyst.
+   * Read at call time: the stage history's fact reader imports this module.
    */
   const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
   outcome = await strapi.db.transaction(async ({ trx }) => {
     await lockAssessmentRequest(strapi, String(target.request.documentId), trx);
+    /*
+     * Phase 21 code review MD-01: the row is stamped at the persist's own commit instant, taken here after the request
+     * lock, not at the job's start: a return to draft that committed while the provider ran precedes it. The
+     * assessment keeps generatedDate as the job's start.
+     */
+    const persistedAt = new Date();
     // After the request row lock, as every act: a persist on submitted answers leaves the stage at drafting and writes
     // no row; one after the answers were returned to draft while the job ran moves it from the questionnaire stage.
     return withStageRecording(strapi as unknown as StageRecordingStrapi, {
       requestDocumentId: String(target.request.documentId),
       cause: "assessment-drafted",
       actorDocumentId: initiatingAnalystDocumentId,
-      at: new Date(generatedAt),
+      at: persistedAt,
     }, async () => {
       const authoritativeRequest = await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({
         documentId: String(target.request.documentId),
@@ -1748,6 +1791,90 @@ export function latestAssessmentDraftJobForQuestionnaire(
   viewer: DraftJobViewer,
 ): { job: AssessmentDraftJobRecord; canRetry: boolean } | null {
   return draftRegistry(strapi).latestForQuestionnaire(questionnaireId, draftActor(viewer.analystDocumentId, viewer.humanAnalyst));
+}
+
+/** Phase 22 (22-14; D-22): whether the questionnaire has a draft job queued or running in this process. */
+export function assessmentDraftJobActive(strapi: AssessmentDraftStrapi, questionnaireId: string): boolean {
+  return draftRegistry(strapi).hasActiveJob(questionnaireId);
+}
+
+/** Phase 22 (22-14; D-22): the safe failure code of the questionnaire's current draft job, when it failed. */
+export function latestAssessmentDraftFailureCode(strapi: AssessmentDraftStrapi, questionnaireId: string): string | null {
+  return draftRegistry(strapi).latestFailureCode(questionnaireId);
+}
+
+/*
+ * Phase 22 (22-14; G-20; D-22, D-23; ruling 21; MD-01; docs/contract-gaps/phase-22-manual-start.md): the request's
+ * assigned analyst starts its assessment draft without AI. In one transaction, under the request row lock, in this order:
+ * the questionnaire (404), the assignee rule (OWN_REQUEST, REQUEST_UNASSIGNED, NOT_ASSIGNED_ANALYST), draft generation's
+ * own lifecycle point (loadDraftTarget's refusals), then the start's availability (409 MANUAL_START_NOT_AVAILABLE with
+ * `because`). The instant is taken after the lock (MD-01), and the act records through the recorder with the cause
+ * manual-start: an empty draft with no risks, no summary, no generation date and no run, whose provenance is the manual
+ * start member, and the request moved to risk-assessment-drafted as the draft persist moves it. As the persist does, the
+ * starting analyst's submission notification is read: the draft exists.
+ */
+export async function startAssessmentWithoutAi(input: {
+  strapi: AssessmentDraftStrapi;
+  questionnaireDocumentId: string;
+  caller: ManualStartCaller;
+}): Promise<RecordValue> {
+  const { strapi, questionnaireDocumentId, caller } = input;
+  if (typeof questionnaireDocumentId !== "string" || questionnaireDocumentId.length === 0) {
+    throw new AssessmentDraftWorkflowError(400, "CSRM questionnaire identifier is invalid.");
+  }
+  if (typeof caller?.documentId !== "string" || caller.documentId.length === 0) throw new AssessmentDraftWorkflowError(403, "CSRM assessment draft access is denied.");
+  const located = await strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({
+    documentId: questionnaireDocumentId,
+    populate: { assessmentRequest: { fields: ["documentId"] } },
+  });
+  if (!located) throw new AssessmentDraftWorkflowError(404, "CSRM questionnaire was not found.");
+  const requestDocumentId = relationDocumentId(located.assessmentRequest);
+  if (requestDocumentId === null) throw new AssessmentDraftWorkflowError(409, "CSRM questionnaire cannot generate an assessment draft.");
+  // Read at call time, as the persist reads it: the stage history's fact reader imports this module.
+  const { withStageRecording } = await import("../../../csrm/stage-history/stage-recorder");
+  return strapi.db.transaction(async ({ trx }) => {
+    await lockAssessmentRequest(strapi, requestDocumentId, trx);
+    const request = await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({
+      documentId: requestDocumentId,
+      populate: { requestor: { fields: ["documentId"] }, assignedAnalyst: { fields: ["documentId"] } },
+    });
+    if (!request) throw new AssessmentDraftWorkflowError(404, "CSRM questionnaire was not found.");
+    await assertManualStartAssignee(strapi as never, { request, caller });
+    const target = await loadDraftTarget(strapi, questionnaireDocumentId);
+    if (relationDocumentId(target.request.documentId) !== requestDocumentId) throw new AssessmentDraftWorkflowError(409, "CSRM assessment draft state changed.");
+    const reason = assertManualStartAvailable(await manualStartAvailability(strapi as never, {
+      kind: "assessment-draft", request: target.request, questionnaire: target.questionnaire,
+    }));
+    // MD-01: the act's one instant, after the request lock.
+    const at = new Date();
+    return withStageRecording(strapi as unknown as StageRecordingStrapi, {
+      requestDocumentId, cause: "manual-start", actorDocumentId: caller.documentId, at,
+    }, async () => {
+      const aiProvenance: { schemaVersion: 2; start: AssessmentManualStartProvenance["start"] } = {
+        schemaVersion: 2, start: { origin: "manual", by: caller.documentId, at: at.toISOString(), reason },
+      };
+      const assessment = await createWithAssessmentNumber((assessmentNumber) =>
+        strapi.documents("api::csrm-assessment.csrm-assessment").create({ data: {
+          assessmentNumber,
+          assessmentStatus: "draft",
+          aiProvenance,
+          assessmentRequest: requestDocumentId,
+        } }));
+      if (typeof assessment.documentId !== "string" || typeof assessment.assessmentNumber !== "string") throw new Error("Assessment draft persistence failed.");
+      await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").update({
+        documentId: requestDocumentId,
+        data: { requestStatus: "risk-assessment-drafted" },
+      });
+      await readNotificationsOnActing(trx as Knex.Transaction, {
+        act: "persist-assessment-draft",
+        recipientDocumentId: caller.documentId,
+        subjectDocumentId: questionnaireDocumentId,
+        notifiedThrough: at,
+        now: new Date(),
+      });
+      return { documentId: assessment.documentId, assessmentNumber: assessment.assessmentNumber, assessmentStatus: "draft" };
+    });
+  });
 }
 
 /*

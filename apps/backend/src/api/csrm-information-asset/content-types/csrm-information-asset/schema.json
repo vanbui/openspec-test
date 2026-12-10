@@ -63,6 +63,11 @@
       "relation": "manyToMany",
       "target": "api::csrm-assessment-request.csrm-assessment-request",
       "mappedBy": "informationAssets"
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user"
     }
   }
 }

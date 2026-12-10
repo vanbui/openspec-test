@@ -99,7 +99,20 @@ function closedAt(risk: PreparedRisk, instant: number, today: string): boolean {
     if (event.at < instant) latestBefore = event;
     else if (firstLater === undefined) firstLater = event;
   }
-  if (latestBefore) return latestBefore.closed;
+  if (latestBefore) {
+    if (latestBefore.closed) return true;
+    /*
+     * Phase 21 code review LW-03: a closure written without a row after the latest reopen (a legacy or import path)
+     * still closes the risk from its UTC day (from today when later), as the live register reads it. Only when no row
+     * follows the reopen, so a recorded closure is always read from its own row.
+     */
+    if (firstLater === undefined && risk.closureDate !== null) {
+      const closedOn = utcDateToInstant(risk.closureDate < today ? risk.closureDate : today).getTime();
+      const reopenedOn = utcDateToInstant(new Date(latestBefore.at).toISOString().slice(0, 10)).getTime();
+      return closedOn >= reopenedOn && closedOn < instant;
+    }
+    return false;
+  }
   if (firstLater) {
     if (firstLater.closed) return false;
     // A reopening proves a closure before it, from the day it recorded (or, with none, at least since the instant).

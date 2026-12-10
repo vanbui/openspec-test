@@ -3,9 +3,11 @@ import { LMS_FILTER_RULES, isLmsFilterRule, type LmsFilter } from "./filters";
 import type { LmsMembership, LmsScopeReader } from "./membership";
 import type { LmsOperationDescriptor } from "./operations";
 
-export type LmsBranch = "student" | "tutor" | "parent";
+export type LmsBranch = "student" | "tutor" | "parent" | "admin";
 /** Everything a rule may read: server-resolved membership, validated route documentIds, the request body and a reader. */
 export type LmsScopeInput = {
+  /** Exact server-selected operation; request data cannot choose a candidate lookup exception. */
+  operation?: string;
   membership: LmsMembership;
   params: Readonly<Record<string, string>>;
   body: Readonly<Record<string, unknown>> | null;
@@ -345,6 +347,12 @@ export async function decideLmsScope(descriptor: LmsOperationDescriptor, applica
   const branches: LmsBranch[] = [];
   const filters: LmsFilter[] = [];
   for (const branch of applicable) {
+    if (branch === "admin") {
+      const rule = descriptor.admin && LMS_ADMIN_RULES[descriptor.admin];
+      const filter = rule ? await rule(descriptor, input) : null;
+      if (filter) { branches.push(branch); filters.push(filter); }
+      continue;
+    }
     const name = descriptor[branch];
     if (isLmsFilterRule(name)) {
       filters.push(LMS_FILTER_RULES[name](input));
@@ -357,3 +365,66 @@ export async function decideLmsScope(descriptor: LmsOperationDescriptor, applica
   if (!filters.length) return { branches };
   return { branches, filter: filters.length === 1 ? filters[0] : { $or: filters } };
 }
+
+
+/** Admin rules resolve only persisted targets. Dedicated services perform transactional write rechecks. */
+const ADMIN_UIDS: Readonly<Record<string, string>> = {
+  enrolmentId: "api::lms-enrolment.lms-enrolment", personId: "api::idambox-user.idambox-user",
+  linkId: "api::lms-guardian-link.lms-guardian-link", classId: "api::lms-class.lms-class",
+  sessionId: "api::lms-session.lms-session", assignmentId: "api::lms-online-test-assignment.lms-online-test-assignment",
+  previewId: "api::lms-import-preview.lms-import-preview",
+};
+type AdminRule = (descriptor: LmsOperationDescriptor, input: LmsScopeInput) => Promise<LmsFilter | null>;
+const adminTarget: AdminRule = async (descriptor, input) => {
+  const rule = descriptor.admin;
+  const tutorRole = ["POST:/api/v1/lms/admin/people/{personId}/tutor_role", "POST:/api/v1/lms/admin/people/{personId}/tutor_role/revoke"].includes(input.operation ?? "");
+  for (const key of descriptor.params) {
+    const uid = ADMIN_UIDS[key], documentId = input.params[key];
+    if (!uid || !DOCUMENT_ID.test(documentId ?? "")) return null;
+    const row = await input.reader.find(uid, documentId, key === "previewId" ? { actor: true }
+      : key === "assignmentId" ? { onlineTest: true, student: true }
+      : key === "linkId" ? { student: true } : undefined);
+    if (!row) return null;
+    if (key === "previewId" && (ref(row.actor) !== input.membership.userDocumentId || !["READY", "INVALID"].includes(String(row.status))
+      || !Number.isFinite(Date.parse(String(row.expiresAt)))
+      || Date.parse(String(row.expiresAt)) <= input.now.getTime())) return null;
+    if (key === "assignmentId") {
+      const target = row.onlineTest as Row | null;
+      if (target?.testType !== "ENTRANCE" || target.deliveryMode !== "ONLINE" || !ref(row.student)) return null;
+    }
+    if (key === "personId" && !tutorRole && !await input.reader.findFirst(UID.profile, { idamboxUser: { documentId } })) {
+      const people = await lmsPeopleFilter(input.reader);
+      if (!people) return null;
+      const person = await input.reader.findFirst("api::idambox-user.idambox-user", { documentId, ...people });
+      if (!person) return null;
+    }
+    if (key === "linkId" && !ref(row.student)) return null;
+  }
+  // Tutor standing may target an existing human candidate outside LMS. No read operation gets this exception;
+  // the dedicated service rechecks self, ownership and human eligibility under the target lock.
+  if (rule === "admin-people") return tutorRole ? {} : lmsPeopleFilter(input.reader);
+  if (rule === "admin-import") return { actor: { documentId: { $eq: input.membership.userDocumentId } } };
+  if (rule === "admin-placement") return { onlineTest: { testType: "ENTRANCE", deliveryMode: "ONLINE" } };
+  return {};
+};
+
+/** Whole-centre people scope never becomes an unrestricted identity directory. */
+export async function lmsPeopleFilter(reader: LmsScopeReader): Promise<LmsFilter | null> {
+  if (!reader.findMany) return null;
+  const [profiles, links, sources] = await Promise.all([
+    reader.findMany(UID.profile, {}, { idamboxUser: true }),
+    reader.findMany("api::lms-guardian-link.lms-guardian-link", { status: "ACTIVE" }, { guardian: true }),
+    reader.findMany("api::identity-source.identity-source", {}, { serviceUser: true }),
+  ]);
+  const ids = [...profiles.map(row => ref(row.idamboxUser)), ...links.map(row => ref(row.guardian))].filter((id): id is string => !!id);
+  return { $and: [
+    { documentId: { $notIn: sources.map(row => ref(row.serviceUser)).filter((id): id is string => !!id) } },
+    { $or: [
+      { documentId: { $in: [...new Set(ids)] } },
+      { roles: { application: { slug: "lms" }, birthright: false, name: { $in: ["Tutor", "Parent", "LMS Administrator"] } } },
+    ] },
+  ] };
+}
+export const LMS_ADMIN_RULES: Readonly<Record<string, AdminRule>> = Object.freeze(Object.fromEntries(
+  ["admin-enrolments", "admin-people", "admin-classes", "admin-timetable", "admin-placement", "admin-import", "admin-export", "admin-audit"].map(name => [name, adminTarget]),
+));

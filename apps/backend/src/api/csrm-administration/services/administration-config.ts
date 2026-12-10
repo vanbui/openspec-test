@@ -23,7 +23,8 @@ export const ADMINISTRATION = {
     sortColumns: { name: "name", updatedAt: "updated_at" },
     searchColumns: ["name", "description"],
     filterColumns: {},
-    projectedFields: ["documentId", "name", "description", "updatedAt"],
+    // Phase 22 (22-08; D-18): isActive is read on every Risk Type read; retire and reinstate are their own acts (22-09).
+    projectedFields: ["documentId", "name", "description", "isActive", "updatedAt"],
     writableFields: ["name", "description", "applicableControls"],
   },
   controls: {
@@ -60,7 +61,8 @@ export const ADMINISTRATION = {
     searchColumns: ["name", "description", "location", "type"],
     filterColumns: { dataClassification: "data_classification", containsPersonalData: "contains_personal_data", containsLegalData: "contains_legal_data", containsCreditCardData: "contains_credit_card_data" },
     projectedFields: ["documentId", "name", "description", "location", "type", "dataClassification", "confidentialityRating", "integrityRating", "availabilityRating", "containsPersonalData", "containsLegalData", "containsCreditCardData", "comments", "updatedAt"],
-    writableFields: ["name", "description", "location", "type", "dataClassification", "confidentialityRating", "integrityRating", "availabilityRating", "containsPersonalData", "containsLegalData", "containsCreditCardData", "comments"],
+    // Phase 22 (22-08; D-21): the optional owner, any eligible person, set by the Admin; never importable.
+    writableFields: ["name", "description", "location", "type", "dataClassification", "confidentialityRating", "integrityRating", "availabilityRating", "containsPersonalData", "containsLegalData", "containsCreditCardData", "comments", "owner"],
   },
 } as const satisfies Record<AdministrationKind, AdministrationConfig>;
 

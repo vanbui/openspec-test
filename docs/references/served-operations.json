@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T20:22:06.663Z",
+  "generatedAt": "2026-12-10T08:15:35.761Z",
   "served": [
     {
       "method": "DELETE",
@@ -403,6 +403,28 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/assessment_requests/form_metadata",
+      "catalogueUrl": "GET:/api/v1/assessment_requests/form_metadata",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.formMetadata",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/assessment_requests/form_metadata",
+      "policyConfig": {
+        "operation": "GET:/api/v1/assessment_requests/form_metadata"
+      },
+      "functionApiIds": [
+        "function.risk_assessment_requests.new_request.api.01"
+      ],
+      "roleIds": [
+        "role.requestor"
+      ],
+      "specOperationId": "assessment-workflow/get-request-form-metadata"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/assessment_requests/:requestId/assignable_analysts",
       "catalogueUrl": "GET:/api/v1/assessment_requests/{requestId}/assignable_analysts",
       "apiName": "csrm-assessment-request",
@@ -557,6 +579,99 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/configuration_changes",
+      "catalogueUrl": "GET:/api/v1/configuration_changes",
+      "apiName": "csrm-configuration-change",
+      "routerFile": "csrm-configuration-change/routes/access-review.ts",
+      "handler": "api::csrm-configuration-change.access-review.listChanges",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/configuration_changes",
+      "policyConfig": {
+        "operation": "GET:/api/v1/configuration_changes",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.access_review.change_log_api.api.01"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "access-review/list-configuration-changes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/configuration_changes/export",
+      "catalogueUrl": "GET:/api/v1/configuration_changes/export",
+      "apiName": "csrm-configuration-change",
+      "routerFile": "csrm-configuration-change/routes/access-review.ts",
+      "handler": "api::csrm-configuration-change.access-review.exportChanges",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/configuration_changes/export",
+      "policyConfig": {
+        "operation": "GET:/api/v1/configuration_changes/export",
+        "requireAdminScope": true,
+        "underlyingRead": "GET:/api/v1/configuration_changes"
+      },
+      "functionApiIds": [
+        "function.access_review.change_log_api.api.02"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "access-review/export-configuration-changes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/configuration_settings",
+      "catalogueUrl": "GET:/api/v1/configuration_settings",
+      "apiName": "csrm-configuration-setting",
+      "routerFile": "csrm-configuration-setting/routes/configuration-settings.ts",
+      "handler": "api::csrm-configuration-setting.configuration-settings.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/configuration_settings",
+      "policyConfig": {
+        "operation": "GET:/api/v1/configuration_settings",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.settings_api.api.01"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/list-configuration-settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/configuration_settings/:settingKey",
+      "catalogueUrl": "GET:/api/v1/configuration_settings/{settingKey}",
+      "apiName": "csrm-configuration-setting",
+      "routerFile": "csrm-configuration-setting/routes/configuration-settings.ts",
+      "handler": "api::csrm-configuration-setting.configuration-settings.get",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/configuration_settings/{settingKey}",
+      "policyConfig": {
+        "operation": "GET:/api/v1/configuration_settings/{settingKey}",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.settings_api.api.02"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/get-configuration-setting"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/controls",
       "catalogueUrl": "GET:/api/v1/controls",
       "apiName": "csrm-risk",
@@ -575,6 +690,7 @@
         "function.risk_register.mitigation_control_details.api.04"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst",
         "role.security_analyst_agent"
       ],
@@ -598,13 +714,14 @@
       "policyOperation": "GET:/api/v1/controls/export?format={format}",
       "policyConfig": {
         "operation": "GET:/api/v1/controls/export?format={format}",
-        "requireAnalystAdministrationScope": true,
+        "requireAdministrationReadScope": true,
         "underlyingRead": "GET:/api/v1/controls"
       },
       "functionApiIds": [
         "function.administration.controls.api.07"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/export-controls",
@@ -625,13 +742,13 @@
       "policyOperation": "GET:/api/v1/controls/import/template",
       "policyConfig": {
         "operation": "GET:/api/v1/controls/import/template",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.controls.api.05"
+        "function.administration.controls_manage_api.api.04"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-controls-import-template",
       "webCallers": [
@@ -651,12 +768,13 @@
       "policyOperation": "GET:/api/v1/controls/{controlId}",
       "policyConfig": {
         "operation": "GET:/api/v1/controls/{controlId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.control_details.api.01"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-controls",
@@ -677,12 +795,13 @@
       "policyOperation": "GET:/api/v1/controls/{controlId}/usage",
       "policyConfig": {
         "operation": "GET:/api/v1/controls/{controlId}/usage",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.control_details.api.03"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-control-usage",
@@ -718,6 +837,29 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/divisions",
+      "catalogueUrl": "GET:/api/v1/divisions",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/divisions",
+      "policyConfig": {
+        "operation": "GET:/api/v1/divisions",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.01"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/list-divisions"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/information_assets",
       "catalogueUrl": "GET:/api/v1/information_assets",
       "apiName": "csrm-administration",
@@ -736,6 +878,7 @@
         "function.risk_assessment_requests.new_request.api.03"
       ],
       "roleIds": [
+        "role.admin",
         "role.requestor",
         "role.security_analyst"
       ],
@@ -759,13 +902,14 @@
       "policyOperation": "GET:/api/v1/information_assets/export?format={format}",
       "policyConfig": {
         "operation": "GET:/api/v1/information_assets/export?format={format}",
-        "requireAnalystAdministrationScope": true,
+        "requireAdministrationReadScope": true,
         "underlyingRead": "GET:/api/v1/information_assets"
       },
       "functionApiIds": [
         "function.administration.information_assets.api.07"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/export-information-assets",
@@ -786,13 +930,13 @@
       "policyOperation": "GET:/api/v1/information_assets/import/template",
       "policyConfig": {
         "operation": "GET:/api/v1/information_assets/import/template",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_assets.api.05"
+        "function.administration.information_assets_manage_api.api.04"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-information-assets-import-template",
       "webCallers": [
@@ -812,12 +956,13 @@
       "policyOperation": "GET:/api/v1/information_assets/{informationAssetId}",
       "policyConfig": {
         "operation": "GET:/api/v1/information_assets/{informationAssetId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.information_asset_details.api.01"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-information-assets",
@@ -838,12 +983,13 @@
       "policyOperation": "GET:/api/v1/information_assets/{informationAssetId}/usage",
       "policyConfig": {
         "operation": "GET:/api/v1/information_assets/{informationAssetId}/usage",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.information_asset_details.api.03"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-information-asset-usage",
@@ -871,6 +1017,7 @@
         "function.risk_assessment_requests.new_request.api.02"
       ],
       "roleIds": [
+        "role.admin",
         "role.requestor",
         "role.security_analyst"
       ],
@@ -894,13 +1041,14 @@
       "policyOperation": "GET:/api/v1/information_systems/export?format={format}",
       "policyConfig": {
         "operation": "GET:/api/v1/information_systems/export?format={format}",
-        "requireAnalystAdministrationScope": true,
+        "requireAdministrationReadScope": true,
         "underlyingRead": "GET:/api/v1/information_systems"
       },
       "functionApiIds": [
         "function.administration.information_systems.api.07"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/export-information-systems",
@@ -921,13 +1069,13 @@
       "policyOperation": "GET:/api/v1/information_systems/import/template",
       "policyConfig": {
         "operation": "GET:/api/v1/information_systems/import/template",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_systems.api.05"
+        "function.administration.information_systems_manage_api.api.04"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-information-systems-import-template",
       "webCallers": [
@@ -947,12 +1095,13 @@
       "policyOperation": "GET:/api/v1/information_systems/{informationSystemId}",
       "policyConfig": {
         "operation": "GET:/api/v1/information_systems/{informationSystemId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.information_system_details.api.01"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-information-systems",
@@ -973,12 +1122,13 @@
       "policyOperation": "GET:/api/v1/information_systems/{informationSystemId}/usage",
       "policyConfig": {
         "operation": "GET:/api/v1/information_systems/{informationSystemId}/usage",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.information_system_details.api.03"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-information-system-usage",
@@ -2228,6 +2378,7 @@
         "function.risk_assessments.risk_assessment_details.api.12"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst",
         "role.security_analyst_agent"
       ],
@@ -2251,13 +2402,14 @@
       "policyOperation": "GET:/api/v1/risk_types/export?format={format}",
       "policyConfig": {
         "operation": "GET:/api/v1/risk_types/export?format={format}",
-        "requireAnalystAdministrationScope": true,
+        "requireAdministrationReadScope": true,
         "underlyingRead": "GET:/api/v1/risk_types"
       },
       "functionApiIds": [
         "function.administration.risk_types.api.07"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/export-risk-types",
@@ -2278,13 +2430,13 @@
       "policyOperation": "GET:/api/v1/risk_types/import/template",
       "policyConfig": {
         "operation": "GET:/api/v1/risk_types/import/template",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_types.api.05"
+        "function.administration.risk_types_manage_api.api.04"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-risk-types-import-template",
       "webCallers": [
@@ -2304,12 +2456,13 @@
       "policyOperation": "GET:/api/v1/risk_types/{riskTypeId}",
       "policyConfig": {
         "operation": "GET:/api/v1/risk_types/{riskTypeId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.risk_type_details.api.01"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-risk-types",
@@ -2330,12 +2483,13 @@
       "policyOperation": "GET:/api/v1/risk_types/{riskTypeId}/usage",
       "policyConfig": {
         "operation": "GET:/api/v1/risk_types/{riskTypeId}/usage",
-        "requireAnalystAdministrationScope": true
+        "requireAdministrationReadScope": true
       },
       "functionApiIds": [
         "function.administration.risk_type_details.api.03"
       ],
       "roleIds": [
+        "role.admin",
         "role.security_analyst"
       ],
       "specOperationId": "administration/get-risk-type-usage",
@@ -2531,6 +2685,53 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/role_holders",
+      "catalogueUrl": "GET:/api/v1/role_holders",
+      "apiName": "csrm-configuration-change",
+      "routerFile": "csrm-configuration-change/routes/access-review.ts",
+      "handler": "api::csrm-configuration-change.access-review.listRoleHolders",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/role_holders",
+      "policyConfig": {
+        "operation": "GET:/api/v1/role_holders",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.access_review.role_holders_api.api.01"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "access-review/list-role-holders"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/role_holders/export",
+      "catalogueUrl": "GET:/api/v1/role_holders/export",
+      "apiName": "csrm-configuration-change",
+      "routerFile": "csrm-configuration-change/routes/access-review.ts",
+      "handler": "api::csrm-configuration-change.access-review.exportRoleHolders",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/role_holders/export",
+      "policyConfig": {
+        "operation": "GET:/api/v1/role_holders/export",
+        "requireAdminScope": true,
+        "underlyingRead": "GET:/api/v1/role_holders"
+      },
+      "functionApiIds": [
+        "function.access_review.role_holders_api.api.02"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "access-review/export-role-holders"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/saved_views",
       "catalogueUrl": "GET:/api/v1/saved_views",
       "apiName": "csrm-saved-view",
@@ -2553,6 +2754,29 @@
       "webCallers": [
         "src/features/saved-views/saved-views-service.ts"
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared_views",
+      "catalogueUrl": "GET:/api/v1/shared_views",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/shared-view-governance.ts",
+      "handler": "api::csrm-saved-view.shared-view-governance.list",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "GET:/api/v1/shared_views",
+      "policyConfig": {
+        "operation": "GET:/api/v1/shared_views",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.01"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/list-shared-views"
     },
     {
       "method": "GET",
@@ -2783,6 +3007,29 @@
     },
     {
       "method": "PATCH",
+      "path": "/api/v1/business_units/:businessUnitId",
+      "catalogueUrl": "PATCH:/api/v1/business_units/{businessUnitId}",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.updateBusinessUnit",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PATCH:/api/v1/business_units/{businessUnitId}",
+      "policyConfig": {
+        "operation": "PATCH:/api/v1/business_units/{businessUnitId}",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.07"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/update-business-unit"
+    },
+    {
+      "method": "PATCH",
       "path": "/api/v1/control_implementations/:implementationId",
       "catalogueUrl": "PATCH:/api/v1/control_implementations/{implementationId}",
       "apiName": "csrm-control-implementation",
@@ -2820,18 +3067,41 @@
       "policyOperation": "PATCH:/api/v1/controls/{controlId}",
       "policyConfig": {
         "operation": "PATCH:/api/v1/controls/{controlId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.control_details.api.02"
+        "function.administration.controls_manage_api.api.06"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/update-controls",
       "webCallers": [
         "src/features/administration/administration-service.ts"
       ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/divisions/:divisionId",
+      "catalogueUrl": "PATCH:/api/v1/divisions/{divisionId}",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.updateDivision",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PATCH:/api/v1/divisions/{divisionId}",
+      "policyConfig": {
+        "operation": "PATCH:/api/v1/divisions/{divisionId}",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.03"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/update-division"
     },
     {
       "method": "PATCH",
@@ -2846,13 +3116,13 @@
       "policyOperation": "PATCH:/api/v1/information_assets/{informationAssetId}",
       "policyConfig": {
         "operation": "PATCH:/api/v1/information_assets/{informationAssetId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_asset_details.api.02"
+        "function.administration.information_assets_manage_api.api.06"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/update-information-assets",
       "webCallers": [
@@ -2872,13 +3142,13 @@
       "policyOperation": "PATCH:/api/v1/information_systems/{informationSystemId}",
       "policyConfig": {
         "operation": "PATCH:/api/v1/information_systems/{informationSystemId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_system_details.api.02"
+        "function.administration.information_systems_manage_api.api.06"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/update-information-systems",
       "webCallers": [
@@ -2977,13 +3247,13 @@
       "policyOperation": "PATCH:/api/v1/risk_types/{riskTypeId}",
       "policyConfig": {
         "operation": "PATCH:/api/v1/risk_types/{riskTypeId}",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_type_details.api.02"
+        "function.administration.risk_types_manage_api.api.06"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/update-risk-types",
       "webCallers": [
@@ -3066,6 +3336,29 @@
       "webCallers": [
         "src/features/saved-views/saved-views-service.ts"
       ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/shared_views/:viewId",
+      "catalogueUrl": "PATCH:/api/v1/shared_views/{viewId}",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/shared-view-governance.ts",
+      "handler": "api::csrm-saved-view.shared-view-governance.rename",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PATCH:/api/v1/shared_views/{viewId}",
+      "policyConfig": {
+        "operation": "PATCH:/api/v1/shared_views/{viewId}",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.02"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/rename-shared-view"
     },
     {
       "method": "PATCH",
@@ -3317,6 +3610,75 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/assessment_requests/:requestId/start_questionnaire_without_ai",
+      "catalogueUrl": "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+      "apiName": "csrm-questionnaire",
+      "routerFile": "csrm-questionnaire/routes/manual-start.ts",
+      "handler": "api::csrm-questionnaire.manual-start.startQuestionnaire",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+      "policyConfig": {
+        "operation": "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+        "requireRequestOwnership": true
+      },
+      "functionApiIds": [
+        "function.generation.manual_start_api.api.01"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/start-questionnaire-without-ai"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/business_units/:businessUnitId/reinstate",
+      "catalogueUrl": "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.reinstateBusinessUnit",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+      "policyConfig": {
+        "operation": "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.09"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/reinstate-business-unit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/business_units/:businessUnitId/retire",
+      "catalogueUrl": "POST:/api/v1/business_units/{businessUnitId}/retire",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.retireBusinessUnit",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/business_units/{businessUnitId}/retire",
+      "policyConfig": {
+        "operation": "POST:/api/v1/business_units/{businessUnitId}/retire",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.08"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/retire-business-unit"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/controls",
       "catalogueUrl": "POST:/api/v1/controls",
       "apiName": "csrm-administration",
@@ -3328,13 +3690,13 @@
       "policyOperation": "POST:/api/v1/controls",
       "policyConfig": {
         "operation": "POST:/api/v1/controls",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.controls.api.02"
+        "function.administration.controls_manage_api.api.01"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/create-controls",
       "webCallers": [
@@ -3354,13 +3716,13 @@
       "policyOperation": "POST:/api/v1/controls/import",
       "policyConfig": {
         "operation": "POST:/api/v1/controls/import",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.controls.api.03"
+        "function.administration.controls_manage_api.api.02"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/commit-controls-import",
       "webCallers": [
@@ -3380,13 +3742,13 @@
       "policyOperation": "POST:/api/v1/controls/import/error_report",
       "policyConfig": {
         "operation": "POST:/api/v1/controls/import/error_report",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.controls.api.06"
+        "function.administration.controls_manage_api.api.05"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-controls-import-error-report",
       "webCallers": [
@@ -3406,18 +3768,110 @@
       "policyOperation": "POST:/api/v1/controls/import/preview",
       "policyConfig": {
         "operation": "POST:/api/v1/controls/import/preview",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.controls.api.04"
+        "function.administration.controls_manage_api.api.03"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/preview-controls-import",
       "webCallers": [
         "src/features/administration/administration-service.ts"
       ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/divisions",
+      "catalogueUrl": "POST:/api/v1/divisions",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.createDivision",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/divisions",
+      "policyConfig": {
+        "operation": "POST:/api/v1/divisions",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.02"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/create-division"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/divisions/:divisionId/business_units",
+      "catalogueUrl": "POST:/api/v1/divisions/{divisionId}/business_units",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.createBusinessUnit",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/divisions/{divisionId}/business_units",
+      "policyConfig": {
+        "operation": "POST:/api/v1/divisions/{divisionId}/business_units",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.06"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/create-business-unit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/divisions/:divisionId/reinstate",
+      "catalogueUrl": "POST:/api/v1/divisions/{divisionId}/reinstate",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.reinstateDivision",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/divisions/{divisionId}/reinstate",
+      "policyConfig": {
+        "operation": "POST:/api/v1/divisions/{divisionId}/reinstate",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.05"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/reinstate-division"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/divisions/:divisionId/retire",
+      "catalogueUrl": "POST:/api/v1/divisions/{divisionId}/retire",
+      "apiName": "csrm-division",
+      "routerFile": "csrm-division/routes/request-lists.ts",
+      "handler": "api::csrm-division.request-lists.retireDivision",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/divisions/{divisionId}/retire",
+      "policyConfig": {
+        "operation": "POST:/api/v1/divisions/{divisionId}/retire",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.04"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/retire-division"
     },
     {
       "method": "POST",
@@ -3432,13 +3886,13 @@
       "policyOperation": "POST:/api/v1/information_assets",
       "policyConfig": {
         "operation": "POST:/api/v1/information_assets",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_assets.api.02"
+        "function.administration.information_assets_manage_api.api.01"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/create-information-assets",
       "webCallers": [
@@ -3458,13 +3912,13 @@
       "policyOperation": "POST:/api/v1/information_assets/import",
       "policyConfig": {
         "operation": "POST:/api/v1/information_assets/import",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_assets.api.03"
+        "function.administration.information_assets_manage_api.api.02"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/commit-information-assets-import",
       "webCallers": [
@@ -3484,13 +3938,13 @@
       "policyOperation": "POST:/api/v1/information_assets/import/error_report",
       "policyConfig": {
         "operation": "POST:/api/v1/information_assets/import/error_report",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_assets.api.06"
+        "function.administration.information_assets_manage_api.api.05"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-information-assets-import-error-report",
       "webCallers": [
@@ -3510,13 +3964,13 @@
       "policyOperation": "POST:/api/v1/information_assets/import/preview",
       "policyConfig": {
         "operation": "POST:/api/v1/information_assets/import/preview",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_assets.api.04"
+        "function.administration.information_assets_manage_api.api.03"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/preview-information-assets-import",
       "webCallers": [
@@ -3562,13 +4016,13 @@
       "policyOperation": "POST:/api/v1/information_systems",
       "policyConfig": {
         "operation": "POST:/api/v1/information_systems",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_systems.api.02"
+        "function.administration.information_systems_manage_api.api.01"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/create-information-systems",
       "webCallers": [
@@ -3588,13 +4042,13 @@
       "policyOperation": "POST:/api/v1/information_systems/import",
       "policyConfig": {
         "operation": "POST:/api/v1/information_systems/import",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_systems.api.03"
+        "function.administration.information_systems_manage_api.api.02"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/commit-information-systems-import",
       "webCallers": [
@@ -3614,13 +4068,13 @@
       "policyOperation": "POST:/api/v1/information_systems/import/error_report",
       "policyConfig": {
         "operation": "POST:/api/v1/information_systems/import/error_report",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_systems.api.06"
+        "function.administration.information_systems_manage_api.api.05"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-information-systems-import-error-report",
       "webCallers": [
@@ -3640,13 +4094,13 @@
       "policyOperation": "POST:/api/v1/information_systems/import/preview",
       "policyConfig": {
         "operation": "POST:/api/v1/information_systems/import/preview",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.information_systems.api.04"
+        "function.administration.information_systems_manage_api.api.03"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/preview-information-systems-import",
       "webCallers": [
@@ -3965,6 +4419,29 @@
       "webCallers": [
         "src/features/questionnaires/questionnaire-service.ts"
       ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/questionnaires/:questionnaireId/start_assessment_without_ai",
+      "catalogueUrl": "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+      "apiName": "csrm-questionnaire",
+      "routerFile": "csrm-questionnaire/routes/manual-start.ts",
+      "handler": "api::csrm-questionnaire.manual-start.startAssessment",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+      "policyConfig": {
+        "operation": "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+        "requireQuestionnaireOwnership": true
+      },
+      "functionApiIds": [
+        "function.generation.manual_start_api.api.02"
+      ],
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "specOperationId": "assessment-workflow/start-assessment-without-ai"
     },
     {
       "method": "POST",
@@ -4788,13 +5265,13 @@
       "policyOperation": "POST:/api/v1/risk_types",
       "policyConfig": {
         "operation": "POST:/api/v1/risk_types",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_types.api.02"
+        "function.administration.risk_types_manage_api.api.01"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/create-risk-types",
       "webCallers": [
@@ -4814,13 +5291,13 @@
       "policyOperation": "POST:/api/v1/risk_types/import",
       "policyConfig": {
         "operation": "POST:/api/v1/risk_types/import",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_types.api.03"
+        "function.administration.risk_types_manage_api.api.02"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/commit-risk-types-import",
       "webCallers": [
@@ -4840,13 +5317,13 @@
       "policyOperation": "POST:/api/v1/risk_types/import/error_report",
       "policyConfig": {
         "operation": "POST:/api/v1/risk_types/import/error_report",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_types.api.06"
+        "function.administration.risk_types_manage_api.api.05"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/download-risk-types-import-error-report",
       "webCallers": [
@@ -4866,18 +5343,64 @@
       "policyOperation": "POST:/api/v1/risk_types/import/preview",
       "policyConfig": {
         "operation": "POST:/api/v1/risk_types/import/preview",
-        "requireAnalystAdministrationScope": true
+        "requireAdminScope": true
       },
       "functionApiIds": [
-        "function.administration.risk_types.api.04"
+        "function.administration.risk_types_manage_api.api.03"
       ],
       "roleIds": [
-        "role.security_analyst"
+        "role.admin"
       ],
       "specOperationId": "administration/preview-risk-types-import",
       "webCallers": [
         "src/features/administration/administration-service.ts"
       ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_types/:riskTypeId/reinstate",
+      "catalogueUrl": "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/risk-type-retirement.ts",
+      "handler": "api::csrm-administration.csrm-administration.reinstateRiskType",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.administration.risk_types_manage_api.api.08"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "administration/reinstate-risk-type"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/risk_types/:riskTypeId/retire",
+      "catalogueUrl": "POST:/api/v1/risk_types/{riskTypeId}/retire",
+      "apiName": "csrm-administration",
+      "routerFile": "csrm-administration/routes/risk-type-retirement.ts",
+      "handler": "api::csrm-administration.csrm-administration.retireRiskType",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/risk_types/{riskTypeId}/retire",
+      "policyConfig": {
+        "operation": "POST:/api/v1/risk_types/{riskTypeId}/retire",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.administration.risk_types_manage_api.api.07"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "administration/retire-risk-type"
     },
     {
       "method": "POST",
@@ -5162,6 +5685,75 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/shared_views/:viewId/restore_sharing",
+      "catalogueUrl": "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/shared-view-governance.ts",
+      "handler": "api::csrm-saved-view.shared-view-governance.restoreSharing",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+      "policyConfig": {
+        "operation": "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.04"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/restore-shared-view-sharing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/shared_views/:viewId/transfer",
+      "catalogueUrl": "POST:/api/v1/shared_views/{viewId}/transfer",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/shared-view-governance.ts",
+      "handler": "api::csrm-saved-view.shared-view-governance.transfer",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/shared_views/{viewId}/transfer",
+      "policyConfig": {
+        "operation": "POST:/api/v1/shared_views/{viewId}/transfer",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.05"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/transfer-shared-view"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/shared_views/:viewId/unshare",
+      "catalogueUrl": "POST:/api/v1/shared_views/{viewId}/unshare",
+      "apiName": "csrm-saved-view",
+      "routerFile": "csrm-saved-view/routes/shared-view-governance.ts",
+      "handler": "api::csrm-saved-view.shared-view-governance.unshare",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "POST:/api/v1/shared_views/{viewId}/unshare",
+      "policyConfig": {
+        "operation": "POST:/api/v1/shared_views/{viewId}/unshare",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.03"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/unshare-shared-view"
+    },
+    {
+      "method": "POST",
       "path": "/scim/v2/Groups",
       "catalogueUrl": "POST:/scim/v2/Groups",
       "apiName": "iam-scim",
@@ -5353,6 +5945,29 @@
       "webCallers": [
         "src/features/request-notes/notes-service.ts"
       ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/configuration_settings/:settingKey",
+      "catalogueUrl": "PUT:/api/v1/configuration_settings/{settingKey}",
+      "apiName": "csrm-configuration-setting",
+      "routerFile": "csrm-configuration-setting/routes/configuration-settings.ts",
+      "handler": "api::csrm-configuration-setting.configuration-settings.update",
+      "authStrategies": [
+        "idambox-keycloak"
+      ],
+      "policyOperation": "PUT:/api/v1/configuration_settings/{settingKey}",
+      "policyConfig": {
+        "operation": "PUT:/api/v1/configuration_settings/{settingKey}",
+        "requireAdminScope": true
+      },
+      "functionApiIds": [
+        "function.configuration.settings_api.api.03"
+      ],
+      "roleIds": [
+        "role.admin"
+      ],
+      "specOperationId": "configuration/update-configuration-setting"
     },
     {
       "method": "PUT",
@@ -5619,13 +6234,6 @@
         "function.reports.alerts.api.03"
       ],
       "reason": "unserved by Phase 7 D-06 (catalogue design note 8): a derived alert links straight to its source record"
-    },
-    {
-      "catalogueUrl": "GET:/api/v1/assessment_requests/form_metadata",
-      "functionApiIds": [
-        "function.risk_assessment_requests.new_request.api.01"
-      ],
-      "reason": "reserved request alias: the request form's reference data is served by the /api/v1/information_{systems,assets} selectors and their /selected hydration"
     },
     {
       "catalogueUrl": "GET:/api/v1/assessment_requests/overdue",
@@ -6462,6 +7070,326 @@
     "served": [
       {
         "method": "GET",
+        "path": "/api/v1/lms/admin/audit_events",
+        "catalogueUrl": "GET:/api/v1/lms/admin/audit_events",
+        "apiName": "lms-event-log",
+        "routerFile": "lms-event-log/routes/admin.ts",
+        "handler": "api::lms-event-log.admin.listAuditEvents",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listAuditEvents"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-audit-events"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/classes",
+        "catalogueUrl": "GET:/api/v1/lms/admin/classes",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.listClasses",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listClasses"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-classes"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/classes/:classId",
+        "catalogueUrl": "GET:/api/v1/lms/admin/classes/{classId}",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.getClass",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getClass"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-class"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/classes/:classId/roster",
+        "catalogueUrl": "GET:/api/v1/lms/admin/classes/{classId}/roster",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.getRoster",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getRoster"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-roster"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/enrolments",
+        "catalogueUrl": "GET:/api/v1/lms/admin/enrolments",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.listEnrolments",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listEnrolments"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-enrolments"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId",
+        "catalogueUrl": "GET:/api/v1/lms/admin/enrolments/{enrolmentId}",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.getEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-enrolment"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/imports/:previewId",
+        "catalogueUrl": "GET:/api/v1/lms/admin/imports/{previewId}",
+        "apiName": "lms-import-preview",
+        "routerFile": "lms-import-preview/routes/admin.ts",
+        "handler": "api::lms-import-preview.admin.getImportPreview",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getImportPreview"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-import-preview"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/people",
+        "catalogueUrl": "GET:/api/v1/lms/admin/people",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.listPeople",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listPeople"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-people"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/people/:personId",
+        "catalogueUrl": "GET:/api/v1/lms/admin/people/{personId}",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.getPerson",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getPerson"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-person"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/people/:personId/family",
+        "catalogueUrl": "GET:/api/v1/lms/admin/people/{personId}/family",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.getFamily",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getFamily"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-family"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/people/:personId/history",
+        "catalogueUrl": "GET:/api/v1/lms/admin/people/{personId}/history",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.getLearnerHistory",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getLearnerHistory"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-learner-history"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/placement_assignments",
+        "catalogueUrl": "GET:/api/v1/lms/admin/placement_assignments",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.listPlacementAssignments",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listPlacementAssignments"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-placement-assignments"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/placement_tests",
+        "catalogueUrl": "GET:/api/v1/lms/admin/placement_tests",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.listPlacementTests",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listPlacementTests"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-placement-tests"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/references",
+        "catalogueUrl": "GET:/api/v1/lms/admin/references",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.getReferences",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getReferences"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-references"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/sessions",
+        "catalogueUrl": "GET:/api/v1/lms/admin/sessions",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.listSessions",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.listSessions"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-list-sessions"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/lms/admin/sessions/:sessionId/roll",
+        "catalogueUrl": "GET:/api/v1/lms/admin/sessions/{sessionId}/roll",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.getSessionRoll",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.getSessionRoll"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-get-session-roll"
+      },
+      {
+        "method": "GET",
         "path": "/api/v1/lms/announcements",
         "catalogueUrl": "GET:/api/v1/lms/announcements",
         "apiName": "lms-announcement",
@@ -6727,6 +7655,20 @@
       },
       {
         "method": "GET",
+        "path": "/api/v1/lms/exam/files/:fileId",
+        "catalogueUrl": "GET:/api/v1/lms/exam/files/{fileId}",
+        "apiName": "lms-online-test-attempt",
+        "routerFile": "lms-online-test-attempt/routes/exam.ts",
+        "handler": "api::lms-online-test-attempt.exam.file",
+        "authStrategies": [],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [],
+        "roleIds": [],
+        "specOperationId": "lms/get-exam-file"
+      },
+      {
+        "method": "GET",
         "path": "/api/v1/lms/exam/session",
         "catalogueUrl": "GET:/api/v1/lms/exam/session",
         "apiName": "lms-online-test-attempt",
@@ -6859,6 +7801,7 @@
           "function.profile.profile.api.03"
         ],
         "roleIds": [
+          "role.lms_administrator",
           "role.student",
           "role.tutor"
         ],
@@ -6880,6 +7823,7 @@
           "function.profile.profile.api.01"
         ],
         "roleIds": [
+          "role.lms_administrator",
           "role.student",
           "role.tutor"
         ],
@@ -7424,6 +8368,506 @@
       },
       {
         "method": "POST",
+        "path": "/api/v1/lms/admin/classes",
+        "catalogueUrl": "POST:/api/v1/lms/admin/classes",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.createClass",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.createClass"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-create-class"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/classes/:classId/sessions/generate",
+        "catalogueUrl": "POST:/api/v1/lms/admin/classes/{classId}/sessions/generate",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.generateSessions",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.generateSessions"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-generate-sessions"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/approve",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.approveEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.approveEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-approve-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/family_contact",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/family_contact",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.recordFamilyContact",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.recordFamilyContact"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-record-family-contact"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/password_setup",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/password_setup",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.resendPasswordSetup",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.resendPasswordSetup"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-resend-password-setup"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/place",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/place",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.placeEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.placeEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-place-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/placement_assignments",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_assignments",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.assignPlacement",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.assignPlacement"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-assign-placement"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/placement_complete",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/placement_complete",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.completePlacement",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.completePlacement"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-complete-placement"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/reenrol",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reenrol",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.reenrolEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.reenrolEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-reenrol-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/reject",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reject",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.rejectEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.rejectEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-reject-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/transfer",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/transfer",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.transferEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.transferEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-transfer-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/trial",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.bookTrial",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.bookTrial"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-book-trial"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/trial_outcome",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/trial_outcome",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.completeTrial",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.completeTrial"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-complete-trial"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/enrolments/:enrolmentId/withdraw",
+        "catalogueUrl": "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/withdraw",
+        "apiName": "lms-enrolment",
+        "routerFile": "lms-enrolment/routes/admin.ts",
+        "handler": "api::lms-enrolment.admin.withdrawEnrolment",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.withdrawEnrolment"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-withdraw-enrolment"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/guardian_links/:linkId/revoke",
+        "catalogueUrl": "POST:/api/v1/lms/admin/guardian_links/{linkId}/revoke",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.revokeGuardian",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.revokeGuardian"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-revoke-guardian"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/imports/preview",
+        "catalogueUrl": "POST:/api/v1/lms/admin/imports/preview",
+        "apiName": "lms-import-preview",
+        "routerFile": "lms-import-preview/routes/admin.ts",
+        "handler": "api::lms-import-preview.admin.previewImport",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.previewImport"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-preview-import"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/people/:personId/consents",
+        "catalogueUrl": "POST:/api/v1/lms/admin/people/{personId}/consents",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.recordConsent",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.recordConsent"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-record-consent"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/people/:personId/guardians",
+        "catalogueUrl": "POST:/api/v1/lms/admin/people/{personId}/guardians",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.linkGuardian",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.linkGuardian"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-link-guardian"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/people/:personId/tutor_role",
+        "catalogueUrl": "POST:/api/v1/lms/admin/people/{personId}/tutor_role",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.grantTutor",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.grantTutor"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-grant-tutor"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/people/:personId/tutor_role/revoke",
+        "catalogueUrl": "POST:/api/v1/lms/admin/people/{personId}/tutor_role/revoke",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.revokeTutor",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.revokeTutor"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-revoke-tutor"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/placement_assignments/:assignmentId/exam_link",
+        "catalogueUrl": "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/exam_link",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.sendExamLink",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.sendExamLink"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-send-exam-link"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/placement_assignments/:assignmentId/revoke",
+        "catalogueUrl": "POST:/api/v1/lms/admin/placement_assignments/{assignmentId}/revoke",
+        "apiName": "lms-online-test-assignment",
+        "routerFile": "lms-online-test-assignment/routes/admin.ts",
+        "handler": "api::lms-online-test-assignment.admin.revokePlacement",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.revokePlacement"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-revoke-placement"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/sessions/:sessionId/cancel",
+        "catalogueUrl": "POST:/api/v1/lms/admin/sessions/{sessionId}/cancel",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.cancelSession",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.cancelSession"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-cancel-session"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/sessions/:sessionId/make_up",
+        "catalogueUrl": "POST:/api/v1/lms/admin/sessions/{sessionId}/make_up",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.bookMakeUp",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.bookMakeUp"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-book-make-up"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/sessions/:sessionId/move",
+        "catalogueUrl": "POST:/api/v1/lms/admin/sessions/{sessionId}/move",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.moveSession",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.moveSession"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-move-session"
+      },
+      {
+        "method": "POST",
         "path": "/api/v1/lms/enrolments",
         "catalogueUrl": "POST:/api/v1/lms/enrolments",
         "apiName": "lms-enrolment",
@@ -7680,6 +9124,86 @@
       },
       {
         "method": "PUT",
+        "path": "/api/v1/lms/admin/classes/:classId",
+        "catalogueUrl": "PUT:/api/v1/lms/admin/classes/{classId}",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.updateClass",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.updateClass"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-update-class"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/admin/classes/:classId/tutors",
+        "catalogueUrl": "PUT:/api/v1/lms/admin/classes/{classId}/tutors",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.setClassTutors",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.setClassTutors"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-set-class-tutors"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/admin/people/:personId/learner_profile",
+        "catalogueUrl": "PUT:/api/v1/lms/admin/people/{personId}/learner_profile",
+        "apiName": "lms-learner-profile",
+        "routerFile": "lms-learner-profile/routes/admin.ts",
+        "handler": "api::lms-learner-profile.admin.updateLearnerProfile",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.updateLearnerProfile"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-update-learner-profile"
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/lms/admin/sessions/:sessionId/roll",
+        "catalogueUrl": "PUT:/api/v1/lms/admin/sessions/{sessionId}/roll",
+        "apiName": "lms-session",
+        "routerFile": "lms-session/routes/admin.ts",
+        "handler": "api::lms-session.admin.correctSessionRoll",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.correctSessionRoll"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-correct-session-roll"
+      },
+      {
+        "method": "PUT",
         "path": "/api/v1/lms/children/:studentId/consents",
         "catalogueUrl": "PUT:/api/v1/lms/children/{studentId}/consents",
         "apiName": "lms-guardian-link",
@@ -7728,6 +9252,7 @@
           "function.profile.profile.api.02"
         ],
         "roleIds": [
+          "role.lms_administrator",
           "role.student",
           "role.tutor"
         ],
@@ -7814,6 +9339,31 @@
         "specOperationId": "lms/update-writing-marking"
       }
     ],
-    "specOnly": []
+    "specOnly": [
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/exports/gradebook",
+        "operationId": "lms/admin-export-gradebook",
+        "reason": "approved Phase 21 LMS operation (ledger row admin-export-gradebook), pending implementation by plan 21-21"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/exports/results",
+        "operationId": "lms/admin-export-results",
+        "reason": "approved Phase 21 LMS operation (ledger row admin-export-results), pending implementation by plan 21-21"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/exports/roster",
+        "operationId": "lms/admin-export-roster",
+        "reason": "approved Phase 21 LMS operation (ledger row admin-export-roster), pending implementation by plan 21-21"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/imports/{previewId}/commit",
+        "operationId": "lms/admin-commit-import",
+        "reason": "approved Phase 21 LMS operation (ledger row admin-commit-import), pending implementation by plan 21-18"
+      }
+    ]
   }
 }

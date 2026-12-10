@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { AssessmentWorkflowError } from "../src/api/csrm-assessment/services/assessment-workflow";
-import { parseRiskDecisionBatch, RISK_DECISION_BATCH_MAX } from "../src/api/csrm-assessment/services/risk-decisions";
+import { decisionTermsFor, parseRiskDecisionBatch, RISK_DECISION_BATCH_MAX } from "../src/api/csrm-assessment/services/risk-decisions";
+import { defaultSettingValue } from "../src/csrm/configuration/configuration-settings";
+import { replaceStoredSetting, resetConfigurationStore } from "../src/csrm/configuration/configuration-store";
+import { DEFAULT_RISK_APPETITE, type RiskAppetite } from "../src/csrm/risk-scale";
 
 /*
  * Phase 17.1 code review TS-06 (T-17.1-33; record 2, "The decision item"): the decision batch's closed body is
@@ -39,4 +42,27 @@ test("no items, 201 items, a risk twice, an unknown top-level key, a non-array i
   refused({ items: "risk-1" }, "ITEMS_A_STRING");
   refused({}, "NO_ITEMS_KEY");
   for (const body of [null, undefined, [accept("risk-1")], "items"]) refused(body, `NOT_AN_OBJECT_${JSON.stringify(body)}`);
+});
+
+/*
+ * Phase 22 (22-07; D-11, D-36; ruling 10): what an act records (its part, the authority and, on the act that completes
+ * the authority, the review date) follows the appetite it is given, the open round's criteria, never the Admin's
+ * appetite in force. The test stores a shorter High interval and empties the store in its teardown.
+ */
+test("an act's part, authority and review date follow the appetite passed, never the store (22-07; D-36)", (t) => {
+  t.after(() => resetConfigurationStore());
+  const stored = defaultSettingValue("risk-appetite");
+  stored.bands.High = { ...stored.bands.High, reviewIntervalMonths: 3 };
+  replaceStoredSetting({ key: "risk-appetite", value: stored, version: 1, changedAt: "2026-12-06T00:00:00.000Z", changedBy: null });
+
+  assert.deepEqual(decisionTermsFor({ rating: "High", act: "decide", today: TODAY, appetite: DEFAULT_RISK_APPETITE }),
+    { authority: "risk-owner-with-executive-approval", part: "risk-owner", completes: false, reviewDate: null }, "THE_OWNER'S_DECIDE");
+  assert.deepEqual(decisionTermsFor({ rating: "High", act: "approve", today: TODAY, appetite: DEFAULT_RISK_APPETITE }),
+    { authority: "risk-owner-with-executive-approval", part: "executive-approver", completes: true, reviewDate: "2027-05-15" }, "THE_APPROVAL_UNDER_SIX_MONTHS");
+  const shortened: RiskAppetite = { ...DEFAULT_RISK_APPETITE, High: { ...DEFAULT_RISK_APPETITE.High, reviewIntervalMonths: 3 } };
+  assert.equal(decisionTermsFor({ rating: "High", act: "approve", today: TODAY, appetite: shortened }).reviewDate, "2027-02-15", "THE_APPROVAL_UNDER_THREE_MONTHS");
+  assert.deepEqual(decisionTermsFor({ rating: "Critical", act: "decide", today: TODAY, appetite: DEFAULT_RISK_APPETITE }),
+    { authority: "executive-exception", part: "executive-approver", completes: true, reviewDate: "2027-02-15" }, "THE_EXCEPTION");
+  assert.deepEqual(decisionTermsFor({ rating: "Moderate", act: "decide", today: TODAY, appetite: DEFAULT_RISK_APPETITE }),
+    { authority: "risk-owner", part: "risk-owner", completes: true, reviewDate: "2027-11-15" }, "THE_OWNER_ALONE");
 });

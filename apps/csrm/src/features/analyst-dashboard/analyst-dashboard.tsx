@@ -12,6 +12,7 @@ import { RetryableErrorState } from '@/components/states/retryable-error-state';
 import { EmptyState, PermissionDeniedState } from '@/components/states/states';
 import { cn } from '@/lib/utils';
 import { AlertRow, type AlertRowVariant } from '../alerts/alert-row';
+import { QueueAgeing } from '../reports/queue-ageing';
 import { homeGridClassName, homeLinkRowClassName, homeRowClassName, HomeSection, HomeSectionFooter, HomeSectionSkeleton } from '../home/home-section';
 import {
   activityRows,
@@ -19,12 +20,15 @@ import {
   analystDashboardCopy,
   analystHomePermissionAction,
   dashboardKpiTiles,
+  dashboardQueueAgeingView,
   dashboardWidgetCopy,
   dashboardWidgetOrder,
   highCriticalNote,
   highCriticalRiskRows,
   recentActivityNote,
   reviewQueueGroups,
+  reviewsDueIsEmpty,
+  reviewsDueRows,
   riskExposureListLabel,
   exposureByTypeCopy,
   exposureByTypeRows,
@@ -38,7 +42,7 @@ import {
   type ReviewQueueRow,
   type UnderAssessmentRow,
 } from './analyst-dashboard-presentation';
-import type { DashboardReviewQueue, DashboardSummary } from './analyst-dashboard-schema';
+import type { DashboardFailedAiRuns, DashboardReviewQueue, DashboardReviewsDue, DashboardSummary } from './analyst-dashboard-schema';
 import type {
   AnalystDashboardState,
   AnalystDashboardUnits,
@@ -48,7 +52,7 @@ import type {
 } from './analyst-dashboard-service';
 
 /*
- * The analyst dashboard (UI-SPEC §2): the Needs action tiles first, then seven widgets in the
+ * The analyst dashboard (UI-SPEC §2): the Needs action tiles first, then nine widgets in the
  * Home widget frame both Homes share (HomeSection). The page grids follow the viewport; every widget is a
  * container, so its rows follow the widget's own width (UI-D14). Each unit renders its own figures,
  * its cleared state or its compact error, and never another unit's. Every row list states
@@ -115,26 +119,45 @@ function NeedsActionStrip({ dueSoonWindowDays, unit }: { dueSoonWindowDays: numb
 
 /* ------------------------------------------------------------------- widgets */
 
-function ReviewQueueBody({ assignedRows, queue }: { assignedRows: readonly ReviewQueueRow[]; queue: DashboardReviewQueue }) {
+/** One link row: its label, then its count, the whole row a link named "{label}: {n} {noun}" (§7.2). */
+function LinkRowItem({ row }: { row: ReviewQueueRow }) {
+  return (
+    <li>
+      <Link aria-label={row.accessibleName} className={linkRowClassName} href={row.href}>
+        <span className="min-w-0 flex-1 break-words">{row.label}</span>
+        {/* A word break the flex row does not draw: the link's text reads as its name begins (SC 2.5.3). */}
+        {' '}
+        <span className="shrink-0 font-medium tabular-nums">{row.countText}</span>
+        <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * Phase 21 (21-15; D-20): the four review states, each opening the register's released open acceptances in it. The list
+ * is named by the widget's own heading, so it carries no copy 21-UI-SPEC does not hold.
+ */
+function ReviewsDueBody({ headingId, reviewsDue }: { headingId: string; reviewsDue: DashboardReviewsDue }) {
+  return (
+    <ul aria-labelledby={headingId} role="list">
+      {reviewsDueRows(reviewsDue).map((row) => <LinkRowItem key={row.key} row={row} />)}
+    </ul>
+  );
+}
+
+function ReviewQueueBody({ assignedRows, failedAiRuns, queue }: { assignedRows: readonly ReviewQueueRow[]; failedAiRuns?: DashboardUnit<DashboardFailedAiRuns> | undefined; queue: DashboardReviewQueue }) {
   return (
     <div className="flex flex-col">
-      {reviewQueueGroups(queue, assignedRows).map((group, index) => {
+      {reviewQueueGroups(queue, assignedRows, failedAiRuns).map((group, index) => {
         const captionId = `analyst-dashboard-queue-${group.key}`;
         return (
           <div className={cn(index > 0 && 'mt-3 border-t border-border pt-3')} key={group.key}>
             <h3 className="micro-label text-muted-foreground" id={captionId}>{group.caption}</h3>
             <ul aria-labelledby={captionId} className="mt-1" role="list">
-              {group.rows.map((row) => (
-                <li key={row.key}>
-                  <Link aria-label={row.accessibleName} className={linkRowClassName} href={row.href}>
-                    <span className="min-w-0 flex-1 break-words">{row.label}</span>
-                    {/* A word break the flex row does not draw: the link's text reads as its name begins (SC 2.5.3). */}
-                    {' '}
-                    <span className="shrink-0 font-medium tabular-nums">{row.countText}</span>
-                    <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                  </Link>
-                </li>
-              ))}
+              {group.rows.map((row) => <LinkRowItem key={row.key} row={row} />)}
+              {/* A row whose own read failed: its compact error, with every other row still drawn (07 D-34). */}
+              {group.unavailableNoun ? <li className="mt-1"><WidgetError noun={group.unavailableNoun} /></li> : null}
             </ul>
           </div>
         );
@@ -225,14 +248,14 @@ function RiskExposureBody({ byType, copy, exposure }: { byType?: DashboardSummar
   );
 }
 
-function TargetDateLine({ row }: { row: HighCriticalRiskRow }) {
-  const { targetDate } = row;
+function ResolveDateLine({ row }: { row: HighCriticalRiskRow }) {
+  const { resolveDate } = row;
 
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-foreground-secondary">
-      {targetDate.kind === 'dated'
-        ? <span>{targetDate.lead} <time dateTime={targetDate.dateTime}>{targetDate.text}</time></span>
-        : <span>{targetDate.text}</span>}
+      {resolveDate === null ? null : resolveDate.kind === 'dated'
+        ? <span>{resolveDate.lead} <time dateTime={resolveDate.dateTime}>{resolveDate.text}</time></span>
+        : <span>{resolveDate.text}</span>}
       {/* The Risk Register's overdue marker (UI-SPEC §9 item 4), shown only when the D-04 rule says overdue. */}
       {row.overdue ? <AlertUrgencyBadge density="dense" urgency="overdue" /> : null}
     </span>
@@ -256,7 +279,7 @@ function HighCriticalRow({ row }: { row: HighCriticalRiskRow }) {
       ) : null}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @md:col-start-2 @md:row-start-1 @md:justify-end">
         <RiskRatingBadge rating={row.rating} />
-        <TargetDateLine row={row} />
+        <ResolveDateLine row={row} />
       </div>
     </div>
   );
@@ -330,7 +353,10 @@ function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetK
 
   return {
     // Zero rows are data: the Review queue has no empty state.
-    reviewQueue: widgetView(units.reviewQueue, copy.reviewQueue, { body: (queue) => <ReviewQueueBody assignedRows={assignedRows} queue={queue} /> }),
+    reviewQueue: widgetView(units.reviewQueue, copy.reviewQueue, { body: (queue) => <ReviewQueueBody assignedRows={assignedRows} failedAiRuns={units.failedAiRuns} queue={queue} /> }),
+    // Phase 21 (21-15; D-12, D-26): 21-08's client island, given the views built here on the server. It draws its own
+    // cleared state for the table Show selects, so the widget keeps its history line, control and footer throughout.
+    queueAgeing: widgetView(units.queueAgeing, copy.queueAgeing, { body: (ageing) => <QueueAgeing {...dashboardQueueAgeingView(ageing)} showControl /> }),
     // The cleared released state keeps the under-assessment row, so the body draws its own empty state.
     riskExposure: widgetView(units.riskExposure, copy.riskExposure, {
       body: (exposure) => <RiskExposureBody byType={units.exposureByType?.status === 'ready' ? units.exposureByType.data : undefined} copy={copy.riskExposure} exposure={exposure} />,
@@ -341,6 +367,10 @@ function widgetViews(units: AnalystDashboardUnits, copy: Record<DashboardWidgetK
       note: highCriticalNote,
     }),
     treatmentsDue: widgetView(units.treatmentsDue, copy.treatmentsDue, alertList('default')),
+    reviewsDue: widgetView(units.reviewsDue, copy.reviewsDue, {
+      isEmpty: reviewsDueIsEmpty,
+      body: (reviewsDue) => <ReviewsDueBody headingId={copy.reviewsDue.headingId} reviewsDue={reviewsDue} />,
+    }),
     // Every row here is due soon, so the agenda variant leads with the date.
     upcomingDueDates: widgetView(units.upcomingDueDates, copy.upcomingDueDates, alertList('agenda')),
     topAlerts: widgetView(units.topAlerts, copy.topAlerts, alertList('default')),
@@ -387,7 +417,7 @@ export function AnalystDashboard({ assignedRows = [], ownRequests, state }: { as
   );
 }
 
-/** The loading dashboard in its final layout: four tile skeletons, then the eight widget skeletons, Your own requests last. */
+/** The loading dashboard in its final layout: four tile skeletons, then the ten widget skeletons, Your own requests last. */
 export function AnalystDashboardSkeleton() {
   return (
     <div aria-label={analystDashboardCopy.loadingLabel} aria-live="polite" className="space-y-8" role="status">

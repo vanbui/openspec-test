@@ -6,7 +6,7 @@ import { ASSESSMENT_AI_FIELDS, parseAssessmentAiProvenance, parseRiskAiProvenanc
 import { loadAiInputsChanged, type AiInputsChanged, type AiInputsSignalStrapi } from "../../../csrm/ai/ai-inputs-signal";
 import type { RequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import { isActiveRisk } from "../../../csrm/active-risk";
-import { publishedRiskScale } from "../../../csrm/risk-scale";
+import { executiveApproverRequired, publishedRiskScale, riskAppetite, RISK_RATINGS } from "../../../csrm/risk-scale";
 import type { PeopleSearchSecurityEventReason } from "../../../csrm/audit/security-event-log";
 import { projectAcceptanceRound, projectDecisionOutlook, projectParticipantAcceptanceRound, projectRiskDecisionBlock, projectViewerActs } from "./acceptance-projection";
 import type { AcceptanceReadFacts, AnalystAcceptanceDetail } from "./acceptance-rounds";
@@ -765,10 +765,22 @@ export function isAiAssistedAssessment(document: RecordValue): boolean {
 
 /*
  * D-23 and D-25: the analyst's generation facts for the assessment, with the run from its aiProvenance, or
- * null for one generated before run records existed; null when the assessment was never generated.
+ * null for one generated before run records existed; null when the assessment was neither generated nor started.
+ * 22-15 (D-23; X-80): a draft started without AI reads its manualStart, from the provenance's start member, with every
+ * AI fact null; `actors` names the analyst who started it while their account is active (loadAiProvenanceLookups), else
+ * null. A generated draft reads `manualStart: null`.
  */
-export function projectAssessmentGenerationFacts(document: RecordValue, aiInputs: AiInputsChanged | null = null): RecordValue | null {
-  if (!(document.generatedDate instanceof Date) && !(typeof document.generatedDate === "string" && document.generatedDate.length > 0)) return null;
+export function projectAssessmentGenerationFacts(document: RecordValue, aiInputs: AiInputsChanged | null = null, actors: ReadonlyMap<string, string> = new Map()): RecordValue | null {
+  if (!(document.generatedDate instanceof Date) && !(typeof document.generatedDate === "string" && document.generatedDate.length > 0)) {
+    const provenance = parseAssessmentAiProvenance(document.aiProvenance);
+    if (provenance === null || provenance.schemaVersion !== 2) return null;
+    const { by, at, reason } = provenance.start;
+    const name = actors.get(by);
+    return {
+      generatedAt: null, generatedBy: null, providerName: null, providerVersion: null, runId: null, aiInputsChanged: null,
+      manualStart: { by: name ? { documentId: by, displayName: name } : null, at, reason },
+    };
+  }
   return {
     generatedAt: document.generatedDate instanceof Date ? document.generatedDate.toISOString() : document.generatedDate,
     generatedBy: projectUser(document.generatedBy),
@@ -777,6 +789,7 @@ export function projectAssessmentGenerationFacts(document: RecordValue, aiInputs
     runId: parseAssessmentAiProvenance(document.aiProvenance)?.runId ?? null,
     // Phase 13 D-29: loaded by the caller for a human Security Analyst (assessmentAiInputsChanged), else null.
     aiInputsChanged: aiInputs,
+    manualStart: null,
   };
 }
 
@@ -955,7 +968,7 @@ function viewerPendingActCount(acceptance: ParticipantAcceptanceInput | null): n
   let count = 0;
   for (const risk of facts.risks) {
     const rows = facts.rows.filter((row) => row.riskId === risk.documentId);
-    count += projectViewerActs({ viewerId, risk, rows, openRoundNumber: facts.openRoundNumber, today: facts.today }).filter((act) => act.pending).length;
+    count += projectViewerActs({ viewerId, risk, rows, openRoundNumber: facts.openRoundNumber, today: facts.today, appetite: facts.appetite }).filter((act) => act.pending).length;
   }
   return count;
 }
@@ -1408,7 +1421,7 @@ function projectAnalystRiskAcceptance(document: RecordValue, acceptance: Analyst
   const { facts } = acceptance;
   const scoped = facts.risks.find((risk) => risk.documentId === document.documentId) ?? document;
   const rows = facts.rows.filter((row) => row.riskId === document.documentId);
-  const block = projectRiskDecisionBlock({ viewer: "analyst", viewerId, risk: scoped, rows, openRoundNumber: facts.openRoundNumber, today: facts.today });
+  const block = projectRiskDecisionBlock({ viewer: "analyst", viewerId, risk: scoped, rows, openRoundNumber: facts.openRoundNumber, today: facts.today, appetite: facts.appetite });
   return {
     executiveApprover: block.executiveApprover,
     acceptanceState: block.acceptanceState,
@@ -1449,7 +1462,7 @@ export function projectAnalystAssessmentDetail(input: {
     // D-14: whether the assessment is released, by the one record-read check, so the analyst page offers its export and
     // print report from the server's rule, never a copy of it.
     released: isReleasedAssessment(assessment),
-    generation: projectAssessmentGenerationFacts(assessment, input.aiInputsChanged ?? null),
+    generation: projectAssessmentGenerationFacts(assessment, input.aiInputsChanged ?? null, aiLookups?.actors),
     aiProvenance: aiLookups ? projectAssessmentAiProvenance(assessment.aiProvenance, aiLookups) : null,
     risks: risks.map((risk) => ({
       ...projectAnalystRiskDetail(risk, aiLookups),
@@ -1477,6 +1490,10 @@ export function projectAnalystAssessmentDetail(input: {
     riskTableMode: projectRiskTableMode(input.riskTableMode),
     // Phase 18 (D-20, D-27): the scale in use, so the table labels and derives only from what the server serves.
     riskScale: publishedRiskScale(),
+    // 22-26 (ruling 11; 17.1 WD-11; D-11): the residual ratings the current appetite gives an executive approver, in scale
+    // order, so the risk editor judges a rating chosen and not yet saved by the Admin's appetite. A saved risk's need
+    // stays its served authority.executiveApproverRequired; no participant read serves the list.
+    executiveApproverRatings: RISK_RATINGS.filter((rating) => executiveApproverRequired(rating, riskAppetite())),
   };
 }
 
@@ -1718,6 +1735,8 @@ export function projectParticipantRiskWithDecision(document: RecordValue, option
     rows: facts.rows.filter((row) => row.riskId === document.documentId),
     openRoundNumber: facts.openRoundNumber,
     today: facts.today,
+    // 22-07 (D-11; ruling 10): the open round's criteria snapshot during a round, the appetite in force otherwise.
+    appetite: facts.appetite,
   });
   return { ...item, recommendation: options.released ? null : projectRiskRecommendation(document), ...block };
 }

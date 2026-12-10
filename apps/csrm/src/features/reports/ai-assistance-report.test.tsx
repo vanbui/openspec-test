@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+// Phase 21 (21-17; X-73): the report page's print note reads the viewer's zone from the zone cookie.
+vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: async () => 'Australia/Sydney' }));
 vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []) }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
@@ -193,6 +195,17 @@ describe('the AI assistance report page', () => {
     expect(edited.getByText('Analysts edited 42.5% of AI-written fields before confirming them.')).toBeInTheDocument();
     expect(edited.getByText('Of the newest 40 AI-written fields confirmed')).toBeInTheDocument();
     expect(edited.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  /* 21-UI-REVIEW (Pillar 1): a capped sample already reads `Of the newest {k}`, so it never repeats `Newest {k} only.`. */
+  it('words a capped edit-share sample once, never repeating the newest count', async () => {
+    const report = aiAssistanceReportFixture(12);
+    mocks.getReport.mockResolvedValue({ data: { ...report, editShare: { share: 42.5, sampleSize: 5_000, truncated: true } }, error: null });
+    await renderAiAssistance({ period: '12' });
+
+    const edited = section('Edited before confirming');
+    expect(edited.getByText('Of the newest 5,000 AI-written fields confirmed')).toBeInTheDocument();
+    expect(edited.queryByText(/Newest 5,000 only\./)).not.toBeInTheDocument();
   });
 
   it('shows no run content anywhere on the page (G-3)', async () => {

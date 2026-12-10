@@ -39,6 +39,7 @@ import {
   type AdministrationRecord,
   type ControlCreateInput,
   type InformationAssetCreateInput,
+  type InformationAssetOwner,
   type InformationSystemCreateInput,
   type RiskTypeCreateInput,
 } from './administration-schema';
@@ -52,12 +53,23 @@ import {
 type Action = (input: unknown) => Promise<AdministrationActionResult<AdministrationRecord>>;
 type FormValues = Partial<RiskTypeCreateInput & ControlCreateInput & InformationSystemCreateInput & InformationAssetCreateInput> & { name: string; description?: string | null };
 
+/** A served owner as the form holds it, the person's documentId: an Information Asset serves the person (22-08; D-21). */
+function ownerIdOf(owner: string | InformationAssetOwner | null | undefined): string | null {
+  return typeof owner === 'string' ? owner : owner?.documentId ?? null;
+}
+
+/** A served record as the form's values, its owner as the person's documentId. */
+function formValuesOf(record: AdministrationRecord): FormValues {
+  const { owner, ...values } = record as AdministrationRecord & { owner?: string | InformationAssetOwner | null };
+  return (owner === undefined ? values : { ...values, owner: ownerIdOf(owner) }) as FormValues;
+}
+
 export type AdministrationFormProps = {
   kind: AdministrationKind;
   mode: 'create' | 'edit';
   documentId?: string;
   /** `ownerName` is the Information System owner's served display name; it seeds the owner combobox and is never submitted. */
-  initialValues?: Partial<FormValues> & { ownerName?: string | null };
+  initialValues?: Partial<Omit<FormValues, 'owner'>> & { owner?: string | InformationAssetOwner | null; ownerName?: string | null };
   createAction?: Action;
   updateAction?: Action;
   searchControls?: (input: unknown) => Promise<readonly ApplicableControlOption[]>;
@@ -133,7 +145,7 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
     frameworkSource: initialValues?.frameworkSource ?? null,
   } : kind === 'information-systems' ? {
     name: initialValues?.name ?? '', description: initialValues?.description ?? null, systemType: initialValues?.systemType ?? null,
-    owner: initialValues?.owner ?? null, environment: initialValues?.environment ?? null, deploymentModel: initialValues?.deploymentModel ?? null,
+    owner: ownerIdOf(initialValues?.owner), environment: initialValues?.environment ?? null, deploymentModel: initialValues?.deploymentModel ?? null,
     businessCriticality: initialValues?.businessCriticality ?? null, internetFacing: initialValues?.internetFacing ?? false,
     externalAccessRequired: initialValues?.externalAccessRequired ?? false, hostingLocation: initialValues?.hostingLocation ?? null,
     lifecycleState: initialValues?.lifecycleState ?? null,
@@ -208,7 +220,7 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
       toast.error(result.formError);
       return;
     }
-    form.reset(result.data);
+    form.reset(formValuesOf(result.data));
     toast.success(mode === 'create' ? `${config.label} created.` : 'Changes saved.');
     router.push(config.detailPath(result.data.documentId));
     router.refresh();

@@ -35,7 +35,7 @@ test("exam admin registration follows LMS flag and declares authenticated action
     assert.equal(router.type, "admin"); assert.equal(router.prefix, "/lms");
     assert.equal(router.routes.length, 2);
     for (const route of router.routes) {
-      const action = route.path.endsWith("/revoke") ? "admin::lms.test-assignment.manage" : "admin::lms.exam-link.send";
+      const action = route.path.endsWith("/revoke") ? "admin::lms.test-assignment.manage" : "admin::lms.module-exam-link.send";
       assert.deepEqual(route.config.policies, [{ name: "global::idambox-app-enabled", config: { application: "lms" } },
         "admin::isAuthenticatedAdmin", { name: "admin::hasPermissions", config: { actions: [action] } }]);
       assert.deepEqual(route.config.auth, { scope: [action] });
@@ -55,7 +55,11 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
     const subject = await docs("api::lms-subject.lms-subject").create({ data: { name: "Exam subject" } });
     const level = await docs("api::lms-level.lms-level").create({ data: { name: "Exam level", value: 6 } });
     const pair = await docs("api::lms-subject-level.lms-subject-level").create({ data: { subject: subject.documentId, level: level.documentId } });
-    const testRow = await docs("api::lms-online-test.lms-online-test").create({ data: { title: "Entrance", testType: "ENTRANCE", subjectLevel: pair.documentId } });
+    const campus = await docs("api::lms-campus.lms-campus").create({ data: { name: "Exam campus", code: "EXAM" } });
+    const period = await docs("api::lms-academic-period.lms-academic-period").create({ data: { year: 2099, periodType: "TERM", sequence: 1 } });
+    const cls = await docs("api::lms-class.lms-class").create({ data: { className: "Exam class", campus: campus.documentId, academicPeriod: period.documentId, subjectLevel: pair.documentId } });
+    const module = await docs("api::lms-module.lms-module").create({ data: { title: "Exam module", moduleType: "TEST", orderIndex: 1, lmsClass: cls.documentId } });
+    const testRow = await docs("api::lms-online-test.lms-online-test").create({ data: { title: "Entrance", testType: "MODULE", module: module.documentId } });
     const student = await docs("api::idambox-user.idambox-user").create({ data: { username: "exam-student", email: "student@example.test", displayName: "Exam Student", accountStatus: "active", protected: false } });
     const assignment = await docs(ASSIGNMENT).create({ data: { student: student.documentId, onlineTest: testRow.documentId } });
     const messages: ResolvedEmailMessage[] = [], contexts: unknown[] = [], logs: unknown[][] = [];
@@ -123,7 +127,7 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
     await t.test("A-WR-04: send waits for no window, but says why it refuses an ended or too-early test", async () => {
       const hour = 3600000, at = (offset: number) => new Date(now.getTime() + offset).toISOString();
       const scheduled = async (title: string, startDate?: string, endDate?: string) => {
-        const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title, testType: "ENTRANCE", subjectLevel: pair.documentId,
+        const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title, testType: "MODULE", module: module.documentId,
           ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) } });
         const person = await docs("api::idambox-user.idambox-user").create({ data: { username: `wr04-${title.toLowerCase()}`,
           email: `wr04-${title.toLowerCase()}@example.test`, displayName: title, accountStatus: "active", protected: false } });
@@ -143,8 +147,8 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
       await assert.rejects(service.issueExamLink(host, ended.documentId, 1, options), { status: 409, message: service.EXAM_ENDED_MESSAGE });
       assert.equal(messages.length, sent + 1);
     });
-    await t.test("C-WR-06: a test whose questions need images is never sent as an exam link", async () => {
-      const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title: "Pictures", testType: "ENTRANCE", subjectLevel: pair.documentId } });
+    await t.test("approved media carry-in: legacy sender issues image-bearing exam links", async () => {
+      const row = await docs("api::lms-online-test.lms-online-test").create({ data: { title: "Pictures", testType: "MODULE", module: module.documentId } });
       const file = await host.db.query("plugin::upload.file").create({ data: { name: "diagram.png", hash: "c_wr_06_diagram", ext: ".png",
         mime: "image/png", size: 1, url: "/uploads/c_wr_06_diagram.png", provider: "local" } }) as Row;
       await docs("api::lms-online-test-question.lms-online-test-question").create({ data: { onlineTest: row.documentId, body: "Read the diagram",
@@ -153,9 +157,9 @@ bothEngines("exam link lifecycle", async (dialect, t) => {
         displayName: "Picture Student", accountStatus: "active", protected: false } });
       const pictured = await docs(ASSIGNMENT).create({ data: { student: person.documentId, onlineTest: row.documentId } });
       const sent = messages.length;
-      await assert.rejects(service.issueExamLink(host, pictured.documentId, 1, options), { status: 409, message: service.EXAM_HAS_MEDIA_MESSAGE });
-      assert.equal(messages.length, sent);
-      assert.equal(await host.db.query(TOKEN).count({ where: { assignment: { id: (pictured as Row).id } } }), 0);
+      await service.issueExamLink(host, pictured.documentId, 1, options);
+      assert.equal(messages.length, sent + 1);
+      assert.equal(await host.db.query(TOKEN).count({ where: { assignment: { id: (pictured as Row).id } } }), 1);
     });
     await t.test("disabled LMS refuses service operations with the same unavailable token error", async () => {
       process.env.IDAMBOX_APP_LMS_ENABLED = "false";
@@ -227,11 +231,11 @@ bothEngines("exam link amendment 1", async (dialect, t) => {
 
       // The admin send route answers the same 409 with the server message.
       const role = await host.db.query("admin::role").create({ data: { name: `amendment-sender-${dialect}`, code: `amendment-sender-${dialect}` } });
-      await host.db.query("admin::permission").create({ data: { action: "admin::lms.exam-link.send", role: role.id, conditions: [], properties: {}, actionParameters: {} } });
+      await host.db.query("admin::permission").create({ data: { action: "admin::lms.module-exam-link.send", role: role.id, conditions: [], properties: {}, actionParameters: {} } });
       const user = await host.db.query("admin::user").create({ data: { firstname: "Fixture", lastname: "Sender", email: `amendment-${dialect}@example.test`, isActive: true, roles: [role.id] } });
       const refresh = await host.sessionManager("admin").generateRefreshToken(String(user.id), "amendment", { type: "session" });
       const access = await host.sessionManager("admin").generateAccessToken(refresh.token); assert.ok("token" in access);
-      const response = await runtime.httpRequest(`/lms/test-assignments/${assignment.documentId}/exam-link`, { method: "POST",
+      const response = await runtime.httpRequest(`/lms/module-test-assignments/${assignment.documentId}/exam-link`, { method: "POST",
         headers: { Authorization: `Bearer ${access.token}`, "Content-Type": "application/json" }, body: JSON.stringify({}) });
       const body = await response.json() as { error?: { status?: number; message?: string } };
       assert.equal(response.status, 409, JSON.stringify(body));
@@ -243,4 +247,38 @@ bothEngines("exam link amendment 1", async (dialect, t) => {
       assert.equal(mailed, 0);
     });
   } finally { await runtime.close(); }
+});
+
+bothEngines("placement and legacy exam callers cannot cross purposes", async (dialect, t) => {
+  let runtime: Awaited<ReturnType<typeof bootLmsDomainRuntime>> | undefined;
+  let f: Awaited<ReturnType<typeof import("./helpers/lms-admin-exam-fixture").adminExamFixture>> | undefined;
+  try {
+    runtime = await bootLmsDomainRuntime("exam_purpose", { dialect });
+    const { adminExamFixture } = await import("./helpers/lms-admin-exam-fixture");
+    f = await adminExamFixture(runtime.strapi);
+    const { assignment, lead } = await f.make(), actor = await f.actor(), host = runtime.strapi;
+    let sends = 0;
+    const options = { config: { ttlHours: 48, publicUrl: "https://lms.example.test" }, mailer: { send: async () => { sends++; return { ok: true as const, provider: "stub" as const }; } } };
+    await t.test("legacy caller refuses placement send and revoke; placement refuses unbound MODULE", async () => {
+      await assert.rejects(f!.tokens.issueExamLink(host, assignment.documentId, 1, options), { status: 404 });
+      await assert.rejects(f!.tokens.revokeAssignment(host, assignment.documentId, 1), { status: 404 });
+      const module = await f!.create("api::lms-module.lms-module", { title: "Authoring module", moduleType: "TEST", orderIndex: 1, lmsClass: f!.cls.documentId });
+      const exam = await f!.create(f!.service.TEST, { title: "MODULE retained", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId });
+      const unbound = await f!.create(ASSIGNMENT, { student: lead.provisionedUser.documentId, onlineTest: exam.documentId });
+      await assert.rejects(f!.service.sendAdminPlacementLink(host, actor, unbound.documentId, f!.input(unbound), options), { status: 404 });
+      assert.equal(sends, 0);
+      assert.equal((await f!.tokens.issueExamLink(host, unbound.documentId, 1, options)).data.sendCount, 1);
+      assert.equal(sends, 1);
+    });
+    await t.test("approved media carry-in: placement sender issues image-bearing exam links", async () => {
+      const { assignment: target, exam } = await f!.make();
+      const upload = await host.db.query("plugin::upload.file").create({ data: { name: "exam.png", hash: "exam-fixture", ext: ".png", mime: "image/png", size: 1, url: "/private-fixture.png", provider: "local" } });
+      await f!.create("api::lms-online-test-question.lms-online-test-question", { onlineTest: exam.documentId, body: "Picture", order: 2, points: 1, answerMode: "SINGLE", images: [upload.id], options: [{ text: "One", isCorrect: true }, { text: "Two", isCorrect: false }] });
+      const before = sends;
+      await f!.service.sendAdminPlacementLink(host, actor, target.documentId, f!.input(target), options);
+      assert.equal(sends, before + 1);
+      assert.ok((await f!.events(target.documentId)).length > 0);
+      assert.equal(await host.db.query(TOKEN).count({ where: { assignment: { id: target.id } } }), 1);
+    });
+  } finally { f?.restore(); await runtime?.close(); }
 });

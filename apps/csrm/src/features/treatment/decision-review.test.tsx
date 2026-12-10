@@ -73,6 +73,15 @@ describe('the decision review', () => {
     expect(document.querySelectorAll('button[disabled]').length).toBe(0);
   });
 
+  it('reads the served reviewer: none served is 20 §5’s no-reviewer line, and a served part without a name reads Name not available (22-26; amendment 1)', () => {
+    render(<DecisionReview {...base} canReview={false} rating="High" reviewerName={null} reviewerPart={null} viewerParts={['risk-owner']} />);
+    expect(screen.getByText('No one can review this risk until a Security Analyst reassesses it: it’s rated High and has no executive approver who can act.')).toBeTruthy();
+    expect(screen.queryByRole('form')).toBeNull();
+    cleanup();
+    render(<DecisionReview {...base} canReview={false} rating="High" reviewerName={null} reviewerPart="executive-approver" viewerParts={[]} />);
+    expect(screen.getByText('Name not available reviews this High risk as its executive approver.')).toBeTruthy();
+  });
+
   it('reads nobody eligible and the waiting badges from the owner pages’ module', () => {
     render(<DecisionReview {...base} rating="High" review={{ ...base.review, state: 'reviewer-missing' }} />);
     expect(screen.getByText('No one can review this risk until a Security Analyst reassesses it: it’s rated High and has no executive approver who can act.')).toBeTruthy();

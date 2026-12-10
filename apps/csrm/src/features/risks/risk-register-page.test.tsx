@@ -3,15 +3,18 @@ import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RiskRegisterContent } from '../../../app/(app)/app/risks/(register)/page';
+import { RiskRegisterHeatMapSkeleton } from './risk-heat-map';
 
 const mocks = vi.hoisted(() => ({
   can: vi.fn(),
   current: vi.fn(),
   exportButton: vi.fn(),
   exportRiskRegisterAction: vi.fn(),
+  getRiskHeatMap: vi.fn(),
   granted: vi.fn(),
   listRiskRegister: vi.fn(),
   listRiskRegisterAssessments: vi.fn(),
@@ -43,6 +46,7 @@ vi.mock('@/components/csrm/export/export-button', () => ({
 const recordMocks = vi.hoisted(() => ({ getAdministrationControl: vi.fn(), getRiskType: vi.fn() }));
 vi.mock('@/features/administration/administration-service', () => recordMocks);
 vi.mock('@/features/risks/risk-service', () => ({
+  getRiskHeatMap: mocks.getRiskHeatMap,
   listRiskRegister: mocks.listRiskRegister,
   listRiskRegisterAssessments: mocks.listRiskRegisterAssessments,
   listRiskRegisterAssets: mocks.listRiskRegisterAssets,
@@ -217,5 +221,129 @@ describe('a set Control or Risk Type filter (20-REVIEW WT-09, WC-02)', () => {
     recordMocks.getRiskType.mockResolvedValue({ data: null, error: { message: 'Not found', status: 404 } });
     render(await RiskRegisterContent({ searchParams: Promise.resolve({ control: 'control-77', riskType: 'type-9' }) }));
     expect(screen.getByRole('heading', { level: 1, name: 'Risk register' })).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 21 (21-13; D-15, D-25, D-26; F-W14; UI-SPEC §6, §11 Z1): `display=heat-map` reads the heat map of the register's
+ * own filters in a Suspense boundary of its own, and hands the rendered display to the register as a slot. `display` is
+ * the web's value: neither read sends it, nor a page.
+ */
+describe('the register’s heat-map display (21-13)', () => {
+  /* jsdom cannot await a server component, so each async one (the heat-map read in the register's slot) is resolved first. */
+  async function resolveServerTree(node: ReactNode): Promise<ReactNode> {
+    if (Array.isArray(node)) return Promise.all(node.map((child) => resolveServerTree(child)));
+    if (!isValidElement(node)) return node;
+    const element = node as ReactElement<{ children?: ReactNode; heatMap?: ReactNode }>;
+    if (typeof element.type === 'function' && element.type.constructor.name === 'AsyncFunction') {
+      return resolveServerTree(await (element.type as (props: unknown) => Promise<ReactNode>)(element.props));
+    }
+    const heatMap = element.props.heatMap === undefined ? {} : { heatMap: await resolveServerTree(element.props.heatMap) };
+    if (element.props.children === undefined) return cloneElement(element, heatMap);
+    const children = await resolveServerTree(element.props.children);
+    return cloneElement(element, heatMap, ...(Array.isArray(children) ? children : [children]));
+  }
+  /* The heat-map slot the page hands the register: the Suspense boundary around the read. */
+  function heatMapSlot(node: ReactNode): ReactElement<{ fallback: ReactNode; children: ReactNode }> | undefined {
+    if (Array.isArray(node)) return node.map(heatMapSlot).find(Boolean);
+    if (!isValidElement(node)) return undefined;
+    const props = node.props as { children?: ReactNode; heatMap?: ReactNode };
+    if (isValidElement(props.heatMap)) return props.heatMap as ReactElement<{ fallback: ReactNode; children: ReactNode }>;
+    return heatMapSlot(props.children);
+  }
+
+  const names = ['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain'];
+  const words = ['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe'];
+  const text = 'Described on the served scale.';
+  const scale = {
+    schemaVersion: 1,
+    likelihoods: names.map((label, index) => ({ label, score: index + 1, description: text })),
+    consequences: words.map((label, index) => ({ label, score: index + 1, descriptions: { financial: text, operational: text, regulatoryLegal: text, reputational: text, privacy: text, safety: text } })),
+    bands: [{ rating: 'Low', minScore: 1, maxScore: 4 }, { rating: 'Moderate', minScore: 5, maxScore: 9 }, { rating: 'High', minScore: 10, maxScore: 16 }, { rating: 'Critical', minScore: 17, maxScore: 25 }],
+  };
+  const counts = (at: string, count: number) => ({
+    cells: names.flatMap((likelihood) => words.map((consequence) => ({ likelihood, consequence, band: 'High', count: `${likelihood}|${consequence}` === at ? count : 0 }))),
+    offScale: { likelihood: 0, consequence: 0, total: 0 },
+  });
+  const heatMap = { data: { available: true, total: 7, scale, inherent: counts('Almost certain|Severe', 7), residual: counts('Likely|Major', 3) }, error: null };
+  const address = { stage: 'released', state: 'open', display: 'heat-map' };
+
+  beforeEach(() => {
+    mocks.getRiskHeatMap.mockResolvedValue(heatMap);
+  });
+
+  it('reads the heat map with the register’s filters and no display or page, and draws the scope, total and both matrices', async () => {
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve({ ...address, page: '4', pageSize: '50' }) })));
+
+    expect(mocks.getRiskHeatMap).toHaveBeenCalledTimes(1);
+    const sent = mocks.getRiskHeatMap.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(sent).toEqual(expect.objectContaining({ stage: 'released', state: 'open' }));
+    for (const key of ['display', 'page', 'pageSize']) expect(sent).not.toHaveProperty(key);
+    // The register read gives the chips their labels: always its first page in this display.
+    expect(mocks.listRiskRegister).toHaveBeenCalledTimes(1);
+    expect(mocks.listRiskRegister.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ stage: 'released', state: 'open', page: 1 }));
+    expect(mocks.listRiskRegister.mock.calls[0]?.[0]).not.toHaveProperty('display');
+
+    expect(screen.getByText('Risks matching: Open · Released.')).toBeInTheDocument();
+    expect(screen.getByText('7 Risks')).toBeInTheDocument();
+    const residual = screen.getByRole('table', { name: /^Residual risk matrix: / });
+    expect(within(residual).getByRole('link', { name: '3 Risks: likelihood Likely, consequence Major, High' })).toHaveAttribute(
+      'href',
+      '/app/risks?stage=released&state=open&display=table&residualLikelihood=Likely&residualConsequence=Major',
+    );
+    expect(screen.queryByRole('table', { name: 'Risk Register results' })).not.toBeInTheDocument();
+  });
+
+  it('reads the heat map inside its own Suspense boundary, whose fallback is the matrix skeleton (F-W14)', async () => {
+    const slot = heatMapSlot(await RiskRegisterContent({ searchParams: Promise.resolve(address) }));
+
+    expect(slot).toBeDefined();
+    expect(isValidElement(slot?.props.fallback) && (slot?.props.fallback as ReactElement).type).toBe(RiskRegisterHeatMapSkeleton);
+    expect(mocks.getRiskHeatMap).not.toHaveBeenCalled();
+  });
+
+  it('keeps the table display as it was, with no heat-map read', async () => {
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve({ stage: 'released', state: 'open' }) })));
+
+    // The table display's own filtered empty state for the empty read, and nothing of the heat map's.
+    expect(screen.getByRole('heading', { name: 'No Risks match these filters' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Risks matching:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading Risk Register' })).not.toBeInTheDocument();
+    expect(mocks.getRiskHeatMap).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Requestor’s shipped permission state, with no read of either kind (D-25)', async () => {
+    mocks.can.mockReturnValue(false);
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve(address) })));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to the Risk register');
+    expect(mocks.listRiskRegister).not.toHaveBeenCalled();
+    expect(mocks.getRiskHeatMap).not.toHaveBeenCalled();
+  });
+
+  it('shows the register’s permission state when Strapi refuses the heat-map read 403', async () => {
+    mocks.getRiskHeatMap.mockResolvedValue({ data: null, error: { message: 'Forbidden', status: 403 } });
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve(address) })));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to the Risk register');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('explains a filter Strapi does not recognise, with Clear filters (Z1)', async () => {
+    mocks.getRiskHeatMap.mockResolvedValue({ data: null, error: { message: 'Bad Request', status: 400, reason: 'LIST_FILTER_INVALID' } });
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve({ ...address, residualLikelihood: 'Sometimes' }) })));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('One of these filters isn’t recognised.');
+    expect(within(alert).getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/app/risks?display=heat-map');
+  });
+
+  it('keeps the locked error with Try again when the heat-map read fails otherwise', async () => {
+    mocks.getRiskHeatMap.mockResolvedValue({ data: null, error: { message: 'Server error', status: 500 } });
+    render(await resolveServerTree(await RiskRegisterContent({ searchParams: Promise.resolve(address) })));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('We couldn’t load the Risk register');
+    expect(within(alert).getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/app/risks?stage=released&state=open&display=heat-map');
   });
 });

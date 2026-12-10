@@ -434,6 +434,8 @@ CSV import services and DTOs must use the same typed API/service boundary as
 the rest of the application so the screens can move from mock implementations
 to real backend APIs without being rewritten.
 
+> **Amended 2026-10-01 (NEXT-WAVE-DECISIONS decision 1; Phase 22):** Security Analysts read, search and export the Risk Type library, controls, information systems and information assets. The Admin role creates, edits, imports and retires them, and every change is recorded in the change log. See docs/contract-gaps/phase-22-admin-role-and-access-review.md.
+
 ---
 
 # 10. Dashboard

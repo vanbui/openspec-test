@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { insideLmsEventAppend, validateLmsEvent } from "../src/lms/audit/event-log";
 import { LMS_DATABASE_KEYS } from "../src/lms/model/database-invariants";
-import { assertEnrolmentUnapproved, assertEventLogWrite, assertLearnerProfileFields } from "../src/lms/model/people";
+import { assertEventSubjectPair, refuseImportPreviewWrite, assertEnrolmentUnapproved, assertEventLogWrite, assertLearnerProfileFields } from "../src/lms/model/people";
 import { LmsDomainError } from "../src/lms/model/rules";
 
 const code = (expected: string) => (error: unknown) => error instanceof LmsDomainError && error.code === expected;
@@ -55,4 +55,17 @@ test("the invariant registry declares the profile link key and the event dedupe 
   const byName = new Map(LMS_DATABASE_KEYS.map((key) => [key.name, key]));
   assert.deepEqual(byName.get("lms_learner_profiles_user_uq"), { uid: "api::lms-learner-profile.lms-learner-profile", attributes: ["idamboxUser"], name: "lms_learner_profiles_user_uq", link: true });
   assert.deepEqual(byName.get("lms_event_logs_dedupe_key_uq"), { uid: "api::lms-event-log.lms-event-log", attributes: ["dedupeKey"], name: "lms_event_logs_dedupe_key_uq" });
+});
+
+
+test("audit subject is nullable only as a pair; preview has no general write authority", () => {
+  assertEventSubjectPair({userId: null, userDocumentId: null});
+  assertEventSubjectPair({userId: 1, userDocumentId: "learner"});
+  for (const data of [{userId: 1, userDocumentId: null}, {userId: null, userDocumentId: "learner"}]) assert.throws(() => assertEventSubjectPair(data), code("LMS_FIELD_INVALID"));
+  assert.throws(refuseImportPreviewWrite, code("LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN"));
+  const event = {eventType: "CLASS_CREATED", occurredAt: new Date(), userDocumentId: null, sourceType: "class", dedupeKey: "class:key", payload: {targetLabel: "Class"}};
+  assert.throws(() => validateLmsEvent(event), code("LMS_FIELD_INVALID"));
+  const valid = {...event, schemaVersion: 2, actorDocumentId: "actor", actorRole: "LMS Administrator", targetType: "class", targetDocumentId: "c".repeat(24)};
+  assert.equal(validateLmsEvent(valid).userDocumentId, null);
+  for (const extra of [{actorDocumentId: null}, {targetType: "arbitrary"}, {payload: {targetLabel: "x".repeat(201)}}, {correlationId: "bad"}]) assert.throws(() => validateLmsEvent({...valid, ...extra}), code("LMS_FIELD_INVALID"));
 });

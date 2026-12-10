@@ -135,6 +135,12 @@ export type RiskEditorProps = {
   approver?: {
     required: boolean;
     current: ActiveUser | null;
+    /**
+     * 22-26 (ruling 11; 17.1 WD-11): the residual ratings the current appetite gives an executive approver, as the
+     * analyst detail serves them (executiveApproverRatings), so a rating chosen and not yet saved is judged by the Admin's
+     * appetite, never fixed ratings.
+     */
+    neededAt: readonly string[];
     /** The page's not-eligible rule for a risk owner; the form applies it to the owner chosen now (WA-10). */
     notEligibleFor: (riskOwnerIds: readonly (string | null)[]) => (person: ActiveUser) => string | null;
     suggested?: { label: string; people: readonly SuggestedPerson[] };
@@ -170,7 +176,7 @@ export function RiskReviewMarkerBadge({ reviewMarker }: { reviewMarker: RiskRevi
 /*
  * Phase 17.1 (17.1-14, ruling 30; 17.1-UI-SPEC §2.2, §2.6, §5.2; D-65): a Risk card's acceptance parts that render only in
  * some states (the in-round Decision group, the between-rounds outlook and the released exemption) and the Risk form's
- * Executive approver field, shown only on a High or Critical risk, load on demand, so the editor's first load carries
+ * Executive approver field, shown only on a risk whose served rating needs one, load on demand, so the editor's first load carries
  * none of them. Each `loading` gives the part a Suspense boundary of its own, as RiskRewriteSection's does (16-15).
  */
 const partLoading = (label: string) => function PartLoading() {
@@ -440,10 +446,11 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
   const selectedRiskOwner = selectedOwners[watch('riskOwner') ?? ''] ?? null;
   const selectedTreatmentOwner = selectedOwners[watch('treatmentOwner') ?? ''] ?? null;
   /*
-   * §2.6: lowering the residual rating below High while an approver is named says the save clears them; a newly chosen
-   * approver is left out of that save, which Strapi would refuse for the lower rating (WA-10).
+   * §2.6: changing the residual rating to one the served appetite gives no executive approver (22-26; WD-11) while an
+   * approver is named says the save clears them; a newly chosen approver is left out of that save, which Strapi would
+   * refuse for that rating (WA-10).
    */
-  const lowered = values.residualRating !== initial.residualRating && (values.residualRating === 'Low' || values.residualRating === 'Moderate');
+  const lowered = values.residualRating !== initial.residualRating && Boolean(values.residualRating) && !(approver?.neededAt ?? []).includes(values.residualRating ?? '');
   const lowersBelowHigh = mode === 'edit' && savedApprover !== null && lowered;
   const approverChanged = Boolean(approver?.required) && !lowered && (chosenApprover?.documentId ?? null) !== (savedApprover?.documentId ?? null);
   /* Unsaved: a field, or the executive approver (WA-06), differs from the Risk as last saved, as Save risk would send it. */
@@ -646,7 +653,7 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
     const text = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : null);
     return (
       <StageRatingField
-        after={<>{[fields.likelihood, fields.consequence, fields.rating, fields.overrideReason].map((field) => <div key={field}>{conflictFor(field)}</div>)}{stage === 'residual' && lowersBelowHigh ? <ExecutiveApproverClearingLine approver={savedApprover} rating={values.residualRating} /> : null}</>}
+        after={<>{[fields.likelihood, fields.consequence, fields.rating, fields.overrideReason].map((field) => <div key={field}>{conflictFor(field)}</div>)}{stage === 'residual' && lowersBelowHigh ? <ExecutiveApproverClearingLine approver={savedApprover} neededAt={approver?.neededAt ?? []} rating={values.residualRating} /> : null}</>}
         current={{ likelihood: text(values[fields.likelihood as keyof RiskUpdateInput]), consequence: text(values[fields.consequence as keyof RiskUpdateInput]), rating: text(values[fields.rating as keyof RiskUpdateInput]), reason: reasons[stage] }}
         key={stage}
         marker={marker(fields.rating as keyof RiskUpdateInput, `${STAGE_LABELS[stage]} rating`)}
@@ -747,7 +754,7 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
             <SelectField idPrefix={`risk-${risk?.documentId ?? 'new'}`} describedBy={describedBy(name, formState.errors[name]?.message)} error={formState.errors[name]?.message} label={label} marker={marker(name, label)} name={name} options={choices.map((value) => ({ value, label: value }))} register={register} />
             <FieldHint id={noteId(name)} text={notes[name] ?? null} />
             {conflictFor(name)}
-            {name === 'residualRating' && lowersBelowHigh ? <ExecutiveApproverClearingLine approver={savedApprover} rating={values.residualRating} /> : null}
+            {name === 'residualRating' && lowersBelowHigh ? <ExecutiveApproverClearingLine approver={savedApprover} neededAt={approver?.neededAt ?? []} rating={values.residualRating} /> : null}
           </div>
         ))}
         {/* §2.6 (D-20; Pitfall 17): the analyst's treatment is a recommendation, never `Accept`; its AI marker and note stay. */}

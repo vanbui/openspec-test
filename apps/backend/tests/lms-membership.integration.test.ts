@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -20,7 +21,7 @@ test("membership HTTP matrix: self boolean, separate classes, Tutor enrolment an
     const classA = await find(CLASS, { className: "LMS Development Class A" });
     const classB = await find(CLASS, { className: "LMS Development Class B" });
     assert.notEqual(classA.documentId, classB.documentId);
-    const updateClass = (documentId: string, data: Record<string, unknown>) => strapi.documents(CLASS).update({ documentId, data });
+    const updateClass = (documentId: string, data: Record<string, unknown>) => seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId, data }));
     await updateClass(classA.documentId, { students: [students[0].documentId], tutors: [tutor.documentId] });
     await updateClass(classB.documentId, { students: [students[1].documentId] });
     const one = await runtime.token(await runtime.subjectFor("lms.student.one@idambox.com"));

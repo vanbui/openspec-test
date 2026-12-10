@@ -386,3 +386,17 @@ test("EXPORT_FAILED is a log-only reason that logs at warn (the Phase 19 review 
   const failed = { ...EXPORT_COMPLETED, name: "export.refused", outcome: "refused", reason: "EXPORT_FAILED" } as unknown as ExportSecurityEvent;
   assert.equal(securityEventLevel(failed), "warn");
 });
+
+test("EXPORT_BUSY and EXPORT_FILE_TOO_LARGE are log-only reasons, and only the size refusal logs at warn (22-12; ruling 15)", () => {
+  for (const reason of ["EXPORT_BUSY", "EXPORT_FILE_TOO_LARGE"]) {
+    assert.ok((SECURITY_EVENT_LOG_REASONS as readonly string[]).includes(reason), `${reason}_NOT_LOG_ONLY`);
+    assert.equal((CONFLICT_REASONS as readonly string[]).includes(reason), false, `${reason}_IS_IN_NO_RESPONSE_ENUM`);
+  }
+  assert.equal(SECURITY_EVENT_WARN_REASONS.has("EXPORT_BUSY"), false, "EXPORT_BUSY_AT_WARN");
+  assert.ok(SECURITY_EVENT_WARN_REASONS.has("EXPORT_FILE_TOO_LARGE"), "EXPORT_FILE_TOO_LARGE_NOT_AT_WARN");
+  const refused = (reason: string) => ({ ...EXPORT_COMPLETED, name: "export.refused", outcome: "refused", reason }) as unknown as ExportSecurityEvent;
+  assert.equal(securityEventLevel(refused("EXPORT_BUSY")), "info");
+  assert.equal(securityEventLevel(refused("EXPORT_FILE_TOO_LARGE")), "warn");
+  const line = JSON.parse(formatSecurityEventLine(refused("EXPORT_FILE_TOO_LARGE"), AT).slice(PREFIX.length)) as Record<string, unknown>;
+  assert.equal(line.reason, "EXPORT_FILE_TOO_LARGE");
+});

@@ -6,6 +6,7 @@ import test, { after } from "node:test";
 import catalogue from "../src/bootstrap/idambox-csrm-role-function-api-catalogue.json";
 import { CSRM_ADMINISTRATION_OPERATIONS } from "../src/api/csrm-administration/operations";
 import administrationRoutes from "../src/api/csrm-administration/routes/csrm-administration";
+import riskTypeRetirementRoutes from "../src/api/csrm-administration/routes/risk-type-retirement";
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../src/api/csrm-assessment-request/operations";
 import riskRoutes from "../src/api/csrm-risk/routes/csrm-risk";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
@@ -260,11 +261,12 @@ test("catalogue provides exactly one API-only grant for every served operation",
 
 /*
  * Phase 06's 24 Administration operations, plus Phase 19's 12 (19-14; D-31 to D-33): each collection's import template,
- * error report and reference-list export, in the same Functions and human-analyst-only.
+ * error report and reference-list export, in the same Functions and human-analyst-only. Phase 22 (22-09; D-18): plus
+ * retiring and reinstating a Risk Type, the Admin's alone, in their own router (routes/risk-type-retirement.ts).
  */
-const ADMINISTRATION_OPERATION_COUNT = 24 + 12;
+const ADMINISTRATION_OPERATION_COUNT = 24 + 12 + 2;
 
-test("ADMIN-01 ADMIN-02 ADMIN-03 ADMIN-04 catalogue grants exactly 36 no-delete human-analyst Administration operations", () => {
+test("ADMIN-01 ADMIN-02 ADMIN-03 ADMIN-04 catalogue grants exactly 38 no-delete Administration operations: the reads to the human analyst and the Admin, the writes to the Admin", () => {
   const operations = Object.values(CSRM_ADMINISTRATION_OPERATIONS).sort();
   assert.equal(operations.length, ADMINISTRATION_OPERATION_COUNT, "PHASE6_OPERATION_INVENTORY_MISSING");
   assert.equal(new Set(operations).size, ADMINISTRATION_OPERATION_COUNT, "DUPLICATE_ADMINISTRATION_OPERATION");
@@ -275,10 +277,13 @@ test("ADMIN-01 ADMIN-02 ADMIN-03 ADMIN-04 catalogue grants exactly 36 no-delete 
     assert.equal(matches.length, 1, `${operation} must have exactly one canonical FunctionAPI grant`);
     assert.match(matches[0]!.functionId, /^function\.administration\./);
   }
+  // Phase 22 (22-04; D-02; G-B5): the eight Functions keep the reads, held by the human Security Analyst and the Admin;
+  // the four API-only manage Functions hold the writes, the Admin's alone. None reaches the Requestor or the agent.
   const administrationFunctions = catalogue.functions.filter((entry) => entry.id.startsWith("function.administration."));
-  assert.equal(administrationFunctions.length, 8);
+  assert.equal(administrationFunctions.length, 12);
   for (const entry of administrationFunctions) {
-    assert.deepEqual(entry.roleIds, ["role.security_analyst"], `${entry.id} must exclude Requestor and analyst agents`);
+    assert.deepEqual(entry.roleIds, entry.id.endsWith("_manage_api") ? ["role.admin"] : ["role.security_analyst", "role.admin"],
+      `${entry.id} must exclude Requestor and analyst agents`);
     assert.equal("menuPath" in entry, entry.id.endsWith("risk_types") || entry.id.endsWith("controls")
       || entry.id.endsWith("information_systems") || entry.id.endsWith("information_assets"));
   }
@@ -287,7 +292,7 @@ test("ADMIN-01 ADMIN-02 ADMIN-03 ADMIN-04 catalogue grants exactly 36 no-delete 
 test("Administration route inventory is token-only, exact-grant, human-only, and duplicate-free", () => {
   type RoutePolicy = string | {
     name: string;
-    config?: { operation?: string; administrationListOperation?: string; requireAnalystAdministrationScope?: boolean };
+    config?: { operation?: string; administrationListOperation?: string; requireAdministrationReadScope?: boolean; requireAdminScope?: boolean };
   };
   type RouteConfig = {
     method: string;
@@ -296,7 +301,8 @@ test("Administration route inventory is token-only, exact-grant, human-only, and
   };
   const administrationRouteList = (administrationRoutes as { routes: RouteConfig[] }).routes;
   const riskRouteList = (riskRoutes as { routes: RouteConfig[] }).routes;
-  const routes = [...administrationRouteList, ...riskRouteList];
+  const retirementRouteList = (riskTypeRetirementRoutes as { routes: RouteConfig[] }).routes;
+  const routes = [...administrationRouteList, ...riskRouteList, ...retirementRouteList];
   const administrationOperations = new Set(Object.values(CSRM_ADMINISTRATION_OPERATIONS));
   const mountedOperations: string[] = [];
 
@@ -304,7 +310,7 @@ test("Administration route inventory is token-only, exact-grant, human-only, and
     const policies = route.config?.policies ?? [];
     const authorization = policies.find((policy: RoutePolicy) => typeof policy === "object" && policy !== null
       && "name" in policy && policy.name === "global::csrm-authorization") as {
-        config?: { operation?: string; administrationListOperation?: string; requireAnalystAdministrationScope?: boolean };
+        config?: { operation?: string; administrationListOperation?: string; requireAdministrationReadScope?: boolean; requireAdminScope?: boolean };
       } | undefined;
     for (const operation of [authorization?.config?.operation, authorization?.config?.administrationListOperation]) {
       if (operation && administrationOperations.has(operation as never)) mountedOperations.push(operation);
@@ -314,7 +320,11 @@ test("Administration route inventory is token-only, exact-grant, human-only, and
     assert.deepEqual(route.config?.auth, { strategies: ["idambox-keycloak"] });
     assert.equal(policies[0], "global::csrm-app-enabled");
     if (!authorization.config?.administrationListOperation) {
-      assert.equal(authorization.config?.requireAnalystAdministrationScope, true);
+      // Phase 22 (22-04; D-02, D-06): every reference write (a POST or PATCH, and the import template) carries the
+      // Admin-only scope and no read scope; every read (detail, export) the read scope and no Admin-only scope.
+      const write = route.method === "POST" || route.method === "PATCH" || route.path.endsWith("/import/template");
+      assert.equal(authorization.config?.requireAdminScope, write ? true : undefined, `ADMIN_SCOPE_${route.method}_${route.path}`);
+      assert.equal(authorization.config?.requireAdministrationReadScope, write ? undefined : true, `READ_SCOPE_${route.method}_${route.path}`);
     }
     assert.notEqual(route.method, "DELETE");
   }

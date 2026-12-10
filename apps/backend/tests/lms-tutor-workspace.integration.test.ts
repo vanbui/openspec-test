@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -43,7 +44,7 @@ test("gradebook, Student page, insights and Tutor homework reads are Tutor-only 
     const classB = await query(CLASS).findOne({ where: { className: "LMS Development Class B" } }) as Row;
     const extra = await docs(USER).create({ data: { username: "lms.workspace.extra", email: "lms.workspace.extra@idambox.test",
       displayName: "Aaron Extra", protected: false, accountStatus: "active" } });
-    await docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [extra.documentId] } } });
+    await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [extra.documentId] } } }));
     const module = await docs(MODULE).create({ data: { title: "Workspace lesson", moduleType: "LESSON", orderIndex: 181, lmsClass: classA.documentId } });
     const criterion = await docs(CRITERION).create({ data: { name: "Ideas", tiers: [{ points: 0, description: "Missing" }, { points: 4, description: "Developed" }] } });
     const homework = await docs(HOMEWORK).create({ data: { title: "Workspace recount", promptText: "Recount your weekend.", module: module.documentId,
@@ -117,7 +118,7 @@ test("gradebook, Student page, insights and Tutor homework reads are Tutor-only 
 
     await t.test("a Tutor cannot also be enrolled in their own class, so never reads themself as a Student", async () => {
       // The membership invariant refuses it; the gradebook and insights also drop the caller as a second guard.
-      await assert.rejects(docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [tutor.documentId] } } }), /LMS_MEMBERSHIP_CONFLICT/);
+      await assert.rejects(seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [tutor.documentId] } } })), /LMS_MEMBERSHIP_CONFLICT/);
     });
 
     await t.test("the Student page covers only classes shared with the caller", async () => {

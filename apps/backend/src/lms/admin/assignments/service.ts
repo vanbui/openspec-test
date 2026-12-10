@@ -6,7 +6,6 @@ const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment" 
 const TEST = "api::lms-online-test.lms-online-test" as UID.ContentType;
 const USER = "api::idambox-user.idambox-user" as UID.ContentType;
 const CLASS = "api::lms-class.lms-class" as UID.ContentType;
-const ENROLMENT = "api::lms-enrolment.lms-enrolment" as UID.ContentType;
 const ATTEMPT = "api::lms-online-test-attempt.lms-online-test-attempt" as UID.ContentType;
 export const DOCUMENT_ID = /^[a-z0-9]{24}$/;
 export const MAX_ASSIGN_PER_REQUEST = 100;
@@ -43,27 +42,18 @@ function describeTest(row: Row): AssignmentTest {
 /** An exam link can only ever be used for an online test with a valid target, so nothing else can be assigned. */
 async function assignableTest(host: Core.Strapi, testDocumentId: string): Promise<Row> {
   const test = await host.db.query(TEST).findOne({ where: { documentId: testDocumentId }, populate: testPopulate }) as Row | null;
-  if (!test) return assignmentFailure(404, "Test not found.");
+  if (!test || test.testType !== "MODULE") return assignmentFailure(404, "Test not found.");
   const module = test.module as Row | null;
-  const valid = test.deliveryMode === "ONLINE" && (test.testType === "MODULE"
-    ? !!(module?.lmsClass as Row | null)?.documentId && !test.subjectLevel
-    : test.testType === "ENTRANCE" && !module && !!(test.subjectLevel as Row | null)?.documentId);
-  if (!valid) return assignmentFailure(409, "Only an online module or entrance test with a valid target can be assigned.");
+  const valid = test.deliveryMode === "ONLINE" && !!(module?.lmsClass as Row | null)?.documentId && !test.subjectLevel;
+  if (!valid) return assignmentFailure(409, "Only an online module test with a valid target can be assigned.");
   return test;
 }
 
-/** Module tests: the class roster. Entrance tests: Students provisioned from an approved enrolment. */
+/** MODULE assignment candidates are restricted to the class roster. */
 async function eligibleStudents(host: Core.Strapi, test: Row): Promise<Row[]> {
-  if (test.testType === "MODULE") {
-    const lmsClass = await host.db.query(CLASS).findOne({ where: { documentId: ((test.module as Row).lmsClass as Row).documentId },
-      populate: { students: true } }) as Row | null;
-    return (lmsClass?.students as Row[] | undefined) ?? [];
-  }
-  const enrolments = await host.db.query(ENROLMENT).findMany({ where: { enrolmentStatus: "APPROVED", provisionedUser: { id: { $notNull: true } } },
-    populate: { provisionedUser: true } }) as Row[];
-  const users = new Map<string, Row>();
-  for (const enrolment of enrolments) { const user = enrolment.provisionedUser as Row | null; if (user?.documentId) users.set(user.documentId, user); }
-  return [...users.values()];
+  const lmsClass = await host.db.query(CLASS).findOne({ where: { documentId: ((test.module as Row).lmsClass as Row).documentId },
+    populate: { students: true } }) as Row | null;
+  return (lmsClass?.students as Row[] | undefined) ?? [];
 }
 
 async function attemptState(host: Core.Strapi, studentDocumentId: string, testDocumentId: string): Promise<AssignmentRow["attempt"]> {
@@ -72,7 +62,10 @@ async function attemptState(host: Core.Strapi, studentDocumentId: string, testDo
 }
 
 export async function listAssignments(host: Core.Strapi, filter: { testDocumentId?: string; studentDocumentId?: string }, page: number, pageSize: number) {
-  const where = filter.testDocumentId ? { onlineTest: { documentId: filter.testDocumentId } } : { student: { documentId: filter.studentDocumentId } };
+  // Refuse exact ENTRANCE identities before querying rows, candidates or counters.
+  if (filter.testDocumentId) await assignableTest(host, filter.testDocumentId);
+  const where = { onlineTest: { testType: "MODULE", ...(filter.testDocumentId ? { documentId: filter.testDocumentId } : {}) },
+    ...(filter.studentDocumentId ? { student: { documentId: filter.studentDocumentId } } : {}) };
   const [rows, total] = await Promise.all([
     host.db.query(ASSIGNMENT).findMany({ where, orderBy: [{ assignedAt: "desc" }, { id: "desc" }], offset: (page - 1) * pageSize, limit: pageSize,
       populate: { student: true, onlineTest: { populate: testPopulate } } }) as Promise<Row[]>,
@@ -89,7 +82,7 @@ export async function listAssignments(host: Core.Strapi, filter: { testDocumentI
   let context: { test: AssignmentTest; candidates: AssignmentPerson[] } | { student: AssignmentPerson } | null = null;
   if (filter.testDocumentId) {
     const test = await host.db.query(TEST).findOne({ where: { documentId: filter.testDocumentId }, populate: testPopulate }) as Row | null;
-    if (!test) return assignmentFailure(404, "Test not found.");
+    if (!test || test.testType !== "MODULE") return assignmentFailure(404, "Test not found.");
     const assigned = new Set((await host.db.query(ASSIGNMENT).findMany({ where, populate: { student: { select: ["documentId"] } } }) as Row[])
       .map(row => (row.student as Row | null)?.documentId));
     let candidates: AssignmentPerson[] = [];

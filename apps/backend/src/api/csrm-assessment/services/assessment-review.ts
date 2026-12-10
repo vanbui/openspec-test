@@ -56,7 +56,8 @@ import {
 import { reviewFingerprints, reviewFingerprintsMatching } from "../../../csrm/decision-fingerprint";
 import { normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
-import { peerApprovalRequirement, type PeerApprovalRequirement } from "../../../csrm/review-policy";
+import { peerApprovalRequirement, reviewPolicy, type PeerApprovalRequirement } from "../../../csrm/review-policy";
+import { riskAppetite, riskBands } from "../../../csrm/risk-scale";
 import { HUMAN_SECURITY_ANALYST_ROLE_NAME } from "../../../policies/csrm-authorization";
 import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
 import { assertAssignedAnalyst, AssignedAnalystRefusal, type EligibilityUser } from "../../csrm-assessment-request/services/request-assignment-policy";
@@ -419,6 +420,8 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
         riskOwnerId: ownerId,
         facts: { assigneeId, reviewerId: reviewedById, peerApproverId },
       }).eligible,
+      // Phase 22 (22-07): whether any approver is named, so readiness can say one the appetite no longer needs.
+      executiveApproverNamed: approverId !== null,
       aiValuesAwaitingReview: aiValuesAwaitingReview(risk, "risk"),
     };
   });
@@ -883,7 +886,8 @@ export async function markReviewed(input: {
     caller,
     act: async () => {
       const context = await loadReviewContext(strapi, assessmentDocumentId);
-      const readiness = projectSubmissionReadiness(context.submission, { forReview: true });
+      // 22-07 (D-11): "Mark reviewed" is between rounds, so it reads the configuration in force, explicitly.
+      const readiness = projectSubmissionReadiness(context.submission, { forReview: true, appetite: riskAppetite(), policy: reviewPolicy(), bands: riskBands() });
       if (!readiness.ready) reviewNotReady(outstandingItems(readiness));
       const risks = activeRisks(Array.isArray(context.assessment.risks) ? context.assessment.risks : []).filter(isRecord);
       const sections = reviewFingerprints({ assessment: context.assessment, risks });

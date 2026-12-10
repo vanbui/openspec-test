@@ -1,5 +1,6 @@
 import { UNTRUSTED_DATA_INSTRUCTION } from "../../../csrm/ai/prompt-sections";
 import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
+import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
 import { questionnaireProposalsWireSchema, questionRewriteWireSchema } from "./questionnaire-proposal-adapter";
 import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
 import type { QuestionnaireProposalProvider, QuestionRewriteProvider } from "./questionnaire-proposal-provider";
@@ -55,13 +56,14 @@ export const openaiCompatibleQuestionnaireProposalProvider: QuestionnaireProposa
     if (!context.questionnaire) throw new Error("CSRM questionnaire proposal context has no questionnaire part.");
     try {
       const config = readCsrmAiOperationConfig("questionnaireGeneration");
-      return await requestJsonCompletion({
+      const jsonSchema = questionnaireProposalsWireSchema(context.questionnaire);
+      return await withProviderCallSlot(() => requestJsonCompletion({
         config,
         systemPrompt: `${UNTRUSTED_DATA_INSTRUCTION} ${QUESTIONNAIRE_PROPOSAL_SYSTEM_RULES}`,
         userPrompt: context.userPrompt,
         schemaName: "questionnaire_proposals",
-        jsonSchema: questionnaireProposalsWireSchema(context.questionnaire),
-      });
+        jsonSchema,
+      }));
     } catch (error) {
       throw providerFailure(error);
     }
@@ -74,13 +76,13 @@ export const openaiCompatibleQuestionRewriteProvider: QuestionRewriteProvider = 
   async rewrite({ context }) {
     try {
       const config = readCsrmAiOperationConfig("questionnaireGeneration");
-      return await requestJsonCompletion({
+      return await withProviderCallSlot(() => requestJsonCompletion({
         config,
         systemPrompt: `${UNTRUSTED_DATA_INSTRUCTION} ${QUESTION_REWRITE_SYSTEM_RULES}`,
         userPrompt: context.userPrompt,
         schemaName: "question_rewrite",
         jsonSchema: questionRewriteWireSchema(),
-      });
+      }));
     } catch (error) {
       throw providerFailure(error);
     }

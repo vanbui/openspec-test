@@ -6,6 +6,7 @@ import test, { after } from "node:test";
 import type { Core } from "@strapi/strapi";
 
 import * as workflowModule from "../src/api/csrm-assessment/services/assessment-workflow";
+import { CSRM_SHARED_VIEW_GOVERNANCE_OPERATIONS } from "../src/api/csrm-saved-view/operations";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -243,6 +244,15 @@ test("a saved view written with an owner reads back with its owner link and its 
 
 /* 18-10 (D-09): the four saved-view operations, the only routes that reach the type, in their own standalone router. */
 const SAVED_VIEW_ROUTES = ["DELETE /api/v1/saved_views/:viewId", "GET /api/v1/saved_views", "PATCH /api/v1/saved_views/:viewId", "POST /api/v1/saved_views"];
+/*
+ * Phase 22 (22-13; D-20; ruling 6): the API also serves the Admin's shared-view governance, from its own router
+ * (routes/shared-view-governance.ts) and only under /api/v1/shared_views; Phase 18's four operations stay the only ones in
+ * csrm-saved-view.ts, and no core route serves a saved view.
+ */
+const GOVERNANCE_ROUTER_FILE = "csrm-saved-view/routes/shared-view-governance.ts";
+const GOVERNANCE_ROUTES = Object.values(CSRM_SHARED_VIEW_GOVERNANCE_OPERATIONS)
+  .map((operation) => operation.replace(":", " ").replace(/\{([A-Za-z]+)\}/g, ":$1")).sort();
+const isGovernancePath = (routePath: string) => routePath === "/api/v1/shared_views" || routePath.startsWith("/api/v1/shared_views/");
 
 test("no core route serves a saved view: no harness identity reaches one, and the served inventory and the mounted router hold only the four saved-view operations (D-01; 18-10 D-09)", async () => {
   const harness = await harnessPromise;
@@ -265,15 +275,19 @@ test("no core route serves a saved view: no harness identity reaches one, and th
   const inventory = JSON.parse(readFileSync(inventoryPath, "utf8")) as { served: Array<{ method: string; path: string; apiName: string; routerFile: string }> };
   assert.ok(inventory.served.length > 0, "SERVED_INVENTORY_EMPTY");
   assert.equal(inventory.served.some((row) => row.path.startsWith("/api/csrm-saved-view")), false, "CORE_SAVED_VIEW_ROUTE_SERVED");
-  const servedViews = inventory.served.filter((row) => row.apiName === "csrm-saved-view");
+  const servedViews = inventory.served.filter((row) => row.apiName === "csrm-saved-view" && row.routerFile !== GOVERNANCE_ROUTER_FILE);
   assert.deepEqual(servedViews.map((row) => `${row.method} ${row.path}`).sort(), SAVED_VIEW_ROUTES, "SAVED_VIEW_ROUTES_SERVED");
   assert.deepEqual([...new Set(servedViews.map((row) => row.routerFile))], ["csrm-saved-view/routes/csrm-saved-view.ts"], "SAVED_VIEW_ROUTER_FILE");
+  const servedGovernance = inventory.served.filter((row) => row.apiName === "csrm-saved-view" && row.routerFile === GOVERNANCE_ROUTER_FILE);
+  assert.deepEqual(servedGovernance.map((row) => `${row.method} ${row.path}`).sort(), GOVERNANCE_ROUTES, "GOVERNANCE_ROUTES_SERVED");
   const mounted = harness.listMountedContentApiRoutes();
   for (const route of [...mounted.applicationRoutes, ...mounted.rootRoutes]) {
     assert.equal(route.path.startsWith("/api/csrm-saved-view"), false, `CORE_SAVED_VIEW_ROUTE_MOUNTED_${route.path}`);
   }
-  const mountedViews = mounted.applicationRoutes.filter((route) => route.apiName === "csrm-saved-view");
+  const mountedViews = mounted.applicationRoutes.filter((route) => route.apiName === "csrm-saved-view" && !isGovernancePath(route.path));
   assert.deepEqual(mountedViews.map((route) => `${route.method} ${route.path}`).sort(), SAVED_VIEW_ROUTES, "SAVED_VIEW_ROUTES_MOUNTED");
+  const mountedGovernance = mounted.applicationRoutes.filter((route) => route.apiName === "csrm-saved-view" && isGovernancePath(route.path));
+  assert.deepEqual(mountedGovernance.map((route) => `${route.method} ${route.path}`).sort(), GOVERNANCE_ROUTES, "GOVERNANCE_ROUTES_MOUNTED");
   for (const layer of [...mounted.koaLayers, ...mounted.rootKoaLayers]) {
     assert.equal(layer.path.startsWith("/api/csrm-saved-view"), false, `CORE_SAVED_VIEW_LAYER_MOUNTED_${layer.path}`);
   }

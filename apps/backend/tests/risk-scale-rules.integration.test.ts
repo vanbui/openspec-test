@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import nodePath from "node:path";
 import test, { after } from "node:test";
 import { servedSubmissionReadiness, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
@@ -465,4 +466,56 @@ test("18-REVIEW TS-05: a PATCH with bases on a fabricated risk is the PATCH's ow
     assert.deepEqual(await reply(await patchRisk(harness, FABRICATED_RISK_ID, withBases, identity)), real, `${label}_403_DIFFERS_ON_A_FABRICATED_RISK`);
   }
   assert.deepEqual(await persisted(harness, riskId), before, "A_PROBE_WROTE");
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * 22-26 (ruling 11; 17.1 WD-11; 22-UI-SPEC pilot amendment 1): the analyst detail serves executiveApproverRatings, the
+ * residual ratings the current appetite gives an executive approver, so the risk editor's clearing line follows the
+ * Admin's appetite for a rating chosen and not yet saved. The participant read serves no such list. The test restores
+ * the appetite it changed (the setting and change rows deleted and the mounted store emptied).
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+// Tests compile into `.tmp/tests-dist/tests`; three parents resolve apps/backend, whose `dist` Strapi mounts.
+const backendDir = nodePath.resolve(__dirname, "..", "..", "..");
+
+async function restoreConfiguration(harness: AuthorizationHttpHarness): Promise<void> {
+  await harness.withBackendFixture(async (backend) => {
+    const rows = (uid: string) => (backend as unknown as { db: { query: (uid: string) => { deleteMany: (q: Json) => Promise<unknown> } } }).db.query(uid);
+    await rows("api::csrm-configuration-change.csrm-configuration-change").deleteMany({ where: {} });
+    await rows("api::csrm-configuration-setting.csrm-configuration-setting").deleteMany({ where: {} });
+  });
+  (require(nodePath.join(backendDir, "dist", "src", "csrm", "configuration", "configuration-store.js")) as { resetConfigurationStore: () => void }).resetConfigurationStore();
+}
+
+let approverRatingsSequence = 0;
+test("22-26: the analyst detail serves executiveApproverRatings, High and Critical by default and Moderate too once the Admin's appetite gives it an executive approval; the participant read serves none (ruling 11; WD-11)", async () => {
+  const harness = await harnessPromise;
+  const assessmentId = await draftedAssessment(harness);
+  const analystPath = `/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`;
+  assert.deepEqual((await readData(harness, analystPath, harness.identities.analyst) as Json).executiveApproverRatings, ["High", "Critical"], "DEFAULT_APPROVER_RATINGS");
+  try {
+    const settingPath = "/api/v1/configuration_settings/risk-appetite";
+    const current = await readData(harness, settingPath, harness.identities.admin) as Json;
+    const value = JSON.parse(JSON.stringify(current.value)) as { bands: Record<string, Json> };
+    value.bands.Moderate = { ...value.bands.Moderate, authority: "risk-owner-with-executive-approval" };
+    const changed = await harness.request({
+      path: settingPath, identity: harness.identities.admin,
+      init: { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, expectedVersion: current.version, reason: "Risk Committee 2026-12-06: Moderate needs an approval" }) },
+    });
+    assert.equal(changed.status, 200, `CHANGE_APPETITE ${(await changed.text()).slice(0, 300)}`);
+    assert.deepEqual((await readData(harness, analystPath, harness.identities.analyst) as Json).executiveApproverRatings, ["Moderate", "High", "Critical"], "CHANGED_APPROVER_RATINGS");
+  } finally {
+    await restoreConfiguration(harness);
+  }
+  assert.deepEqual((await readData(harness, analystPath, harness.identities.analyst) as Json).executiveApproverRatings, ["High", "Critical"], "RESTORED_APPROVER_RATINGS");
+
+  // The participant read of a shared assessment serves no list: no participant edits a rating.
+  approverRatingsSequence += 1;
+  const fixture = await harness.seedUatALikeRequest(`SCALE-APPROVERS-${approverRatingsSequence}`);
+  const shared = await harness.runAssessmentDraftJobFixture(fixture.questionnaireId, harness.users.analyst);
+  await harness.updateFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", fixture.requestId, { assignedAnalyst: harness.users.analyst, assignedBy: harness.users.analyst, assignedAt: new Date().toISOString() });
+  await harness.updateFixtureDocument("api::csrm-assessment.csrm-assessment", shared.assessmentId, { sharedWithParticipantsAt: new Date().toISOString(), sharedWithParticipantsBy: harness.users.analyst });
+  const participant = await readData(harness, `/api/v1/risk_assessments/${encodeURIComponent(shared.assessmentId)}`, harness.identities.owner) as Json;
+  assert.equal(participant.actor, "participant", "PARTICIPANT_READ_NOT_THE_PARTICIPANT'S");
+  assert.equal("executiveApproverRatings" in participant, false, "PARTICIPANT_SERVED_APPROVER_RATINGS");
 });

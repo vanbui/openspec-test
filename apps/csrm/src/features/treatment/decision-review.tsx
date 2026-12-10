@@ -33,7 +33,8 @@ export function DecisionReview({ canReview, exception, people, rating, review, r
   riskNumber: string;
   rating: string;
   review: DecisionReviewFacts;
-  reviewerPart: ReviewPart;
+  /** The served reviewer's part, or null when Strapi serves nobody who can review (22-26). */
+  reviewerPart: ReviewPart | null;
   reviewerName: string | null;
   viewerParts: readonly string[];
   exception: boolean;
@@ -90,7 +91,7 @@ export function DecisionReview({ canReview, exception, people, rating, review, r
         riskNumber,
         ...(review.opensOn ? { reviewOpensOn: formatTreatmentDate(review.opensOn) } : {}),
         name: reviewerName?.trim() || null,
-        part: reviewPartWords(reviewerPart),
+        part: reviewerPart ? reviewPartWords(reviewerPart) : null,
       }));
       return;
     }

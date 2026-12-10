@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { riskHeatMapFixture, riskExposureAdditionsFixture } from './test-fixtures';
 
 import {
   asAtLabel,
@@ -7,10 +8,18 @@ import {
   exposedSystemRows,
   exposedSystemsNoteLinks,
   exposedSystemsNotes,
+  acceptedReviewRows,
+  exposedInformationAssetRows,
+  exposedInformationAssetsNotes,
+  riskTypeRows,
+  riskTypesNotes,
+  dueByTreatmentOwnerRows,
+  dueByTreatmentOwnerNotes,
   formatReportMonth,
   hasReleasedOpenRisks,
   hasRisksUnderAssessment,
   implementationStatusRows,
+  controlsUnderAssessmentRows,
   mostOverdueNote,
   ratingRows,
   ratingTableRows,
@@ -61,6 +70,8 @@ const riskExposure: RiskExposureReport = {
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 2, Low: 0, notRated: 1, total: 4 } },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 
 const controlEffectiveness: ControlEffectivenessReport = {
@@ -68,6 +79,8 @@ const controlEffectiveness: ControlEffectivenessReport = {
   today: '2026-09-24',
   implementationStatus: { existing: 1, planned: 1, implemented: 2, retired: 0, notProvided: 1, total: 5 },
   effectivenessRating: { effective: 1, partiallyEffective: 1, ineffective: 1, notAssessed: 1, notProvided: 1, total: 5 },
+  // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart.
+  underAssessment: { implementationStatus: { existing: 0, planned: 1, implemented: 0, retired: 0, notProvided: 0, total: 1 } },
 };
 
 const treatmentPerformance: TreatmentPerformanceReport = {
@@ -76,6 +89,7 @@ const treatmentPerformance: TreatmentPerformanceReport = {
   dueWindowDays: 14,
   dueState: { overdue: 2, dueWithinWindow: 2, later: 1, noTargetDate: 2, total: 7 },
   treatmentStatus: { notStarted: 3, inProgress: 2, overdue: 1, complete: 1, notProvided: 1, total: 8 },
+  dueByTreatmentOwner: { rows: [], total: 0 },
   mostOverdue: {
     rows: [{
       id: 'risk-treatment-overdue:risk-1',
@@ -108,6 +122,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
     ],
     total: 3,
   },
+  p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -150,24 +165,50 @@ describe('report KPI tiles', () => {
         key: 'accepted',
         caption: 'Accepted',
         value: 2,
-        supportingText: 'Released Risks with the treatment action Accept',
-        href: '/app/risks?state=open&stage=released&treatmentAction=Accept',
+        supportingText: 'Released Risks with an acceptance in force',
+        href: '/app/risks?state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed',
       },
       { key: 'under-assessment', caption: 'Under assessment', value: 4, supportingText: 'Not yet released', href: '/app/risks?state=open&stage=under-assessment' },
     ]);
   });
 
   it('opens the Risks that hold mitigation controls from the Mitigation controls tile, saying so, and links Rated Ineffective to its alert kind (D-36, UI-D32, UI-D33)', () => {
-    expect(reportKpiTiles(controlEffectiveness)).toEqual([
+    expect(reportKpiTiles(controlEffectiveness, {}, { ineffectiveControlAlerts: 3 })).toEqual([
       {
         key: 'mitigation-controls',
         caption: 'Mitigation controls',
         value: 5,
         supportingText: 'View the Risks that have them',
-        href: '/app/risks?mitigationStatus=any&state=open',
+        // Phase 21 (21-16; F-W22): the released open Risks that hold them, as the figure counts them.
+        href: '/app/risks?mitigationStatus=any&stage=released&state=open',
       },
-      { key: 'rated-ineffective', caption: 'Rated Ineffective', value: 1, href: '/app/alerts?kind=ineffective-control' },
+      /*
+       * P21-E10 (D-26; 21-16 decision 16 reversed): the figure is the ineffective-control alerts' own count, both stages,
+       * so it equals the list it opens; it is not the released-only table's Ineffective row (1 here), and says so.
+       */
+      {
+        key: 'rated-ineffective',
+        caption: 'Rated Ineffective',
+        value: 3,
+        supportingText: 'Includes Risks under assessment',
+        href: '/app/alerts?kind=ineffective-control',
+      },
     ]);
+  });
+
+  it('reads Rated Ineffective as Not available, and links nowhere, when the alert count was not read (D-26)', () => {
+    for (const figures of [undefined, {}, { ineffectiveControlAlerts: null }]) {
+      expect(reportKpiTiles(controlEffectiveness, {}, figures)[1]).toEqual({
+        key: 'rated-ineffective',
+        caption: 'Rated Ineffective',
+        value: null,
+        supportingText: 'Includes Risks under assessment',
+      });
+    }
+  });
+
+  it('links Rated Ineffective at zero, as every other count tile does', () => {
+    expect(reportKpiTiles(controlEffectiveness, {}, { ineffectiveControlAlerts: 0 })[1]).toMatchObject({ value: 0, href: '/app/alerts?kind=ineffective-control' });
   });
 });
 
@@ -204,7 +245,7 @@ describe('risk-exposure rows', () => {
       null,
     ]);
     expect(tableRows[1]?.cells?.[2]).toEqual({
-      href: '/app/risks?residualRating=High&state=open&stage=released&treatmentAction=Accept',
+      href: '/app/risks?residualRating=High&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed',
       accessibleName: '1 Risk: High, Accepted',
     });
     // Not rated opens the register's none value in both rating filters (D-35).
@@ -336,17 +377,24 @@ describe('risk-exposure rows', () => {
 });
 
 describe('report scope copy (D-43, D-54, UI-SPEC §9.4)', () => {
-  it('says the treatment figures count released Risks only and the status and control figures include Risks under assessment, in the mitigation-control term', () => {
+  it('says the treatment figures count released Risks only, the status figures include Risks under assessment and the control figures count released Risks with those under assessment apart, in the mitigation-control term', () => {
     expect(reportSectionCopy.dueState.description).toBe('Tracked treatments not yet Complete, by resolve date. Released Risks only.');
     expect(reportSectionCopy.treatmentStatus.description).toBe('All open Risks, by the treatment status recorded on each Risk. Includes Risks under assessment.');
+    // Phase 21 (21-16; F-W22; 21-UI-SPEC §4.4): every control section reads Released Risks only, with Under assessment last.
     expect(reportSectionCopy.implementationStatus.description).toBe(
-      'Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls.',
+      'Mitigation controls on open Risks by implementation status. Select a status to view the Risks with those mitigation controls. Released Risks only.',
     );
     expect(reportSectionCopy.implementationStatus.columns).toEqual(['Mitigation controls']);
     expect(reportSectionCopy.effectivenessRating.description).toBe(
-      'Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls.',
+      'Mitigation controls on open Risks by effectiveness rating. Select a rating to view the Risks with those mitigation controls. Released Risks only.',
     );
     expect(reportSectionCopy.effectivenessRating.columns).toEqual(['Mitigation controls']);
+    expect(reportSectionCopy.controlsUnderAssessment).toEqual({
+      caption: 'Under assessment',
+      description: 'Mitigation controls on open Risks not yet released, by implementation status.',
+      rowHeader: 'Implementation status',
+      columns: ['Mitigation controls'],
+    });
     expect(reportEmptyStates.openRisks).toEqual({ kind: 'cleared', noun: 'open Risks', description: 'Risks appear here when a Risk Assessment identifies them.' });
     expect(reportEmptyStates.mitigationControls).toEqual({ kind: 'cleared', noun: 'mitigation controls', description: 'Mitigation controls appear here when they are added to open Risks.' });
     expect(JSON.stringify({ reportSectionCopy, reportEmptyStates })).not.toMatch(/Control Implementation/i);
@@ -355,8 +403,9 @@ describe('report scope copy (D-43, D-54, UI-SPEC §9.4)', () => {
 
 describe('control-effectiveness rows', () => {
   it('orders implementation statuses as stored, with Not provided last; each row header opens the Risks with those mitigation controls and the figures stay plain (D-36)', () => {
+    // Phase 21 (21-16; F-W22): each opens the released open Risks, as the figures count them.
     const header = (status: string) => ({
-      href: `/app/risks?mitigationStatus=${status}&state=open`,
+      href: `/app/risks?mitigationStatus=${status}&stage=released&state=open`,
       accessibleName: `${status}: view the Risks with ${status} mitigation controls`,
     });
     expect(implementationStatusRows(controlEffectiveness.implementationStatus)).toEqual([
@@ -370,8 +419,30 @@ describe('control-effectiveness rows', () => {
         label: 'Not provided',
         values: [1],
         header: {
-          href: '/app/risks?mitigationStatus=not-provided&state=open',
+          href: '/app/risks?mitigationStatus=not-provided&stage=released&state=open',
           accessibleName: 'Not provided: view the Risks with mitigation controls whose implementation status is not recorded',
+        },
+      },
+    ]);
+  });
+
+  it('counts the mitigation controls under assessment apart, each row header opening the open Risks under assessment with that status (21-16; F-W22; 11 §8.2)', () => {
+    const header = (status: string) => ({
+      href: `/app/risks?mitigationStatus=${status}&stage=under-assessment&state=open`,
+      accessibleName: `${status}: view the Risks under assessment with ${status} mitigation controls`,
+    });
+    expect(controlsUnderAssessmentRows(controlEffectiveness.underAssessment.implementationStatus)).toEqual([
+      { key: 'existing', label: 'Existing', values: [0], header: header('Existing') },
+      { key: 'planned', label: 'Planned', values: [1], header: header('Planned') },
+      { key: 'implemented', label: 'Implemented', values: [0], header: header('Implemented') },
+      { key: 'retired', label: 'Retired', values: [0], header: header('Retired') },
+      {
+        key: 'notProvided',
+        label: 'Not provided',
+        values: [0],
+        header: {
+          href: '/app/risks?mitigationStatus=not-provided&stage=under-assessment&state=open',
+          accessibleName: 'Not provided: view the Risks under assessment with mitigation controls whose implementation status is not recorded',
         },
       },
     ]);
@@ -379,7 +450,7 @@ describe('control-effectiveness rows', () => {
 
   it('orders effectiveness ratings from Effective to Not Assessed, with Not provided last; each row header opens the Risks with those mitigation controls (D-36)', () => {
     const header = (rating: string, value: string) => ({
-      href: `/app/risks?mitigationEffectiveness=${value}&state=open`,
+      href: `/app/risks?mitigationEffectiveness=${value}&stage=released&state=open`,
       accessibleName: `${rating}: view the Risks with ${rating} mitigation controls`,
     });
     expect(effectivenessRatingRows(controlEffectiveness.effectivenessRating)).toEqual([
@@ -392,7 +463,7 @@ describe('control-effectiveness rows', () => {
         label: 'Not provided',
         values: [1],
         header: {
-          href: '/app/risks?mitigationEffectiveness=none&state=open',
+          href: '/app/risks?mitigationEffectiveness=none&stage=released&state=open',
           accessibleName: 'Not provided: view the Risks with mitigation controls whose effectiveness is not recorded',
         },
       },
@@ -443,12 +514,22 @@ describe('treatment-performance tiles and rows', () => {
 });
 
 describe('assessment-throughput tiles and rows', () => {
-  it('opens the period’s released Risk Assessments from both tiles, naming the period and the median’s sample (D-39)', () => {
+  it('opens the period’s released Risk Assessments from both tiles, naming the period and the median’s sample, then shows the 90th percentile (D-39; 21-16)', () => {
     const periodReleases = '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24';
     expect(reportKpiTiles(assessmentThroughput)).toEqual([
       { key: 'released-in-period', caption: 'Released in period', value: 3, supportingText: 'April 2026 to September 2026', href: periodReleases },
       { key: 'median-days-to-release', caption: 'Median days to release', value: 20, supportingText: 'Across 2 releases with a submission date', href: periodReleases },
+      // Phase 21 (21-16; X-71): under ten releases the percentile is Not available, says how many it needs, and never links.
+      { key: 'p90-days-to-release', caption: '90th percentile days to release', value: null, supportingText: '2 of 10 needed' },
     ]);
+    const capped = reportKpiTiles({
+      ...assessmentThroughput,
+      medianDaysToRelease: { value: 20, sampleSize: 5_000, truncated: true },
+      p90DaysToRelease: { value: 44, submissionFallbackCount: 0 },
+    })[2];
+    expect(capped).toEqual({
+      key: 'p90-days-to-release', caption: '90th percentile days to release', value: 44, supportingText: 'Across 5,000 releases. Newest 5,000 only.', href: periodReleases,
+    });
   });
 
   it('never shows a missing median as zero, and words a single or capped sample honestly', () => {
@@ -542,12 +623,15 @@ describe('the guarded empty fixture', () => {
       exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
       underAssessment: { byResidualRating: { Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 } },
       residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+      heatMap: riskHeatMapFixture(),
+      ...riskExposureAdditionsFixture(),
     });
     expect(zeroedReport(controlEffectiveness)).toEqual({
       key: 'control-effectiveness',
       today: '2026-09-24',
       implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 },
       effectivenessRating: { effective: 0, partiallyEffective: 0, ineffective: 0, notAssessed: 0, notProvided: 0, total: 0 },
+      underAssessment: { implementationStatus: { existing: 0, planned: 0, implemented: 0, retired: 0, notProvided: 0, total: 0 } },
     });
     expect(zeroedReport(treatmentPerformance)).toEqual({
       key: 'treatment-performance',
@@ -555,6 +639,7 @@ describe('the guarded empty fixture', () => {
       dueWindowDays: 14,
       dueState: { overdue: 0, dueWithinWindow: 0, later: 0, noTargetDate: 0, total: 0 },
       treatmentStatus: { notStarted: 0, inProgress: 0, overdue: 0, complete: 0, notProvided: 0, total: 0 },
+      dueByTreatmentOwner: { rows: [], total: 0 },
       mostOverdue: { rows: [], total: 0, truncated: false },
     });
     // Months are data even at zero, so they stay, with the current month still partial.
@@ -574,6 +659,7 @@ describe('the guarded empty fixture', () => {
         ],
         total: 0,
       },
+      p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
       medianDaysToRelease: { value: null, sampleSize: 0, truncated: false },
       requestsByStatus: { submitted: 0, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 0, closed: 0, total: 0 },
       releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -613,5 +699,136 @@ describe('reports by assessment type', () => {
     expect(reportScopeChips({ assessmentType: 'none', businessUnit: 'Payments' }).map((chip) => `${chip.label}: ${chip.value}`)).toEqual(['Assessment type: Not set', 'Business unit: Payments']);
     expect(withReportScope('/app/risks?state=open', { assessmentType: 'BAU' })).toBe('/app/risks?state=open&assessmentType=BAU');
     expect(withReportScope('/app/alerts?kind=x', { assessmentType: 'BAU' })).toBe('/app/alerts?kind=x');
+  });
+});
+
+/*
+ * Phase 21 (21-16 Task 2; D-20, D-26; ruling 17; 21-UI-SPEC §3.2 item 5, §4.4, §10): the exposure report's Information
+ * Assets, Risk Types and accepted risks and exceptions, each figure opening the register list Strapi counted it from.
+ */
+describe('risk-exposure additions (21-16)', () => {
+  const assets = {
+    rows: [
+      { documentId: 'asset-1', name: 'Customer records', critical: 2, high: 0, total: 2 },
+      { documentId: 'asset-2', name: 'Payroll data', critical: 0, high: 1, total: 1 },
+    ],
+    total: 12,
+    truncated: true,
+  };
+
+  it('ranks the Information Assets in the systems’ anatomy: the name and the Critical and High figures link, Total stays plain', () => {
+    expect(reportSectionCopy.exposedInformationAssets.columns).toEqual(['Critical', 'High', 'Total']);
+    expect(reportSectionCopy.exposedInformationAssets.rowHeader).toBe('Information Asset');
+    expect(exposedInformationAssetRows(assets)).toEqual([
+      {
+        key: 'asset-1',
+        label: 'Customer records',
+        values: [2, 0, 2],
+        header: { href: '/app/risks?asset=asset-1&state=open&stage=released', accessibleName: 'Customer records: view its released open Risks' },
+        cells: [
+          { href: '/app/risks?asset=asset-1&residualRating=Critical&state=open&stage=released', accessibleName: '2 Risks: Customer records, Critical' },
+          null,
+          null,
+        ],
+      },
+      {
+        key: 'asset-2',
+        label: 'Payroll data',
+        values: [0, 1, 1],
+        header: { href: '/app/risks?asset=asset-2&state=open&stage=released', accessibleName: 'Payroll data: view its released open Risks' },
+        cells: [
+          null,
+          { href: '/app/risks?asset=asset-2&residualRating=High&state=open&stage=released', accessibleName: '1 Risk: Payroll data, High' },
+          null,
+        ],
+      },
+    ]);
+    expect(exposedInformationAssetsNotes(assets)).toEqual(['Showing the top 2 of 12 Information Assets.']);
+    expect(exposedInformationAssetsNotes({ ...assets, total: 2, truncated: false })).toEqual([]);
+  });
+
+  it('lists the Risk Types with Critical, High and All ratings, the name opening the type and each rating figure its list, All ratings plain', () => {
+    const riskTypes = {
+      rows: [
+        { riskTypeDocumentId: 'type-1', name: 'Cyber', critical: 1, high: 2, all: 5 },
+        { riskTypeDocumentId: 'type-2', name: 'Privacy', critical: 0, high: 0, all: 3 },
+      ],
+      total: 14,
+    };
+    expect(reportSectionCopy.riskTypes.columns).toEqual(['Critical', 'High', 'All ratings']);
+    expect(reportSectionCopy.riskTypes.rowHeader).toBe('Risk Type');
+    expect(riskTypeRows(riskTypes)).toEqual([
+      {
+        key: 'type-1',
+        label: 'Cyber',
+        values: [1, 2, 5],
+        header: { href: '/app/risks?riskType=type-1&state=open&stage=released', accessibleName: 'Cyber: view its released open Risks' },
+        cells: [
+          { href: '/app/risks?riskType=type-1&residualRating=Critical&state=open&stage=released', accessibleName: '1 Risk: Cyber, Critical' },
+          { href: '/app/risks?riskType=type-1&residualRating=High&state=open&stage=released', accessibleName: '2 Risks: Cyber, High' },
+          null,
+        ],
+      },
+      {
+        key: 'type-2',
+        label: 'Privacy',
+        values: [0, 0, 3],
+        header: { href: '/app/risks?riskType=type-2&state=open&stage=released', accessibleName: 'Privacy: view its released open Risks' },
+        cells: [null, null, null],
+      },
+    ]);
+    expect(riskTypesNotes(riskTypes)).toEqual(['Showing the top 2 of 14 Risk Types.']);
+    expect(riskTypesNotes({ ...riskTypes, total: 2 })).toEqual([]);
+  });
+
+  it('counts accepted risks and exceptions by review state, each cell opening the Accepted risks view in that state, exceptions adding exception=yes', () => {
+    expect(reportSectionCopy.acceptedReviews).toMatchObject({
+      caption: 'Accepted risks and exceptions',
+      rowHeader: 'Review state',
+      columns: ['Accepted risks', 'Exceptions'],
+    });
+    expect(reportSectionCopy.acceptedReviews.description.endsWith('Accepted risks and exceptions on released open Risks.')).toBe(true);
+    const rows = acceptedReviewRows({
+      accepted: { overdue: 3, dueSoon: 1, notConfirmed: 0, reviewerMissing: 2 },
+      exceptions: { overdue: 1, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 },
+    });
+    expect(rows.map((row) => [row.key, row.label, row.values])).toEqual([
+      ['overdue', 'Overdue', [3, 1]],
+      ['due-soon', 'Due soon', [1, 0]],
+      ['not-confirmed', 'Not confirmed', [0, 0]],
+      ['reviewer-missing', 'Reviewer needed', [2, 0]],
+    ]);
+    expect(rows[0]?.cells).toEqual([
+      { href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue', accessibleName: '3 Risks: Overdue, Accepted risks' },
+      { href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue&exception=yes', accessibleName: '1 Risk: Overdue, Exceptions' },
+    ]);
+    expect(rows[2]?.cells).toEqual([null, null]);
+    expect(rows[3]?.cells?.[0]).toEqual({
+      href: '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=reviewer-missing',
+      accessibleName: '2 Risks: Reviewer needed, Accepted risks',
+    });
+  });
+});
+
+describe('treatment performance by owner (21-16)', () => {
+  it('heads the table Treatment owner, Overdue, Due soon and Total, each non-zero figure opening the owner’s released dueState list', () => {
+    const owners = {
+      rows: [{ treatmentOwner: { documentId: 'user-1', displayName: 'Ann Lee' }, overdue: 1, dueSoon: 0, total: 1 }],
+      total: 1,
+    };
+    expect(reportSectionCopy.dueByTreatmentOwner.columns).toEqual(['Overdue', 'Due soon', 'Total']);
+    expect(reportSectionCopy.dueByTreatmentOwner.rowHeader).toBe('Treatment owner');
+    expect(dueByTreatmentOwnerRows(owners)).toEqual([{
+      key: 'user-1',
+      label: 'Ann Lee',
+      values: [1, 0, 1],
+      cells: [
+        { href: '/app/risks?stage=released&state=open&treatmentOwner=user-1&dueState=overdue', accessibleName: '1 Risk: Ann Lee, Overdue' },
+        null,
+        null,
+      ],
+    }]);
+    expect(dueByTreatmentOwnerNotes(owners)).toEqual([]);
+    expect(dueByTreatmentOwnerNotes({ ...owners, total: 11 })).toEqual(['Showing the top 1 of 11 treatment owners.']);
   });
 });

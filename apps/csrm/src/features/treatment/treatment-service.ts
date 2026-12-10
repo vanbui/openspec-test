@@ -102,7 +102,7 @@ export function completeTreatment(riskId: string, input: { evidenceStatement: st
   return act((client) => client.POST('/v1/risks/{riskId}/treatment/completion', { params: { path: { riskId } }, body: input }) as Promise<ClientResponse>);
 }
 
-export function reopenTreatment(riskId: string, input: { reason?: string; undo?: true; base: { completedAt: string } }): Promise<TreatmentActResult> {
+export function reopenTreatment(riskId: string, input: { reason?: string; undo?: true; base: { completedAt: string | null } }): Promise<TreatmentActResult> {
   return act((client) => client.POST('/v1/risks/{riskId}/treatment/reopening', { params: { path: { riskId } }, body: input }) as Promise<ClientResponse>);
 }
 

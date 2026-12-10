@@ -6,6 +6,11 @@ import { criticalAuthority, decisionRow, highAuthority, participantRisk, sam, vi
 
 import {
   ACCEPTANCE_ROUND_ID,
+  APPROVER_SHEET_EMPTY,
+  approverClearingLine,
+  approverCoverageLine,
+  everyApproverRiskOption,
+  EXECUTIVE_APPROVER_HINT,
   acceptancePausedLines,
   acceptUnavailableLine,
   authorityLine,
@@ -423,5 +428,45 @@ describe('decisionOutlookLines (17.2-13)', () => {
     expect(decisionOutlookLines([voided] as never).progress).toBe('1 to decide again');
     expect(decisionOutlookLines([{ documentId: 'risk-4', decisions: [], viewerActs: [act({ pending: true })] }] as never).progress).toBeNull();
     expect(decisionOutlookLine({ stands: false, decidedBy: riley, roundNumber: 1 })).toEqual({ again: true, badge: 'Will be decided again', text: 'Changed since Riley Chen decided in round 1: they will decide again.' });
+  });
+});
+
+/*
+ * 22-26 (ruling 11; 17.1 WD-11; 22-UI-SPEC pilot amendment 1): the clearing line reads the residual ratings the served
+ * appetite gives an executive approver (AnalystAssessmentDetail.executiveApproverRatings), never two fixed ratings.
+ */
+describe('approverClearingLine on the served approver ratings', () => {
+  const jane = { documentId: 'jane-id', displayName: 'Jane Doe' };
+
+  it('says a save clears the approver only for a rating the appetite asks none for, with amendment 1’s clause', () => {
+    expect(approverClearingLine('Moderate', jane, ['High', 'Critical']))
+      .toBe('Saving with a Moderate residual rating clears the executive approver, Jane Doe, because the risk appetite doesn’t ask for one at Moderate.');
+    expect(approverClearingLine('Low', jane, ['High', 'Critical']))
+      .toBe('Saving with a Low residual rating clears the executive approver, Jane Doe, because the risk appetite doesn’t ask for one at Low.');
+  });
+
+  it('says nothing for a rating the appetite gives an approver, with no approver, or with no rating', () => {
+    expect(approverClearingLine('Moderate', jane, ['Moderate', 'High', 'Critical'])).toBeNull();
+    expect(approverClearingLine('High', jane, ['High', 'Critical'])).toBeNull();
+    expect(approverClearingLine('Moderate', null, ['High', 'Critical'])).toBeNull();
+    expect(approverClearingLine('', jane, ['High', 'Critical'])).toBeNull();
+    expect(approverClearingLine(null, jane, ['High', 'Critical'])).toBeNull();
+  });
+});
+
+/*
+ * 22-26 Task 3 (22-UI-SPEC pilot amendment 9; worker ruling 31, pending the pilot; P21-E10): the approver copy names the
+ * risks that need an executive approver, never two fixed ratings, so the words match the served population when the
+ * Admin changes the appetite.
+ */
+describe('the executive approver copy follows the appetite (amendment 9)', () => {
+  it('names the risks that need an executive approver in the coverage line and the sheet’s choice', () => {
+    expect(approverCoverageLine(1, 3)).toBe('1 of 3 risks that need an executive approver have one');
+    expect(everyApproverRiskOption(3)).toBe('Every risk that needs an executive approver (3)');
+  });
+
+  it('says why no risk needs one by the appetite, and hints the approver’s part as the appetite asks', () => {
+    expect(APPROVER_SHEET_EMPTY).toEqual({ title: 'No risk needs an executive approver', description: 'The risk appetite doesn’t ask for one at these risks’ residual ratings.' });
+    expect(EXECUTIVE_APPROVER_HINT).toBe('Approves the risk owner’s decision or decides the risk, as the risk appetite asks. Type at least 2 letters of a name.');
   });
 });

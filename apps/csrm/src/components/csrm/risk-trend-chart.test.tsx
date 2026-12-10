@@ -52,14 +52,16 @@ describe('RiskTrendChart (X-68; 21-UI-SPEC §2.1)', () => {
     expect(headings.map((heading) => heading.querySelector('[data-slot="badge"]')?.textContent)).toEqual(['Critical', 'High', 'Moderate', 'Low']);
 
     const critical = headings[0]!;
-    const now = within(critical).getByRole('link', { name: '1 Critical Risk now: released and open' });
+    const now = within(critical).getByRole('link', { name: '1 now: Critical Risk, released and open' });
     expect(now).toHaveTextContent(/^1 now$/);
+    // P21-E10 (pilot amendment 12; WCAG 2.5.3 Label in Name): the name begins with the visible `1 now`, unbroken.
+    expect(now.getAttribute('aria-label')?.startsWith(now.textContent ?? '\u0000')).toBe(true);
     expect(now).toHaveAttribute('href', '/app/risks?state=open&stage=released&residualRating=Critical');
     // The delta measures the last complete month against the first: 2 − 4.
     expect(within(critical).getByText('−2 since August 2026').querySelector('svg.lucide-arrow-down')).not.toBeNull();
     expect(within(headings[2]!).getByText('+5 since August 2026')).toBeInTheDocument();
     expect(within(headings[3]!).getByText('No change since August 2026')).toBeInTheDocument();
-    expect(within(headings[2]!).getByRole('link', { name: '6 Moderate Risks now: released and open' })).toBeInTheDocument();
+    expect(within(headings[2]!).getByRole('link', { name: '6 now: Moderate Risks, released and open' })).toBeInTheDocument();
   });
 
   it('shows Not rated only when it is above zero at some point', () => {
@@ -107,7 +109,7 @@ describe('RiskTrendChart (X-68; 21-UI-SPEC §2.1)', () => {
 
     const past = within(table()).getByRole('link', { name: '4 Risks: Critical at the end of August 2026' });
     expect(past).toHaveAttribute('href', '/app/reports/risk-trend/records?point=2026-08&rating=Critical&period=12');
-    expect(within(table()).getByRole('link', { name: '1 Low Risk now: released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&residualRating=Low');
+    expect(within(table()).getByRole('link', { name: '1 now: Low Risk, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&residualRating=Low');
     // Zero cells and every Total stay plain.
     expect(within(rows[0]!).getAllByRole('cell')[2]!.querySelector('a')).toBeNull();
     for (const row of rows) expect(within(row).getAllByRole('cell').at(-1)!.querySelector('a')).toBeNull();
@@ -164,6 +166,17 @@ describe('RiskTrendChart (X-68; 21-UI-SPEC §2.1)', () => {
     expect(marks.map((mark) => mark.style.blockSize)).toEqual(['66.67%', '33.33%', '16.67%']);
     expect(marks[0]).toHaveClass('bg-risk-critical');
     expect(marks[2]).toHaveClass('border-dashed');
+  });
+
+  /* 21-UI-REVIEW (Pillar 2): the phone tiles draw the partial mark, so the legend shows at every width, once per chart. */
+  it('keeps the Current month to date legend at every width, once per chart', () => {
+    render(<RiskTrendChart {...props} />);
+
+    const legends = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="risk-trend-legend"]'));
+    expect(legends).toHaveLength(1);
+    expect(legends[0]).toHaveTextContent(/^Current month to date$/);
+    expect(legends[0]).toHaveClass('flex');
+    expect(legends[0]!.className).not.toMatch(/(^|\s)hidden(\s|$)/);
   });
 
   it('renders all-zero data as panels and a table of zeros, never an empty state', () => {

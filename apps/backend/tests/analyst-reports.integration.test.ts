@@ -16,6 +16,7 @@ import {
   writeInsightStageRows,
 } from "./helpers/insight-fixtures";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import reportsController from "../src/api/csrm-analyst-insight/controllers/reports";
 import { deriveTreatmentDueState } from "../src/csrm/insights/treatment-due-state";
 import { addUtcDays, addUtcMonths, startOfUtcMonth, utcToday } from "../src/csrm/insights/utc-date";
 
@@ -157,24 +158,26 @@ function assertMatchesSpec(value: unknown, reference: SpecSchema, label: string)
 const ENVELOPE_KEYS = ["data"];
 const DEFINITION_KEYS = ["description", "key", "title"];
 // Phase 20 (20-11; D-22): residualRatingByAssessmentType.
-const RISK_EXPOSURE_KEYS = ["acceptedByResidualRating", "byInherentRating", "byResidualRating", "exposedSystems", "key", "residualByTreatmentStatus", "residualRatingByAssessmentType", "today", "underAssessment"];
+// Phase 21 (21-16): heatMap, 21-12's heat map of the released open Risks in the report's scope.
+const RISK_EXPOSURE_KEYS = ["acceptedByResidualRating", "acceptedReviews", "byInherentRating", "byResidualRating", "exposedInformationAssets", "exposedSystems", "heatMap", "key", "residualByTreatmentStatus", "residualRatingByAssessmentType", "riskTypes", "today", "underAssessment"];
 const UNDER_ASSESSMENT_KEYS = ["byResidualRating"];
 const RATING_COUNT_KEYS = ["Critical", "High", "Low", "Moderate", "notRated", "total"];
 const RESIDUAL_BY_STATUS_KEYS = ["Critical", "High", "Low", "Moderate", "notRated"];
 const TREATMENT_STATUS_COUNT_KEYS = ["complete", "inProgress", "notProvided", "notStarted", "overdue", "total"];
 const EXPOSED_SYSTEMS_KEYS = ["risksWithoutSystem", "rows", "total", "truncated"];
 const EXPOSED_SYSTEM_KEYS = ["critical", "documentId", "high", "name", "total"];
-const CONTROL_EFFECTIVENESS_KEYS = ["effectivenessRating", "implementationStatus", "key", "today"];
+// Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart from the released default.
+const CONTROL_EFFECTIVENESS_KEYS = ["effectivenessRating", "implementationStatus", "key", "today", "underAssessment"];
 const CONTROL_STATUS_COUNT_KEYS = ["existing", "implemented", "notProvided", "planned", "retired", "total"];
 const EFFECTIVENESS_COUNT_KEYS = ["effective", "ineffective", "notAssessed", "notProvided", "partiallyEffective", "total"];
-const TREATMENT_PERFORMANCE_KEYS = ["dueState", "dueWindowDays", "key", "mostOverdue", "today", "treatmentStatus"];
+const TREATMENT_PERFORMANCE_KEYS = ["dueByTreatmentOwner", "dueState", "dueWindowDays", "key", "mostOverdue", "today", "treatmentStatus"];
 const DUE_STATE_COUNT_KEYS = ["dueWithinWindow", "later", "noTargetDate", "overdue", "total"];
 const MOST_OVERDUE_KEYS = ["rows", "total", "truncated"];
 const ALERT_ITEM_KEYS = ["dayOffset", "governingDate", "id", "kind", "link", "residualRating", "source", "urgency"];
 const ALERT_SOURCE_KEYS = ["documentId", "identifier", "released", "title", "type"];
 const ALERT_LINK_KEYS = ["documentId", "type"];
 // Phase 20 (20-11; D-22): releasedByAssessmentType.
-const THROUGHPUT_KEYS = ["key", "medianDaysToRelease", "period", "periodStart", "released", "releasedByAssessmentType", "requestsByStatus", "today"];
+const THROUGHPUT_KEYS = ["key", "medianDaysToRelease", "p90DaysToRelease", "period", "periodStart", "released", "releasedByAssessmentType", "requestsByStatus", "today"];
 const RELEASED_KEYS = ["months", "total"];
 const THROUGHPUT_MONTH_KEYS = ["count", "monthStart", "partial"];
 const MEDIAN_KEYS = ["sampleSize", "truncated", "value"];
@@ -262,6 +265,8 @@ type Fixtures = {
   assessments: Record<AssessmentName, string>;
   risks: Record<RiskName, string>;
   control: string;
+  /** P21-E10: each Control Implementation's documentId, so a test can change one rating and restore it. */
+  controlImplementations: Record<keyof typeof CONTROL_IMPLEMENTATIONS, string>;
 };
 
 let fixtures: Promise<Fixtures> | null = null;
@@ -315,15 +320,16 @@ function seedReportFixtures(): Promise<Fixtures> {
       name: "Phase 7 report fixture control",
       framework: "P7R report fixtures",
     });
-    for (const fixture of Object.values(CONTROL_IMPLEMENTATIONS) as ControlImplementationFixture[]) {
-      await harness.createFixtureDocument("api::csrm-control-implementation.csrm-control-implementation", {
+    const controlImplementations = {} as Record<keyof typeof CONTROL_IMPLEMENTATIONS, string>;
+    for (const [name, fixture] of Object.entries(CONTROL_IMPLEMENTATIONS) as Array<[keyof typeof CONTROL_IMPLEMENTATIONS, ControlImplementationFixture]>) {
+      controlImplementations[name] = await harness.createFixtureDocument("api::csrm-control-implementation.csrm-control-implementation", {
         risk: risks[fixture.risk],
         control,
         ...(fixture.controlStatus === null ? {} : { controlStatus: fixture.controlStatus }),
         ...(fixture.effectivenessRating === null ? {} : { effectivenessRating: fixture.effectivenessRating }),
       });
     }
-    return { systems, requests, assessments, risks, control };
+    return { systems, requests, assessments, risks, control, controlImplementations };
   })();
   return fixtures;
 }
@@ -510,6 +516,8 @@ function assertControlEffectivenessShape(data: Record<string, unknown>, label: s
   assertKeys(data, CONTROL_EFFECTIVENESS_KEYS, `${label}_REPORT`, "ControlEffectivenessReport");
   assertKeys(data.implementationStatus, CONTROL_STATUS_COUNT_KEYS, `${label}_IMPLEMENTATION_STATUS`, "ControlStatusCounts");
   assertKeys(data.effectivenessRating, EFFECTIVENESS_COUNT_KEYS, `${label}_EFFECTIVENESS_RATING`, "EffectivenessCounts");
+  const underAssessment = assertKeys(data.underAssessment, ["implementationStatus"], `${label}_UNDER_ASSESSMENT`, "ControlEffectivenessUnderAssessment");
+  assertKeys(underAssessment.implementationStatus, CONTROL_STATUS_COUNT_KEYS, `${label}_UNDER_ASSESSMENT_IMPLEMENTATION_STATUS`, "ControlStatusCounts");
 }
 
 function assertTreatmentPerformanceShape(data: Record<string, unknown>, label: string): void {
@@ -600,6 +608,35 @@ test("the report index lists exactly the seven reports with the web's canonical 
   );
 });
 
+/*
+ * Phase 21 code review LW-07 (D-02; the leadership view's contract): the index lists ai-assistance only to an analyst whose
+ * policy state records Phase 12's run read, so an analyst without it is never sent to a report that would refuse them;
+ * every other report is listed whatever the run read. The policy's granted state decides, read through the controller.
+ */
+test("the report index lists ai-assistance only when the policy's granted state carries the run read (LW-07)", async () => {
+  await harnessPromise;
+  const listed = async (state: Record<string, unknown>): Promise<string[]> => {
+    const ctx: Record<string, unknown> = { state: { csrmAuthorization: state }, query: {} };
+    const response = await reportsController.list(ctx) as { data?: Array<{ key: string }> };
+    assert.ok(Array.isArray(response.data), `LW07_INDEX_NOT_SERVED_${JSON.stringify(state)}`);
+    return response.data.map(({ key }) => key);
+  };
+  const others = ["risk-exposure", "treatment-performance", "assessment-throughput", "control-effectiveness", "risk-trend", "cycle-times"];
+  const granted = { analystInsightScope: "all", humanAnalyst: true };
+  for (const [runRead, expected] of [
+    [true, [...others, "ai-assistance"]],
+    [false, others],
+    [undefined, others],
+    ["true", others],
+  ] as const) {
+    const state = runRead === undefined ? granted : { ...granted, analystInsightRunRead: runRead };
+    assert.deepEqual(await listed(state), expected, `LW07_INDEX_WITH_RUN_READ_${String(runRead)}`);
+  }
+  // Over HTTP, Bob holds the run read through the Security Analyst role: all seven are listed (the index test above).
+  const { body } = await readJson(INDEX_PATH);
+  assert.deepEqual(((body as { data: Array<{ key: string }> }).data).map(({ key }) => key), [...others, "ai-assistance"], "LW07_BOB_INDEX");
+});
+
 test("risk exposure counts released open Risks by rating, treatment status and Information System, with accepted Risks and Risks under assessment apart (D-40 to D-42)", async () => {
   assertSameUtcDay();
   const created = await seedReportFixtures();
@@ -638,7 +675,7 @@ test("every exposure figure equals the Risk Register total of the stage-filtered
     assert.equal(await registerTotal(`residualRating=${value}&state=open&stage=released`), byResidualRating[key], `REGISTER_RELEASED_RESIDUAL_DIFFERS_${key}`);
     assert.equal(await registerTotal(`inherentRating=${value}&state=open&stage=released`), byInherentRating[key], `REGISTER_RELEASED_INHERENT_DIFFERS_${key}`);
     assert.equal(
-      await registerTotal(`residualRating=${value}&state=open&stage=released&treatmentAction=Accept`),
+      await registerTotal(`residualRating=${value}&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed`),
       accepted[key],
       `REGISTER_ACCEPTED_DIFFERS_${key}`,
     );
@@ -649,40 +686,90 @@ test("every exposure figure equals the Risk Register total of the stage-filtered
     );
   }
   assert.equal(await registerTotal("state=open&stage=released"), byResidualRating.total, "REGISTER_RELEASED_TOTAL_DIFFERS");
-  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept"), accepted.total, "REGISTER_ACCEPTED_TOTAL_DIFFERS");
+  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed"), accepted.total, "REGISTER_ACCEPTED_TOTAL_DIFFERS");
   assert.equal(await registerTotal("state=open&stage=under-assessment"), underAssessment.total, "REGISTER_UNDER_ASSESSMENT_TOTAL_DIFFERS");
   // The two stages partition the open register, so neither figure ever holds the other's Risks.
   assert.equal(await registerTotal("state=open"), byResidualRating.total + underAssessment.total, "REGISTER_OPEN_TOTAL_NOT_THE_TWO_STAGES");
   assert.equal(await registerTotal("state=open"), 8, "REGISTER_OPEN_TOTAL");
 });
 
-test("control effectiveness counts Control Implementations on open contextual Risks only", async () => {
+/*
+ * Phase 21 (21-16; F-W22; 21-UI-SPEC §4.4): control effectiveness counts the Control Implementations on released open
+ * Risks by default (the register's stage=released branch) and those on open Risks under assessment apart, by
+ * implementation status (stage=under-assessment). The figures change deliberately from Phase 7's both-stage counts: AM's
+ * Planned control on A moves to the under-assessment section, and the two parts add up to the old total of five.
+ */
+test("control effectiveness counts Control Implementations on released open Risks, and those under assessment apart", async () => {
   await seedReportFixtures();
   const data = await readReport("control-effectiveness");
   assertControlEffectivenessShape(data, "CONTROL_EFFECTIVENESS");
 
   assert.deepEqual(data.implementationStatus, {
     existing: 1,
-    planned: 1,
+    planned: 0,
     implemented: 2,
     retired: 0,
     notProvided: 1,
-    total: 5,
+    total: 4,
   }, "CONTROL_EFFECTIVENESS_IMPLEMENTATION_STATUS");
   assert.deepEqual(data.effectivenessRating, {
     effective: 1,
     partiallyEffective: 1,
     ineffective: 1,
-    notAssessed: 1,
+    notAssessed: 0,
     notProvided: 1,
-    total: 5,
+    total: 4,
   }, "CONTROL_EFFECTIVENESS_RATING");
-  // The Rated Ineffective tile links to the ineffective-control alerts, over the same scope.
-  assert.equal(
-    (data.effectivenessRating as Record<string, number>).ineffective,
-    await alertCount("ineffective-control"),
-    "RATED_INEFFECTIVE_DIFFERS_FROM_THE_ALERT_TOTAL",
-  );
+  assert.deepEqual((data.underAssessment as Record<string, unknown>).implementationStatus, {
+    existing: 0,
+    planned: 1,
+    implemented: 0,
+    retired: 0,
+    notProvided: 0,
+    total: 1,
+  }, "CONTROL_EFFECTIVENESS_UNDER_ASSESSMENT");
+  // Each row header opens the register's stage list with that status: the released Planned list holds no Risk, the
+  // under-assessment one holds A, and the closed G and the partially released H are in neither.
+  assert.equal(await registerTotal("mitigationStatus=Planned&stage=released&state=open"), 0, "REGISTER_RELEASED_PLANNED");
+  assert.equal(await registerTotal("mitigationStatus=Planned&stage=under-assessment&state=open"), 1, "REGISTER_UNDER_ASSESSMENT_PLANNED");
+  assert.equal(await registerTotal("mitigationStatus=Implemented&stage=released&state=open"), 2, "REGISTER_RELEASED_IMPLEMENTED");
+});
+
+/*
+ * P21-E10 (D-26; 21-16 decision 16 reversed): the Rated Ineffective tile opens the ineffective-control alerts, which span
+ * both stages, so its figure is that list's own count (the alert summary's ineffective-control count, which the page
+ * reads beside the report), never the released-only Ineffective row. With an ineffective control on a Risk under
+ * assessment the two differ, and the tile's figure still equals the list it opens.
+ */
+test("Rated Ineffective's figure equals the ineffective-control alert list it opens, in both stages", async () => {
+  const harness = await harnessPromise;
+  const created = await seedReportFixtures();
+  const tileFigure = () => alertCount("ineffective-control");
+  const listTotal = async () => {
+    const { status, body, text } = await readJson("/api/v1/alerts?kind=ineffective-control&pageSize=50");
+    assert.equal(status, 200, `ALERT_LIST_READ_FAILED: ${text}`);
+    const total = (body as { meta?: { pagination?: { total?: unknown } } }).meta?.pagination?.total;
+    assert.ok(typeof total === "number", "ALERT_LIST_TOTAL_MISSING");
+    return total;
+  };
+  const releasedIneffective = async () => ((await readReport("control-effectiveness")).effectivenessRating as Record<string, number>).ineffective;
+
+  // Only CC on the released C is ineffective on an open Risk in the register scope (CG's G is closed, CH's H is not released).
+  assert.equal(await tileFigure(), 1, "RATED_INEFFECTIVE_RELEASED_ONLY");
+  assert.equal(await tileFigure(), await listTotal(), "RATED_INEFFECTIVE_DIFFERS_FROM_ITS_LIST_RELEASED_ONLY");
+  assert.equal(await releasedIneffective(), 1, "RELEASED_INEFFECTIVE_ROW");
+
+  // CA sits on A, an open Risk under assessment: rated Ineffective, it joins the alert list and the tile, not the released row.
+  const uid = "api::csrm-control-implementation.csrm-control-implementation" as const;
+  await harness.updateFixtureDocument(uid, created.controlImplementations.CA, { effectivenessRating: "Ineffective" });
+  try {
+    assert.equal(await tileFigure(), 2, "RATED_INEFFECTIVE_BOTH_STAGES");
+    assert.equal(await tileFigure(), await listTotal(), "RATED_INEFFECTIVE_DIFFERS_FROM_ITS_LIST_BOTH_STAGES");
+    assert.equal(await releasedIneffective(), 1, "RELEASED_INEFFECTIVE_ROW_UNCHANGED");
+  } finally {
+    await harness.updateFixtureDocument(uid, created.controlImplementations.CA, { effectivenessRating: "Not Assessed" });
+  }
+  assert.equal(await tileFigure(), 1, "RATED_INEFFECTIVE_RESTORED");
 });
 
 test("both report operations refuse every identity other than the human analyst, before any key or query is read", async () => {
@@ -1046,7 +1133,7 @@ async function assertFiguresEqualTheRegister(label: string): Promise<void> {
   const underAssessment = (exposure.underAssessment as { byResidualRating: Record<string, number> }).byResidualRating;
   for (const [key, value] of Object.entries(REGISTER_RATING_VALUES)) {
     assert.equal(await registerTotal(`residualRating=${value}&state=open&stage=released`), byResidualRating[key], `${label}_RELEASED_${key}`);
-    assert.equal(await registerTotal(`residualRating=${value}&state=open&stage=released&treatmentAction=Accept`), accepted[key], `${label}_ACCEPTED_${key}`);
+    assert.equal(await registerTotal(`residualRating=${value}&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed`), accepted[key], `${label}_ACCEPTED_${key}`);
     assert.equal(await registerTotal(`residualRating=${value}&state=open&stage=under-assessment`), underAssessment[key], `${label}_UNDER_ASSESSMENT_${key}`);
   }
   const dueState = (await readReport("treatment-performance")).dueState as Record<string, number>;
@@ -1209,19 +1296,26 @@ test("BX-04, WA-10: every typed row counts its own releases and risks, equal to 
   assert.equal(projectRows.reduce((sum, row) => sum + row.releasedInPeriod, 0), (project.released as { total: number }).total, "THROUGHPUT_FILTERED_ROWS_NOT_THE_RELEASES");
 });
 
-test("WA-05: an acceptance not confirmed at its review still counts in Accepted, as the treatmentAction=Accept list it opens lists it (pilot ruling 1)", async () => {
+test("21-16 Task 2 (ruling 17): an acceptance not confirmed at its review is left out of Accepted, which counts the confirmed acceptances its decisionReview=confirmed list opens, and counts in its own review state (the follow-up amendment's item 1; replaces WA-05's interim)", async () => {
   const created = await seedReportFixtures();
   const harness = await harnessPromise;
-  const before = (await readReport("risk-exposure")).acceptedByResidualRating as Record<string, number>;
+  const exposure = await readReport("risk-exposure");
+  const before = exposure.acceptedByResidualRating as Record<string, number>;
+  const notConfirmedBefore = (exposure.acceptedReviews as { accepted: { notConfirmed: number } }).accepted.notConfirmed;
   await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
     riskNumber: riskNumber("NC"), riskStatement: "P7R report Risk NC, its acceptance not confirmed", assessment: created.assessments.AR,
     residualRating: "Moderate", inherentRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed",
   });
-  const accepted = (await readReport("risk-exposure")).acceptedByResidualRating as Record<string, number>;
-  assert.equal(accepted.Moderate, before.Moderate + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_ACCEPTED");
-  assert.equal(accepted.total, before.total + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_THE_ACCEPTED_TOTAL");
-  assert.equal(await registerTotal("residualRating=Moderate&state=open&stage=released&treatmentAction=Accept"), accepted.Moderate, "ACCEPTED_MODERATE_NOT_ITS_LIST");
-  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept"), accepted.total, "ACCEPTED_TOTAL_NOT_ITS_LIST");
+  const after = await readReport("risk-exposure");
+  const accepted = after.acceptedByResidualRating as Record<string, number>;
+  assert.deepEqual(accepted, before, "NOT_CONFIRMED_ACCEPTANCE_COUNTED_IN_ACCEPTED");
+  assert.equal(await registerTotal("residualRating=Moderate&state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed"), accepted.Moderate, "ACCEPTED_MODERATE_NOT_ITS_LIST");
+  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept&decisionReview=confirmed"), accepted.total, "ACCEPTED_TOTAL_NOT_ITS_LIST");
+  // The list without decisionReview still holds it, so Accepted is no longer that list's total.
+  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept"), accepted.total + 1, "ACCEPT_LIST_NOT_CONFIRMED_PLUS_ONE");
+  const notConfirmed = (after.acceptedReviews as { accepted: { notConfirmed: number } }).accepted.notConfirmed;
+  assert.equal(notConfirmed, notConfirmedBefore + 1, "NOT_CONFIRMED_ROW_DID_NOT_COUNT_IT");
+  assert.equal(await registerTotal("state=open&stage=released&treatmentAction=Accept&decisionReview=not-confirmed"), notConfirmed, "NOT_CONFIRMED_ROW_NOT_ITS_LIST");
 });
 
 /*
@@ -1564,5 +1658,302 @@ test("ai-assistance serves 21-06's failed runs of the last seven days and AI hea
   assert.equal(data.failureRate, 66.7, "AI_FAILURE_RATE");
   // OPEN's proposal lapsed: F1R, a later completed assessment draft on the same assessment, replaced it; F1R is still proposed.
   assert.deepEqual(data.outcomes, { confirmed: 0, edited: 0, dismissedOrRejected: 0, lapsed: 1, stillProposed: 1 }, "AI_PROPOSAL_OUTCOMES");
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-16; D-15, D-19, D-20, D-26; ruling 17; F-B11, F-B20): the four existing reports' additions. The exposure
+ * Risks sit under requests in a division of their own, read as the report's scope (Phase 20 D-22), so no other test's
+ * Risks decide a scoped count; these tests run last, so no figure an earlier test pins sees them.
+ */
+const ADDITIONS_DIVISION = "P21-16 report additions";
+const additionsScope = `division=${encodeURIComponent(ADDITIONS_DIVISION)}`;
+let additionsSequence = 0;
+type AdditionsScope = { bau: string; project: string; underAssessment: string };
+let additionsScopePromise: Promise<AdditionsScope> | null = null;
+
+/** A released BAU assessment and a released Project assessment, and one under assessment, all in the division. */
+function seedAdditionsScope(): Promise<AdditionsScope> {
+  additionsScopePromise ??= (async () => {
+    const harness = await harnessPromise;
+    const bauRequest = await createInsightRequest(harness, { number: "P2116-RAR-BAU", status: "approved", division: ADDITIONS_DIVISION, assessmentType: "BAU" });
+    const bau = await createInsightAssessment(harness, { requestDocumentId: bauRequest, number: "P2116-ASM-BAU", releasedAt: new Date(at(D(-40), 9)) });
+    const projectRequest = await createInsightRequest(harness, { number: "P2116-RAR-PRJ", status: "approved", division: ADDITIONS_DIVISION, assessmentType: "Project" });
+    const project = await createInsightAssessment(harness, { requestDocumentId: projectRequest, number: "P2116-ASM-PRJ", releasedAt: new Date(at(D(-35), 9)) });
+    const draftRequest = await createInsightRequest(harness, { number: "P2116-RAR-DRAFT", status: "risk-assessment-drafted", division: ADDITIONS_DIVISION, assessmentType: "Project" });
+    const underAssessment = await createInsightAssessment(harness, { requestDocumentId: draftRequest, number: "P2116-ASM-DRAFT" });
+    return { bau, project, underAssessment };
+  })();
+  return additionsScopePromise;
+}
+
+async function additionsRisk(assessment: string, data: Record<string, unknown>): Promise<string> {
+  const harness = await harnessPromise;
+  additionsSequence += 1;
+  const number = String(additionsSequence).padStart(3, "0");
+  return harness.createRiskRegisterFixture(assessment, { riskNumber: `P2116-RSK-${number}`, riskStatement: `P21-16 report Risk ${number}`, ...data });
+}
+
+const positions = (inherent: readonly [string | null, string | null], residual: readonly [string | null, string | null]): Record<string, unknown> => ({
+  inherentLikelihood: inherent[0], highestInherentConsequence: inherent[1], residualLikelihood: residual[0], highestResidualConsequence: residual[1],
+});
+
+type ServedHeatMap = {
+  available: boolean;
+  total: number;
+  inherent?: { cells: Array<{ likelihood: string; consequence: string; count: number }>; offScale: { likelihood: number; consequence: number; total: number } };
+  residual?: { cells: Array<{ likelihood: string; consequence: string; count: number }>; offScale: { likelihood: number; consequence: number; total: number } };
+};
+
+/** The register's own heat map for one query, read by the human analyst. */
+async function registerHeatMap(query: string): Promise<ServedHeatMap> {
+  const { status, body, text } = await readJson(`/api/v1/risk_heat_map?${query}`);
+  assert.equal(status, 200, `HEAT_MAP_READ_FAILED_${query}: ${text}`);
+  return (body as { data: ServedHeatMap }).data;
+}
+
+let additionsRisksPromise: Promise<void> | null = null;
+
+/*
+ * The exposure additions' Risks. BAU: R1 (inherent Likely × Major, residual Possible × Minor), R2 (the same inherent,
+ * residual Unlikely × Minor) and a closed R3. Project: R4 (Almost certain × Severe, Likely × Major) and R5, whose inherent
+ * consequence is missing, so it is off the scale on that axis. Under assessment: R6, on no released matrix.
+ */
+function seedAdditionsRisks(): Promise<void> {
+  additionsRisksPromise ??= (async () => {
+    const scope = await seedAdditionsScope();
+    await additionsRisk(scope.bau, { residualRating: "High", inherentRating: "Critical", ...positions(["Likely", "Major"], ["Possible", "Minor"]) });
+    await additionsRisk(scope.bau, { residualRating: "Moderate", inherentRating: "Critical", ...positions(["Likely", "Major"], ["Unlikely", "Minor"]) });
+    await additionsRisk(scope.bau, { residualRating: "High", inherentRating: "High", closureDate: D(-1), ...positions(["Likely", "Major"], ["Likely", "Major"]) });
+    await additionsRisk(scope.project, { residualRating: "Critical", inherentRating: "Critical", ...positions(["Almost certain", "Severe"], ["Likely", "Major"]) });
+    await additionsRisk(scope.project, { residualRating: "Low", inherentRating: "Low", ...positions(["Rare", null], ["Rare", "Insignificant"]) });
+    await additionsRisk(scope.underAssessment, { residualRating: "Critical", inherentRating: "Critical", ...positions(["Likely", "Major"], ["Likely", "Major"]) });
+  })();
+  return additionsRisksPromise;
+}
+
+test("21-16 Task 1: the exposure report's risk matrix is the register's heat map of its released open Risks and scope, each cell its list, with the under-assessment count beside it (D-15, D-20, D-26; F-B11, F-B20)", async () => {
+  assertSameUtcDay();
+  await seedAdditionsRisks();
+  for (const extra of ["", "&assessmentType=Project", "&assessmentType=BAU", "&assessmentType=Other"]) {
+    const query = `${additionsScope}${extra}`;
+    const data = await readReport("risk-exposure", `?${query}`);
+    assertRiskExposureShape(data, `RISK_MATRIX${extra}`);
+    const heatMap = data.heatMap as ServedHeatMap;
+    assert.deepEqual(heatMap, await registerHeatMap(`stage=released&state=open&${query}`), `RISK_MATRIX_NOT_THE_REGISTER_HEAT_MAP${extra}`);
+    assert.equal(heatMap.total, await registerTotal(`stage=released&state=open&${query}`), `RISK_MATRIX_TOTAL_NOT_THE_LIST${extra}`);
+    assert.equal(heatMap.total, (data.byResidualRating as { total: number }).total, `RISK_MATRIX_TOTAL_NOT_THE_RELEASED_TOTAL${extra}`);
+    for (const side of ["inherent", "residual"] as const) {
+      for (const cell of heatMap[side]?.cells ?? []) {
+        if (cell.count === 0) continue;
+        const cellQuery = `stage=released&state=open&${query}&${side}Likelihood=${encodeURIComponent(cell.likelihood)}&${side}Consequence=${encodeURIComponent(cell.consequence)}`;
+        assert.equal(await registerTotal(cellQuery), cell.count, `RISK_MATRIX_CELL_NOT_ITS_LIST${extra}_${side}_${cell.likelihood}_${cell.consequence}`);
+      }
+    }
+    // F-B20: underAssessment keeps its served shape; its total is the matrix's under-assessment count, equal to its list.
+    const underAssessment = (data.underAssessment as { byResidualRating: { total: number } }).byResidualRating;
+    assert.equal(underAssessment.total, await registerTotal(`stage=under-assessment&state=open&${query}`), `RISK_MATRIX_UNDER_ASSESSMENT_NOT_THE_LIST${extra}`);
+  }
+
+  const scoped = (await readReport("risk-exposure", `?${additionsScope}`)).heatMap as Required<ServedHeatMap>;
+  assert.equal(scoped.available, true, "RISK_MATRIX_NOT_AVAILABLE");
+  assert.equal(scoped.total, 4, "RISK_MATRIX_SCOPED_TOTAL");
+  const count = (side: "inherent" | "residual", likelihood: string, consequence: string) =>
+    scoped[side].cells.find((cell) => cell.likelihood === likelihood && cell.consequence === consequence)?.count;
+  // R1 and R2 share one inherent position; R6 is under assessment and R3 is closed, so neither lands on it.
+  assert.equal(count("inherent", "Likely", "Major"), 2, "RISK_MATRIX_INHERENT_LIKELY_MAJOR");
+  assert.equal(count("residual", "Likely", "Major"), 1, "RISK_MATRIX_RESIDUAL_LIKELY_MAJOR");
+  assert.deepEqual(scoped.inherent.offScale, { likelihood: 0, consequence: 1, total: 1 }, "RISK_MATRIX_INHERENT_OFF_SCALE");
+  assert.deepEqual(scoped.residual.offScale, { likelihood: 0, consequence: 0, total: 0 }, "RISK_MATRIX_RESIDUAL_OFF_SCALE");
+  const project = (await readReport("risk-exposure", `?${additionsScope}&assessmentType=Project`)).heatMap as Required<ServedHeatMap>;
+  assert.equal(project.total, 2, "RISK_MATRIX_PROJECT_TOTAL");
+  const underAssessment = ((await readReport("risk-exposure", `?${additionsScope}`)).underAssessment as { byResidualRating: { total: number } }).byResidualRating;
+  assert.equal(underAssessment.total, 1, "RISK_MATRIX_UNDER_ASSESSMENT_TOTAL");
+
+  // Unscoped, the matrix is the register's heat map of every released open Risk.
+  const whole = await readReport("risk-exposure");
+  assert.deepEqual(whole.heatMap, await registerHeatMap("stage=released&state=open"), "RISK_MATRIX_UNSCOPED_NOT_THE_REGISTER_HEAT_MAP");
+  assertSameUtcDay();
+});
+
+type ServedExposedAsset = { documentId: string; name: string; critical: number; high: number; total: number };
+type ServedRiskTypeRow = { riskTypeDocumentId: string; name: string; critical: number; high: number; all: number };
+type ServedReviewStates = { overdue: number; dueSoon: number; notConfirmed: number; reviewerMissing: number };
+type ServedAcceptedReviews = { accepted: ServedReviewStates; exceptions: ServedReviewStates };
+type AdditionsCatalogue = { assets: { A1: string; A2: string }; riskTypes: { T1: string; T2: string } };
+let additionsCataloguePromise: Promise<AdditionsCatalogue> | null = null;
+
+/*
+ * Task 2's Risks, beside Task 1's. Two Information Assets and two Risk Types: R7 (BAU, Critical, A1, T1) and R8 (Project,
+ * High, A1, T1); R9 (BAU, Moderate, T2, an exception accepted with its review overdue); R10 (Project, Low, accepted, due
+ * soon); R11 (BAU, Moderate, accepted, not confirmed); R12 (Project, Low, an exception accepted with no reviewer); R13 (BAU,
+ * High, A2, T2, accepted and never reviewed).
+ */
+function seedAdditionsReviewRisks(): Promise<AdditionsCatalogue> {
+  additionsCataloguePromise ??= (async () => {
+    await seedAdditionsRisks();
+    const harness = await harnessPromise;
+    const scope = await seedAdditionsScope();
+    const asset = (name: string) => harness.createFixtureDocument("api::csrm-information-asset.csrm-information-asset", { name });
+    const riskType = (name: string) => harness.createFixtureDocument("api::csrm-risk-type.csrm-risk-type", { name });
+    const assets = { A1: await asset("P21-16 Asset One"), A2: await asset("P21-16 Asset Two") };
+    const riskTypes = { T1: await riskType("P21-16 Risk Type One"), T2: await riskType("P21-16 Risk Type Two") };
+    const owner = harness.users.riskOwner;
+    await additionsRisk(scope.bau, { residualRating: "Critical", inherentRating: "Critical", informationAssetImpacted: assets.A1, riskType: riskTypes.T1 });
+    await additionsRisk(scope.project, { residualRating: "High", inherentRating: "Critical", informationAssetImpacted: assets.A1, riskType: riskTypes.T1 });
+    await additionsRisk(scope.bau, { residualRating: "Moderate", inherentRating: "High", riskType: riskTypes.T2, treatmentAction: "Accept", isExempted: true, decisionReviewDate: D(-3), riskOwner: owner });
+    await additionsRisk(scope.project, { residualRating: "Low", inherentRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(2), riskOwner: owner });
+    await additionsRisk(scope.bau, { residualRating: "Moderate", inherentRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed", riskOwner: owner });
+    await additionsRisk(scope.project, { residualRating: "Low", inherentRating: "Low", treatmentAction: "Accept", isExempted: true, decisionReviewDate: D(10) });
+    await additionsRisk(scope.bau, { residualRating: "High", inherentRating: "High", informationAssetImpacted: assets.A2, riskType: riskTypes.T2, treatmentAction: "Accept" });
+    return { assets, riskTypes };
+  })();
+  return additionsCataloguePromise;
+}
+
+const REVIEW_STATE_FILTERS = [["overdue", "overdue"], ["dueSoon", "due-soon"], ["notConfirmed", "not-confirmed"], ["reviewerMissing", "reviewer-missing"]] as const;
+
+test("21-16 Task 2: the exposure report's Information Assets, Risk Types and accepted risks and exceptions by review state each equal the register's list, the Accepted figures counting confirmed acceptances only (D-20, D-26; ruling 17)", async () => {
+  assertSameUtcDay();
+  const catalogue = await seedAdditionsReviewRisks();
+  for (const extra of ["", "&assessmentType=Project", "&assessmentType=BAU", "&assessmentType=Other"]) {
+    const query = `${additionsScope}${extra}`;
+    const released = `stage=released&state=open&${query}`;
+    const data = await readReport("risk-exposure", `?${query}`);
+    assertRiskExposureShape(data, `ADDITIONS${extra}`);
+    const assets = data.exposedInformationAssets as { rows: ServedExposedAsset[]; total: number; truncated: boolean };
+    for (const asset of assets.rows) {
+      assert.equal(await registerTotal(`${released}&asset=${asset.documentId}&residualRating=Critical`), asset.critical, `ASSET_CRITICAL_NOT_ITS_LIST${extra}_${asset.name}`);
+      assert.equal(await registerTotal(`${released}&asset=${asset.documentId}&residualRating=High`), asset.high, `ASSET_HIGH_NOT_ITS_LIST${extra}_${asset.name}`);
+      assert.equal(asset.total, asset.critical + asset.high, `ASSET_TOTAL_NOT_ITS_PARTS${extra}_${asset.name}`);
+    }
+    const riskTypes = data.riskTypes as { rows: ServedRiskTypeRow[]; total: number };
+    for (const row of riskTypes.rows) {
+      assert.equal(await registerTotal(`${released}&riskType=${row.riskTypeDocumentId}`), row.all, `RISK_TYPE_ALL_NOT_ITS_LIST${extra}_${row.name}`);
+      assert.equal(await registerTotal(`${released}&riskType=${row.riskTypeDocumentId}&residualRating=Critical`), row.critical, `RISK_TYPE_CRITICAL_NOT_ITS_LIST${extra}_${row.name}`);
+      assert.equal(await registerTotal(`${released}&riskType=${row.riskTypeDocumentId}&residualRating=High`), row.high, `RISK_TYPE_HIGH_NOT_ITS_LIST${extra}_${row.name}`);
+    }
+    const reviews = data.acceptedReviews as ServedAcceptedReviews;
+    for (const [key, state] of REVIEW_STATE_FILTERS) {
+      assert.equal(await registerTotal(`${released}&treatmentAction=Accept&decisionReview=${state}`), reviews.accepted[key], `ACCEPTED_REVIEW_NOT_ITS_LIST${extra}_${key}`);
+      assert.equal(await registerTotal(`${released}&treatmentAction=Accept&decisionReview=${state}&exception=yes`), reviews.exceptions[key], `EXCEPTION_REVIEW_NOT_ITS_LIST${extra}_${key}`);
+    }
+    const accepted = data.acceptedByResidualRating as Record<string, number>;
+    for (const [key, value] of Object.entries(REGISTER_RATING_VALUES)) {
+      assert.equal(await registerTotal(`${released}&residualRating=${value}&treatmentAction=Accept&decisionReview=confirmed`), accepted[key], `SCOPED_ACCEPTED_NOT_ITS_LIST${extra}_${key}`);
+    }
+  }
+
+  const scoped = await readReport("risk-exposure", `?${additionsScope}`);
+  assert.deepEqual(scoped.exposedInformationAssets, {
+    rows: [
+      { documentId: catalogue.assets.A1, name: "P21-16 Asset One", critical: 1, high: 1, total: 2 },
+      { documentId: catalogue.assets.A2, name: "P21-16 Asset Two", critical: 0, high: 1, total: 1 },
+    ],
+    total: 2,
+    truncated: false,
+  }, "SCOPED_EXPOSED_INFORMATION_ASSETS");
+  assert.deepEqual(scoped.riskTypes, {
+    rows: [
+      { riskTypeDocumentId: catalogue.riskTypes.T1, name: "P21-16 Risk Type One", critical: 1, high: 1, all: 2 },
+      { riskTypeDocumentId: catalogue.riskTypes.T2, name: "P21-16 Risk Type Two", critical: 0, high: 1, all: 2 },
+    ],
+    total: 2,
+  }, "SCOPED_RISK_TYPES");
+  assert.deepEqual(scoped.acceptedReviews, {
+    accepted: { overdue: 1, dueSoon: 1, notConfirmed: 1, reviewerMissing: 1 },
+    exceptions: { overdue: 1, dueSoon: 0, notConfirmed: 0, reviewerMissing: 1 },
+  }, "SCOPED_ACCEPTED_REVIEWS");
+  // R11, not confirmed, is in no Accepted figure: R9 alone is the Moderate acceptance that stands.
+  assert.deepEqual(scoped.acceptedByResidualRating, { Critical: 0, High: 1, Moderate: 1, Low: 2, notRated: 0, total: 4 }, "SCOPED_ACCEPTED_CONFIRMED_ONLY");
+
+  // Under assessmentType=Project every new figure narrows to the Project Risks.
+  const project = await readReport("risk-exposure", `?${additionsScope}&assessmentType=Project`);
+  assert.deepEqual(project.exposedInformationAssets, {
+    rows: [{ documentId: catalogue.assets.A1, name: "P21-16 Asset One", critical: 0, high: 1, total: 1 }],
+    total: 1,
+    truncated: false,
+  }, "PROJECT_EXPOSED_INFORMATION_ASSETS");
+  assert.deepEqual(project.riskTypes, { rows: [{ riskTypeDocumentId: catalogue.riskTypes.T1, name: "P21-16 Risk Type One", critical: 0, high: 1, all: 1 }], total: 1 }, "PROJECT_RISK_TYPES");
+  assert.deepEqual(project.acceptedReviews, {
+    accepted: { overdue: 0, dueSoon: 1, notConfirmed: 0, reviewerMissing: 1 },
+    exceptions: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 1 },
+  }, "PROJECT_ACCEPTED_REVIEWS");
+
+  // Unscoped, each review cell is still the register's own count.
+  const whole = await readReport("risk-exposure");
+  const reviews = whole.acceptedReviews as ServedAcceptedReviews;
+  for (const [key, state] of REVIEW_STATE_FILTERS) {
+    assert.equal(await registerTotal(`stage=released&state=open&treatmentAction=Accept&decisionReview=${state}`), reviews.accepted[key], `UNSCOPED_ACCEPTED_REVIEW_NOT_ITS_LIST_${key}`);
+  }
+  assertSameUtcDay();
+});
+
+type ServedOwnerRow = { treatmentOwner: { documentId: string; displayName: string }; overdue: number; dueSoon: number; total: number };
+let ownerTreatmentsPromise: Promise<void> | null = null;
+
+/*
+ * Task 3's tracked treatments, the only ones in this file with a treatment owner: the second analyst owns two overdue and
+ * one due soon on released BAU Risks; the executive approver one overdue and two due soon on released Project Risks, and
+ * one complete; the risk owner one overdue under assessment, which counts in no row.
+ */
+function seedOwnerTreatments(): Promise<void> {
+  ownerTreatmentsPromise ??= (async () => {
+    await seedAdditionsRisks();
+    const harness = await harnessPromise;
+    const scope = await seedAdditionsScope();
+    const treat = (assessment: string, owner: string, resolveBy: string, facts: Record<string, unknown> = {}) => additionsRisk(assessment, {
+      residualRating: "Moderate", inherentRating: "High", treatmentAction: "Treat", treatmentResolveDate: resolveBy, treatmentOwner: owner, ...facts,
+    });
+    const { secondAnalyst, executiveApprover, riskOwner } = harness.users;
+    await treat(scope.bau, secondAnalyst, D(-2));
+    await treat(scope.bau, secondAnalyst, D(-10));
+    await treat(scope.bau, secondAnalyst, D(5));
+    await treat(scope.project, executiveApprover, D(-1));
+    await treat(scope.project, executiveApprover, D(3));
+    await treat(scope.project, executiveApprover, D(13));
+    await treat(scope.project, executiveApprover, D(-4), { treatmentProgress: "Complete" });
+    await treat(scope.underAssessment, riskOwner, D(-3));
+  })();
+  return ownerTreatmentsPromise;
+}
+
+test("21-16 Task 3: treatment performance's overdue and due soon by treatment owner each equal the register's released dueState list, most overdue first, and a treatment under assessment counts in no row (D-20, D-26; G-16; F-W22)", async () => {
+  assertSameUtcDay();
+  await seedOwnerTreatments();
+  const harness = await harnessPromise;
+  const data = await readReport("treatment-performance");
+  assertTreatmentPerformanceShape(data, "DUE_BY_OWNER");
+  const owners = data.dueByTreatmentOwner as { rows: ServedOwnerRow[]; total: number };
+  for (const row of owners.rows) {
+    const owner = `stage=released&state=open&treatmentOwner=${row.treatmentOwner.documentId}`;
+    assert.equal(await registerTotal(`${owner}&dueState=overdue`), row.overdue, `OWNER_OVERDUE_NOT_ITS_LIST_${row.treatmentOwner.displayName}`);
+    assert.equal(await registerTotal(`${owner}&dueState=due-soon`), row.dueSoon, `OWNER_DUE_SOON_NOT_ITS_LIST_${row.treatmentOwner.displayName}`);
+    assert.equal(row.total, row.overdue + row.dueSoon, `OWNER_TOTAL_NOT_ITS_PARTS_${row.treatmentOwner.displayName}`);
+    assert.ok(row.treatmentOwner.displayName.length > 0, "OWNER_UNNAMED");
+  }
+  assert.deepEqual(owners.rows.map((row) => [row.treatmentOwner.documentId, row.overdue, row.dueSoon, row.total]), [
+    [harness.users.secondAnalyst, 2, 1, 3],
+    [harness.users.executiveApprover, 1, 2, 3],
+  ], "DUE_BY_OWNER_ROWS");
+  assert.equal(owners.total, 2, "DUE_BY_OWNER_TOTAL");
+  // The risk owner's overdue treatment is under assessment, so it is in no row, as the released list leaves it out.
+  assert.equal(await registerTotal(`stage=released&state=open&treatmentOwner=${harness.users.riskOwner}&dueState=overdue`), 0, "UNDER_ASSESSMENT_OWNER_LISTED");
+  assert.equal(owners.rows.some((row) => row.treatmentOwner.documentId === harness.users.riskOwner), false, "UNDER_ASSESSMENT_OWNER_COUNTED");
+  assertSameUtcDay();
+});
+
+test("21-16 Task 3: the throughput's 90th percentile days to release is cycle times' time-to-release 90th percentile for the same period and scope, null under ten releases (D-04, D-11; F-B17)", async () => {
+  assertSameUtcDay();
+  await seedAdditionsRisks();
+  for (const query of ["period=6", "period=12", `period=6&${additionsScope}`, `period=12&${additionsScope}&assessmentType=Project`]) {
+    const throughput = await readReport("assessment-throughput", `?${query}`);
+    const timeToRelease = (await readReport("cycle-times", `?${query}`)).timeToRelease as { medianDays: number | null; p90Days: number | null; sampleSize: number; truncated: boolean; submissionFallbackCount: number };
+    assert.deepEqual(throughput.p90DaysToRelease, { value: timeToRelease.p90Days, submissionFallbackCount: timeToRelease.submissionFallbackCount }, `P90_NOT_CYCLE_TIMES_${query}`);
+    assert.deepEqual(throughput.medianDaysToRelease, { value: timeToRelease.medianDays, sampleSize: timeToRelease.sampleSize, truncated: timeToRelease.truncated }, `MEDIAN_NOT_CYCLE_TIMES_${query}`);
+  }
+  // The additions division releases two assessments, under the ten a 90th percentile needs.
+  const scoped = await readReport("assessment-throughput", `?period=6&${additionsScope}`);
+  assert.equal((scoped.p90DaysToRelease as { value: number | null }).value, null, "P90_UNDER_TEN_NOT_NULL");
   assertSameUtcDay();
 });

@@ -1,5 +1,5 @@
 import { zeroResidualRatingByAssessmentType, zeroReleasedByAssessmentType } from '@/features/reports/report-presentation';
-import { aiAssistanceReportFixture, aiRunRecordsFixture, cycleTimesReportFixture, riskTrendReportFixture, trendPointRecordsFixture, unavailableRiskTrendReportFixture } from '@/features/reports/test-fixtures';
+import { aiAssistanceReportFixture, aiRunRecordsFixture, cycleTimesReportFixture, riskTrendReportFixture, trendPointRecordsFixture, unavailableRiskTrendReportFixture, riskHeatMapFixture, riskExposureAdditionsFixture } from '@/features/reports/test-fixtures';
 import createClient from 'openapi-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -39,7 +39,7 @@ const definitions = [
   { key: 'risk-exposure', title: 'Risk exposure', description: 'Released Risks by rating and treatment status, the most exposed Information Systems, and the Risks still under assessment.' },
   { key: 'treatment-performance', title: 'Treatment performance', description: 'Risk treatments by due state and treatment status, and the most overdue treatments. Includes Risks under assessment.' },
   { key: 'assessment-throughput', title: 'Assessment throughput', description: 'Assessment Requests by lifecycle state, Risk Assessments released each month, and time from submission to release.' },
-  { key: 'control-effectiveness', title: 'Control effectiveness', description: 'Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.' },
+  { key: 'control-effectiveness', title: 'Control effectiveness', description: 'Mitigation controls on open Risks by implementation status and effectiveness rating. Released Risks only.' },
   { key: 'risk-trend', title: 'Risk trend', description: 'Released open Risks by residual rating at the end of each month, with the Risks behind each point.' },
   { key: 'cycle-times', title: 'Cycle times', description: 'How long requests spend in each stage, the slowest items, rounds and queue ageing.' },
   { key: 'ai-assistance', title: 'AI assistance', description: 'AI runs by outcome, failed runs, and how analysts used what the AI proposed.' },
@@ -49,6 +49,8 @@ const controlEffectiveness = {
   today: '2026-09-24',
   implementationStatus: { existing: 1, planned: 1, implemented: 2, retired: 0, notProvided: 1, total: 5 },
   effectivenessRating: { effective: 1, partiallyEffective: 1, ineffective: 1, notAssessed: 1, notProvided: 1, total: 5 },
+  // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart.
+  underAssessment: { implementationStatus: { existing: 0, planned: 1, implemented: 0, retired: 0, notProvided: 0, total: 1 } },
 };
 const riskExposure = {
   key: 'risk-exposure',
@@ -63,6 +65,8 @@ const riskExposure = {
   exposedSystems: { rows: [], total: 0, truncated: false, risksWithoutSystem: 0 },
   underAssessment: { byResidualRating: { Critical: 0, High: 0, Moderate: 0, Low: 0, notRated: 0, total: 0 } },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 const assessmentThroughput = (period: 6 | 12) => ({
   key: 'assessment-throughput',
@@ -70,6 +74,7 @@ const assessmentThroughput = (period: 6 | 12) => ({
   period,
   periodStart: period === 6 ? '2026-04-01' : '2025-10-01',
   released: { months: [{ monthStart: '2026-09-01', count: 0, partial: true }], total: 0 },
+  p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: null, sampleSize: 0, truncated: false },
   requestsByStatus: { submitted: 0, questionnaireInProgress: 0, riskAssessmentDrafted: 0, underReview: 0, approved: 0, closed: 0, total: 0 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -351,8 +356,8 @@ describe('report service', () => {
       ['ai-assistance', { outcome: 'Failed' }],
       ['ai-assistance', { outcome: 'running' }],
       ['ai-assistance', { operation: 'unknown' }],
-      ['ai-assistance', { provider: 'Alpha' }],
-      ['ai-assistance', { provider: 'a'.repeat(65) }],
+      ['ai-assistance', { provider: '' }],
+      ['ai-assistance', { provider: 'a'.repeat(201) }],
       ['ai-assistance', { window: '7days' }],
       ['ai-assistance', { window: '2026-13' }],
       ['ai-assistance', { stage: 'intake' }],
@@ -452,6 +457,15 @@ describe('AI assistance through the typed layer', () => {
     expect(get).toHaveBeenLastCalledWith('/v1/reports/{reportKey}/records', {
       params: { path: { reportKey: 'ai-assistance' }, query: { outcome: 'failed', operation: 'assessment-draft', provider: 'openai', window: '2026-09', period: 12 } },
     });
+
+    // Phase 21 code review MD-03: any stored provider name up to 200 characters is sent exactly, so its figure opens its list.
+    for (const provider of ['Azure OpenAI', 'ollama:llama3', 'a'.repeat(200)]) {
+      get.mockResolvedValueOnce(response(aiRunRecordsFixture({ outcome: 'any', window: 'period', period: 6 })));
+      await service.getReportRecords('ai-assistance', { outcome: 'any', provider, window: 'period' });
+      expect(get).toHaveBeenLastCalledWith('/v1/reports/{reportKey}/records', {
+        params: { path: { reportKey: 'ai-assistance' }, query: { outcome: 'any', provider, window: 'period' } },
+      });
+    }
 
     // A row carrying run content is a contract mismatch (G-3).
     const forged = aiRunRecordsFixture();

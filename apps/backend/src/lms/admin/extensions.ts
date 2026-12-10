@@ -1,16 +1,14 @@
 import type { Core } from "@strapi/strapi";
 import { registerAuthoringBoundary, registerAuthoringRoutes } from "../authoring/routes";
 import { registerOmrRoutes } from "../omr/routes";
-import { registerLmsAdminPathBoundary } from "./boundary";
+import { registerLmsAdminPathBoundary, registerModuleContentManagerBoundary } from "./boundary";
 import { isApplicationEnabled } from "../../platform/application-config";
 
 export const LMS_ADMIN_ACTIONS = Object.freeze([
   "admin::lms.online-test.author", "admin::lms.online-test.import", "admin::lms.offline-exam.import",
-  "admin::lms.test-assignment.manage", "admin::lms.exam-link.send", "admin::lms.enrolment.approve",
-  // lms-phase-19 item 8 (decision 2 option A).
-  "admin::lms.sessions.generate", "admin::lms.sessions.change",
+  "admin::lms.test-assignment.manage", "admin::lms.module-exam-link.send",
   // lms-phase-20-families-consent item 12.
-  "admin::lms.families.manage", "admin::lms.learner-history.read",
+  "admin::lms.learner-history.read",
 ]);
 const actions = [
   { uid: "lms.online-test.author", displayName: "Author LMS online tests" },
@@ -22,6 +20,7 @@ const registrations = new WeakMap<Core.Strapi, Promise<{ error?: unknown }>>();
 export function startLmsAdminExtensionActions(host: Core.Strapi): void {
   registerAuthoringBoundary(host);
   registerLmsAdminPathBoundary(host);
+  registerModuleContentManagerBoundary(host);
   if (!isApplicationEnabled("lms")) return;
   registrations.set(host, Promise.resolve(host.service("admin::permission").actionProvider.registerMany(actions))
     .then(() => ({}), (error: unknown) => ({ error })));

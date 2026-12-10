@@ -452,3 +452,7 @@ Decided in Phase 21 (21-CONTEXT D-08, D-13 and D-28, and its Orchestrator Confir
 - **This amendment's reach:** development seed data only; no contract, schema or count changes.
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 pointer (2026-12-06): the Security Analyst Agent's grants
+
+The Security Analyst Agent's explicit grants this record names are withdrawn by Phase 22 (docs/contract-gaps/phase-22-admin-role-and-access-review.md, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.

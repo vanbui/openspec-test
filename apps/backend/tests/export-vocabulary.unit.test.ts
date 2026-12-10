@@ -37,6 +37,8 @@ const LIST_VIEWS = [
   "my-risk-assessments", "risk-types", "controls", "information-systems", "information-assets",
   // 20-09 (ruling 17; 20-UI-SPEC pilot amendment 5): the owner list's nine approved headers.
   "my-risks",
+  // 22-12 (D-07, D-12; decision 12): the access review exports, role holders and the change log.
+  "role-holders", "change-log",
 ] as const;
 /*
  * Phase 18 (18-08; F-W5): the risk table's one view (D-24) and the assessment's two risk import kinds (D-23) join the
@@ -44,7 +46,12 @@ const LIST_VIEWS = [
  */
 const RISK_TABLE_VIEWS = ["assessment-risks"] as const;
 const RISK_IMPORTS = ["assessment-risks", "assessment-mitigation-controls"] as const;
-const REFERENCE_VIEWS = { "risk-types": ["applicableControls"], controls: [], "information-systems": ["owner"], "information-assets": [] } as const;
+const REFERENCE_VIEWS = { "risk-types": ["applicableControls"], controls: [], "information-systems": ["owner"], "information-assets": ["owner"] } as const;
+/*
+ * Phase 22 (22-08; D-21; 22-UI-SPEC §4.3): the Information Assets export names the owner directly after Name, a read-only
+ * column (owners are not importable), so its import columns are the view's columns without it, in the same order.
+ */
+const READ_ONLY_POSITIONS: Readonly<Record<string, Readonly<Record<string, number>>>> = { "information-assets": { owner: 1 } };
 const FAMILIES = [
   "requestStatus", "questionnaireStatus", "assessmentStatus", "treatmentStatus", "treatmentDueState", "riskStage", "riskState",
   "requestHolder", "alertKind", "alertUrgency", "stage",
@@ -150,21 +157,38 @@ test("each import collection mirrors its administration CSV contract field for f
 
 test("each reference view's columns are its import columns, then its read-only list columns, all visible (D-33)", () => {
   for (const [kind, readOnly] of Object.entries(REFERENCE_VIEWS)) {
-    const columns = exportViewColumns(kind);
+    const all = exportViewColumns(kind);
     const spec = importColumns(kind);
+    const positioned = READ_ONLY_POSITIONS[kind] ?? {};
+    for (const [key, index] of Object.entries(positioned)) assert.equal(all[index]?.key, key, `${kind}.${key} sits at ${index}`);
+    const columns = all.filter((column) => !(column.key in positioned));
     assert.deepEqual(
       columns.slice(0, spec.columns.length).map((column) => [column.key, column.label]),
       spec.columns.map((column) => [column.field, column.label]),
       kind,
     );
-    assert.deepEqual(columns.slice(spec.columns.length).map((column) => column.key), [...readOnly], kind);
-    assert.deepEqual(spec.readOnlyLabels, columns.slice(spec.columns.length).map((column) => column.label), kind);
+    const readOnlyColumns = [...all.filter((column) => column.key in positioned), ...columns.slice(spec.columns.length)];
+    assert.deepEqual(readOnlyColumns.map((column) => column.key), [...readOnly], kind);
+    assert.deepEqual(spec.readOnlyLabels, readOnlyColumns.map((column) => column.label), kind);
     assert.ok(columns.every((column) => column.visible), `${kind} shows every column`);
     for (const column of spec.columns) {
       const exported = columns.find((entry) => entry.key === column.field);
       assert.equal(exported?.type, column.kind === "boolean" ? "flag" : "text", `${kind}.${column.field} exports as its import reads`);
     }
   }
+});
+
+test("22-08 the Risk Types file carries the Active column as an optional flag, and the assets file names the owner but never imports it (D-18, D-21)", () => {
+  assert.deepEqual(importColumns("risk-types").columns.map((column) => column.field), ["name", "description", "isActive"]);
+  assert.deepEqual(importColumns("risk-types").columns.find((column) => column.field === "isActive"),
+    { field: "isActive", label: "Active", kind: "boolean", required: false, maxLength: 5, format: "Yes or No" });
+  assert.deepEqual(exportViewColumns("risk-types").map((column) => [column.key, column.label, column.type]),
+    [["name", "Name", "text"], ["description", "Description", "text"], ["isActive", "Active", "flag"], ["applicableControls", "Applicable controls", "number"]]);
+  assert.deepEqual(exportViewColumns("information-assets").slice(0, 3).map((column) => [column.key, column.label, column.type]),
+    [["name", "Name", "text"], ["owner", "Owner", "person"], ["description", "Description", "text"]]);
+  assert.equal(importColumns("information-assets").columns.some((column) => column.field === "owner"), false);
+  assert.deepEqual(importColumns("information-assets").readOnlyLabels, ["Owner"]);
+  assert.deepEqual(ADMINISTRATION_CSV_CONTRACTS["risk-types"].columns.map((column) => column.field), ["name", "description", "isActive"]);
 });
 
 test("the released assessment's three tables hold the planned columns", () => {

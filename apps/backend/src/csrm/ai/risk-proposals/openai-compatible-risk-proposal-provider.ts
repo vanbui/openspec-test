@@ -1,5 +1,7 @@
 import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../openai-compatible-client";
-import { UNTRUSTED_DATA_INSTRUCTION } from "../prompt-sections";
+import { withProviderCallSlot } from "../provider-call-limit";
+import { publishedRiskScale } from "../../risk-scale";
+import { renderRatingScaleInstruction, UNTRUSTED_DATA_INSTRUCTION } from "../prompt-sections";
 import { ProposalJobFailure } from "../proposal-job-registry";
 import type { AssessmentContext } from "../assessment-context";
 import { riskRewriteWireSchema, riskSuggestionsWireSchema } from "./risk-proposal-adapter";
@@ -40,13 +42,14 @@ function providerFailure(error: unknown): ProposalJobFailure {
 
 async function complete(context: AssessmentContext, task: string, schemaName: "risk_suggestions" | "risk_rewrite", jsonSchema: Record<string, unknown>): Promise<unknown> {
   try {
-    return await requestJsonCompletion({
+    return await withProviderCallSlot(() => requestJsonCompletion({
       config: readCsrmAiOperationConfig("assessmentDraft"),
-      systemPrompt: `${task} ${RISK_PROPOSAL_SYSTEM_INSTRUCTIONS}`,
+      // Phase 22 (D-13; B-W1): the scale in force, read when the request is built, after the fixed rules.
+      systemPrompt: `${task} ${RISK_PROPOSAL_SYSTEM_INSTRUCTIONS}\n\n${renderRatingScaleInstruction(publishedRiskScale())}`,
       userPrompt: context.userPrompt,
       schemaName,
       jsonSchema,
-    });
+    }));
   } catch (error) {
     throw providerFailure(error);
   }

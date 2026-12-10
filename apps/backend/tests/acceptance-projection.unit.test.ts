@@ -3,7 +3,11 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-import { decisionSnapshotIds, projectAcceptanceRoundSummary } from "../src/api/csrm-assessment/services/acceptance-projection";
+import { decisionSnapshotIds, projectAcceptanceRoundSummary, projectRiskAuthority, projectViewerActs } from "../src/api/csrm-assessment/services/acceptance-projection";
+import { defaultSettingValue } from "../src/csrm/configuration/configuration-settings";
+import { replaceStoredSetting, resetConfigurationStore } from "../src/csrm/configuration/configuration-store";
+import { DEFAULT_ROUND_CRITERIA } from "../src/csrm/configuration/round-criteria";
+import { DEFAULT_RISK_APPETITE, riskAppetite, riskAppetiteFrom } from "../src/csrm/risk-scale";
 
 /*
  * Phase 17.1 (D-22, D-47; code review BW-12; Nyquist validation): who an open acceptance round waits on is served in
@@ -29,6 +33,9 @@ test("who an open round waits on reads in the en collation and then by documentI
   const summary = projectAcceptanceRoundSummary({
     rounds: [OPEN_ROUND],
     rows: [],
+    appetite: DEFAULT_RISK_APPETITE,
+    criteria: null,
+    criteriaDifferFromCurrent: false,
     risks: [
       awaitingOwner(1, ZED),
       awaitingOwner(2, { documentId: "user-sam-b", displayName: "Sam Lee" }),
@@ -55,7 +62,7 @@ test("who an open round waits on reads in the en collation and then by documentI
  */
 test("a Strapi host in a Swedish locale serves the same waiting order as an en host: Örjan before Zed (BW-12)", () => {
   const compiled = JSON.stringify(path.resolve(__dirname, "..", "src", "api", "csrm-assessment", "services", "acceptance-projection.js"));
-  const input = JSON.stringify({ rounds: [OPEN_ROUND], rows: [], risks: [awaitingOwner(1, ZED), awaitingOwner(2, ORJAN), awaitingOwner(3, ADA)] });
+  const input = JSON.stringify({ rounds: [OPEN_ROUND], rows: [], appetite: DEFAULT_RISK_APPETITE, criteria: null, criteriaDifferFromCurrent: false, risks: [awaitingOwner(1, ZED), awaitingOwner(2, ORJAN), awaitingOwner(3, ADA)] });
   const script = [
     "const HOST = 'sv-SE';",
     "const NativeCollator = Intl.Collator;",
@@ -102,4 +109,94 @@ test("decisionSnapshotIds collects the snapshots' people, controls, information 
     systems: ["system-ledger", "system-gateway"],
     assets: ["asset-bank-details"],
   });
+});
+
+/*
+ * Phase 22 (22-07; D-11; ruling 10; G-B11): the projector reads no configuration of its own. The authority a rating needs,
+ * the acts a viewer may take with their review-date previews, and who a round waits on to approve or to decide follow the
+ * appetite the caller passes: the open round's criteria snapshot during a round (acceptance-rounds.ts), the appetite in
+ * force otherwise (the register, between rounds). The Admin's change sits in the store throughout, so a projection that
+ * read the store would answer differently.
+ */
+function withChangedStore(t: { after: (fn: () => void) => void }): void {
+  t.after(() => resetConfigurationStore());
+  const stored = defaultSettingValue("risk-appetite");
+  stored.bands.High = { authority: "risk-owner", treatmentExpected: true, reviewIntervalMonths: 3 };
+  stored.bands.Critical = { authority: "risk-owner-with-executive-approval", treatmentExpected: true, reviewIntervalMonths: 3 };
+  replaceStoredSetting({ key: "risk-appetite", value: stored, version: 1, changedAt: "2026-12-06T00:00:00.000Z", changedBy: null });
+  assert.equal(riskAppetite().High.authority, "risk-owner", "THE_STORE_HOLDS_THE_CHANGE");
+}
+
+const OWNER = { documentId: "user-owner", displayName: "Riley Owner" };
+const APPROVER = { documentId: "user-approver", displayName: "Eve Approver" };
+
+test("projectRiskAuthority reads the authority under the appetite passed, never the store's (D-11; ruling 10)", (t) => {
+  withChangedStore(t);
+  assert.deepEqual(projectRiskAuthority("High", DEFAULT_RISK_APPETITE), { kind: "risk-owner-with-executive-approval", reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: true }, "THE_SNAPSHOT_GOVERNS");
+  assert.deepEqual(projectRiskAuthority("Critical", riskAppetite()), { kind: "risk-owner-with-executive-approval", reviewIntervalMonths: 3, exception: false, executiveApproverRequired: true, treatmentExpected: true }, "THE_CURRENT_APPETITE_WHEN_PASSED");
+  assert.equal(projectRiskAuthority(null, DEFAULT_RISK_APPETITE), null, "NO_RATING");
+  // @ts-expect-error the appetite is required: a call with the rating alone would read the store.
+  assert.throws(() => projectRiskAuthority("High"));
+});
+
+test("projectViewerActs takes the act, its allowance and its review-date preview from the appetite passed (D-11; ruling 10)", (t) => {
+  withChangedStore(t);
+  const risk = { documentId: "risk-1", riskNumber: "RSK-1", residualRating: "High", acceptanceState: "awaiting-owner", riskOwner: OWNER, executiveApprover: APPROVER, withdrawnAt: null, controlImplementations: [] };
+  const base = { viewerId: OWNER.documentId, risk, rows: [], openRoundNumber: 1, today: "2026-11-15" };
+  const [snapshot] = projectViewerActs({ ...base, appetite: DEFAULT_RISK_APPETITE });
+  assert.deepEqual([snapshot.act, snapshot.allowed, snapshot.pending, snapshot.previewReviewDate], ["decide", true, true, null], "THE_OWNER'S_DECIDE_DOES_NOT_COMPLETE_HIGH_UNDER_THE_SNAPSHOT");
+  const [current] = projectViewerActs({ ...base, appetite: riskAppetite() });
+  assert.deepEqual([current.act, current.allowed, current.previewReviewDate], ["decide", true, "2027-02-15"], "UNDER_THE_ADMIN'S_APPETITE_THE_OWNER_COMPLETES_IN_THREE_MONTHS");
+  const critical = { ...risk, documentId: "risk-2", residualRating: "Critical" };
+  const owned = projectViewerActs({ ...base, risk: critical, appetite: DEFAULT_RISK_APPETITE });
+  assert.deepEqual(owned.map((act) => [act.act, act.allowed]), [["propose", true]], "THE_OWNER_PROPOSES_ON_CRITICAL_UNDER_THE_SNAPSHOT");
+  // @ts-expect-error the appetite is required.
+  assert.throws(() => projectViewerActs(base));
+});
+
+test("the round summary counts an executive approver's approvals and decisions under the appetite passed (D-11; ruling 10)", (t) => {
+  withChangedStore(t);
+  const awaitingExecutive = (index: number, rating: string) => ({
+    documentId: `risk-${index}`, riskNumber: `RSK-${index}`, residualRating: rating, acceptanceState: "awaiting-executive", riskOwner: OWNER, executiveApprover: APPROVER, withdrawnAt: null,
+  });
+  const risks = [awaitingExecutive(1, "High"), awaitingExecutive(2, "Critical")];
+  const snapshot = projectAcceptanceRoundSummary({ rounds: [OPEN_ROUND], rows: [], risks, appetite: DEFAULT_RISK_APPETITE, criteria: null, criteriaDifferFromCurrent: false });
+  assert.deepEqual(snapshot.waitingOn.map((entry) => [entry.person.documentId, entry.toDecide, entry.toApprove]), [["user-approver", 1, 1]], "HIGH_APPROVED_CRITICAL_DECIDED");
+  const widened = riskAppetiteFrom({
+    Low: { authority: "risk-owner", treatmentExpected: false, reviewIntervalMonths: 12 },
+    Moderate: { authority: "risk-owner", treatmentExpected: false, reviewIntervalMonths: 12 },
+    High: { authority: "executive-exception", treatmentExpected: true, reviewIntervalMonths: 3 },
+    Critical: { authority: "executive-exception", treatmentExpected: true, reviewIntervalMonths: 3 },
+  });
+  const other = projectAcceptanceRoundSummary({ rounds: [OPEN_ROUND], rows: [], risks, appetite: widened, criteria: null, criteriaDifferFromCurrent: false });
+  assert.deepEqual(other.waitingOn.map((entry) => [entry.person.documentId, entry.toDecide, entry.toApprove]), [["user-approver", 2, 0]], "BOTH_DECIDED_UNDER_AN_APPETITE_OF_EXCEPTIONS");
+  // @ts-expect-error the appetite is required.
+  assert.throws(() => projectAcceptanceRoundSummary({ rounds: [OPEN_ROUND], rows: [], risks, criteria: null, criteriaDifferFromCurrent: false }));
+});
+
+/*
+ * Phase 22 (22-07 Task 3; D-11; 22-UI-SPEC §6.7): the round panel says which criteria the open round follows: the
+ * versions its snapshot recorded (null for a round opened before Phase 22, and with no round open) and whether they now
+ * evaluate differently from the configuration in force (false with no round open).
+ */
+test("the round summary serves the open round's criteria versions and whether they differ from the configuration in force (D-11; §6.7)", () => {
+  const snapshot = { ...DEFAULT_ROUND_CRITERIA, takenAt: "2026-11-10T01:00:00.000Z", appetite: { ...DEFAULT_ROUND_CRITERIA.appetite, version: 2 }, scale: { ...DEFAULT_ROUND_CRITERIA.scale, version: 1 } };
+  const open = projectAcceptanceRoundSummary({ rounds: [OPEN_ROUND], rows: [], risks: [], appetite: DEFAULT_RISK_APPETITE, criteria: snapshot, criteriaDifferFromCurrent: true });
+  assert.deepEqual([open.criteria, open.criteriaDifferFromCurrent], [{ takenAt: "2026-11-10T01:00:00.000Z", scaleVersion: 1, appetiteVersion: 2, reviewPolicyVersion: 0 }, true], "THE_OPEN_ROUND'S_CRITERIA");
+  const unrecorded = projectAcceptanceRoundSummary({ rounds: [OPEN_ROUND], rows: [], risks: [], appetite: DEFAULT_RISK_APPETITE, criteria: null, criteriaDifferFromCurrent: true });
+  assert.deepEqual([unrecorded.criteria, unrecorded.criteriaDifferFromCurrent], [null, true], "A_ROUND_BEFORE_PHASE_22_RECORDS_NONE_AND_STILL_COMPARES");
+  const closed = projectAcceptanceRoundSummary({ rounds: [{ ...OPEN_ROUND, closedAt: "2026-11-12T00:00:00.000Z" }], rows: [], risks: [], appetite: DEFAULT_RISK_APPETITE, criteria: snapshot, criteriaDifferFromCurrent: true });
+  assert.deepEqual([closed.criteria, closed.criteriaDifferFromCurrent], [null, false], "NO_ROUND_OPEN");
+});
+
+test("projectRiskAuthority serves the treatment expectation of the appetite passed (D-14)", () => {
+  assert.equal(projectRiskAuthority("Moderate", DEFAULT_RISK_APPETITE)?.treatmentExpected, false, "MODERATE_UNDER_DECISION_8");
+  assert.equal(projectRiskAuthority("High", DEFAULT_RISK_APPETITE)?.treatmentExpected, true, "HIGH_UNDER_DECISION_8");
+  const expecting = riskAppetiteFrom({
+    Low: { authority: "risk-owner", treatmentExpected: false, reviewIntervalMonths: 12 },
+    Moderate: { authority: "risk-owner", treatmentExpected: true, reviewIntervalMonths: 12 },
+    High: { authority: "risk-owner-with-executive-approval", treatmentExpected: true, reviewIntervalMonths: 6 },
+    Critical: { authority: "executive-exception", treatmentExpected: true, reviewIntervalMonths: 3 },
+  });
+  assert.equal(projectRiskAuthority("Moderate", expecting)?.treatmentExpected, true, "MODERATE_UNDER_THE_ADMIN'S_APPETITE");
 });

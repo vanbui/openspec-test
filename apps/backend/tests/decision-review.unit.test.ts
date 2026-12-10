@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
 
 import {
@@ -134,23 +132,6 @@ test("reviewers: Moderate needs the risk owner, and a named eligible approver ma
     decisionReviewers({ residualRating: "Moderate", riskOwner: "user-alice", executiveApprover: "user-gone", eligible }),
     { required: "risk-owner", allowed: ["user-alice"], missing: false },
   );
-});
-
-/*
- * 20-review WT-02 (pilot ruling 6): the web keeps its own copy of this rule (treatment-domain.ts's decisionReviewerOf),
- * so both sides read one fixture. Tests compile into `.tmp/tests-dist/tests`; three parents resolve apps/backend.
- */
-const REVIEWER_PARITY = JSON.parse(readFileSync(path.resolve(__dirname, "../../../tests/fixtures/decision-reviewer-parity.json"), "utf8")) as {
-  cases: Array<{ rating: string; reviewerPart: "risk-owner" | "executive-approver" }>;
-};
-
-test("WT-02: every rating's reviewer equals the shared fixture the web's decisionReviewerOf reads (pilot ruling 6)", () => {
-  assert.deepEqual(REVIEWER_PARITY.cases.map((entry) => entry.rating), [...RISK_RATINGS], "PARITY_FIXTURE_NOT_EVERY_RATING");
-  for (const entry of REVIEWER_PARITY.cases) {
-    const reviewers = decisionReviewers({ residualRating: entry.rating as (typeof RISK_RATINGS)[number], riskOwner: "user-alice", executiveApprover: "user-bob", eligible: () => true });
-    assert.equal(reviewers.required, entry.reviewerPart, `REVIEWER_PART_${entry.rating}`);
-    assert.equal(reviewers.allowed[0], entry.reviewerPart === "risk-owner" ? "user-alice" : "user-bob", `REVIEWER_FIRST_${entry.rating}`);
-  }
 });
 
 test("reviewers: High needs the executive approver alone", () => {

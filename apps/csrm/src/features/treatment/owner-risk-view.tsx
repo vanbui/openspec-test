@@ -18,7 +18,7 @@ import type { TreatmentEvidenceList } from './evidence-service';
 import { onThisRequestSuggestions } from './owner-suggestions';
 import { ProgressNotes } from './progress-notes';
 import { TrackingPanel } from './tracking-panel';
-import { decisionReviewerOf, formatTreatmentDate, treatmentSectionOf, type TrackingFacts } from './treatment-domain';
+import { formatTreatmentDate, servedDecisionReviewer, treatmentSectionOf, type TrackingFacts } from './treatment-domain';
 import type { OwnerRiskDetail } from './treatment-schema';
 import { partLabel, riskPartLabels, riskStatePresentation } from './treatment-status-presentation';
 
@@ -77,10 +77,8 @@ export function OwnerRiskView({ detail, evidence, today }: { detail: OwnerRiskDe
   const assessmentHref = participantRiskCardHref(detail.assessment.id, riskNumber);
   /* WT-11 (§3.4, §4.2): the room for evidence where the viewer may add it, for the note composer and the completion form. */
   const evidenceRoom = evidence && !closure && detail.allowedActs.includes('add-evidence') ? Math.max(0, evidence.meta.limits.maxActive - evidence.meta.limits.active) : null;
-  const reviewer = risk.residualRating ? decisionReviewerOf({
-    rating: risk.residualRating, treatmentAction: risk.treatmentAction ?? null,
-    riskOwnerName: risk.riskOwner?.displayName ?? null, executiveApproverName: risk.executiveApprover?.displayName ?? null,
-  }) : null;
+  /* 22-26 (ruling 11): who reviews is Strapi's answer on the decision review, never derived here from the rating. */
+  const reviewer = servedDecisionReviewer(detail.decisionReview, risk.treatmentAction ?? null);
   return (
     <article className="mx-auto grid w-full max-w-container-max gap-8">
       <header className="grid gap-2">

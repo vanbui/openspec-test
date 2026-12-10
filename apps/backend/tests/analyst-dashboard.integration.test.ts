@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
 
+import { createInsightAiRun, INSIGHT_FIXTURE_UIDS, mountedModule, numericIdOf, writeInsightStageRows } from "./helpers/insight-fixtures";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import dashboardController from "../src/api/csrm-analyst-insight/controllers/dashboard";
 import { addUtcDays, utcToday } from "../src/csrm/insights/utc-date";
@@ -133,8 +134,13 @@ function assertMatchesSpec(value: unknown, reference: SpecSchema, label: string)
 
 // The served key sets, restated literally at every level.
 const ENVELOPE_KEYS = ["data"];
-// Phase 20 (20-11; D-22): exposureByAssessmentType.
-const SUMMARY_KEYS = ["dueSoonWindowDays", "exposureByAssessmentType", "highCriticalRisks", "recentActivity", "reviewQueue", "riskExposure", "today", "treatmentsDue"];
+// Phase 20 (20-11; D-22): exposureByAssessmentType. Phase 21 (21-15; D-18, D-21; SC4): failedAiRuns, served to a viewer
+// whose granted state carries the run read, as the human analyst's does.
+// Phase 21 (21-15 Task 2; D-12, D-18): queueAgeing. (Task 3; D-18, D-20): reviewsDue.
+const SUMMARY_KEYS = ["dueSoonWindowDays", "exposureByAssessmentType", "failedAiRuns", "highCriticalRisks", "queueAgeing", "recentActivity", "reviewQueue", "reviewsDue", "riskExposure", "today", "treatmentsDue"];
+const FAILED_AI_RUNS_KEYS = ["count", "windowStart"];
+const QUEUE_AGEING_KEYS = ["predatingOpen", "recordedFrom", "team", "yours"];
+const REVIEWS_DUE_KEYS = ["dueSoon", "notConfirmed", "overdue", "reviewerMissing"];
 const REVIEW_QUEUE_KEYS = [
   "assessmentsDraft",
   "assessmentsInReview",
@@ -150,7 +156,8 @@ const REVIEW_QUEUE_MINE_KEYS = ["awaitingRequestor", "generationInProgress", "re
 const RISK_EXPOSURE_KEYS = ["released", "releasedAccepted", "underAssessment"];
 const RATING_COUNT_KEYS = ["Critical", "High", "Low", "Moderate", "notRated", "total"];
 const HIGH_CRITICAL_KEYS = ["rows", "total", "truncated"];
-const RISK_ROW_KEYS = ["documentId", "residualRating", "riskNumber", "riskStatement", "targetDate", "treatmentDueState"];
+// Phase 21 (21-15 Task 4; the follow-up amendment's item 2, WA-07; G-16): the governing date, always served.
+const RISK_ROW_KEYS = ["documentId", "governingDate", "residualRating", "riskNumber", "riskStatement", "targetDate", "treatmentDueState"];
 const TREATMENTS_DUE_KEYS = ["dueSoon", "overdue", "total"];
 const RECENT_ACTIVITY_KEYS = ["rows", "truncated"];
 const ACTIVITY_ITEM_KEYS = ["actorDisplayName", "documentId", "identifier", "kind", "occurredAt", "recordType", "title"];
@@ -400,7 +407,11 @@ type Summary = {
   highCriticalRisks: { rows: Array<Record<string, unknown>>; total: number; truncated: boolean };
   treatmentsDue: Record<string, number>;
   recentActivity: { rows: ActivityRow[]; truncated: boolean };
+  failedAiRuns?: { count: number; windowStart: string } | null;
+  queueAgeing: { recordedFrom: string | null; predatingOpen: number; team: AgeingTableShape; yours: AgeingTableShape } | null;
+  reviewsDue: { overdue: number; dueSoon: number; notConfirmed: number; reviewerMissing: number } | null;
 };
+type AgeingTableShape = { rows: Array<{ stage: string; bands: Record<string, number>; total: number }>; total: number };
 
 /**
  * The summary read by the human analyst. The whole body is walked against the
@@ -426,6 +437,9 @@ async function readSummary(identity?: string): Promise<Summary> {
     assertKeys(row, RISK_ROW_KEYS, `DASHBOARD_HIGH_CRITICAL_ROW_${index}`, "DashboardRiskRow");
   }
   assertKeys(data.treatmentsDue, TREATMENTS_DUE_KEYS, "DASHBOARD_TREATMENTS_DUE", "DashboardTreatmentsDue");
+  if (data.failedAiRuns !== null) assertKeys(data.failedAiRuns, FAILED_AI_RUNS_KEYS, "DASHBOARD_FAILED_AI_RUNS", "DashboardFailedAiRuns");
+  if (data.queueAgeing !== null) assertKeys(data.queueAgeing, QUEUE_AGEING_KEYS, "DASHBOARD_QUEUE_AGEING", "DashboardQueueAgeing");
+  if (data.reviewsDue !== null) assertKeys(data.reviewsDue, REVIEWS_DUE_KEYS, "DASHBOARD_REVIEWS_DUE", "DashboardReviewsDue");
   const activity = assertKeys(data.recentActivity, RECENT_ACTIVITY_KEYS, "DASHBOARD_RECENT_ACTIVITY", "DashboardRecentActivity");
   assert.ok(Array.isArray(activity.rows), "DASHBOARD_RECENT_ACTIVITY_ROWS_NOT_A_LIST");
   for (const [index, row] of (activity.rows as unknown[]).entries()) {
@@ -452,13 +466,15 @@ async function alertCount(kind: string): Promise<number> {
   return count;
 }
 
-const riskRow = (created: Fixtures, name: string, residualRating: string, targetDate: string | null, treatmentDueState: string) => ({
+/** A High and Critical row; its governing date is the resolve date where recorded, else the target date (G-16). */
+const riskRow = (created: Fixtures, name: string, residualRating: string, targetDate: string | null, treatmentDueState: string, governingDate: string | null = targetDate) => ({
   documentId: created.risks[name as RiskName],
   riskNumber: riskNumber(name),
   riskStatement: riskStatement(name),
   residualRating,
   targetDate,
   treatmentDueState,
+  governingDate,
 });
 
 /*
@@ -527,6 +543,12 @@ test("the review queue counts equal the totals of the review lists they open", a
   assertSameUtcDay();
 });
 
+/**
+ * Phase 21 (21-15 Task 4; the follow-up amendment's item 1, ruling 17): the Accepted figures count confirmed acceptances
+ * only, the Accepted risks view's own filters (21-12's decisionReview=confirmed), so each equals the list its link opens.
+ */
+const ACCEPTED_FILTERS = "&stage=released&treatmentAction=Accept&decisionReview=confirmed";
+
 /** Each count of a RatingCounts with the register's own residualRating value: `none` for not rated (D-35). */
 const EXPOSURE_RATING_FILTERS = [
   ["Critical", "Critical"],
@@ -536,14 +558,14 @@ const EXPOSURE_RATING_FILTERS = [
   ["notRated", "none"],
 ] as const;
 
-test("Risk exposure counts released open Risks apart from those under assessment, with the accepted released Risks, each equal to its Risk Register list (D-40, D-41, D-42)", async () => {
+test("Risk exposure counts released open Risks apart from those under assessment, with the confirmed accepted released Risks, each equal to its Risk Register list (D-40, D-41, D-42; item 1)", async () => {
   assertSameUtcDay();
   await seedDashboardFixtures();
   const { riskExposure } = await readSummary();
 
   // RX1 is closed, RO1's rating is off the ladder, and P1's parent is only partially released.
   assert.deepEqual(riskExposure.released, { Critical: 1, High: 1, Moderate: 1, Low: 1, notRated: 1, total: 5 }, "DASHBOARD_RELEASED_EXPOSURE");
-  // RM1 alone: RX1 is closed, MA's Accept is a draft's and P1 is in neither stage.
+  // RM1 alone (never reviewed, so its acceptance stands): RX1 is closed, MA's Accept is a draft's and P1 is in neither stage.
   assert.deepEqual(riskExposure.releasedAccepted, { Critical: 0, High: 0, Moderate: 1, Low: 0, notRated: 0, total: 1 }, "DASHBOARD_ACCEPTED_EXPOSURE");
   // The in-review AX and the draft AD; X1 is closed.
   assert.deepEqual(riskExposure.underAssessment, { Critical: 1, High: 2, Moderate: 2, Low: 1, notRated: 1, total: 7 }, "DASHBOARD_UNDER_ASSESSMENT_EXPOSURE");
@@ -551,7 +573,7 @@ test("Risk exposure counts released open Risks apart from those under assessment
   // D-40: each figure is the total of the register list it opens, filtered by its own stage.
   const lists = [
     ["released", riskExposure.released, "&stage=released"],
-    ["releasedAccepted", riskExposure.releasedAccepted, "&stage=released&treatmentAction=Accept"],
+    ["releasedAccepted", riskExposure.releasedAccepted, ACCEPTED_FILTERS],
     ["underAssessment", riskExposure.underAssessment, "&stage=under-assessment"],
   ] as const;
   for (const [label, counts, filters] of lists) {
@@ -587,7 +609,7 @@ test("the Home's exposure by assessment type lists Project, BAU, Other and Not s
   assert.equal(rows.reduce((sum, row) => sum + row.all, 0), await listTotal("/api/v1/risks?state=open&stage=released"), "HOME_TYPES_NOT_THE_RELEASED_TOTAL");
 });
 
-test("the High and Critical residual Risks list released open Risks only, Critical first, then the earliest target date, each with its treatment due state (D-42)", async () => {
+test("the High and Critical residual Risks list released open Risks only, Critical first, then the earliest governing date, each with its treatment due state (D-42; item 2)", async () => {
   assertSameUtcDay();
   const created = await seedDashboardFixtures();
   const { highCriticalRisks } = await readSummary();
@@ -656,11 +678,13 @@ test("the summary refuses every identity other than the human analyst, and any q
     ["owner", harness.identities.owner],
     ["otherRequestor", harness.identities.otherRequestor],
     ["serviceAnalystAgent", harness.identities.serviceAnalystAgent],
+    // Phase 21 (21-15; D-17, D-25): the risk owner persona sees personal figures only.
+    ["riskOwner", harness.identities.riskOwner],
     ["analystAgent", harness.identities.analystAgent],
     ["inactiveAnalyst", harness.identities.inactiveAnalyst],
     ["no identity", undefined],
   ] as const;
-  const leaks = /P7D-|reviewQueue|riskExposure|highCriticalRisks|treatmentsDue|recentActivity|Jane Doe|Bob Doe/;
+  const leaks = /P7D-|reviewQueue|riskExposure|highCriticalRisks|treatmentsDue|recentActivity|failedAiRuns|queueAgeing|reviewsDue|Jane Doe|Bob Doe/;
   for (const pathName of [SUMMARY_PATH, `${SUMMARY_PATH}?x=1`]) {
     for (const [label, identity] of identities) {
       const response = await harness.request({ path: pathName, identity });
@@ -895,19 +919,50 @@ test("recent activity lists the eight newest workflow events in the review scope
   assert.equal(recentActivity.rows.some(({ occurredAt }) => occurredAt === T(10) || occurredAt === T(11)), false, "ACTIVITY_EXCLUDED_FACT_LEAKED");
 });
 
+/*
+ * 22-15 Task 3 (P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11): a questionnaire the analyst started without
+ * AI (22-14) is listed as started, by that analyst at the start's instant, never as generated. It runs after the feed's
+ * own test, so its T12 event does not move that feed; it hangs off no request, so no queue or request figure moves.
+ */
+test("recent activity lists a questionnaire started without AI as started by its analyst at the start's instant, never as generated (P22-E1 item 6)", async () => {
+  const created = await seedActivityFixtures();
+  const harness = await harnessPromise;
+  const startedAt = T(12);
+  const started = await harness.createFixtureDocument("api::csrm-questionnaire.csrm-questionnaire", {
+    questionnaireNumber: "P7D-ACT-QUES-S",
+    title: "P7D activity questionnaire started without AI",
+    governanceLog: [{ schemaVersion: 1, kind: "started-without-ai", at: startedAt, by: harness.users.analyst, reason: "AI_CLASSIFICATION_ABOVE_CEILING" }],
+  });
+  const { recentActivity } = await readSummary();
+  assert.deepEqual(recentActivity.rows[0], {
+    kind: "questionnaire-started",
+    recordType: "questionnaire",
+    documentId: started,
+    identifier: "P7D-ACT-QUES-S",
+    title: "P7D activity questionnaire started without AI",
+    actorDisplayName: "Bob Doe",
+    occurredAt: startedAt,
+  }, "STARTED_QUESTIONNAIRE_ACTIVITY");
+  assert.deepEqual(recentActivity.rows.filter(({ documentId }) => documentId === started).map(({ kind }) => kind), ["questionnaire-started"], "STARTED_QUESTIONNAIRE_READS_GENERATED");
+  // The generated questionnaire is never read as started, and a generated event names no one.
+  assert.equal(recentActivity.rows.some(({ kind, documentId }) => kind === "questionnaire-started" && documentId === created.generatedQuestionnaire), false, "GENERATED_READS_STARTED");
+  assert.equal(recentActivity.rows.some(({ kind, actorDisplayName }) => kind === "questionnaire-generated" && actorDisplayName !== null), false, "GENERATED_ATTRIBUTED");
+});
+
 test("the High and Critical residual Risks are capped at five, flagged as truncated, and totalled in full", async () => {
   // This test adds four more released, open High Risks, which changes the Risk figures, so it runs last.
   assertSameUtcDay();
   const harness = await harnessPromise;
   const created = await seedDashboardFixtures();
-  const extra = {
+  // Phase 21 (21-15 Task 4; item 2, G-16): E2's resolve date, before its target date, governs its place and its due state.
+  const extra: Record<string, { targetDate: string | null; treatmentResolveDate?: string }> = {
     E1: { targetDate: D(-7) },
-    E2: { targetDate: D(20) },
+    E2: { targetDate: D(20), treatmentResolveDate: D(-9) },
     E3: { targetDate: null },
     E4: { targetDate: null },
-  } as const;
+  };
   const risks = { ...created.risks } as Record<string, string>;
-  for (const [name, fixture] of Object.entries(extra) as Array<[string, { targetDate: string | null }]>) {
+  for (const [name, fixture] of Object.entries(extra)) {
     risks[name] = await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
       riskNumber: riskNumber(name),
       riskStatement: riskStatement(name),
@@ -917,18 +972,20 @@ test("the High and Critical residual Risks are capped at five, flagged as trunca
       // Phase 20 D-09: Treat, so each has a tracked treatment and a due state.
       treatmentAction: "Treat",
       ...(fixture.targetDate === null ? {} : { targetDate: fixture.targetDate }),
+      ...(fixture.treatmentResolveDate === undefined ? {} : { treatmentResolveDate: fixture.treatmentResolveDate }),
     });
   }
   const withExtra: Fixtures = { ...created, risks: risks as Fixtures["risks"] };
 
   const { highCriticalRisks, riskExposure } = await readSummary();
-  // Released only. Critical first; then the High Risks by target date, undated last; undated ties by Risk number (E3 before E4).
+  // Released only. Critical first; then the High Risks by governing date (item 2, G-16), undated last; undated ties by
+  // Risk number (E3 before E4). E2's resolve date (9 days ago) comes before its target date and E1's, so it leads.
   assert.deepEqual(highCriticalRisks, {
     rows: [
       riskRow(withExtra, "RC1", "Critical", D(-4), "overdue"),
+      riskRow(withExtra, "E2", "High", D(20), "overdue", D(-9)),
       riskRow(withExtra, "E1", "High", D(-7), "overdue"),
       riskRow(withExtra, "RH1", "High", D(10), "due-soon"),
-      riskRow(withExtra, "E2", "High", D(20), "later"),
       riskRow(withExtra, "E3", "High", null, "no-target-date"),
     ],
     total: 6,
@@ -1102,7 +1159,7 @@ async function assertExposureEqualsTheRegister(label: string): Promise<void> {
   const { riskExposure } = await readSummary();
   const lists = [
     ["released", riskExposure.released, "&stage=released"],
-    ["releasedAccepted", riskExposure.releasedAccepted, "&stage=released&treatmentAction=Accept"],
+    ["releasedAccepted", riskExposure.releasedAccepted, ACCEPTED_FILTERS],
     ["underAssessment", riskExposure.underAssessment, "&stage=under-assessment"],
   ] as const;
   for (const [part, counts, filters] of lists) {
@@ -1178,16 +1235,254 @@ test("a withdrawn Critical Risk with an overdue treatment changes no dashboard f
   assertSameUtcDay();
 });
 
-test("WA-05: an acceptance not confirmed at its review still counts in the Home's accepted figure, as the treatmentAction=Accept list it opens lists it (pilot ruling 1)", async () => {
+/*
+ * Phase 21 (21-15 Task 4; the follow-up amendment's item 1, option (a); ruling 17; superseding P20-E8's interim): the
+ * Home's Accepted figures count the acceptances that stand, the Accepted risks view's decisionReview=confirmed list. An
+ * acceptance confirmed at its review, and one whose review is due but not yet held, count; one not confirmed does not.
+ */
+test("item 1: the Home's accepted figures count confirmed acceptances only, each equal to the confirmed list it opens", async () => {
   const harness = await harnessPromise;
   const created = await seedDashboardFixtures();
   const before = (await readSummary()).riskExposure.releasedAccepted;
-  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
-    riskNumber: riskNumber("NC"), riskStatement: riskStatement("NC"), assessment: created.ar,
-    residualRating: "Moderate", treatmentAction: "Accept", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed",
+  const acceptance = (name: string, facts: Record<string, unknown>) => harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: riskNumber(name), riskStatement: riskStatement(name), assessment: created.ar, treatmentAction: "Accept", ...facts,
   });
+  await acceptance("NC", { residualRating: "Moderate", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed" });
+  await acceptance("CF", { residualRating: "Moderate", decisionReviewDate: D(90), decisionReviewOutcome: "confirmed", riskOwner: harness.users.riskOwner });
+  await acceptance("DU", { residualRating: "Low", decisionReviewDate: D(2), riskOwner: harness.users.riskOwner });
   const accepted = (await readSummary()).riskExposure.releasedAccepted;
-  assert.equal(accepted.Moderate, before.Moderate + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_ACCEPTED");
-  assert.equal(accepted.total, before.total + 1, "NOT_CONFIRMED_ACCEPTANCE_LEFT_OUT_OF_THE_ACCEPTED_TOTAL");
-  await assertExposureEqualsTheRegister("NOT_CONFIRMED");
+  assert.equal(accepted.Moderate, before.Moderate + 1, "ACCEPTED_MODERATE_NOT_THE_CONFIRMED_ONE_ONLY");
+  assert.equal(accepted.Low, before.Low + 1, "ACCEPTED_LOW_LEFT_OUT_THE_DUE_ACCEPTANCE");
+  assert.equal(accepted.total, before.total + 2, "ACCEPTED_TOTAL_COUNTED_THE_ACCEPTANCE_NOT_CONFIRMED");
+  // The acceptance not confirmed is still on the treatmentAction=Accept list, so the interim count would include it.
+  assert.equal(
+    await listTotal("/api/v1/risks?residualRating=Moderate&state=open&stage=released&treatmentAction=Accept"),
+    accepted.Moderate + 1,
+    "NOT_CONFIRMED_ACCEPTANCE_NOT_ON_THE_ACCEPT_LIST",
+  );
+  await assertExposureEqualsTheRegister("CONFIRMED");
+});
+
+/*
+ * Phase 21 (21-15 Task 1; D-18, D-21; 07 D-34; SC4; F-B21; T-21-34, T-21-D1): failed AI runs of today and the six days
+ * before, on Home. The runs hang off Q4, a request in the review scope, so no queue, questionnaire, assessment or Risk
+ * figure moves; this test runs after every figure test. The count is 21-06's failedRunCount, equal to the AI assistance
+ * report's own failed count and window. A viewer whose granted state lacks the run read gets no key at all, and a failed
+ * read of this one figure serves null while every other figure is served.
+ */
+type AiRepositoryModule = { createAiAssistanceRepository: (strapi: unknown) => unknown };
+
+async function summaryThroughTheController(state: Record<string, unknown>): Promise<Record<string, unknown>> {
+  await harnessPromise;
+  const ctx: Record<string, unknown> = { state, query: {} };
+  const response = await dashboardController.summary(ctx) as { data?: unknown };
+  assert.ok(isRecord(response.data), "SUMMARY_THROUGH_THE_CONTROLLER_NOT_SERVED");
+  return JSON.parse(JSON.stringify(response.data)) as Record<string, unknown>;
+}
+
+test("failed AI runs of the last seven days are served to an analyst with the run read, equal to the AI assistance report, and fail alone (21-15; SC4)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  const created = await seedDashboardFixtures();
+  // Zero is served before any run fails (21-UI-SPEC §8: zero renders).
+  assert.deepEqual((await readSummary()).failedAiRuns, { count: 0, windowStart: `${D(-6)}T00:00:00.000Z` }, "FAILED_AI_RUNS_ZERO");
+  const instant = (days: number, hours: number) => new Date(`${D(days)}T${String(hours).padStart(2, "0")}:00:00.000Z`);
+  const run = (input: Omit<Parameters<typeof createInsightAiRun>[1], "requestDocumentId">) => createInsightAiRun(harness, { requestDocumentId: created.requests.Q4, ...input });
+  await run({ operation: "assessment-draft", status: "failed", startedAt: instant(-1, 9), jobId: "p2115-job-a", attempt: 1, failureCode: "AI_PROVIDER_FAILED", failureMessage: "The provider did not answer." });
+  await run({ operation: "questionnaire-generation", status: "interrupted", startedAt: instant(-6, 1), jobId: "p2115-job-b", attempt: 1 });
+  // Outside the window (seven days ago), and a completed run: neither counts.
+  await run({ operation: "assessment-draft", status: "failed", startedAt: instant(-7, 23), jobId: "p2115-job-c", attempt: 1, failureCode: "AI_PROVIDER_FAILED", failureMessage: "The provider did not answer." });
+  await run({ operation: "assessment-draft", status: "completed", startedAt: instant(-2, 9), completedAt: instant(-2, 10), jobId: "p2115-job-d", attempt: 1 });
+
+  const summary = await readSummary();
+  const report = await readJson("/api/v1/reports/ai-assistance");
+  assert.equal(report.status, 200, `AI_ASSISTANCE_REPORT_READ_FAILED: ${report.text}`);
+  const failed = (report.body as { data: { failedLastSevenDays: { count: number; windowStart: string } } }).data.failedLastSevenDays;
+  assert.deepEqual(summary.failedAiRuns, { count: 2, windowStart: `${D(-6)}T00:00:00.000Z` }, "FAILED_AI_RUNS");
+  assert.deepEqual(summary.failedAiRuns, { count: failed.count, windowStart: failed.windowStart }, "FAILED_AI_RUNS_DIFFER_FROM_THE_REPORT");
+
+  // The policy's granted state decides: without the run read, the figure is never computed and its key is absent.
+  const viewerId = await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.analyst);
+  const granted = { analystInsightScope: "all", humanAnalyst: true, viewerId };
+  const { failedAiRuns: served, ...everyOtherFigure } = summary as unknown as Record<string, unknown>;
+  assert.deepEqual(served, { count: 2, windowStart: `${D(-6)}T00:00:00.000Z` }, "FAILED_AI_RUNS_SERVED");
+  const withoutRunRead = await summaryThroughTheController({ csrmAuthorization: granted });
+  assert.equal("failedAiRuns" in withoutRunRead, false, "FAILED_AI_RUNS_SERVED_WITHOUT_THE_RUN_READ");
+  assert.deepEqual(withoutRunRead, everyOtherFigure, "WITHOUT_THE_RUN_READ_ANOTHER_FIGURE_MOVED");
+  const withFalseRunRead = await summaryThroughTheController({ csrmAuthorization: { ...granted, analystInsightRunRead: false } });
+  assert.equal("failedAiRuns" in withFalseRunRead, false, "FAILED_AI_RUNS_SERVED_WITH_A_FALSE_RUN_READ");
+  const withRunRead = await summaryThroughTheController({ csrmAuthorization: { ...granted, analystInsightRunRead: true } });
+  assert.deepEqual(withRunRead, summary, "WITH_THE_RUN_READ_THE_CONTROLLER_DIFFERS");
+
+  // Its own read failing serves null, and every other figure is served (07 D-34; T-21-D1).
+  const aiRepository = require("../src/api/csrm-analyst-insight/services/ai-assistance-repository") as AiRepositoryModule;
+  const original = aiRepository.createAiAssistanceRepository;
+  aiRepository.createAiAssistanceRepository = () => ({ failedRunCount: () => Promise.reject(new Error("P2115 failed read")) });
+  try {
+    const withFailedRead = await summaryThroughTheController({ csrmAuthorization: { ...granted, analystInsightRunRead: true } });
+    assert.equal(withFailedRead.failedAiRuns, null, "FAILED_AI_RUNS_NOT_NULL_WHEN_ITS_READ_FAILS");
+    const rest = { ...withFailedRead };
+    delete rest.failedAiRuns;
+    assert.deepEqual(rest, everyOtherFigure, "A_FAILED_AI_RUNS_READ_MOVED_ANOTHER_FIGURE");
+  } finally {
+    aiRepository.createAiAssistanceRepository = original;
+  }
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-15 Task 2; D-12, D-18, D-26; F-B21; T-21-D1): queue ageing on Home is the whole of 21-06's queueAgeing for
+ * the team and for the viewer, whose Yours reads the numeric IdamBox User id the policy resolved (the id the queue's
+ * assignee=me reads), never a documentId. Q1 gains an intake stage row, so a stage row is served beside the requests that
+ * began their stage before the history. Its own read failing serves null while every other figure is served.
+ */
+type CycleTimesModule = { createCycleTimesRepository: (strapi: unknown) => { queueAgeing: (input: { today: string; viewerId: number | null; scope: Record<string, never> }) => Promise<unknown> } };
+
+test("queue ageing on Home is 21-06's figure for the team and for each viewer by the numeric id, and fails alone (21-15; D-12)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  const created = await seedDashboardFixtures();
+  await writeInsightStageRows(harness, created.requests.Q1, [{ stage: "intake", at: new Date(`${D(-20)}T09:00:00.000Z`) }]);
+  const repository = await harness.withBackendFixture(async (backend) => mountedModule<CycleTimesModule>("api/csrm-analyst-insight/services/cycle-times-repository.js")
+    .createCycleTimesRepository(backend));
+  const bob = await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.analyst);
+  const second = await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.secondAnalyst);
+
+  const summary = await readSummary();
+  const expected = JSON.parse(JSON.stringify(await repository.queueAgeing({ today, viewerId: bob, scope: {} })));
+  assert.deepEqual(summary.queueAgeing, expected, "QUEUE_AGEING_NOT_21_06_FOR_BOB");
+  assert.equal(summary.queueAgeing?.recordedFrom, D(-20), "QUEUE_AGEING_RECORDED_FROM");
+  assert.deepEqual(summary.queueAgeing?.team.rows.map((row) => row.stage), ["intake"], "QUEUE_AGEING_TEAM_STAGE_ROWS");
+  assert.ok((summary.queueAgeing?.predatingOpen ?? 0) > 0, "QUEUE_AGEING_PREDATING_OPEN");
+  // Yours is the viewer's own: the second analyst reads the same team and its own Yours.
+  const secondSummary = await readSummary(harness.identities.secondAnalyst);
+  const secondExpected = JSON.parse(JSON.stringify(await repository.queueAgeing({ today, viewerId: second, scope: {} })));
+  assert.deepEqual(secondSummary.queueAgeing, secondExpected, "QUEUE_AGEING_NOT_21_06_FOR_THE_SECOND_ANALYST");
+  assert.deepEqual(secondSummary.queueAgeing?.team, summary.queueAgeing?.team, "QUEUE_AGEING_TEAM_DIFFERS_BY_VIEWER");
+
+  // Its own read failing serves null, and every other figure is served (07 D-34; T-21-D1).
+  const granted = { analystInsightScope: "all", humanAnalyst: true, viewerId: bob, analystInsightRunRead: true };
+  const cycleTimes = require("../src/api/csrm-analyst-insight/services/cycle-times-repository") as CycleTimesModule;
+  const original = cycleTimes.createCycleTimesRepository;
+  cycleTimes.createCycleTimesRepository = () => ({ queueAgeing: () => Promise.reject(new Error("P2115 failed read")) });
+  try {
+    const withFailedRead = await summaryThroughTheController({ csrmAuthorization: granted });
+    assert.equal(withFailedRead.queueAgeing, null, "QUEUE_AGEING_NOT_NULL_WHEN_ITS_READ_FAILS");
+    const rest = { ...withFailedRead };
+    delete rest.queueAgeing;
+    const everyOtherFigure: Record<string, unknown> = { ...(summary as unknown as Record<string, unknown>) };
+    delete everyOtherFigure.queueAgeing;
+    assert.deepEqual(rest, everyOtherFigure, "A_FAILED_QUEUE_AGEING_READ_MOVED_ANOTHER_FIGURE");
+  } finally {
+    cycleTimes.createCycleTimesRepository = original;
+  }
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 (21-15 Task 3; D-18, D-20, D-26, D-27; F-W21; 07 D-34): Reviews due on Home. Each figure is the Risk Register's
+ * own count for stage=released&state=open&treatmentAction=Accept with its decisionReview state, so it equals the list the
+ * row opens. Four released, open acceptances on AR, rated Moderate or Low so no High and Critical figure moves, are one
+ * in each state: overdue and due soon name a risk owner, so a reviewer is there; reviewer missing names nobody; not
+ * confirmed is the review's outcome. With the register's count for a review state made to throw, reviewsDue is null and
+ * every other figure is served.
+ */
+const REVIEWS_DUE_STATES = [
+  ["overdue", "overdue"],
+  ["dueSoon", "due-soon"],
+  ["notConfirmed", "not-confirmed"],
+  ["reviewerMissing", "reviewer-missing"],
+] as const;
+const reviewsDuePath = (state: string) => `/api/v1/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=${state}`;
+
+type RegisterModule = { createStrapiRiskRegisterRepository: (strapi: unknown) => { count: (filters: { decisionReview?: string }, today: string) => Promise<number> } };
+
+test("reviews due on Home count the register's released open acceptances in each review state, each equal to its list, and fail alone (21-15; D-20)", async () => {
+  assertSameUtcDay();
+  const harness = await harnessPromise;
+  const created = await seedDashboardFixtures();
+  const before = (await readSummary()).reviewsDue;
+  assert.ok(before, "REVIEWS_DUE_NOT_SERVED");
+  const acceptance = (name: string, facts: Record<string, unknown>) => harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: riskNumber(name), riskStatement: riskStatement(name), assessment: created.ar, treatmentAction: "Accept", ...facts,
+  });
+  await acceptance("RDO", { residualRating: "Moderate", decisionReviewDate: D(-3), riskOwner: harness.users.riskOwner });
+  await acceptance("RDS", { residualRating: "Low", decisionReviewDate: D(2), riskOwner: harness.users.riskOwner });
+  await acceptance("RDN", { residualRating: "Moderate", decisionReviewDate: D(30), decisionReviewOutcome: "not-confirmed", riskOwner: harness.users.riskOwner });
+  await acceptance("RDM", { residualRating: "Low", decisionReviewDate: D(10) });
+
+  const summary = await readSummary();
+  const reviewsDue = summary.reviewsDue;
+  assert.ok(reviewsDue, "REVIEWS_DUE_NOT_SERVED_AFTER_THE_FIXTURES");
+  for (const [key, state] of REVIEWS_DUE_STATES) {
+    assert.equal(reviewsDue[key], await listTotal(reviewsDuePath(state)), `REVIEWS_DUE_${key}_NOT_THE_REGISTER_TOTAL`);
+    assert.equal(reviewsDue[key], before[key] + 1, `REVIEWS_DUE_${key}_DID_NOT_COUNT_ITS_FIXTURE`);
+  }
+
+  // The register's count for a review state failing serves null, and every other figure is served (07 D-34).
+  const granted = { analystInsightScope: "all", humanAnalyst: true, viewerId: await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.analyst), analystInsightRunRead: true };
+  const register = require("../src/api/csrm-risk/services/risk-register") as RegisterModule;
+  const original = register.createStrapiRiskRegisterRepository;
+  register.createStrapiRiskRegisterRepository = (strapi: unknown) => {
+    const repository = original(strapi);
+    return {
+      ...repository,
+      count: (filters, day) => (filters.decisionReview !== undefined && filters.decisionReview !== "confirmed"
+        ? Promise.reject(new Error("P2115 failed count"))
+        : repository.count(filters, day)),
+    };
+  };
+  try {
+    const withFailedCount = await summaryThroughTheController({ csrmAuthorization: granted });
+    assert.equal(withFailedCount.reviewsDue, null, "REVIEWS_DUE_NOT_NULL_WHEN_ITS_COUNT_FAILS");
+    const rest = { ...withFailedCount };
+    delete rest.reviewsDue;
+    const everyOtherFigure: Record<string, unknown> = { ...(summary as unknown as Record<string, unknown>) };
+    delete everyOtherFigure.reviewsDue;
+    assert.deepEqual(rest, everyOtherFigure, "A_FAILED_REVIEWS_DUE_COUNT_MOVED_ANOTHER_FIGURE");
+  } finally {
+    register.createStrapiRiskRegisterRepository = original;
+  }
+  assertSameUtcDay();
+});
+
+/*
+ * Phase 21 code review LW-01 (07 D-34; T-21-D1): a widget whose read fails is still served as null alone, and the failure
+ * is logged as a warning naming the widget and the error's name only, never its message or any record content.
+ */
+test("a failed widget read is logged as a warning naming the widget and the error's name only (LW-01)", async () => {
+  const harness = await harnessPromise;
+  await seedDashboardFixtures();
+  const granted = { analystInsightScope: "all", humanAnalyst: true, viewerId: await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, harness.users.analyst), analystInsightRunRead: true };
+  const aiRepository = require("../src/api/csrm-analyst-insight/services/ai-assistance-repository") as AiRepositoryModule;
+  const cycleTimes = require("../src/api/csrm-analyst-insight/services/cycle-times-repository") as CycleTimesModule;
+  const register = require("../src/api/csrm-risk/services/risk-register") as RegisterModule;
+  const originals = { ai: aiRepository.createAiAssistanceRepository, cycle: cycleTimes.createCycleTimesRepository, register: register.createStrapiRiskRegisterRepository };
+  const secret = "P21LW01 SECRET REQ-2026-0042 record content";
+  aiRepository.createAiAssistanceRepository = () => ({ failedRunCount: () => Promise.reject(new TypeError(secret)) });
+  cycleTimes.createCycleTimesRepository = () => ({ queueAgeing: () => Promise.reject(new RangeError(secret)) });
+  register.createStrapiRiskRegisterRepository = (strapi: unknown) => {
+    const repository = originals.register(strapi);
+    return { ...repository, count: (filters, day) => (filters.decisionReview !== undefined && filters.decisionReview !== "confirmed" ? Promise.reject(new Error(secret)) : repository.count(filters, day)) };
+  };
+  const log = (globalThis as unknown as { strapi: { log: { warn: (...args: unknown[]) => unknown } } }).strapi.log;
+  const originalWarn = log.warn;
+  const warnings: unknown[][] = [];
+  log.warn = (...args: unknown[]) => { warnings.push(args); };
+  try {
+    const summary = await summaryThroughTheController({ csrmAuthorization: granted });
+    assert.deepEqual([summary.failedAiRuns, summary.queueAgeing, summary.reviewsDue], [null, null, null], "EACH_FAILED_WIDGET_IS_NULL");
+  } finally {
+    log.warn = originalWarn;
+    aiRepository.createAiAssistanceRepository = originals.ai;
+    cycleTimes.createCycleTimesRepository = originals.cycle;
+    register.createStrapiRiskRegisterRepository = originals.register;
+  }
+  const widgetWarnings = warnings.filter((args) => args[0] === "CSRM dashboard widget read failed");
+  assert.deepEqual(widgetWarnings.map((args) => args[1]).sort((left, right) => String((left as { widget: string }).widget).localeCompare(String((right as { widget: string }).widget))), [
+    { widget: "failedAiRuns", error: "TypeError" },
+    { widget: "queueAgeing", error: "RangeError" },
+    { widget: "reviewsDue", error: "Error" },
+  ], "ONE_WARNING_PER_FAILED_WIDGET");
+  assert.equal(JSON.stringify(warnings).includes("P21LW01"), false, "A_WARNING_CARRIES_THE_ERROR_MESSAGE");
 });

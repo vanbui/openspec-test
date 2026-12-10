@@ -3,6 +3,7 @@ import { guardDefinitionWrite } from "../attempts/definition-lock";
 import { effectiveRelationIds, persistedRelationIds } from "./effective-relations";
 import { LMS_WRITE_ACTIONS, LmsDomainError, type LmsDocumentRule, type LmsRow, type LmsRuleContext } from "./rules";
 import { consumeExamDatabaseWrite } from "../exam/capability";
+import { assertAssignmentPurpose } from "./online-test";
 
 export const LMS_ONLINE_TEST_ATTEMPT_UID = "api::lms-online-test-attempt.lms-online-test-attempt";
 export const LMS_ONLINE_TEST_ANSWER_UID = "api::lms-online-test-answer.lms-online-test-answer";
@@ -72,6 +73,8 @@ async function checkAttempt(context: LmsRuleContext, current: LmsRow | null): Pr
   if (!CONTENT_ACTIONS.has(context.action)) return;
   const student = await fixedParent(context, current, "student", USER);
   const test = await fixedParent(context, current, "onlineTest", ONLINE_TEST);
+  const definition = await context.strapi.db.query(ONLINE_TEST).findOne({ where: { documentId: test } });
+  assertAssignmentPurpose(definition?.testType ?? "MODULE", current?.purpose, persistedRelationIds(current?.enrolment));
   immutableField(context, current, "attemptSource");
   deriveKey(context, current, "studentTestKey", studentTestKey(student, test));
 }
@@ -148,6 +151,7 @@ function serverOwned(): never {
 async function checkAssignment(context: LmsRuleContext, current: LmsRow | null): Promise<void> {
   if (!CONTENT_ACTIONS.has(context.action)) return;
   const data = context.params.data ?? (context.params.data = {});
+  if ("purpose" in data || "enrolment" in data) serverOwned();
   for (const [field, initial] of Object.entries(SERVER_OWNED_ASSIGNMENT_FIELDS)) {
     const allowed = current ? current[field] ?? initial : initial;
     if (data[field] !== undefined && data[field] !== allowed) serverOwned();

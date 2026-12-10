@@ -116,7 +116,7 @@ describe('the analyst’s post-release panel (20-UI-SPEC §7)', () => {
     panel({}, {
       treatmentAction: 'Accept', residualRating: 'Moderate',
       tracking: { ...released.tracking!, applicable: false, tracked: false, status: null, dueState: 'not-tracked' },
-      decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null },
+      decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner', reviewerName: 'Ruth Owner', earlierReviews: [], earlierReviewCount: 0 },
       allowedActs: ['record-residual-review', 'close-risk'],
     });
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
@@ -125,21 +125,27 @@ describe('the analyst’s post-release panel (20-UI-SPEC §7)', () => {
     expect(screen.getByText('Ruth Owner reviews this Moderate risk as its risk owner.')).toBeInTheDocument();
   });
 
-  it('names the reviewer the current rating needs, whatever authority the risk was decided under (WT-02; D-17)', () => {
-    panel({}, {
+  it('names the reviewer Strapi serves, never one derived from the rating (22-26; ruling 11; WT-02; D-17)', () => {
+    const highAcceptance: Partial<RiskDetail> = {
       treatmentAction: 'Accept', residualRating: 'High',
-      tracking: { ...released.tracking!, applicable: false, tracked: false, status: null, dueState: 'not-tracked' },
-      decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 6, lastConfirmation: null },
+      tracking: { ...released.tracking!, applicable: false, tracked: false, status: null, dueState: 'not-tracked' as const },
       allowedActs: ['record-residual-review', 'close-risk'],
-    });
-    expect(screen.getByText('Not recorded reviews this High risk as its executive approver.')).toBeInTheDocument();
+    };
+    panel({}, { ...highAcceptance, decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 6, lastConfirmation: null, reviewerPart: 'executive-approver', reviewerName: 'Morgan Lee', earlierReviews: [], earlierReviewCount: 0 } });
+    expect(screen.getByText('Morgan Lee reviews this High risk as its executive approver.')).toBeInTheDocument();
+    cleanup();
+    panel({}, { ...highAcceptance, decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 6, lastConfirmation: null, reviewerPart: 'executive-approver', reviewerName: null, earlierReviews: [], earlierReviewCount: 0 } });
+    expect(screen.getByText('Name not available reviews this High risk as its executive approver.')).toBeInTheDocument();
+    cleanup();
+    panel({}, { ...highAcceptance, decisionReview: { date: '2027-01-10', state: 'reviewer-missing', outcome: null, opensOn: '2026-12-11', intervalMonths: 6, lastConfirmation: null, reviewerPart: null, reviewerName: null, earlierReviews: [], earlierReviewCount: 0 } });
+    expect(screen.getByText('No one can review this risk until a Security Analyst reassesses it: it’s rated High and has no executive approver who can act.')).toBeInTheDocument();
   });
 
   it('never draws an acceptance control on an analyst surface, even if the server lists the review (the §17 copy guard; G-14)', () => {
     panel({}, {
       treatmentAction: 'Accept', residualRating: 'Moderate',
       tracking: { ...released.tracking!, applicable: false, tracked: false, status: null, dueState: 'not-tracked' },
-      decisionReview: { date: '2026-12-05', state: 'due', outcome: null, opensOn: '2026-11-05', intervalMonths: 12, lastConfirmation: null },
+      decisionReview: { date: '2026-12-05', state: 'due', outcome: null, opensOn: '2026-11-05', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner', reviewerName: 'Ruth Owner', earlierReviews: [], earlierReviewCount: 0 },
       allowedActs: ['review-decision', 'record-residual-review', 'close-risk'],
     });
     expect(screen.queryByRole('button', { name: /^Accept$/ })).toBeNull();

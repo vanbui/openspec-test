@@ -207,3 +207,34 @@ test("mounted question rewrite context holds the target question, no Risk Type l
   assert.deepEqual(context.summary.instruction, { source: "plain-language-preset" });
   assert.ok(prompt.startsWith("<analystInstruction>"), "PRESET_NOT_IN_THE_SLOT");
 });
+
+/*
+ * Phase 22 (22-09; D-18; 12 D-09): the AI is offered the active Risk Type library only. The library is read when the
+ * context is built (a queued job builds it when it runs, 12-06), so a type the Admin retired before then is not offered,
+ * and a reinstated type is offered again.
+ */
+test("mounted draft offers the active Risk Types only: a retired type is left out and a reinstated one is back (22-09; D-18)", async () => {
+  const harness = await harnessPromise;
+  const fixture = await harness.seedUatALikeFixture();
+  const retiredId = fixture.riskTypeIds[3]!;
+  const act = async (verb: "retire" | "reinstate") => {
+    const response = await harness.request({
+      path: `/api/v1/risk_types/${encodeURIComponent(retiredId)}/${verb}`, identity: harness.identities.admin,
+      init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+    });
+    assert.equal(response.status, 200, `THE_ADMIN_${verb.toUpperCase()}S_PAYMENT_INTEGRITY: ${(await response.text()).slice(0, 300)}`);
+  };
+  const draft = async () => (await harness.buildAssessmentContextFixture({ operation: "assessment-draft", requestId: fixture.requestId, questionnaireId: fixture.questionnaireId })).context;
+  await act("retire");
+  try {
+    const retired = await draft();
+    assert.deepEqual(retired.summary.riskTypes.names, ["Internet Exposure", "Personal Information Handling", "Third-Party Dependency"], "A_RETIRED_TYPE_OFFERED_TO_THE_AI");
+    assert.equal(retired.summary.riskTypes.total, 3, "THE_LIBRARY_COUNTS_A_RETIRED_TYPE");
+    assert.equal("Payment Integrity" in retired.allowed.riskTypes, false, "A_RETIRED_TYPE_IS_AN_ALLOWED_AI_CHOICE");
+  } finally {
+    await act("reinstate");
+  }
+  const reinstated = await draft();
+  assert.deepEqual(reinstated.summary.riskTypes.names, ["Internet Exposure", "Payment Integrity", "Personal Information Handling", "Third-Party Dependency"], "A_REINSTATED_TYPE_NOT_OFFERED");
+  assert.equal(reinstated.allowed.riskTypes["Payment Integrity"], retiredId, "THE_REINSTATED_TYPE_IS_ALLOWED_AGAIN");
+});

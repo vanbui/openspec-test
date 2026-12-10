@@ -30,6 +30,11 @@
       "relation": "oneToMany",
       "target": "api::csrm-risk.csrm-risk",
       "mappedBy": "riskType"
+    },
+    "isActive": {
+      "type": "boolean",
+      "required": true,
+      "default": true
     }
   }
 }

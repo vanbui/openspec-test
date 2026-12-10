@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import type { ConflictReason } from "../../../csrm/conflict-reasons";
+
 export const ASSESSMENT_DRAFT_JOB_MAX_TERMINAL = 500;
 export const ASSESSMENT_DRAFT_JOB_TERMINAL_TTL_MS = 60 * 60 * 1_000;
 
@@ -53,7 +55,7 @@ type EnqueueInput = {
 type InternalJob = AssessmentDraftJobRecord & { lastAccess: number };
 
 export class AssessmentDraftRegistryError extends Error {
-  constructor(public readonly status: 400 | 403 | 404 | 409, message: string) {
+  constructor(public readonly status: 400 | 403 | 404 | 409, message: string, public readonly reason?: ConflictReason) {
     super(message);
     this.name = "AssessmentDraftRegistryError";
   }
@@ -235,8 +237,11 @@ export function createAssessmentDraftRegistry(options: RegistryOptions) {
     const job = jobs.get(jobId);
     if (!job) throw new AssessmentDraftRegistryError(404, "Assessment draft job was not found.");
     authorize(job, actor);
+    // Phase 22 (22-14; ruling 17): the refusal names why: the job completed (its assessment exists), or a draft job for
+    // the questionnaire is queued or running, this one or another.
+    if (job.status === "completed") throw new AssessmentDraftRegistryError(409, "Only failed jobs can be retried.", "ASSESSMENT_STARTED");
     if (job.status !== "failed" || inFlight.has(job.questionnaireId)) {
-      throw new AssessmentDraftRegistryError(409, "Only failed jobs can be retried.");
+      throw new AssessmentDraftRegistryError(409, "Only failed jobs can be retried.", "ASSESSMENT_DRAFT_IN_PROGRESS");
     }
     // D-18, G-3: a retry is the retrying analyst's attempt, so execute writes them as generatedBy and the run's initiatedBy.
     job.initiatingAnalystDocumentId = actor.documentId;
@@ -273,5 +278,23 @@ export function createAssessmentDraftRegistry(options: RegistryOptions) {
     return selected ? { job: publicRecord(selected), canRetry: mayRetry(selected, viewer) } : null;
   }
 
-  return { enqueue, get, retry, cleanup, latestForQuestionnaire, mayRetry };
+  /*
+   * Phase 22 (22-14; D-22): whether the questionnaire has a draft job queued or running in this process, and the safe
+   * failure code of its current job when that job failed. The manual start reads both; neither authorises nor touches
+   * `lastAccess`.
+   */
+  function hasActiveJob(questionnaireId: string): boolean {
+    if (inFlight.has(questionnaireId)) return true;
+    for (const job of jobs.values()) {
+      if (job.questionnaireId === questionnaireId && (job.status === "queued" || job.status === "running")) return true;
+    }
+    return false;
+  }
+
+  function latestFailureCode(questionnaireId: string): string | null {
+    const latest = latestForQuestionnaire(questionnaireId, { documentId: "manual-start-availability", canReadAllDraftJobs: true });
+    return latest && latest.job.status === "failed" && latest.job.failure ? latest.job.failure.code : null;
+  }
+
+  return { enqueue, get, retry, cleanup, latestForQuestionnaire, mayRetry, hasActiveJob, latestFailureCode };
 }

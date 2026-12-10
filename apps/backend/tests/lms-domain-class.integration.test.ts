@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -59,10 +60,10 @@ for (const enabled of ["true", "false"]) {
 
       let classId = "";
       await t.test("class keeps Students and Tutors in separate relations", async () => {
-        const row = await docs(CLASS).create({ data: {
+        const row = await seedMemberships(strapi, () => docs(CLASS).create({ data: {
           className: "Maths 3A", subjectLevel: subjectLevel.documentId, academicPeriod: { connect: [{ documentId: period.documentId }] },
           students: [student.documentId], tutors: { connect: [{ documentId: tutor.documentId }] },
-        } });
+        } }));
         classId = row.documentId;
         const stored = await docs(CLASS).findOne({ documentId: classId, populate: { students: true, tutors: true, subjectLevel: true, academicPeriod: true } });
         assert.deepEqual(ids(stored?.students), [student.documentId]);
@@ -116,14 +117,14 @@ for (const enabled of ["true", "false"]) {
 
       await t.test("one person cannot be both a Student and a Tutor of a class", async () => {
         await assert.rejects(docs(CLASS).update({ documentId: classId, data: { tutors: { connect: [student.documentId] } } }), hasCode("LMS_MEMBERSHIP_CONFLICT"));
-        await assert.rejects(docs(CLASS).update({ documentId: classId, data: { students: { connect: [{ documentId: tutor.documentId }] } } }),
+        await assert.rejects(seedMemberships(strapi, () => docs(CLASS).update({ documentId: classId, data: { students: { connect: [{ documentId: tutor.documentId }] } } })),
           hasCode("LMS_MEMBERSHIP_CONFLICT"));
         // Effective state: moving the Student to Tutor in one write is not a conflict.
-        await docs(CLASS).update({ documentId: classId, data: { students: { disconnect: [student.documentId] }, tutors: { connect: [student.documentId] } } });
+        await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classId, data: { students: { disconnect: [student.documentId] }, tutors: { connect: [student.documentId] } } }));
         const stored = await docs(CLASS).findOne({ documentId: classId, populate: { students: true, tutors: true } });
         assert.deepEqual(ids(stored?.students), []);
         assert.deepEqual(ids(stored?.tutors), [student.documentId, tutor.documentId].sort());
-        await docs(CLASS).update({ documentId: classId, data: { tutors: [tutor.documentId], students: [student.documentId] } });
+        await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classId, data: { tutors: [tutor.documentId], students: [student.documentId] } }));
       });
 
       await t.test("module assessment type is only for TEST modules, and date windows are ordered", async () => {
@@ -139,7 +140,7 @@ for (const enabled of ["true", "false"]) {
       });
 
       await t.test("parents with children cannot be deleted, including through bulk deletes", async () => {
-        await assert.rejects(docs(CLASS).delete({ documentId: classId }), hasCode("LMS_DEPENDANTS_EXIST"));
+        await assert.rejects(seedMemberships(strapi, () => docs(CLASS).delete({ documentId: classId })), hasCode("LMS_DEPENDANTS_EXIST"));
         await assert.rejects(docs(SUBJECT_LEVEL).delete({ documentId: subjectLevel.documentId }), hasCode("LMS_DEPENDANTS_EXIST"));
         await assert.rejects(docs(ACADEMIC_PERIOD).delete({ documentId: period.documentId }), hasCode("LMS_DEPENDANTS_EXIST"));
         const query = (uid: string) => strapi.db.query(uid as never) as unknown as { deleteMany: (input: { where: Record<string, unknown> }) => Promise<unknown> };

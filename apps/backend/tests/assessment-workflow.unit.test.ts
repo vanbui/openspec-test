@@ -36,7 +36,7 @@ import {
   parseAssessmentDraftProposal,
 } from "../src/api/csrm-assessment/services/assessment-draft-provider";
 import { buildAssessmentContext } from "../src/csrm/ai/assessment-context";
-import { highestRating } from "../src/csrm/risk-scale";
+import { DEFAULT_RISK_APPETITE, highestRating } from "../src/csrm/risk-scale";
 import { uatALikeRecords } from "./fixtures/uat-a-like-context";
 import { deterministicAssessmentDraftProvider } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
 import {
@@ -941,20 +941,21 @@ function releaseRisk(documentId: string, riskNumber: string, decided: boolean, e
   };
 }
 function releaseFacts(risks: ReleaseFactsInput["risks"], overrides: Partial<ReleaseFactsInput> = {}): ReleaseFactsInput {
-  return { mutable: true, openAcceptanceRoundNumber: 1, responseRounds: QUIET_ROUNDS, risks, openContestPoints: [], ...overrides };
+  // 22-07 (D-11): the open round's appetite, passed explicitly (decision 8's here).
+  return { mutable: true, openAcceptanceRoundNumber: 1, responseRounds: QUIET_ROUNDS, risks, openContestPoints: [], appetite: DEFAULT_RISK_APPETITE, ...overrides };
 }
 
 test("release readiness projects release and close's named set in the risks' order with stable destinations and who each waits on (D-41)", () => {
   const readiness = projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-2", "RSK-002", true), releaseRisk("risk-document-1", "RSK-001", false)]));
   assert.equal(readiness.ready, false);
   assert.deepEqual(readiness.requirements, [
-    { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", state: "met", destination: "acceptance-round" },
-    { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", destination: "response-round", state: "met" },
-    { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "met" },
+    { scope: "assessment", key: "acceptanceRoundOpen", label: "Acceptance round open", follows: null, state: "met", destination: "acceptance-round" },
+    { scope: "assessment", key: "noResponseRoundOpen", label: "No response round open", follows: null, destination: "response-round", state: "met" },
+    { scope: "assessment", key: "responsesDecided", label: "Responses decided", follows: null, state: "met" },
     // Phase 17.2 (17.2-06; D-12): after the round rows, before the risks.
-    { scope: "assessment", key: "noContestPointOpen", label: "No contest point open", state: "met", destination: "contest-points" },
-    { scope: "risk", key: "decision", label: "Valid decision", state: "met", riskNumber: "RSK-002", destination: "risk-risk-document-2" },
-    { scope: "risk", key: "decision", label: "Valid decision", state: "outstanding", riskNumber: "RSK-001", destination: "risk-risk-document-1", waitingOn: ["Risk Owner"] },
+    { scope: "assessment", key: "noContestPointOpen", label: "No contest point open", follows: null, state: "met", destination: "contest-points" },
+    { scope: "risk", key: "decision", label: "Valid decision", follows: null, state: "met", riskNumber: "RSK-002", destination: "risk-risk-document-2" },
+    { scope: "risk", key: "decision", label: "Valid decision", follows: null, state: "outstanding", riskNumber: "RSK-001", destination: "risk-risk-document-1", waitingOn: ["Risk Owner"] },
   ]);
   assert.equal(projectReleaseReadiness(releaseFacts([releaseRisk("risk-document-1", "RSK-001", true)])).ready, true, "EVERY_DECISION_VALID");
   // A decision whose risk changed since (its fingerprint no longer matches) is no valid decision.
@@ -968,7 +969,7 @@ test("release readiness keeps Phase 17's two round keys as fail-closed checks, a
   assert.equal(open.requirements.find((row) => row.key === "noResponseRoundOpen")?.state, "outstanding");
   const undecided = projectReleaseReadiness(releaseFacts(risks, { responseRounds: { openRoundNumber: null, undecidedCount: 1, firstUndecidedRiskId: "risk-document-1" } }));
   assert.deepEqual(undecided.requirements.find((row) => row.key === "responsesDecided"),
-    { scope: "assessment", key: "responsesDecided", label: "Responses decided", state: "outstanding", destination: "risk-risk-document-1-responses" });
+    { scope: "assessment", key: "responsesDecided", label: "Responses decided", follows: null, state: "outstanding", destination: "risk-risk-document-1-responses" });
   const noRound = projectReleaseReadiness(releaseFacts(risks, { openAcceptanceRoundNumber: null }));
   assert.equal(noRound.ready, false);
   assert.equal(noRound.requirements[0]?.state, "outstanding", "THE_ROUND_IS_NOT_OUTSTANDING");
@@ -1241,4 +1242,26 @@ test("every caller of withMutableAssessmentMutation that can take the accepted-e
     // changed something, with its descriptor.
     "csrm/risk-table/risk-changes.ts": 1,
   }, "THE_CALLERS_OF_THE_WRAPPER_CHANGED");
+});
+
+/* Phase 22 (22-14 Task 4; ruling 17): the registry names why a retry is refused, before and after the job runs. */
+test("draft registry names why a retry is refused: ASSESSMENT_DRAFT_IN_PROGRESS for a queued or running job, ASSESSMENT_STARTED for a completed one", async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const registry = createAssessmentDraftRegistry({
+    createJobId: () => "draft-reasons",
+    execute: async () => { await gate; return { assessmentId: "assessment-reasons" }; },
+  });
+  const refusedWith = (reason: string) => (error: unknown) =>
+    error instanceof AssessmentDraftRegistryError && error.status === 409 && (error as { reason?: unknown }).reason === reason;
+  registry.enqueue({ questionnaireId: "questionnaire-reasons", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
+  assert.equal(registry.get("draft-reasons", analyst).status, "queued");
+  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_DRAFT_IN_PROGRESS"), "QUEUED_RETRY_REASON");
+  await tick();
+  assert.equal(registry.get("draft-reasons", analyst).status, "running");
+  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_DRAFT_IN_PROGRESS"), "RUNNING_RETRY_REASON");
+  release();
+  await tick();
+  assert.equal(registry.get("draft-reasons", analyst).status, "completed");
+  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_STARTED"), "COMPLETED_RETRY_REASON");
 });

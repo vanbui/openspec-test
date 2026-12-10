@@ -3,7 +3,7 @@ import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
 import { questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
 import { daysBetween, isUtcDate, normalizeDateTime, utcToday } from "../../../csrm/insights/utc-date";
 import { pickUpState, type AssignmentAssessmentFacts } from "./request-assignment-policy";
-import { deriveRequestLifecycle, holderFor, NO_RESPONSE_ROUNDS, reviewIsCurrent, type LifecycleRoundFacts } from "./request-lifecycle";
+import { deriveRequestLifecycle, holderFor, NO_RESPONSE_ROUNDS, questionnaireStartedWithoutAi, reviewIsCurrent, type LifecycleRoundFacts } from "./request-lifecycle";
 import { projectPerson } from "./request-people";
 import { AGEING_BANDS } from "../../../csrm/insights/insight-constants";
 import type { AgeBand } from "../../../csrm/insights/working-days";
@@ -514,6 +514,7 @@ export function selectReviewQueueBucket(
     questionnaireExists: isRecord(request.questionnaire),
     questionnaireReleased: isRecord(request.questionnaire) && typeof request.questionnaire.releasedAt === "string",
     questionnaireSubmitted: isRecord(request.questionnaire) && questionnaireState(request.questionnaire) === "submitted",
+    questionnaireStartedWithoutAi: questionnaireStartedWithoutAi(request.questionnaire),
     assessmentExists: isRecord(request.assessment),
     reviewCurrent: isRecord(request.assessment) && reviewIsCurrent(responseRounds.review),
     assessmentReleased: isRecord(request.assessment) && isReleased(request.assessment),
@@ -532,7 +533,8 @@ export function selectReviewQueueBucket(
     && holderFor(lifecycle) !== "analyst";
   if (bucket === "awaiting-requestor") return lifecycle.currentKey === "draft" || lifecycle.currentKey === "questionnaire-released" || roundWithBusiness;
   return !active && !roundWithBusiness && [
-    "submitted", "questionnaire-generated", "questionnaire-submitted", "assessment-drafted", "released-for-response", "assessment-reviewed", "awaiting-acceptance",
+    // 22-15 Task 3: a questionnaire started without AI is the analyst's, as a generated one is; the SQL twin reads both alike.
+    "submitted", "questionnaire-generated", "questionnaire-started", "questionnaire-submitted", "assessment-drafted", "released-for-response", "assessment-reviewed", "awaiting-acceptance",
   ].includes(lifecycle.currentKey);
 }
 

@@ -22,7 +22,7 @@ export function validateLmsCatalogue(value: unknown): LmsCatalogue {
   const catalogue = value as Partial<LmsCatalogue> | null;
   if (!catalogue || !Array.isArray(catalogue.roles) || !Array.isArray(catalogue.functions) || !Array.isArray(catalogue.functionApis)) invalid("shape");
   const { roles, functions, functionApis } = catalogue as LmsCatalogue;
-  if (roles.length !== 3 || functions.length !== 22 || functionApis.length !== 64) invalid("counts");
+  if (roles.length !== 4 || functions.length !== 30 || functionApis.length !== 113) invalid("counts");
   const functionIds = new Set(functions.map((entry) => entry.id));
   const apiIds = new Set(functionApis.map((entry) => entry.id));
   if (functionIds.size !== functions.length || apiIds.size !== functionApis.length) invalid("duplicate ids");
@@ -42,6 +42,20 @@ export function validateLmsCatalogue(value: unknown): LmsCatalogue {
     if (urlsPerFunction.has(owned)) invalid(`duplicate url ${api.url}`);
     urlsPerFunction.add(owned);
     if (!functions.find((entry) => entry.id === api.functionId)?.functionApiIds.includes(api.id)) invalid(`functionApi ${api.id} not listed by its Function`);
+  }
+  // The approved Administrator delta is closed; caller-supplied seed data cannot broaden it.
+  const expectedAdmin = catalogueFile.roles.find(role => role.id === "role.lms_administrator")!;
+  const admin = roles.find(role => role.id === expectedAdmin.id);
+  if (!admin || admin.name !== expectedAdmin.name || admin.birthright !== false || admin.application !== "lms"
+    || JSON.stringify(admin.functionIds) !== JSON.stringify(expectedAdmin.functionIds)) invalid("Administrator Role");
+  for (const role of roles) if (role.id !== expectedAdmin.id && role.functionIds.some(id => id.startsWith("function.admin."))) invalid("Administrator grant leakage");
+  for (const expected of catalogueFile.functions.filter(fn => fn.id.startsWith("function.admin."))) {
+    const fn = functions.find(fn => fn.id === expected.id);
+    if (!fn || fn.name !== expected.name || fn.menuPath !== expected.menuPath || JSON.stringify(fn.functionApiIds) !== JSON.stringify(expected.functionApiIds)) invalid("Administrator Function");
+  }
+  for (const expected of catalogueFile.functionApis.filter(api => api.id.startsWith("functionApi.admin."))) {
+    const api = functionApis.find(api => api.id === expected.id);
+    if (!api || api.url !== expected.url || api.functionId !== expected.functionId) invalid("Administrator FunctionAPI");
   }
   return { roles, functions, functionApis };
 }

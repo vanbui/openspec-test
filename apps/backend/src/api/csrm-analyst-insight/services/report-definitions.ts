@@ -43,7 +43,7 @@ export const REPORT_DEFINITIONS: readonly ReportDefinition[] = Object.freeze([
   Object.freeze({
     key: "control-effectiveness",
     title: "Control effectiveness",
-    description: "Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.",
+    description: "Mitigation controls on open Risks by implementation status and effectiveness rating. Released Risks only.",
   }),
   // Phase 21 (21-11; ruling 15): 21-UI-SPEC's Copywriting Contract orders the new cards Risk trend, Cycle times.
   Object.freeze({

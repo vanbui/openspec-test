@@ -60,6 +60,19 @@ describe('KpiTile', () => {
     expect(plain.className).not.toMatch(/hover:|translate/);
   });
 
+  /* 21-UI-REVIEW UI-3 (21-UI-SPEC Spacing; direction §4 Cards, 16 to 20px): 16px below 640px, 20px above. */
+  it('pads a tile 16px on a phone and 20px from sm, linked or plain', () => {
+    render(
+      <>
+        <KpiTile caption="Requires my attention" href="/app/review/requests" value={7} />
+        <KpiTile caption="Due within 30 days" value={5} />
+      </>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Requires my attention 7' })).toHaveClass('p-4', 'sm:p-5');
+    expect(tileFor('Due within 30 days')).toHaveClass('p-4', 'sm:p-5');
+  });
+
   it('renders an unlinked tile as a plain block with no link and no chevron', () => {
     const { container } = render(<KpiTile caption="Rated Ineffective" value={4} />);
 
@@ -258,5 +271,15 @@ describe('KpiTileSparkline', () => {
     const marks = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile-sparkline-mark"]'));
     expect(marks.map((mark) => mark.style.blockSize)).toEqual(['25%', '50%']);
     expect(marks[0]).toHaveClass('bg-chart-1');
+  });
+
+  /* 21-UI-REVIEW UI-1 (direction §4 Print: chart marks keep their tints with print-color-adjust: exact): every mark,
+     filled or partial, keeps its colour on paper, without a new rule in globals.css. */
+  it('keeps every mark’s colour in print', () => {
+    const { container } = render(<KpiTileSparkline partialLast tone="risk-high" values={[1, 3, 2]} />);
+
+    const marks = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile-sparkline-mark"]'));
+    expect(marks).toHaveLength(3);
+    for (const mark of marks) expect(mark).toHaveClass('print:[-webkit-print-color-adjust:exact]', 'print:[print-color-adjust:exact]');
   });
 });

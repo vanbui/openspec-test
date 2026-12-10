@@ -20,7 +20,7 @@ export function authoringFailure(status: number, message: string): never {
 }
 export async function loadTest(host: Core.Strapi, documentId: string): Promise<LoadedTestOutput> {
   const row = await host.documents(TEST).findOne({ documentId, populate } as never);
-  if (!row) return authoringFailure(404, "Test not found.");
+  if (!row || row.testType !== "MODULE") return authoringFailure(404, "Test not found.");
   const attempts = await host.db.query(ATTEMPT).count({ where: { onlineTest: { documentId } } });
   return normalizeTestForEdit(row, attempts > 0);
 }
@@ -46,10 +46,11 @@ export function validateTree(input: AuthoringTestInput): void {
   for (const p of input.passages) if (/⟦(?:formula|image):/.test(p.body)) authoringFailure(400, "Resolve all import placeholders before saving.");
 }
 export async function saveTest(host: Core.Strapi, input: AuthoringTestInput, documentId?: string) {
+  if (input.type !== undefined && input.type !== "module") return authoringFailure(404, "Test not found.");
   validateTree(input);
   return host.db.transaction(async ({ trx }) => {
     const row = documentId ? await host.db.query(TEST).findOne({ where: { documentId } }) : null;
-    if (documentId && !row) return authoringFailure(404, "Test not found.");
+    if (documentId && (!row || row.testType !== "MODULE")) return authoringFailure(404, "Test not found.");
     await lockTestDefinitions(host, trx, row ? [row.id] : []);
     const stored = documentId ? await loadTest(host, documentId) : null;
     if (stored?.hasSubmissions) authoringFailure(409, "A test definition with an attempt cannot change.");
@@ -82,7 +83,7 @@ export async function saveTest(host: Core.Strapi, input: AuthoringTestInput, doc
 export async function changeDraft(host: Core.Strapi, id: string, operation: "delete" | "confirm") {
   return host.db.transaction(async ({ trx }) => {
     const row = await host.db.query(TEST).findOne({ where: { documentId: id } });
-    if (!row) return authoringFailure(404, "Test not found.");
+    if (!row || row.testType !== "MODULE") return authoringFailure(404, "Test not found.");
     await lockTestDefinitions(host, trx, [row.id]);
     const stored = await loadTest(host, id);
     if (stored.hasSubmissions) authoringFailure(409, "A test with an attempt cannot change.");
@@ -114,23 +115,14 @@ export async function testStats(host: Core.Strapi, id: string) {
   return { attempts: total, submitted, questions };
 }
 export async function listTests(host: Core.Strapi, page: number, pageSize: number) {
-  const rows = await host.documents(TEST).findMany({ start: (page - 1) * pageSize, limit: pageSize, sort: [{ title: "asc" }, { id: "asc" }] });
-  const total = await host.documents(TEST).count({});
+  const rows = await host.documents(TEST).findMany({ filters: { testType: "MODULE" }, start: (page - 1) * pageSize, limit: pageSize, sort: [{ title: "asc" }, { id: "asc" }] });
+  const total = await host.documents(TEST).count({ filters: { testType: "MODULE" } });
   const data = await Promise.all(rows.map(async row => {
     const test = await loadTest(host, row.documentId);
     return { documentId: test.documentId, title: test.title, type: test.type, deliveryMode: test.deliveryMode,
       hasSubmissions: test.hasSubmissions, answerKeyConfirmedAt: test.answerKeyConfirmedAt, questionCount: test.questions.length + test.passages.reduce((n, p) => n + p.questions.length, 0) };
   }));
-  const [modules, subjectLevels] = await Promise.all([
-    host.documents("api::lms-module.lms-module").findMany({ fields: ["title"], sort: { title: "asc" }, limit: 1000 }),
-    host.documents("api::lms-subject-level.lms-subject-level").findMany({ populate: { subject: true, level: true }, limit: 1000 }),
-  ]);
-  const targets = {
-    modules: modules.map(row => ({ documentId: row.documentId, label: row.title })),
-    subjectLevels: subjectLevels.map(row => {
-      const value = row as unknown as { documentId: string; subject?: { name?: string }; level?: { name?: string } };
-      return { documentId: value.documentId, label: `${value.subject?.name ?? "Subject"} · ${value.level?.name ?? "Level"}` };
-    }),
-  };
+  const modules = await host.documents("api::lms-module.lms-module").findMany({ fields: ["title"], sort: { title: "asc" }, limit: 1000 });
+  const targets = { modules: modules.map(row => ({ documentId: row.documentId, label: row.title })), subjectLevels: [] };
   return { data, pagination: { page, pageSize, total, hasMore: page * pageSize < total }, targets };
 }

@@ -58,11 +58,11 @@ test("ceiling parser is closed and development needs both flags", () => {
   assert.equal(isDevelopmentRuntime({ NODE_ENV: "development", CSRM_ENVIRONMENT: "development" }), true);
   assert.equal(isDevelopmentRuntime({ NODE_ENV: "development" }), false);
   assert.equal(isDevelopmentRuntime({ CSRM_ENVIRONMENT: "development" }), false);
-  assert.deepEqual(readAiDataPolicyConfiguration({ config: { get: () => ({ dataClassificationCeiling: "Internal" }) } }, { NODE_ENV: "development", CSRM_ENVIRONMENT: "development" }), { ceiling: "Internal", developmentRuntime: true });
+  assert.deepEqual(readAiDataPolicyConfiguration({ config: { get: () => ({ dataClassificationCeiling: "Internal" }) } }, { NODE_ENV: "development", CSRM_ENVIRONMENT: "development" }), { ceiling: "Internal", developmentRuntime: true, unclassifiedDefault: "Internal", source: "deployment" });
   // WR-201: Strapi defaults NODE_ENV to development, so a production CSRM_ENVIRONMENT alone is not the development runtime.
   assert.equal(isDevelopmentRuntime({ NODE_ENV: "development", CSRM_ENVIRONMENT: "production" }), false);
   assert.equal(isDevelopmentRuntime({ NODE_ENV: "production", CSRM_ENVIRONMENT: "development" }), false);
-  assert.deepEqual(readAiDataPolicyConfiguration({ config: { get: () => ({ dataClassificationCeiling: "" }) } }, { NODE_ENV: "development", CSRM_ENVIRONMENT: "production" }), { ceiling: null, developmentRuntime: false });
+  assert.deepEqual(readAiDataPolicyConfiguration({ config: { get: () => ({ dataClassificationCeiling: "" }) } }, { NODE_ENV: "development", CSRM_ENVIRONMENT: "production" }), { ceiling: null, developmentRuntime: false, unclassifiedDefault: "Internal", source: "none" });
 });
 
 /*
@@ -75,13 +75,13 @@ test("an empty ceiling refuses with AI_POLICY_NOT_CONFIGURED in every runtime th
   for (const [nodeEnv, csrmEnvironment] of RUNTIMES_OUTSIDE_DEVELOPMENT) {
     await withRuntimeEnvironment(nodeEnv, csrmEnvironment, () => {
       const configuration = readAiDataPolicyConfiguration(noCeiling);
-      assert.deepEqual(configuration, { ceiling: null, developmentRuntime: false }, `NODE_ENV ${nodeEnv}, CSRM_ENVIRONMENT ${csrmEnvironment}`);
+      assert.deepEqual(configuration, { ceiling: null, developmentRuntime: false, unclassifiedDefault: "Internal", source: "none" }, `NODE_ENV ${nodeEnv}, CSRM_ENVIRONMENT ${csrmEnvironment}`);
       assert.deepEqual(evaluateAiDataPolicy({ assets: [{ dataClassification: "Public" }], ...configuration }), {
         status: "refused", reason: "AI_POLICY_NOT_CONFIGURED", requestClassification: "Public", classificationSource: "assets", ceiling: null,
       });
     });
   }
   await withRuntimeEnvironment("development", "development", () => {
-    assert.deepEqual(readAiDataPolicyConfiguration(noCeiling), { ceiling: null, developmentRuntime: true });
+    assert.deepEqual(readAiDataPolicyConfiguration(noCeiling), { ceiling: null, developmentRuntime: true, unclassifiedDefault: "Internal", source: "none" });
   });
 });

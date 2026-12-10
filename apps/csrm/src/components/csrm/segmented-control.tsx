@@ -1,5 +1,6 @@
 'use client';
 
+import type { LucideIcon } from 'lucide-react';
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui';
 import { useId } from 'react';
 
@@ -9,6 +10,8 @@ import { cn } from '@/lib/utils';
 export type SegmentedControlOption<TValue extends string> = {
   value: TValue;
   label: string;
+  /** A decorative icon before the label (21-13: the register's `Show as`); the label alone names the segment. */
+  icon?: LucideIcon;
 };
 
 export type SegmentedControlProps<TValue extends string> = {
@@ -77,11 +80,13 @@ export function SegmentedControl<TValue extends string>({
               stackBelowMd ? 'min-h-11 whitespace-normal md:min-h-0 md:whitespace-nowrap' : 'h-11 whitespace-nowrap',
               'transition-colors duration-(--duration-micro) ease-standard',
               'data-[state=unchecked]:hover:bg-surface-hover data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+              option.icon && 'inline-flex items-center justify-center gap-1.5',
             )}
             key={option.value}
             onKeyDown={selectAdjacentRadio}
             value={option.value}
           >
+            {option.icon ? <option.icon aria-hidden="true" className="size-4 shrink-0" /> : null}
             {option.label}
           </RadioGroupPrimitive.Item>
         ))}

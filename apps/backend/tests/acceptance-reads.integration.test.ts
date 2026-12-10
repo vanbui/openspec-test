@@ -146,7 +146,7 @@ test("with round 1 open, the risk owner reads stage awaiting-acceptance, round 1
   const items = await participantRisks(h, h.identities.riskOwner, fixture.assessmentId);
   const first = riskOf(items, moderate);
   assert.deepEqual(first.recommendation, { treatmentAction: "Accept", advice: "Accept the residual risk within appetite.", suggestedTreatmentOwner: null, suggestedResolveDate: null }, "THE_RECOMMENDATION");
-  assert.deepEqual(first.authority, { kind: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false }, "THE_AUTHORITY");
+  assert.deepEqual(first.authority, { kind: "risk-owner", reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false }, "THE_AUTHORITY");
   assert.equal(first.acceptanceState, "awaiting-owner", "THE_STATE");
   assert.equal(first.executiveApprover, null, "NO_EXECUTIVE_APPROVER");
   assert.deepEqual(first.decisions, [], "NO_DECISION_YET");
@@ -299,7 +299,7 @@ test("with a Critical risk the peer approval is required for that risk; once the
   let actions = actionsOf(detail);
   assert.deepEqual([actions.submit, actions["ask-peer"]], [[false, "PEER_APPROVAL_REQUIRED"], [true, null]], "ASK_BEFORE_SUBMITTING");
   assert.deepEqual(analystRiskOf(detail, fixture.riskIds[0]).executiveApprover, { documentId: h.users.executiveApprover, displayName: "Executive Approver" }, "THE_APPROVER_NAMED");
-  assert.deepEqual(analystRiskOf(detail, fixture.riskIds[0]).authority, { kind: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true }, "THE_CRITICAL_AUTHORITY");
+  assert.deepEqual(analystRiskOf(detail, fixture.riskIds[0]).authority, { kind: "executive-exception", reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true }, "THE_CRITICAL_AUTHORITY");
 
   await ok(h, h.identities.analyst, "PUT", `${base(fixture.assessmentId)}/peer_approver`, { approverId: h.users.secondAnalyst, expectedApproverId: null }, 200, "ASK");
   const colleague = actionsOf(await analystDetail(h, h.identities.secondAnalyst, fixture.assessmentId));

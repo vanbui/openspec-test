@@ -183,6 +183,7 @@
       "columns": [
         { "key": "name", "label": "Name", "type": "text", "visible": true, "width": 32 },
         { "key": "description", "label": "Description", "type": "text", "visible": true, "width": 60 },
+        { "key": "isActive", "label": "Active", "type": "flag", "visible": true, "width": 12 },
         { "key": "applicableControls", "label": "Applicable controls", "type": "number", "visible": true, "width": 12 }
       ]
     },
@@ -225,6 +226,7 @@
       "records": "Information Assets",
       "columns": [
         { "key": "name", "label": "Name", "type": "text", "visible": true, "width": 32 },
+        { "key": "owner", "label": "Owner", "type": "person", "visible": true, "width": 24 },
         { "key": "description", "label": "Description", "type": "text", "visible": true, "width": 60 },
         { "key": "location", "label": "Location", "type": "text", "visible": true, "width": 20 },
         { "key": "type", "label": "Type", "type": "text", "visible": true, "width": 20 },
@@ -236,6 +238,37 @@
         { "key": "containsLegalData", "label": "Contains legal data", "type": "flag", "visible": true, "width": 12 },
         { "key": "containsCreditCardData", "label": "Contains credit card data", "type": "flag", "visible": true, "width": 12 },
         { "key": "comments", "label": "Comments", "type": "text", "visible": true, "width": 60 }
+      ]
+    },
+    "role-holders": {
+      "slug": "role-holders",
+      "heading": "Role holders",
+      "records": "people",
+      "columns": [
+        { "key": "name", "label": "Name", "type": "text", "visible": true, "width": 28 },
+        { "key": "username", "label": "Username", "type": "text", "visible": true, "width": 24 },
+        { "key": "email", "label": "Email", "type": "text", "visible": true, "width": 32 },
+        { "key": "status", "label": "Status", "type": "text", "visible": true, "width": 12 },
+        { "key": "roles", "label": "Roles", "type": "text", "visible": true, "width": 32 },
+        { "key": "heldSince", "label": "Held since", "type": "text", "visible": true, "width": 40 },
+        { "key": "identityLink", "label": "Identity link", "type": "text", "visible": true, "width": 14 },
+        { "key": "reviewNotes", "label": "Review notes", "type": "text", "visible": true, "width": 48 }
+      ]
+    },
+    "change-log": {
+      "slug": "change-log",
+      "heading": "Change log",
+      "records": "changes",
+      "columns": [
+        { "key": "when", "label": "When", "type": "text", "visible": true, "width": 26 },
+        { "key": "changedBy", "label": "Changed by", "type": "text", "visible": true, "width": 30 },
+        { "key": "area", "label": "Area", "type": "text", "visible": true, "width": 24 },
+        { "key": "subject", "label": "Subject", "type": "text", "visible": true, "width": 36 },
+        { "key": "change", "label": "Change", "type": "text", "visible": true, "width": 18 },
+        { "key": "before", "label": "Before", "type": "text", "visible": true, "width": 48 },
+        { "key": "after", "label": "After", "type": "text", "visible": true, "width": 48 },
+        { "key": "reason", "label": "Reason", "type": "text", "visible": true, "width": 48 },
+        { "key": "importBatch", "label": "Import batch", "type": "text", "visible": true, "width": 38 }
       ]
     },
     "assessment-risks": {
@@ -375,6 +408,17 @@
           ]
         },
         {
+          "key": "risk-matrix",
+          "heading": "Risk matrix",
+          "slug": "risk-matrix",
+          "columns": [
+            { "key": "likelihood", "label": "Likelihood", "type": "text" },
+            { "key": "consequence", "label": "Consequence", "type": "text" },
+            { "key": "inherent", "label": "Inherent", "type": "number" },
+            { "key": "residual", "label": "Residual", "type": "number" }
+          ]
+        },
+        {
           "key": "residual-by-treatment-status",
           "heading": "Residual rating by treatment status",
           "slug": "residual-rating-by-treatment-status",
@@ -414,6 +458,38 @@
           ]
         },
         {
+          "key": "exposed-information-assets",
+          "heading": "Most exposed Information Assets",
+          "slug": "most-exposed-information-assets",
+          "columns": [
+            { "key": "informationAsset", "label": "Information Asset", "type": "text" },
+            { "key": "critical", "label": "Critical", "type": "number" },
+            { "key": "high", "label": "High", "type": "number" },
+            { "key": "total", "label": "Total", "type": "number" }
+          ]
+        },
+        {
+          "key": "risk-types",
+          "heading": "Risk Types",
+          "slug": "risk-types",
+          "columns": [
+            { "key": "riskType", "label": "Risk Type", "type": "text" },
+            { "key": "critical", "label": "Critical", "type": "number" },
+            { "key": "high", "label": "High", "type": "number" },
+            { "key": "all", "label": "All ratings", "type": "number" }
+          ]
+        },
+        {
+          "key": "accepted-risks-and-exceptions",
+          "heading": "Accepted risks and exceptions",
+          "slug": "accepted-risks-and-exceptions",
+          "columns": [
+            { "key": "reviewState", "label": "Review state", "type": "text" },
+            { "key": "acceptedRisks", "label": "Accepted risks", "type": "number" },
+            { "key": "exceptions", "label": "Exceptions", "type": "number" }
+          ]
+        },
+        {
           "key": "under-assessment",
           "heading": "Under assessment",
           "slug": "under-assessment",
@@ -444,6 +520,17 @@
           "columns": [
             { "key": "treatmentStatus", "label": "Treatment status", "type": "text" },
             { "key": "risks", "label": "Risks", "type": "number" }
+          ]
+        },
+        {
+          "key": "due-by-treatment-owner",
+          "heading": "Overdue and due soon by treatment owner",
+          "slug": "overdue-and-due-soon-by-treatment-owner",
+          "columns": [
+            { "key": "treatmentOwner", "label": "Treatment owner", "type": "text" },
+            { "key": "overdue", "label": "Overdue", "type": "number" },
+            { "key": "dueSoon", "label": "Due soon", "type": "number" },
+            { "key": "total", "label": "Total", "type": "number" }
           ]
         }
       ]
@@ -501,6 +588,15 @@
           "slug": "effectiveness-rating",
           "columns": [
             { "key": "effectivenessRating", "label": "Effectiveness rating", "type": "text" },
+            { "key": "mitigationControls", "label": "Mitigation controls", "type": "number" }
+          ]
+        },
+        {
+          "key": "under-assessment",
+          "heading": "Under assessment",
+          "slug": "under-assessment",
+          "columns": [
+            { "key": "implementationStatus", "label": "Implementation status", "type": "text" },
             { "key": "mitigationControls", "label": "Mitigation controls", "type": "number" }
           ]
         }
@@ -641,7 +737,8 @@
       "exampleKey": "Example (CSRM skips this row)",
       "columns": [
         { "field": "name", "label": "Name", "kind": "text", "required": true, "maxLength": 255, "format": "Text, up to 255 characters" },
-        { "field": "description", "label": "Description", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" }
+        { "field": "description", "label": "Description", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" },
+        { "field": "isActive", "label": "Active", "kind": "boolean", "required": false, "maxLength": 5, "format": "Yes or No" }
       ],
       "readOnlyLabels": ["Applicable controls"]
     },
@@ -769,7 +866,7 @@
         { "field": "containsCreditCardData", "label": "Contains credit card data", "kind": "boolean", "required": false, "maxLength": 5, "format": "Yes or No" },
         { "field": "comments", "label": "Comments", "kind": "text", "required": false, "maxLength": 10000, "format": "Text, up to 10,000 characters" }
       ],
-      "readOnlyLabels": []
+      "readOnlyLabels": ["Owner"]
     },
     "assessment-risks": {
       "naturalKey": "riskNumber",

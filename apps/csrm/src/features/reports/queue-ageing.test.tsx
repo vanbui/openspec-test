@@ -1,10 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { installTestResizeObserver, stubHorizontalGeometry, TestResizeObserver } from '@/test/layout-stubs';
 
 import { QueueAgeing } from './queue-ageing';
 import { queueAgeingViews } from './report-presentation';
@@ -18,7 +20,10 @@ import { cycleTimesReportFixture } from './test-fixtures';
 
 const views = queueAgeingViews(cycleTimesReportFixture().queueAgeing, { division: 'Retail Banking' });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('the queue ageing widget', () => {
   it('shows the team’s table first, by stage and band, with each non-zero cell opening the queue', () => {
@@ -75,6 +80,32 @@ describe('the queue ageing widget', () => {
     expect(screen.getByText('Submitted requests appear here by stage.')).toBeInTheDocument();
     expect(screen.getByText('Stage history recorded from 1 July 2026.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  /* 21-UI-REVIEW UI-2: the empty state's heading follows the surrounding outline; h3 stays the default for Home and Cycle times. */
+  it('heads its empty state at h3 by default and at the level its surroundings give', () => {
+    const empty = queueAgeingViews({ team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } });
+    const { unmount } = render(<QueueAgeing history={null} showControl={false} team={empty.team} yours={empty.yours} />);
+    expect(screen.getByRole('heading', { level: 3, name: 'No open requests' })).toBeInTheDocument();
+    unmount();
+
+    render(<QueueAgeing emptyHeadingLevel="h5" history={null} showControl={false} team={empty.team} yours={empty.yours} />);
+    expect(screen.getByRole('heading', { level: 5, name: 'No open requests' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  });
+
+  /* 21-UI-REVIEW (Pillar 6; WCAG 1.4.10): the seven-column table scrolls inside a region named after its caption. */
+  it('scrolls the table inside a region named after its caption while it cannot fit', () => {
+    installTestResizeObserver();
+    render(<QueueAgeing history={null} showControl={false} team={views.team} yours={views.yours} />);
+
+    const table = screen.getByRole('table', { name: 'Open requests by working days in their current stage' });
+    const scroller = table.closest('[data-overflow]') as HTMLElement | null;
+    expect(scroller).not.toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
+    stubHorizontalGeometry(scroller!, { scrollWidth: 640, clientWidth: 480 });
+    act(() => TestResizeObserver.notifyAll());
+    expect(screen.getByRole('region', { name: 'Open requests by working days in their current stage, scrolls horizontally' })).toBe(scroller);
   });
 
   it('is a small client island that imports no value from zod or the report schema (form 15; R-08-34)', () => {

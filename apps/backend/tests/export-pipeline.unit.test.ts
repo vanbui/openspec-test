@@ -12,8 +12,12 @@ import {
 import { formatExportedAt, localCalendarDate, parseExportTimeZone } from "../src/csrm/exports/export-time";
 import { inIdOrder, riskRegisterExportView, type ListExportView } from "../src/csrm/exports/export-views";
 import {
+  EXPORT_CONCURRENCY_PER_ACTOR,
+  EXPORT_FILE_BYTE_LIMIT,
   EXPORT_HYDRATE_BATCH,
   EXPORT_ROW_CAP,
+  ExportBusyError,
+  ExportFileTooLargeError,
   ExportQueryError,
   ExportRefusalError,
   runFixedTableExport,
@@ -827,4 +831,133 @@ test("a fixed-table export that fails while writing logs one EXPORT_FAILED line 
   assert.equal(log.calls[0].level, "warn");
   assert.equal(parseLine(log.calls[0].message).reason, "EXPORT_FAILED");
   assert.equal(log.calls[0].message.includes("not a number"), false);
+});
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 22-12 Task 4 (ruling 15; Phase 19's routed items): at most two exports at once per person, and no file over 64 MiB.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+const JANE = { documentId: "user-jane", displayName: "Jane Requestor" } as const;
+
+/** A list view whose count waits until its gate is opened: an export held open after it took its slot. */
+function heldAssessmentView() {
+  const { view } = fakeAssessmentView(RELEASED);
+  const gates: Array<() => void> = [];
+  const held: typeof view = {
+    ...view,
+    count: async (parsed, today) => {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return view.count(parsed, today);
+    },
+  };
+  return { view: held, gates };
+}
+
+function listRun(view: ListExportView<any, any>, log: ReturnType<typeof recordingLogger>, actor: { documentId: string; displayName: string } = ACTOR) {
+  return runListExport({ view, query: { format: "csv" }, state: STATE, actor, now: NOW, log });
+}
+
+test("a third export by the same person while two run is refused 429 before its count, logged EXPORT_BUSY at info; another person's runs (ruling 15)", async () => {
+  assert.equal(EXPORT_CONCURRENCY_PER_ACTOR, 2);
+  const log = recordingLogger();
+  const held = heldAssessmentView();
+  const first = listRun(held.view, log);
+  const second = listRun(held.view, log);
+  assert.equal(held.gates.length, 2, "both exports took a slot and reached their count");
+
+  const third = fakeAssessmentView(RELEASED);
+  await assert.rejects(listRun(third.view, log), (error: unknown) => error instanceof ExportBusyError && error.status === 429);
+  assert.equal(third.calls.count, 0, "the busy refusal comes before any count");
+  assert.equal(third.calls.selectIds, 0);
+  const busy = log.calls.map((call) => ({ level: call.level, line: parseLine(call.message) })).filter(({ line }) => line.reason === "EXPORT_BUSY");
+  assert.equal(busy.length, 1, "one busy line");
+  assert.equal(busy[0].level, "info");
+  assert.deepEqual([busy[0].line.event, busy[0].line.outcome, busy[0].line.format, busy[0].line.rowCount], ["export.refused", "refused", "csv", null]);
+  assert.deepEqual(busy[0].line.actor, { documentId: ACTOR.documentId, displayName: ACTOR.displayName });
+
+  const fixedLog = recordingLogger();
+  await assert.rejects(runFixedTableExport(fixedInput({ format: "xlsx" }, fixedLog)), ExportBusyError, "a fixed-table export shares the person's bound");
+  assert.deepEqual(fixedLog.calls.map((call) => parseLine(call.message).reason), ["EXPORT_BUSY"]);
+
+  const other = await listRun(fakeAssessmentView(RELEASED).view, recordingLogger(), JANE);
+  assert.equal(other.rowCount, 1, "another person's export runs while Bob's two do");
+
+  for (const open of held.gates) open();
+  assert.equal((await first).rowCount, 1);
+  assert.equal((await second).rowCount, 1);
+});
+
+test("a finished or failed export frees its slot, so the person's next export runs (ruling 15)", async () => {
+  const log = recordingLogger();
+  const held = heldAssessmentView();
+  const first = listRun(held.view, log);
+  const second = listRun(held.view, log);
+  held.gates[0]();
+  await first;
+  assert.equal((await listRun(fakeAssessmentView(RELEASED).view, log)).rowCount, 1, "a finished export freed its slot");
+
+  const { view } = fakeAssessmentView(RELEASED);
+  const failing: typeof view = { ...view, hydrate: async () => { throw new Error("database is down"); } };
+  await assert.rejects(listRun(failing, log), /database is down/);
+  await assert.rejects(runFixedTableExport(fixedInput({ format: "xlsx", tables: [{ key: "first", heading: "First table", slug: "first-table", columns: [{ key: "count", label: "Count", type: "number" }], rows: [{ count: "not a number" }] }] }, log)), TypeError);
+  assert.equal((await listRun(fakeAssessmentView(RELEASED).view, log)).rowCount, 1, "a failed export freed its slot");
+  const refusedForQuery = fakeAssessmentView(RELEASED).view;
+  await assert.rejects(runListExport({ view: refusedForQuery, query: { format: "csv", page: "2" }, state: STATE, actor: ACTOR, now: NOW, log }), ExportQueryError);
+  assert.equal((await listRun(fakeAssessmentView(RELEASED).view, log)).rowCount, 1, "a refused query took no slot");
+
+  held.gates[1]();
+  await second;
+  assert.equal(log.calls.some((call) => parseLine(call.message).reason === "EXPORT_BUSY"), false, "no export here was busy");
+});
+
+/** A CSV's bytes beyond one text cell of `length` characters: the BOM, the header line and the quotes and line end. */
+async function csvOverhead(build: (length: number) => Promise<Buffer>): Promise<number> {
+  return (await build(1)).length - 1;
+}
+
+test("a built file larger than 64 MiB is refused 422 EXPORT_FILE_TOO_LARGE at warn from both pipelines, and a file of exactly 64 MiB is sent (ruling 15)", async () => {
+  assert.equal(EXPORT_FILE_BYTE_LIMIT, 67_108_864);
+  const listBytes = async (length: number, log = recordingLogger()) => {
+    const row = { ...RELEASED[0], requestTitle: "a".repeat(length) };
+    const { view } = fakeAssessmentView([row]);
+    return (await runListExport({ view, query: { format: "csv", columns: "requestTitle" }, state: STATE, actor: ACTOR, now: NOW, log })).bytes;
+  };
+  const listOverhead = await csvOverhead((length) => listBytes(length));
+  assert.equal((await listBytes(EXPORT_FILE_BYTE_LIMIT - listOverhead)).length, EXPORT_FILE_BYTE_LIMIT, "a file of exactly the limit is sent");
+  const listLog = recordingLogger();
+  await assert.rejects(listBytes(EXPORT_FILE_BYTE_LIMIT + 1 - listOverhead, listLog), (error: unknown) => error instanceof ExportFileTooLargeError && error.status === 422);
+  assert.equal(listLog.calls.length, 1, "one line, and no export.completed");
+  assert.equal(listLog.calls[0].level, "warn");
+  const listLine = parseLine(listLog.calls[0].message);
+  assert.deepEqual([listLine.event, listLine.reason, listLine.rowCount], ["export.refused", "EXPORT_FILE_TOO_LARGE", 1]);
+  assert.equal(listLog.calls[0].message.includes("aaaa"), false, "no cell reaches the log");
+
+  const fixedTable = (length: number): ExportTable => ({ key: "notes", heading: "Notes", slug: "notes", columns: [{ key: "note", label: "Note", type: "text" }], rows: [{ note: "a".repeat(length) }] });
+  const fixedBytes = async (length: number, log = recordingLogger()) => (await runFixedTableExport(fixedInput({ format: "csv", table: "notes", tables: [fixedTable(length)] }, log))).bytes;
+  const fixedOverhead = await csvOverhead((length) => fixedBytes(length));
+  assert.equal((await fixedBytes(EXPORT_FILE_BYTE_LIMIT - fixedOverhead)).length, EXPORT_FILE_BYTE_LIMIT);
+  const fixedLog = recordingLogger();
+  await assert.rejects(fixedBytes(EXPORT_FILE_BYTE_LIMIT + 1 - fixedOverhead, fixedLog), ExportFileTooLargeError);
+  assert.equal(fixedLog.calls.length, 1);
+  assert.equal(fixedLog.calls[0].level, "warn");
+  assert.deepEqual([parseLine(fixedLog.calls[0].message).event, parseLine(fixedLog.calls[0].message).reason], ["export.refused", "EXPORT_FILE_TOO_LARGE"]);
+});
+
+test("the busy refusal is a 429 with Retry-After: 5 and the size refusal a 422, both with no reason (ruling 15)", () => {
+  const busy = fakeContext();
+  assert.equal(sendExportError(busy, new ExportBusyError()), true);
+  assert.equal(busy.status, 429);
+  assert.equal(busy.headers.get("Retry-After"), "5");
+  const busyBody = busy.body as { data: null; error: { status: number; name: string; message: string; details?: unknown } };
+  assert.equal(busyBody.data, null);
+  assert.equal(busyBody.error.status, 429);
+  assert.equal("details" in busyBody.error, false, "the 429 names no reason");
+
+  const large = fakeContext();
+  assert.equal(sendExportError(large, new ExportFileTooLargeError()), true);
+  assert.equal(large.status, 422);
+  assert.equal(large.headers.has("Retry-After"), false);
+  const largeBody = large.body as { error: { status: number; details?: unknown } };
+  assert.equal(largeBody.error.status, 422);
+  assert.equal("details" in largeBody.error, false, "the size refusal names no reason");
 });

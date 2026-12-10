@@ -21,6 +21,7 @@ export const personaIdentities = {
   Riley: 'riley.chen@idambox.com',
   Morgan: 'morgan.lee@idambox.com',
   Sam: 'sam.analyst@idambox.com',
+  Admin: 'avery.quinn@idambox.com',
 } as const;
 
 export type Persona = keyof typeof personaIdentities;

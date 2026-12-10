@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -256,7 +257,7 @@ test("academic HTTP: member class, own profile, scoped classes and modules", { t
 
     await t.test("dual branches union classes and modules but project each class independently", async () => {
       const dual = await person("lms.tutor.analyst@idambox.com");
-      await docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [dual.documentId] } } });
+      await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [dual.documentId] } } }));
       try {
         const response = await get("/classes?pageSize=100", dualToken);
         assert.equal(response.status, 200);
@@ -276,7 +277,7 @@ test("academic HTTP: member class, own profile, scoped classes and modules", { t
         assert.equal(detail.status, 200);
         assert.equal("students" in (await detail.json() as Envelope).data, false);
       } finally {
-        await docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [dual.documentId] } } });
+        await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [dual.documentId] } } }));
       }
       const after = await get("/classes", dualToken);
       assert.equal(after.status, 200);
@@ -287,7 +288,7 @@ test("academic HTTP: member class, own profile, scoped classes and modules", { t
     });
 
     await t.test("membership revocation applies to the next request with the same bearer", async () => {
-      await docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } });
+      await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } }));
       try {
         for (const path of ["/classes", "/modules"]) {
           const response = await get(path);
@@ -300,7 +301,7 @@ test("academic HTTP: member class, own profile, scoped classes and modules", { t
         await refused(() => get(`/classes/${classA.documentId}`), [403], [String(classA.className)]);
         await refused(() => get(`/modules/${moduleA.documentId}`), [403], ["Member module"]);
       } finally {
-        await docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [one.documentId] } } });
+        await seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId, data: { students: { connect: [one.documentId] } } }));
       }
     });
 

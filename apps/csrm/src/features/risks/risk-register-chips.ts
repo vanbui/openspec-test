@@ -1,6 +1,10 @@
 import { statusLabel } from '@/components/csrm/status-badge';
 
 import {
+  exceptionFilterLabel,
+  exceptionFilterOptions,
+  positionFilterLabels,
+  positionFilterValueLabel,
   riskRegisterAssessmentTypeLabels,
   riskRegisterDecisionReviewLabels,
   riskRegisterEffectivenessLabels,
@@ -67,6 +71,12 @@ export function riskRegisterFilterChips(
     ...(query.riskType ? [{ id: 'riskType', label: 'Risk Type', value: labelFor('riskType') }] : []),
     ...(query.progress ? [{ id: 'progress', label: 'Progress', value: riskRegisterProgressLabels[query.progress] }] : []),
     ...(query.decisionReview ? [{ id: 'decisionReview', label: 'Decision review', value: riskRegisterDecisionReviewLabels[query.decisionReview] }] : []),
+    // Phase 21 (21-13; D-03 item 5; 21-UI-SPEC §6; F-W2): `{Filter}: {label}`, the served label or Not on the scale.
+    ...(query.inherentLikelihood ? [{ id: 'inherentLikelihood', label: positionFilterLabels.inherentLikelihood, value: positionFilterValueLabel(query.inherentLikelihood) }] : []),
+    ...(query.inherentConsequence ? [{ id: 'inherentConsequence', label: positionFilterLabels.inherentConsequence, value: positionFilterValueLabel(query.inherentConsequence) }] : []),
+    ...(query.residualLikelihood ? [{ id: 'residualLikelihood', label: positionFilterLabels.residualLikelihood, value: positionFilterValueLabel(query.residualLikelihood) }] : []),
+    ...(query.residualConsequence ? [{ id: 'residualConsequence', label: positionFilterLabels.residualConsequence, value: positionFilterValueLabel(query.residualConsequence) }] : []),
+    ...(query.exception ? [{ id: 'exception', label: exceptionFilterLabel, value: exceptionFilterOptions.find((option) => option.value === query.exception)?.label ?? query.exception }] : []),
     ...(query.targetDateFrom ? [{ id: 'targetDateFrom', label: 'Target date from', value: query.targetDateFrom }] : []),
     ...(query.targetDateTo ? [{ id: 'targetDateTo', label: 'Target date to', value: query.targetDateTo }] : []),
   ];

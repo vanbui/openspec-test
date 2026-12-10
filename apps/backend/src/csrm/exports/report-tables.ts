@@ -88,6 +88,48 @@ function dueWithinWindowLabel(days: number): string {
 /** Phase 20 (20-UI-SPEC §6.1): the value a request with no assessment type reads. */
 const NOT_SET = "Not set";
 
+/** Phase 21 (21-16): the decision review states as the page's review-state table reads them, in its order. */
+const REVIEW_STATE_ROWS = [
+  ["overdue", "Overdue"],
+  ["dueSoon", "Due soon"],
+  ["notConfirmed", "Not confirmed"],
+  ["reviewerMissing", "Reviewer needed"],
+] as const satisfies readonly (readonly [keyof RiskExposureFigures["acceptedReviews"]["accepted"], string])[];
+
+/** The implementation statuses in the page's order, for the released and the under-assessment tables alike. */
+const IMPLEMENTATION_STATUS_ROWS = [
+  ["existing", "Existing"],
+  ["planned", "Planned"],
+  ["implemented", "Implemented"],
+  ["retired", "Retired"],
+  ["notProvided", "Not provided"],
+] as const satisfies readonly (readonly [keyof ControlEffectivenessFigures["implementationStatus"], string])[];
+
+/** The page's off-scale row (X-69): a position missing or off the scale, read the same on both axes. */
+const NOT_ON_THE_SCALE = "Not on the scale";
+
+/**
+ * Phase 21 (21-16; D-19; 21-UI-SPEC pilot amendment item 5): the risk matrix in long form, one row per position, highest
+ * likelihood first and each likelihood's consequences lowest first, each position `{label} ({score})` from the served
+ * scale, then the off-scale row with each side's count. A matrix the report could not draw (above the cap) has no row.
+ */
+function riskMatrixRows(heatMap: RiskExposureFigures["heatMap"]): Row[] {
+  if (!heatMap.available) return [];
+  const cellCount = (cells: readonly { likelihood: string; consequence: string; count: number }[], likelihood: string, consequence: string) =>
+    cells.find((cell) => cell.likelihood === likelihood && cell.consequence === consequence)?.count ?? 0;
+  const likelihoods = [...heatMap.scale.likelihoods].sort((a, b) => b.score - a.score);
+  const consequences = [...heatMap.scale.consequences].sort((a, b) => a.score - b.score);
+  return [
+    ...likelihoods.flatMap((likelihood) => consequences.map((consequence) => ({
+      likelihood: `${likelihood.label} (${likelihood.score})`,
+      consequence: `${consequence.label} (${consequence.score})`,
+      inherent: cellCount(heatMap.inherent.cells, likelihood.label, consequence.label),
+      residual: cellCount(heatMap.residual.cells, likelihood.label, consequence.label),
+    }))),
+    { likelihood: NOT_ON_THE_SCALE, consequence: NOT_ON_THE_SCALE, inherent: heatMap.inherent.offScale.total, residual: heatMap.residual.offScale.total },
+  ];
+}
+
 function riskExposureRows(report: RiskExposureFigures): Record<string, Row[]> {
   const inherent = report.byInherentRating;
   const residual = report.byResidualRating;
@@ -96,6 +138,7 @@ function riskExposureRows(report: RiskExposureFigures): Record<string, Row[]> {
   const ratings = RATING_ROWS.filter(([key]) => key !== "notRated" || inherent.notRated > 0 || residual.notRated > 0);
   return {
     ratings: ratings.map(([key, label]) => ({ rating: label, inherent: inherent[key], residual: residual[key], accepted: accepted[key] })),
+    "risk-matrix": riskMatrixRows(report.heatMap),
     "residual-by-treatment-status": RATING_ROWS.map(([key, label]) => {
       const counts = report.residualByTreatmentStatus[key];
       return { residualRating: label, ...Object.fromEntries(TREATMENT_STATUS_ROWS.map(([status]) => [status, counts[status]])), total: counts.total };
@@ -105,6 +148,12 @@ function riskExposureRows(report: RiskExposureFigures): Record<string, Row[]> {
       assessmentType: row.assessmentType ?? NOT_SET, critical: row.critical, high: row.high, moderate: row.moderate, low: row.low, notRated: row.notRated, total: row.total,
     })),
     "exposed-systems": report.exposedSystems.rows.map((system) => ({ informationSystem: system.name, critical: system.critical, high: system.high, total: system.total })),
+    // Phase 21 (21-16; D-19, D-20): the assets, the Risk Types and the review states, after the systems.
+    "exposed-information-assets": report.exposedInformationAssets.rows.map((asset) => ({ informationAsset: asset.name, critical: asset.critical, high: asset.high, total: asset.total })),
+    "risk-types": report.riskTypes.rows.map((row) => ({ riskType: row.name, critical: row.critical, high: row.high, all: row.all })),
+    "accepted-risks-and-exceptions": REVIEW_STATE_ROWS.map(([key, label]) => ({
+      reviewState: label, acceptedRisks: report.acceptedReviews.accepted[key], exceptions: report.acceptedReviews.exceptions[key],
+    })),
     "under-assessment": RATING_ROWS.map(([key, label]) => ({ residualRating: label, risks: report.underAssessment.byResidualRating[key] })),
   };
 }
@@ -118,6 +167,10 @@ function treatmentPerformanceRows(report: TreatmentPerformanceFigures): Record<s
       { dueState: "No target date", risks: report.dueState.noTargetDate },
     ],
     "treatment-status": TREATMENT_STATUS_ROWS.map(([key, label]) => ({ treatmentStatus: label, risks: report.treatmentStatus[key] })),
+    // Phase 21 (21-16; D-19, D-20): the owners as the page lists them, most overdue first.
+    "due-by-treatment-owner": report.dueByTreatmentOwner.rows.map((row) => ({
+      treatmentOwner: row.treatmentOwner.displayName, overdue: row.overdue, dueSoon: row.dueSoon, total: row.total,
+    })),
   };
 }
 
@@ -135,13 +188,7 @@ function controlEffectivenessRows(report: ControlEffectivenessFigures): Record<s
   const status = report.implementationStatus;
   const rating = report.effectivenessRating;
   return {
-    "implementation-status": [
-      { implementationStatus: "Existing", mitigationControls: status.existing },
-      { implementationStatus: "Planned", mitigationControls: status.planned },
-      { implementationStatus: "Implemented", mitigationControls: status.implemented },
-      { implementationStatus: "Retired", mitigationControls: status.retired },
-      { implementationStatus: "Not provided", mitigationControls: status.notProvided },
-    ],
+    "implementation-status": IMPLEMENTATION_STATUS_ROWS.map(([key, label]) => ({ implementationStatus: label, mitigationControls: status[key] })),
     "effectiveness-rating": [
       { effectivenessRating: "Effective", mitigationControls: rating.effective },
       { effectivenessRating: "Partially Effective", mitigationControls: rating.partiallyEffective },
@@ -149,6 +196,8 @@ function controlEffectivenessRows(report: ControlEffectivenessFigures): Record<s
       { effectivenessRating: "Not Assessed", mitigationControls: rating.notAssessed },
       { effectivenessRating: "Not provided", mitigationControls: rating.notProvided },
     ],
+    // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, last.
+    "under-assessment": IMPLEMENTATION_STATUS_ROWS.map(([key, label]) => ({ implementationStatus: label, mitigationControls: report.underAssessment.implementationStatus[key] })),
   };
 }
 

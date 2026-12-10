@@ -1,0 +1,26 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_configuration_changes",
+  "info": {
+    "singularName": "csrm-configuration-change",
+    "pluralName": "csrm-configuration-changes",
+    "displayName": "CSRM Configuration Change",
+    "description": "One append-only change log entry for a configuration, list, reference data, shared view or role change: who or what made it, the subject, the action and each field's old and new value (Phase 22, docs/contract-gaps/phase-22-configuration-and-change-log.md); hidden from the admin panel and never updated or deleted."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "area": { "type": "string", "required": true, "maxLength": 32 },
+    "subjectType": { "type": "string", "required": true, "maxLength": 32 },
+    "subjectRef": { "type": "string", "required": true, "maxLength": 80 },
+    "subjectLabel": { "type": "string", "required": true, "maxLength": 255 },
+    "action": { "type": "string", "required": true, "maxLength": 32 },
+    "changes": { "type": "json", "required": true },
+    "reason": { "type": "text", "maxLength": 500 },
+    "actor": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "actorLabel": { "type": "string", "required": true, "maxLength": 255 },
+    "origin": { "type": "string", "required": true, "maxLength": 32 },
+    "originDetail": { "type": "json" },
+    "batchId": { "type": "string", "maxLength": 64 }
+  }
+}

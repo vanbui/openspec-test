@@ -64,7 +64,11 @@ function generationJobsPath(requestId: string): string {
 async function requestGenerationJobs(requestId: string, identity: string): Promise<Record<string, unknown>> {
   const response = await request(generationJobsPath(requestId), identity);
   assert.equal(response.status, 200, `REQUEST_GENERATION_JOBS_NOT_READ_${identity}`);
-  return (await body(response)).data as Record<string, unknown>;
+  const data = (await body(response)).data as Record<string, unknown>;
+  // 22-15 (D-03 item 8): the manual start block rides beside the policy; manual-start.integration pins it.
+  const { manualStart, ...aiPolicy } = data.aiPolicy as Record<string, unknown>;
+  assert.ok(manualStart !== undefined, "REQUEST_GENERATION_JOBS_NO_MANUAL_START");
+  return { ...data, aiPolicy };
 }
 
 /** Queues generation (a replacement when asked) as the analyst and follows the job to its end. */

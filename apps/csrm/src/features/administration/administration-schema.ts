@@ -149,6 +149,9 @@ export const riskTypeAdministrationRecordSchema = z.object({
   name: z.string().trim().min(1).max(255),
   description: descriptionSchema,
   applicableControls: applicableControlsSchema.optional(),
+  // Phase 22 (22-08; D-18): whether the Risk Type is offered for new choices. Strapi serves it on every Administration
+  // read; optional here so a picker-shaped record, which never carries it, still parses.
+  isActive: z.boolean().optional(),
 }).strict();
 
 // An optional Control field is empty (null) or holds text; the form submits one holding only spaces as null.
@@ -213,12 +216,26 @@ export const informationAssetCreateInputSchema = z.object({
   name: nameSchema, description: descriptionSchema.optional(), location: nullableLocation.optional(), type: nullableShortText.optional(),
   dataClassification: z.enum(dataClassificationValues).nullable().optional(), confidentialityRating: nullableShortText.optional(), integrityRating: nullableShortText.optional(), availabilityRating: nullableShortText.optional(),
   containsPersonalData: z.boolean().optional(), containsLegalData: z.boolean().optional(), containsCreditCardData: z.boolean().optional(), comments: descriptionSchema.optional(),
+  // Phase 22 (22-08; D-21): the owner's documentId, or null to clear it; Strapi accepts any eligible person.
+  owner: administrationDocumentIdSchema.nullable().optional(),
 }).strict();
 export const informationAssetUpdateInputSchema = informationAssetCreateInputSchema.partial().strict().refine((values) => Object.keys(values).length > 0, 'Submit at least one changed Information Asset field.');
+/*
+ * Phase 22 (22-08; D-21): the asset's owner as Strapi serves it (InformationAssetOwner): the person's documentId, display
+ * name (null when Strapi has none to serve; the page reads "Name not available") and account status.
+ */
+export const informationAssetOwnerSchema = z.object({
+  documentId: administrationDocumentIdSchema,
+  displayName: z.string().max(255).nullable(),
+  accountStatus: z.enum(['active', 'inactive']),
+}).strict();
+export type InformationAssetOwner = z.infer<typeof informationAssetOwnerSchema>;
+
 export const informationAssetAdministrationRecordSchema = informationAssetCreateInputSchema.extend({
   documentId: administrationDocumentIdSchema, description: descriptionSchema, location: nullableLocation, type: nullableShortText,
   dataClassification: z.enum(dataClassificationValues).nullable(), confidentialityRating: nullableShortText, integrityRating: nullableShortText, availabilityRating: nullableShortText,
-  containsPersonalData: z.boolean(), containsLegalData: z.boolean(), containsCreditCardData: z.boolean(), comments: descriptionSchema, updatedAt: z.string().datetime(),
+  containsPersonalData: z.boolean(), containsLegalData: z.boolean(), containsCreditCardData: z.boolean(), comments: descriptionSchema,
+  owner: informationAssetOwnerSchema.nullable().optional(), updatedAt: z.string().datetime(),
 }).strict();
 export type InformationAssetCreateInput = z.infer<typeof informationAssetCreateInputSchema>;
 export type InformationAssetUpdateInput = z.infer<typeof informationAssetUpdateInputSchema>;
@@ -236,9 +253,11 @@ const usageCount = z.number().int().nonnegative();
 const referenceUsageCountsSchema = z.object({ requests: usageCount.optional(), openRisks: usageCount }).strict();
 const withUsage = <T extends z.ZodObject>(record: T) => record.extend({ usage: referenceUsageCountsSchema.nullable().optional() });
 
+/* Phase 22 (22-09; D-18): the Risk Type list counts the active and retired types its search finds. */
+const riskTypeStatusCountsSchema = z.object({ active: usageCount, retired: usageCount }).strict();
 const riskTypeListPayloadSchema = z.object({
   data: z.array(withUsage(riskTypeAdministrationRecordSchema)).max(100),
-  meta: z.object({ pagination: administrationPaginationSchema }).strict(),
+  meta: z.object({ pagination: administrationPaginationSchema, statusCounts: riskTypeStatusCountsSchema.optional() }).strict(),
 }).strict();
 const riskTypeDetailPayloadSchema = z.object({ data: withUsage(riskTypeAdministrationRecordSchema) }).strict();
 const controlListPayloadSchema = z.object({
@@ -256,7 +275,7 @@ export type ControlAdministrationRecord = z.infer<typeof controlAdministrationRe
 export type AdministrationRecord = RiskTypeAdministrationRecord | ControlAdministrationRecord | InformationSystemAdministrationRecord | InformationAssetAdministrationRecord;
 export type AdministrationListPayload = {
   data: AdministrationRecord[];
-  meta: { pagination: z.infer<typeof administrationPaginationSchema> };
+  meta: { pagination: z.infer<typeof administrationPaginationSchema>; statusCounts?: z.infer<typeof riskTypeStatusCountsSchema> };
 };
 
 /** The closed schema a collection's list response is parsed with; the contract parity guard reads the same one. */

@@ -140,7 +140,7 @@ async function rateForApproval(bob: Page, records: AcceptanceRecords, risk: Edit
   const approver = riskForm(editorRiskCard(bob, risk.id)).getByRole('combobox', { name: 'Executive approver', exact: true });
   await expect(approver, `${input.label}: a ${input.rating} risk needs an executive approver`).toBeVisible();
   await closeToasts(bob);
-  await expect(bob.getByText('Approves the risk owner’s decision on a High risk, and decides a Critical risk. Type at least 2 letters of a name.', { exact: true }).first()).toBeVisible();
+  await expect(bob.getByText('Approves the risk owner’s decision or decides the risk, as the risk appetite asks. Type at least 2 letters of a name.', { exact: true }).first()).toBeVisible();
   await choosePerson(bob, riskForm(editorRiskCard(bob, risk.id)), 'Executive approver', 'Mo', 'Morgan Lee');
   await expect(riskForm(editorRiskCard(bob, risk.id)).getByText('Selected executive approver: Morgan Lee', { exact: true })).toBeVisible();
   await saveRiskForm(bob, riskForm(editorRiskCard(bob, risk.id)), `${input.label}: Morgan Lee named executive approver`);

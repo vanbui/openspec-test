@@ -20,6 +20,7 @@ import {
   listRiskTypeDocuments,
   RiskWorkflowError,
   searchActiveUserDocuments,
+  riskTypeRetiredDetails,
   updateRisk,
 } from "../services/risk-workflow";
 import { RiskRegisterQueryError } from "../services/risk-register-query";
@@ -98,7 +99,8 @@ function assertCanonicalAdministrationQuery(value: unknown, kind: "risk-types" |
   if (!isRecord(value)) throw new RiskRegisterQueryError();
   const keys = Object.keys(value);
   const required = ["page", "pageSize", "q", "sort"];
-  const allowed = new Set(kind === "controls" ? [...required, "framework", "controlType"] : required);
+  // Phase 22 (22-09; D-18): the Risk Type list takes the optional status filter beside the canonical four.
+  const allowed = new Set(kind === "controls" ? [...required, "framework", "controlType"] : [...required, "status"]);
   if (!required.every((key) => keys.includes(key)) || keys.some((key) => !allowed.has(key))) {
     throw new RiskRegisterQueryError();
   }
@@ -132,6 +134,13 @@ function handleError(ctx: RecordValue, error: unknown): unknown {
     if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, error.message, approverRefusal);
     ctx.status = 409;
     return { data: null, error: { status: 409, name: "ConflictError", message: error.message, details: approverRefusal } };
+  }
+  // Phase 22 (22-09; D-18): RISK_TYPE_RETIRED names the retired type the write newly chose.
+  const retired = riskTypeRetiredDetails(error);
+  if (retired) {
+    if (typeof ctx.conflict === "function") return (ctx.conflict as (message: string, details: unknown) => unknown).call(ctx, (error as Error).message, retired);
+    ctx.status = 409;
+    return { data: null, error: { status: 409, name: "ConflictError", message: (error as Error).message, details: retired } };
   }
   // Phase 18 (D-14): RISK_CHANGES_CONFLICT names every stale cell (RiskChangesConflictErrorResponse).
   if (error instanceof AssessmentWorkflowError && error.reason === "RISK_CHANGES_CONFLICT" && error.conflicts && error.conflicts.length > 0) {

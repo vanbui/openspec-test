@@ -41,12 +41,15 @@ import { withRequestLock, type RequestLockStrapi } from "../services/request-loc
 import {
   AssessmentRequestWorkflowError,
   isRecord,
+  namesRequestListField,
   prepareAnalystUpdate,
   prepareRequestorCreate,
   prepareRequestorUpdate,
   revertRequestToDraft,
   type AssessmentRequestActor,
 } from "../services/request-workflow";
+import { requestFormLists, type RequestListsStrapi } from "../../csrm-division/services/request-lists";
+import type { DivisionEntry } from "../../../csrm/configuration/request-lists";
 import { STAGE_TRANSITION_UID, withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { requestsExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
@@ -80,7 +83,7 @@ async function requestAssessmentAiInputs(strapi: unknown, requestDocumentId: str
 }
 
 type ErrorContext = {
-  badRequest?: (message: string, details?: { reason: ConflictReason }) => unknown;
+  badRequest?: (message: string, details?: { reason: ConflictReason; field?: string }) => unknown;
   conflict?: (message: string, details?: { reason: ConflictReason }) => unknown;
   forbidden?: (message: string, details?: { reason: ConflictReason }) => unknown;
   status: number;
@@ -94,9 +97,13 @@ type AssessmentRequestDocuments = {
   update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<unknown>;
 };
 
-/** A 400; Phase 21 (ruling 13): a list query refusal names its closed reason, LIST_FILTER_INVALID. */
-function denyBadRequest(ctx: ErrorContext, message: string, reason?: ConflictReason): unknown {
-  const details = conflictDetails(reason);
+/**
+ * A 400; Phase 21 (ruling 13): a list query refusal names its closed reason, LIST_FILTER_INVALID. Phase 22 (22-10; D-19):
+ * a request field rule refusal also names its field.
+ */
+function denyBadRequest(ctx: ErrorContext, message: string, reason?: ConflictReason, field?: string): unknown {
+  const reasonDetails = conflictDetails(reason);
+  const details = reasonDetails && field ? { ...reasonDetails, field } : reasonDetails;
   if (ctx.badRequest) return details ? ctx.badRequest(message, details) : ctx.badRequest(message);
   ctx.status = 400;
   return { data: null, error: { status: 400, name: "BadRequestError", message, ...(details ? { details } : {}) } };
@@ -116,6 +123,14 @@ function denyConflict(ctx: ErrorContext, message: string, reason?: ConflictReaso
   if (ctx.conflict) return ctx.conflict(message, details);
   ctx.status = 409;
   return { data: null, error: { status: 409, name: "ConflictError", message, ...(details ? { details } : {}) } };
+}
+
+/*
+ * Phase 22 (22-10; D-19; lane B, B-W7): the Admin's lists, read without any lock and before the request's own lock, when
+ * the body names the division or the business unit; otherwise none, since the rule then reads nothing.
+ */
+async function listsForRequestWrite(strapi: unknown, input: unknown): Promise<readonly DivisionEntry[]> {
+  return namesRequestListField(input) ? requestFormLists(strapi as RequestListsStrapi) : [];
 }
 
 /* Phase 21 (D-05): the request's stage rows, counted inside the delete's request lock. */
@@ -188,17 +203,20 @@ export default factories.createCoreController(
             ? activeQuestionnaireGenerationRequestIds(strapi as never)
             : [];
           const repository = createReviewQueueRepository(strapi);
+          /*
+           * One clock reading per read: every row's age counts to the same UTC today (D-29), and so do the total, the page
+           * and each row's time in stage, whose stage and age band filters read it (Phase 21 code review LW-05).
+           */
+          const today = utcToday(new Date());
           const [total, pageIds] = await Promise.all([
-            repository.count(reviewQuery, activeIds),
-            repository.selectPage(reviewQuery, activeIds),
+            repository.count(reviewQuery, activeIds, today),
+            repository.selectPage(reviewQuery, activeIds, today),
           ]);
-          const page = await repository.hydrate(pageIds);
+          const page = await repository.hydrate(pageIds, today);
           // D-24: the viewer's unread notes for the whole page in one grouped read, by the request read's rule.
           const unread = queueViewer.id === null
             ? new Map<string, number>()
             : await repository.countUnreadNotes(pageIds, { id: queueViewer.id, humanAnalyst: queueViewer.humanAnalyst });
-          // One clock reading per read: every row's age counts to the same UTC today (D-29).
-          const today = utcToday(new Date());
           // 17-REVIEW open item 1: each row's named owners and gate, so the pick-up is offered exactly where it is taken.
           const ownership = await requestsAssessmentOwnership(strapi, pageIds);
           const projected = page.map((document) => projectAnalystReviewRequest(document, today, queueViewer, unread, ownership));
@@ -336,13 +354,14 @@ export default factories.createCoreController(
 
         const identityDocumentId: unknown = ctx.state.idamboxUser?.documentId;
         const documents = strapi.documents(UID) as unknown as AssessmentRequestDocuments;
+        const divisions = await listsForRequestWrite(strapi, input);
         const document = await createWithAssessmentRequestNumber((requestNumber) =>
-          documents.create({ data: prepareRequestorCreate(input, identityDocumentId, requestNumber) }));
+          documents.create({ data: prepareRequestorCreate(input, identityDocumentId, requestNumber, divisions) }));
         const sanitized = this.sanitizeOutput ? await this.sanitizeOutput(document, ctx) : document;
         ctx.status = 200;
         return this.transformResponse ? this.transformResponse(sanitized) : { data: sanitized };
       } catch (error) {
-        if (error instanceof AssessmentRequestWorkflowError) return denyBadRequest(ctx, error.message);
+        if (error instanceof AssessmentRequestWorkflowError) return denyBadRequest(ctx, error.message, error.reason, error.field);
         throw error;
       }
     },
@@ -361,6 +380,7 @@ export default factories.createCoreController(
         // Phase 21 (D-07; Orchestrator Confirmation): the clock is read once, so a submission's submittedDate and its
         // stage row's entry time are one instant.
         const submittedAt = new Date();
+        const divisions = await listsForRequestWrite(strapi, input);
         /*
          * Phase 21 (D-05, D-07; 21-RESEARCH Pitfall 1; F-I3): the request is re-read under the per-request lock, so two
          * submits of one draft cannot both pass the draft check, and the write runs in the stage recorder, which writes the
@@ -380,8 +400,8 @@ export default factories.createCoreController(
             // Both actors write only the published update body; neither can name an owner (T-08-A2). Only the
             // request's own requestor submits it (D-20, O-5), decided against the resolved IdamBox User.
             const data = actor === "requestor"
-              ? prepareRequestorUpdate(persisted, input, submittedAt)
-              : prepareAnalystUpdate(persisted, input, submittedAt, actorDocumentId);
+              ? prepareRequestorUpdate(persisted, input, submittedAt, divisions)
+              : prepareAnalystUpdate(persisted, input, submittedAt, actorDocumentId, divisions);
             return { denied: false as const, document: await documents.update({ documentId, data }) };
           },
         ));
@@ -391,7 +411,7 @@ export default factories.createCoreController(
         return this.transformResponse ? this.transformResponse(sanitized) : { data: sanitized };
       } catch (error) {
         if (error instanceof AssessmentRequestWorkflowError) {
-          return error.status === 403 ? denyForbidden(ctx, error.message, error.reason) : denyBadRequest(ctx, error.message);
+          return error.status === 403 ? denyForbidden(ctx, error.message, error.reason) : denyBadRequest(ctx, error.message, error.reason, error.field);
         }
         throw error;
       }

@@ -13,7 +13,7 @@ import {
   type RiskCellConflictView,
 } from "../../api/csrm-assessment/services/assessment-workflow";
 import { MAX_ASSESSMENT_RISKS, projectAnalystRiskDetail } from "../../api/csrm-assessment/services/assessment-scope";
-import { assertEligibleExecutiveApprover } from "../../api/csrm-assessment/services/executive-approvers";
+import { assertEligibleExecutiveApprover, namingAppetite } from "../../api/csrm-assessment/services/executive-approvers";
 import { assertEligiblePersonOwner, assertEligibleRiskOwner, requestAssignedAnalyst } from "../../api/csrm-assessment/services/risk-owner-nomination";
 import { withRequestLock } from "../../api/csrm-assessment-request/services/request-lock";
 import {
@@ -22,6 +22,7 @@ import {
 } from "../../api/csrm-control-implementation/services/control-implementation-workflow";
 import {
   assertRiskActive,
+  riskTypeRetired,
   createRiskWithinMutation,
   updateRiskWithinMutation,
   type HistorySource,
@@ -138,6 +139,27 @@ function hasOwn(record: RiskChangeValues, field: string): boolean {
 }
 
 type RowRef = { riskId: string } | { newRowKey: string };
+
+/*
+ * Phase 22 (22-09; D-18; ruling 12): an update or a new row that chooses a retired Risk Type refuses the whole act with
+ * 409 RISK_TYPE_RETIRED naming the first, in the record's order; naming the type a risk already holds is no new choice,
+ * so a risk that holds a retired type saves unchanged. The types are read here, under the request lock, and no Risk Type
+ * lock is taken: a retirement racing the act either lands first (the act is refused) or after (the risk keeps the type).
+ */
+async function assertNoRetiredRiskTypeChosen(strapi: RiskChangesStrapi, parsed: ParsedRiskChanges, risks: ReadonlyMap<string, RecordValue>): Promise<void> {
+  const chosen: string[] = [];
+  const choose = (fields: RiskChangeValues, stored: string | null) => {
+    if (!hasOwn(fields, "riskType")) return;
+    const id = documentId(fields.riskType);
+    if (id && id !== stored && !chosen.includes(id)) chosen.push(id);
+  };
+  for (const entry of parsed.updates) choose(entry.fields, documentId(risks.get(entry.riskId)?.riskType));
+  for (const entry of parsed.creates) choose(entry.fields, null);
+  for (const id of chosen) {
+    const type = await documents(strapi, RELATION_UID.riskType).findOne({ documentId: id, fields: ["isActive"] });
+    if (type && type.isActive === false) throw riskTypeRetired(id);
+  }
+}
 
 function cell(ref: RowRef, field: string, reason: RiskCellReason): RiskCellError {
   return { ...ref, field, reason };
@@ -299,6 +321,7 @@ async function riskRowCells(context: CellContext, input: {
           approverDocumentId: approverId,
           riskOwnerDocumentId: ownerAfter,
           residualRating: residual,
+          appetite: await namingAppetite(context.strapi as never, context.assessmentDocumentId),
         });
       } catch (error) {
         cells.push(cell(ref, "executiveApprover", eligibilityReason(error, "EXECUTIVE_APPROVER_NOT_ELIGIBLE")));
@@ -505,6 +528,8 @@ export async function saveRiskChanges(strapi: RiskChangesStrapi, input: {
         seenControls.add(rowKey);
       }
       if (cells.length > 0) throw new RiskChangesError(400, CELLS_INVALID, "RISK_CHANGES_INVALID", cells.slice(0, REFUSAL_LIST_MAX));
+      // Phase 22 (22-09; D-18; ruling 12): a retired Risk Type is no new choice, so the whole act is refused.
+      await assertNoRetiredRiskTypeChosen(strapi, parsed, risks);
 
       // (7) Apply, one entry at a time, in the record's order, through Phase 16's inner functions.
       const result: RiskChangesResult = { batchId, changed: false, firstChangedRiskId: null, updated: [], created: [], controls: [], overridesCleared: [], risks: [] };

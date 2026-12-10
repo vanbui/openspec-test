@@ -1,7 +1,7 @@
 import type { Core, UID } from "@strapi/strapi";
 
 type IndexHost = Pick<Core.Strapi, "db">;
-export type LmsQueryIndex = { uid: string; attributes: readonly string[]; name: string; retainedQuery: string };
+export type LmsQueryIndex = { uid: string; attributes: readonly string[]; name: string; retainedQuery: string; link?: boolean };
 
 /*
  * PostgreSQL-only optional query indexes (record lms-domain-invariants-indexes, D-24): each serves a retained query,
@@ -17,6 +17,14 @@ export const LMS_QUERY_INDEXES: readonly LmsQueryIndex[] = Object.freeze([
   { uid: "api::lms-announcement.lms-announcement", attributes: ["startDate", "endDate"], name: "lms_announcements_window_idx", retainedQuery: "Visible announcement windows (row 6)" },
   { uid: "api::lms-question-set-item.lms-question-set-item", attributes: ["nextReviewAt"], name: "lms_question_set_items_next_review_at_idx",
     retainedQuery: "Due practice review (row 25)" },
+  { uid: "api::lms-enrolment.lms-enrolment", attributes: ["enrolmentStatus", "lifecycleStatus", "createdAt"], name: "lms_enrolments_queue_idx",
+    retainedQuery: "Phase 21 enrolment decision/lifecycle queue, newest first" },
+  { uid: "api::lms-import-preview.lms-import-preview", attributes: ["status", "expiresAt"], name: "lms_import_previews_expiry_idx",
+    retainedQuery: "Phase 21 preview expiry and cleanup" },
+  { uid: "api::lms-import-preview.lms-import-preview", attributes: ["actor"], link: true, name: "lms_import_previews_owner_idx",
+    retainedQuery: "Phase 21 preview owner lookup before expiry check" },
+  { uid: "api::lms-event-log.lms-event-log", attributes: ["targetType", "targetDocumentId", "occurredAt"], name: "lms_event_logs_target_time_idx",
+    retainedQuery: "Phase 21 administrative audit by target and time" },
 ].map((entry) => Object.freeze(entry)));
 
 function mismatch(): never {
@@ -26,6 +34,13 @@ function mismatch(): never {
 /** The physical table and columns of an index entry, from metadata only. */
 export function lmsQueryIndexLayout(strapi: IndexHost, entry: LmsQueryIndex): { table: string; columns: string[] } {
   const meta = strapi.db.metadata.get(entry.uid as UID.ContentType);
+  if (entry.link) {
+    if (entry.attributes.length !== 1) return mismatch();
+    const definition = meta.attributes[entry.attributes[0]] as { joinTable?: { name?: string; joinColumn?: { name?: string }; inverseJoinColumn?: { name?: string } } } | undefined;
+    const join = definition?.joinTable;
+    if (!join?.name || !join.inverseJoinColumn?.name || !join.joinColumn?.name) return mismatch();
+    return { table: join.name, columns: [join.inverseJoinColumn.name, join.joinColumn.name] };
+  }
   const columns = entry.attributes.map((attribute) => {
     const definition = meta.attributes[attribute] as { columnName?: string } | undefined;
     if (!definition?.columnName) return mismatch();

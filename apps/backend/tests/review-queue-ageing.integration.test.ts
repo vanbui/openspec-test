@@ -210,3 +210,43 @@ test("every malformed stage, age band, queue or sort value is refused 400 LIST_F
     assert.deepEqual({ status: response.status, reason: body.error?.details?.reason }, { status: 400, reason: "LIST_FILTER_INVALID" }, `QUEUE_${query}`);
   }
 });
+
+/*
+ * Phase 21 code review LW-05 (D-12; D-29): one queue read reads the clock once, so its total, its page and each row's
+ * time in stage count to the same UTC today, even across midnight; and the queue's export hydrates its rows to the
+ * pipeline's one today. The mounted repository module (the one the running controller and export call) is wrapped to
+ * record the `today` each call receives.
+ */
+test("the queue's count, page and hydration, and the queue export's hydration, read one today (LW-05)", async () => {
+  const harness = await harnessPromise;
+  const division = "RQA LW-05 one today";
+  await staged(harness, { division, prefix: "LW5", stage: "rework", at: new Date(Date.now() - 12 * DAY_MS) });
+  const mounted = mountedModule<ReviewQueueModule>("api/csrm-assessment-request/services/review-queue-repository.js");
+  const original = mounted.createReviewQueueRepository;
+  const seen: Array<[string, unknown]> = [];
+  const listSeen: Array<[string, unknown]> = [];
+  (mounted as { createReviewQueueRepository: unknown }).createReviewQueueRepository = (strapi: unknown) => {
+    const repository = original(strapi);
+    return {
+      ...repository,
+      count: (criteria: never, activeIds: readonly string[], today?: string) => { seen.push(["count", today]); return repository.count(criteria, activeIds, today); },
+      selectPage: (read: never, activeIds: readonly string[], today?: string) => { seen.push(["selectPage", today]); return repository.selectPage(read, activeIds, today); },
+      hydrate: (ids: readonly string[], today?: string) => { seen.push(["hydrate", today]); return repository.hydrate(ids, today); },
+    };
+  };
+  try {
+    const response = await harness.request({ path: `/api/v1/assessment_requests?filters[division]=${encodeURIComponent(division)}&filters[queue]=open&filters[stage]=rework`, identity: harness.identities.analyst });
+    assert.equal(response.status, 200, await response.text());
+    listSeen.push(...seen.splice(0));
+    const exported = await harness.request({ path: `/api/v1/assessment_requests/export?format=csv&filters[division]=${encodeURIComponent(division)}&filters[queue]=open`, identity: harness.identities.analyst });
+    assert.equal(exported.status, 200, `LW05_EXPORT_FAILED_${exported.status}`);
+  } finally {
+    (mounted as { createReviewQueueRepository: unknown }).createReviewQueueRepository = original;
+  }
+  for (const [label, read] of [["LIST", listSeen], ["EXPORT", seen]] as const) {
+    const calls = read.map(([call]) => call);
+    for (const call of ["count", "selectPage", "hydrate"]) assert.ok(calls.includes(call), `LW05_${label}_NO_${call}_CALL: ${calls.join(",")}`);
+    for (const [call, today] of read) assert.equal(typeof today, "string", `LW05_${label}_${call}_READ_ITS_OWN_CLOCK`);
+    assert.equal(new Set(read.map(([, today]) => today)).size, 1, `LW05_${label}_MORE_THAN_ONE_TODAY: ${JSON.stringify(read)}`);
+  }
+});

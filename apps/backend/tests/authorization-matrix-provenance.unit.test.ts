@@ -121,3 +121,23 @@ test("a risk owner's success is proven only by a test that sends a request as th
   ]);
   assert.deepEqual(provenanceFailures([probe({ allowedActors: ["riskOwner"] })], read), ["MATRIX_ALLOWED_OUTCOME_UNPROVEN_POST:/x_riskOwner"]);
 });
+
+/* Phase 22 (22-04; D-02, D-05): the eighth caller, the Admin, is proven by a test naming its identity. */
+test("an Admin's success is proven only by a test that sends a request as the Admin", () => {
+  const source = [
+    'test("the Admin creates a control", async () => {',
+    '  await request("/x", harness.identities.admin);',
+    "});",
+    "",
+    'test("the analyst creates a control", async () => {',
+    '  await request("/x", harness.identities.analyst);',
+    "});",
+  ].join("\n");
+  const read = (citation: string) => citedTestBody(source, citation.split(" › ")[1] ?? "");
+  const cited = (title: string) => `administration-admin-role.integration.test.ts › ${title}`;
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["admin"], provenBy: { admin: [cited("the Admin creates a control")] } })], read), []);
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["admin"], provenBy: { admin: [cited("the analyst creates a control")] } })], read), [
+    "MATRIX_CITATION_DOES_NOT_EXERCISE_ACTOR_POST:/x_admin: administration-admin-role.integration.test.ts › the analyst creates a control",
+  ]);
+  assert.deepEqual(provenanceFailures([probe({ allowedActors: ["admin"] })], read), ["MATRIX_ALLOWED_OUTCOME_UNPROVEN_POST:/x_admin"]);
+});

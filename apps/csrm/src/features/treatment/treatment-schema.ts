@@ -23,6 +23,16 @@ export const progressNoteSchema = z.object({
   notedAt: z.string(),
 }).strict();
 
+/* 22-09 (ruling 12; follow-up item 6): a control implementation as the risk's people read it; no analyst-only fact. */
+const ownerMitigationControlSchema = z.object({
+  id: z.string(),
+  control: z.object({ id: z.string(), label: z.string() }).strict(),
+  controlOwner: personSchema.nullable(),
+  status: z.enum(['Existing', 'Planned', 'Implemented', 'Retired']).nullable(),
+  implementationDueDate: z.iso.date().nullable(),
+  implementedDate: z.iso.date().nullable(),
+}).strict();
+
 export const ownerRiskDetailSchema = z.object({
   id: z.string(),
   riskNumber: z.string().nullable(),
@@ -30,6 +40,10 @@ export const ownerRiskDetailSchema = z.object({
   request: z.object({ title: z.string().nullable() }).strict(),
   parts: z.array(z.enum(['risk-owner', 'executive-approver', 'treatment-owner', 'control-owner'])).max(4),
   risk: participantRiskListItemSchema,
+  // 22-09 (ruling 12; follow-up item 6): the risk's category, Risk Type (a retired one included) and mitigation controls.
+  category: z.string().nullable(),
+  riskType: z.object({ id: z.string(), name: z.string(), isActive: z.boolean() }).strict().nullable(),
+  mitigationControls: z.array(ownerMitigationControlSchema).max(1000),
   tracking: treatmentTrackingSchema,
   notes: z.array(progressNoteSchema).max(200),
   decisionReview: riskPostReleaseShape.decisionReview,

@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -479,7 +480,7 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
       assert.equal(await query(ITEM).count({ where: { questionSet: { documentId: setId }, question: { documentId: { $in: many } } } }), items.length, "deterministic: the same 25 again");
     });
     await t.test("a removed enrolment hides that class's practice, refuses answers and replays, and empties the catalogue", async () => {
-      await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { disconnect: [owner.documentId] } } }));
       try {
         assert.deepEqual((await (await request("GET", `practice/${subjectId}?review=all`)).json() as Result).data, []);
         const sets = (await (await request("GET", "question_sets")).json() as Result).data;
@@ -488,7 +489,7 @@ test("practice HTTP materialises owned mistakes and reads scoped due items", { t
         await refused(() => request("POST", `practice/${subjectId}/attempts`, retryBody));
         await refused(() => request("POST", "question_sets/materialize", { subjectLevelId: subjectLevel.documentId }));
       } finally {
-        await strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } });
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: lmsClass.documentId, data: { students: { connect: [owner.documentId] } } }));
       }
       assert.equal((await request("POST", `practice/${subjectId}/attempts`, retryBody)).status, 200, "scope restored");
     });

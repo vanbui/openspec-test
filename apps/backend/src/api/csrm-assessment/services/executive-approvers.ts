@@ -21,12 +21,20 @@
  * writes one `nomination` history row, all rows of one call sharing one `batchId`. The accepted-edit transition runs
  * once, and only when an item was applied, naming the first applied Risk (D-07, D-23). The result names each applied
  * item's previous approver, so the Undo sends them back.
+ *
+ * Phase 22 (22-07; D-11; ruling 10): the need is judged under the appetite the caller passes, namingAppetite's: the open
+ * acceptance round's criteria snapshot when the assessment has one, the appetite in force otherwise. The one editable
+ * guard already refuses naming while a round is open (409 ACCEPTANCE_ROUND_OPEN), so the snapshot branch is defence in
+ * depth, and the need always matches the round's readiness.
  */
 import { randomUUID } from "node:crypto";
 
 import { executiveApproverEligibility, type EligibilityCandidate } from "../../../csrm/acceptance/eligibility";
 import { isActiveRisk } from "../../../csrm/active-risk";
-import { executiveApproverRequired, scaleLabel } from "../../../csrm/risk-scale";
+import { requireAppetite } from "../../../csrm/acceptance/decision-sequence";
+import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
+import { executiveApproverRequired, riskAppetite, scaleLabel, type RiskAppetite } from "../../../csrm/risk-scale";
+import { loadOpenAcceptanceRound } from "./acceptance-round-fact";
 import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
 import { updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../csrm-risk/services/risk-workflow";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
@@ -111,9 +119,20 @@ function notEligible(riskId: string, eligibility: ExecutiveApproverRefusalEligib
 }
 
 /**
+ * The appetite an executive approver's need is judged under on an assessment (22-07; D-11; ruling 10): the open
+ * acceptance round's criteria snapshot when one is open, the appetite in force otherwise. Read inside the caller's
+ * transaction, as the guard reads the open round.
+ */
+export async function namingAppetite(strapi: ApproverReader, assessmentDocumentId: string): Promise<RiskAppetite> {
+  const open = await loadOpenAcceptanceRound(strapi as never, assessmentDocumentId);
+  return open === null ? riskAppetite() : criteriaAppetite(criteriaFor(open));
+}
+
+/**
  * The one validation of a named executive approver (D-16, D-17), on every write path that can set one: the risk
  * update and create and the batch. `residualRating` is the risk's residual rating as the change leaves it; `riskOwnerId`
  * its owner as the change leaves it. `facts` may be passed by a caller that names many approvers on one assessment.
+ * `appetite` is namingAppetite's for the assessment (22-07).
  */
 export async function assertEligibleExecutiveApprover(input: {
   strapi: ApproverReader;
@@ -122,11 +141,13 @@ export async function assertEligibleExecutiveApprover(input: {
   approverDocumentId: string;
   riskOwnerDocumentId: string | null;
   residualRating: unknown;
+  appetite: RiskAppetite;
   facts?: ExecutiveApproverFacts;
 }): Promise<void> {
+  const appetite = requireAppetite(input.appetite);
   // 18-REVIEW BS-02: the residual rating read through readScaleValue, as every approver rule reads it.
   const residualRating = scaleLabel("rating", input.residualRating);
-  if (residualRating === null || !executiveApproverRequired(residualRating)) {
+  if (residualRating === null || !executiveApproverRequired(residualRating, appetite)) {
     throw new AssessmentWorkflowError(409, NOT_NEEDED, "EXECUTIVE_APPROVER_NOT_NEEDED");
   }
   const user = await input.strapi.documents(USER_UID).findOne({
@@ -226,14 +247,15 @@ export async function setExecutiveApprovers(input: {
     mutate: async ({ assessmentRequest, assessment }) => {
       if (assessmentRequest.documentId !== requestDocumentId) throw new AssessmentWorkflowError(409, "CSRM assessment edit transition is invalid.", "ASSESSMENT_CHANGED");
       const current = await loadBatchRisks(input.strapi, input.assessmentDocumentId, input.items);
-      // Every item is checked before anything is written, with the assessment's people read once.
+      // Every item is checked before anything is written, with the assessment's people and the appetite read once.
       const facts = await loadExecutiveApproverFacts(input.strapi, input.assessmentDocumentId);
+      const appetite = await namingAppetite(input.strapi, input.assessmentDocumentId);
       for (const { riskId, approverId } of input.items) {
         const risk = current.get(riskId) as BatchRisk;
         if (approverId === null || approverId === risk.approverId) continue;
         await assertEligibleExecutiveApprover({
           strapi: input.strapi, assessmentDocumentId: input.assessmentDocumentId, riskDocumentId: riskId, approverDocumentId: approverId,
-          riskOwnerDocumentId: risk.ownerId, residualRating: risk.residualRating, facts,
+          riskOwnerDocumentId: risk.ownerId, residualRating: risk.residualRating, appetite, facts,
         });
       }
       const result: ExecutiveApproverBatchResult = { applied: [], unchanged: [] };

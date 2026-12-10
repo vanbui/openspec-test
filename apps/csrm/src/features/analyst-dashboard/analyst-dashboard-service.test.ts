@@ -43,6 +43,8 @@ const criticalRow = {
   residualRating: 'Critical',
   targetDate: '2026-09-29',
   treatmentDueState: 'due-soon',
+  // Phase 21 (21-15 Task 4; item 2, G-16): the resolve date where recorded, else the target date.
+  governingDate: '2026-09-20',
 };
 const undatedHighRow = {
   documentId: 'risk-h2',
@@ -51,6 +53,7 @@ const undatedHighRow = {
   residualRating: 'High',
   targetDate: null,
   treatmentDueState: 'no-target-date',
+  governingDate: null,
 };
 const releasedActivity = {
   kind: 'assessment-released',
@@ -112,6 +115,17 @@ const summary = {
     { assessmentType: 'Other', critical: 0, high: 0, all: 0 },
     { assessmentType: null, critical: 0, high: 0, all: 1 },
   ],
+  // Phase 21 (21-15; D-18, D-21; SC4): failed AI runs of today and the six days before, for a viewer with the run read.
+  failedAiRuns: { count: 2, windowStart: '2026-09-18T00:00:00.000Z' },
+  // Phase 21 (21-15; D-12): queue ageing for the team and the viewer, 21-06's figures.
+  queueAgeing: {
+    recordedFrom: '2026-09-01',
+    predatingOpen: 1,
+    team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
+    yours: { rows: [], total: 0 },
+  },
+  // Phase 21 (21-15; D-20): released open acceptances by decision review state, each the register's count.
+  reviewsDue: { overdue: 1, dueSoon: 2, notConfirmed: 0, reviewerMissing: 1 },
 };
 
 const payload = { data: summary };
@@ -164,6 +178,58 @@ describe('analyst dashboard service', () => {
     })).toBe(true);
   });
 
+  it('reads a High and Critical row’s governing date as optional and nullable: an earlier server omits it (21-15; item 2)', () => {
+    const { governingDate: _served, ...withoutGoverningDate } = criticalRow;
+    expect(_served).toBe('2026-09-20');
+    expect(parses({ ...summary, highCriticalRisks: { ...summary.highCriticalRisks, rows: [withoutGoverningDate, undatedHighRow] } })).toBe(true);
+    expect(parses({ ...summary, highCriticalRisks: { ...summary.highCriticalRisks, rows: [{ ...criticalRow, governingDate: null }] } })).toBe(true);
+  });
+
+  it('reads failed AI runs as optional and nullable: absent without the run read, null when its own read failed (21-15)', () => {
+    const { failedAiRuns: _served, ...withoutRunRead } = summary;
+    expect(_served).toEqual({ count: 2, windowStart: '2026-09-18T00:00:00.000Z' });
+    expect(parses(withoutRunRead)).toBe(true);
+    expect(parses({ ...summary, failedAiRuns: null })).toBe(true);
+    expect(parses({ ...summary, failedAiRuns: { count: 0, windowStart: '2026-09-18T00:00:00.000Z' } })).toBe(true);
+    const refused: Array<[string, unknown]> = [
+      ['a negative failed count', { ...summary, failedAiRuns: { ...summary.failedAiRuns, count: -1 } }],
+      ['a fractional failed count', { ...summary, failedAiRuns: { ...summary.failedAiRuns, count: 1.5 } }],
+      ['a window start without a time', { ...summary, failedAiRuns: { ...summary.failedAiRuns, windowStart: '2026-09-18' } }],
+      ['an extra failed-runs key', { ...summary, failedAiRuns: { ...summary.failedAiRuns, newest: [] } }],
+      ['a failed-runs count alone', { ...summary, failedAiRuns: 2 }],
+    ];
+    for (const [label, data] of refused) expect(parses(data), label).toBe(false);
+  });
+
+  it('reads queue ageing closed, required and nullable, in 21-08’s ageing table form (21-15)', () => {
+    expect(parses({ ...summary, queueAgeing: null })).toBe(true);
+    expect(parses({ ...summary, queueAgeing: { ...summary.queueAgeing, recordedFrom: null, predatingOpen: 0 } })).toBe(true);
+    const { queueAgeing: _required, ...withoutQueueAgeing } = summary;
+    expect(_required.predatingOpen).toBe(1);
+    const refused: Array<[string, unknown]> = [
+      ['no queue ageing', withoutQueueAgeing],
+      ['an extra queue ageing key', { ...summary, queueAgeing: { ...summary.queueAgeing, scope: {} } }],
+      ['a released stage row', { ...summary, queueAgeing: { ...summary.queueAgeing, team: { rows: [{ ...summary.queueAgeing.team.rows[0], stage: 'released' }], total: 4 } } }],
+      ['a negative predating count', { ...summary, queueAgeing: { ...summary.queueAgeing, predatingOpen: -1 } }],
+      ['a recorded-from instant', { ...summary, queueAgeing: { ...summary.queueAgeing, recordedFrom: '2026-09-01T00:00:00.000Z' } }],
+    ];
+    for (const [label, data] of refused) expect(parses(data), label).toBe(false);
+  });
+
+  it('reads reviews due closed, required and nullable, four whole counts (21-15)', () => {
+    expect(parses({ ...summary, reviewsDue: null })).toBe(true);
+    const { reviewsDue: _required, ...withoutReviewsDue } = summary;
+    expect(_required.dueSoon).toBe(2);
+    const refused: Array<[string, unknown]> = [
+      ['no reviews due', withoutReviewsDue],
+      ['an extra reviews due key', { ...summary, reviewsDue: { ...summary.reviewsDue, confirmed: 3 } }],
+      ['a missing review state', { ...summary, reviewsDue: { overdue: 1, dueSoon: 2, notConfirmed: 0 } }],
+      ['a negative count', { ...summary, reviewsDue: { ...summary.reviewsDue, overdue: -1 } }],
+      ['a fractional count', { ...summary, reviewsDue: { ...summary.reviewsDue, dueSoon: 1.5 } }],
+    ];
+    for (const [label, data] of refused) expect(parses(data), label).toBe(false);
+  });
+
   it('refuses anything outside the closed contract', () => {
     const refused: Array<[string, unknown]> = [
       ['an unknown activity kind', { ...summary, recentActivity: { ...summary.recentActivity, rows: [{ ...releasedActivity, kind: 'assessment-approved' }] } }],
@@ -172,6 +238,7 @@ describe('analyst dashboard service', () => {
       ['an extra activity key', { ...summary, recentActivity: { ...summary.recentActivity, rows: [{ ...releasedActivity, actorDocumentId: 'bob' }] } }],
       ['nine activity rows', { ...summary, recentActivity: { rows: Array.from({ length: 9 }, () => releasedActivity), truncated: true } }],
       ['a Moderate row', { ...summary, highCriticalRisks: { ...summary.highCriticalRisks, rows: [{ ...criticalRow, residualRating: 'Moderate' }] } }],
+      ['a governing date with a time', { ...summary, highCriticalRisks: { ...summary.highCriticalRisks, rows: [{ ...criticalRow, governingDate: '2026-09-20T00:00:00.000Z' }] } }],
       ['an unknown due state', { ...summary, highCriticalRisks: { ...summary.highCriticalRisks, rows: [{ ...criticalRow, treatmentDueState: 'overdue-soon' }] } }],
       ['six High and Critical rows', { ...summary, highCriticalRisks: { rows: Array.from({ length: 6 }, () => criticalRow), total: 6, truncated: true } }],
       ['a negative count', { ...summary, reviewQueue: { ...summary.reviewQueue, requiresAttention: -1 } }],
@@ -298,6 +365,10 @@ const readyUnits = {
   // Phase 13 (D-15): tile 1 is the viewer's own Requires attention count (2), never the team's (4).
   kpi: { status: 'ready', data: { needsYourAction: 2, overdue: 3, dueSoon: 5, attention: 2 } },
   reviewQueue: { status: 'ready', data: summary.reviewQueue },
+  // Phase 21 (21-15): the Review queue's Failed in the last 7 days row, its own unit so it fails alone.
+  failedAiRuns: { status: 'ready', data: summary.failedAiRuns },
+  queueAgeing: { status: 'ready', data: summary.queueAgeing },
+  reviewsDue: { status: 'ready', data: summary.reviewsDue },
   riskExposure: { status: 'ready', data: summary.riskExposure },
   // Phase 20 (20-19; D-22): exposure by assessment type, from the same summary.
   exposureByType: { status: 'ready', data: summary.exposureByAssessmentType },
@@ -367,6 +438,40 @@ describe('getAnalystDashboard', () => {
   ])('is the page error when the summary fails with %s, whatever the other reads return', async (_case, summaryResponse) => {
     serve({ summary: summaryResponse });
     await expect(service.getAnalystDashboard()).resolves.toEqual({ kind: 'error' });
+  });
+
+  it('leaves failed AI runs out when the summary omits them, and makes only that row unavailable when they are null (21-15)', async () => {
+    const { failedAiRuns: _omitted, ...withoutRunRead } = summary;
+    expect(_omitted.count).toBe(2);
+    serve({ summary: response({ data: withoutRunRead }) });
+    const omitted = await service.getAnalystDashboard();
+    expect(omitted.kind).toBe('ready');
+    expect(omitted.kind === 'ready' && 'failedAiRuns' in omitted.dashboard.units).toBe(false);
+    const { failedAiRuns: _ready, ...everyOtherUnit } = readyUnits;
+    expect(_ready.status).toBe('ready');
+    expect(omitted).toEqual({ kind: 'ready', dashboard: { dueSoonWindowDays: 14, units: everyOtherUnit } });
+
+    serve({ summary: response({ data: { ...summary, failedAiRuns: null } }) });
+    await expect(service.getAnalystDashboard()).resolves.toEqual({
+      kind: 'ready',
+      dashboard: { dueSoonWindowDays: 14, units: { ...readyUnits, failedAiRuns: { status: 'unavailable' } } },
+    });
+  });
+
+  it('makes only Queue ageing unavailable when the summary serves it as null (21-15)', async () => {
+    serve({ summary: response({ data: { ...summary, queueAgeing: null } }) });
+    await expect(service.getAnalystDashboard()).resolves.toEqual({
+      kind: 'ready',
+      dashboard: { dueSoonWindowDays: 14, units: { ...readyUnits, queueAgeing: { status: 'unavailable' } } },
+    });
+  });
+
+  it('makes only Reviews due unavailable when the summary serves it as null (21-15)', async () => {
+    serve({ summary: response({ data: { ...summary, reviewsDue: null } }) });
+    await expect(service.getAnalystDashboard()).resolves.toEqual({
+      kind: 'ready',
+      dashboard: { dueSoonWindowDays: 14, units: { ...readyUnits, reviewsDue: { status: 'unavailable' } } },
+    });
   });
 
   it('is the page error when the summary transport throws', async () => {

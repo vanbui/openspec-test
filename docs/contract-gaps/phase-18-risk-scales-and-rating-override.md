@@ -277,3 +277,21 @@ Decided in Phase 21 (21-CONTEXT D-15 and D-16; 21-PLAN-CHECK iteration 2, F-B8, 
 - **This amendment's reach:** none on the scale's contract; the heat map's operation and the filters are record 1's (the heat map moves lms's non-SCIM served count to 197 and the human-analyst-only literal to 74 at 21-12).
 
 Phase 21 amendment status: **approved by the pilot on 2026-12-03** (G-6). Approved with records 1 and 2 of Phase 21 (`phase-21-stage-history.md`, `phase-21-ai-job-history.md`) at 21-01's checkpoint; checked against this record's own surface, the JDL, `specification.json`, the catalogue and the shared-backend rule.
+
+## Phase 22 amendment (2026-12-06): the published scale's source
+
+Decided in Phase 22 (22-CONTEXT; 22-PLAN-CHECK iteration 2, rulings 1 to 35) and written on 2026-12-06 by plan 22-01, before any code changes it. The settings are in `docs/contract-gaps/phase-22-configuration-and-change-log.md` (record 2). This record's own text above is unchanged except as this section states.
+
+- **The source** (this record's Phase 22 seam; D-13): `publishedRiskScale()` and the rule module's scale read the setting `risk-scale` (`bands: { lowMax, moderateMax, highMax }`, the likelihood and consequence descriptions), whose default is this record's `RISK_SCALE_DESCRIPTIONS` and decision 8's bands. The published `schemaVersion: 1` shape is unchanged.
+- **Ratings follow the scale forward only:** released risks keep their stored ratings (decision 9); unreleased work lists a stored rating outside the new bands as a readiness item (`follows: "rating-bands"`), and nothing changes on its own. An acceptance round evaluates under its snapshot (record 2).
+- **Fixed in this phase:** the 5 × 5 structure, the scores, the level and band labels and the six impact areas.
+- **The heat map and the position filters** reach a changed scale through the one reader (Phase 21's amendment).
+- **The Security Analyst Agent** (D-09): the agent's explicit grants this record names are withdrawn by 22-16 (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.
+
+### Affected Workstreams
+
+- **`csrm`** is the only workstream whose application calls the operations this amendment changes.
+- **`iam`, `lms` and `demo`:** record 1's four greps of 2026-12-06, at `1996b77b` (`docs/contract-gaps/phase-22-admin-role-and-access-review.md`, "Affected Workstreams"): grep B, Phase 22's own names, printed nothing over any of the three (exit status 1 each); the direct callers another workstream owns name no Phase 22 path or moved write; the showcase grep printed two demo scenarios, which record 1's position (1) covers.
+- **This amendment's reach:** the published scale's values, through the existing read; no operation, field or reason changes.
+
+Phase 22 amendment status: **approved by the pilot on 2026-12-06** (G-6). P22-E2 (22-PLAN-CHECK), after P22-E1's requested changes (`f79a8d906`, `97b597022`). Checked against the JDL, `specification.json` and both catalogue copies, AGENTS.md, CONTEXT.md, PROJECT.md's shared-backend rule (Affected Workstreams: csrm reads; lms counts and realm user count, iam realm re-pin after drift proof and its test exception, demo's showcase Admin persona; each notified by 22-04's notice), 22-CONTEXT and NEXT-WAVE-DECISIONS (G-3, G-20), with an independent read-only review.

@@ -6,7 +6,7 @@ import type { AssessmentRating, ReleasedAssessmentSummary } from '../assessments
 import type { MyRiskItem } from '../my-risks/my-risks-domain';
 import { formatRequestDate, myRequestNextStep, requestHolderPresentation, type MyRequestItem, type MyRequestList, type NextActionPresentation, type RequestHolder } from '../requests/request-domain';
 import { formatTreatmentDate } from '../treatment/treatment-domain';
-import { formatCalendarDays } from '../reports/metrics-format';
+import { formatCalendarDays, type RequestStage } from '../reports/metrics-format';
 import type { HomeSectionCopy, HomeSectionLink } from './home-section';
 
 /*
@@ -476,13 +476,22 @@ export type WithAnalystItemView = {
   unread: UnreadMarker | null;
 };
 
+/*
+ * The stages the Security Analyst holds (record 1's stage table: intake, drafting, rework). The holder follows responses
+ * and decisions while the stage follows rounds, so the analyst can hold a request whose stage began when other people
+ * took it: an open response round whose responses are all submitted, or an acceptance round whose risks are all decided
+ * (17.1 D-49). Only these stages' time is the analyst's (MD-02).
+ */
+const analystHeldStages: ReadonlySet<RequestStage> = new Set<RequestStage>(['intake', 'drafting', 'rework']);
+
 /**
  * Phase 21 (21-07; D-17; 21-UI-SPEC §9; UI-D13): how long a request the Security Analyst holds has been with them, from its
  * stage history's whole calendar days: `With the Security Analyst for {n} {day|days}`, or `since today` at 0. Without a
- * history, or for a request other participants hold, null, so the line keeps 11 §5.2's submitted age.
+ * history, for a request other participants hold, or in a stage the analyst does not hold (MD-02), null, so the line
+ * keeps 11 §5.2's submitted age.
  */
 export function withSecurityAnalystFor(item: Pick<MyRequestItem, 'holder' | 'inStage'>): string | null {
-  if (item.holder !== 'analyst' || !item.inStage) return null;
+  if (item.holder !== 'analyst' || !item.inStage || !analystHeldStages.has(item.inStage.stage)) return null;
   return item.inStage.calendarDays === 0 ? 'With the Security Analyst since today' : `With the Security Analyst for ${formatCalendarDays(item.inStage.calendarDays)}`;
 }
 

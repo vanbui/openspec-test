@@ -1,0 +1,74 @@
+{
+  "kind": "collectionType",
+  "collectionName": "lms_import_previews",
+  "info": {
+    "singularName": "lms-import-preview",
+    "pluralName": "lms-import-previews",
+    "displayName": "LMS Import Preview"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "actor": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::idambox-user.idambox-user",
+      "required": true,
+      "private": true
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "STUDENTS",
+        "FAMILIES",
+        "CLASSES"
+      ],
+      "required": true,
+      "private": true
+    },
+    "digest": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "required": true,
+      "regex": "^[a-f0-9]{64}$",
+      "private": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "READY",
+        "INVALID",
+        "COMMITTED",
+        "EXPIRED"
+      ],
+      "required": true,
+      "private": true
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true,
+      "private": true
+    },
+    "normalizedRows": {
+      "type": "json",
+      "required": true,
+      "private": true
+    },
+    "diagnostics": {
+      "type": "json",
+      "required": true,
+      "private": true
+    },
+    "committedAt": {
+      "type": "datetime",
+      "private": true
+    },
+    "commitSummary": {
+      "type": "json",
+      "private": true
+    }
+  }
+}

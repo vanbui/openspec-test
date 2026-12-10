@@ -102,7 +102,92 @@ export const riskRegisterProgressValues = ['Not Started', 'In Progress', 'Comple
 export const riskRegisterDecisionReviewFilters = ['due-soon', 'overdue', 'not-confirmed', 'reviewer-missing', 'confirmed'] as const;
 /** Phase 21 (21-12; D-03 item 5): the position filters (Strapi's RISK_REGISTER_POSITION_FILTERS) and exception's one value. */
 export const riskRegisterPositionFilterKeys = ['inherentLikelihood', 'inherentConsequence', 'residualLikelihood', 'residualConsequence'] as const;
+export type RiskRegisterPositionFilterKey = (typeof riskRegisterPositionFilterKeys)[number];
 export const riskRegisterExceptionValues = ['yes'] as const;
+/* 21-13 (21-UI-SPEC §6; F-W2): the filters' names, and the one word for a position missing or off the scale alike. */
+export const positionFilterLabels = {
+  inherentLikelihood: 'Inherent likelihood',
+  inherentConsequence: 'Inherent consequence',
+  residualLikelihood: 'Residual likelihood',
+  residualConsequence: 'Residual consequence',
+} as const satisfies Record<RiskRegisterPositionFilterKey, string>;
+export const notOnScaleValue = 'not-on-scale';
+export const notOnScaleLabel = 'Not on the scale';
+export const exceptionFilterLabel = 'Exception';
+export const exceptionFilterOptions = [{ value: 'yes', label: 'With an exception' }] as const;
+/** A position filter's chip value: the served label as written, or Not on the scale. */
+export function positionFilterValueLabel(value: string): string {
+  return value === notOnScaleValue ? notOnScaleLabel : value;
+}
+/** The levels of the served scale (RiskScale), as the register's meta and its heat map carry them. */
+export type RegisterScaleLevels = {
+  likelihoods: readonly { label: string; score: number }[];
+  consequences: readonly { label: string; score: number }[];
+};
+/**
+ * A position filter's options after `All`: the served scale's labels, lowest score first, then Not on the scale (F-W2;
+ * X-69). No label is spelled here: they are configured on the scale (17.1 D-58).
+ */
+export function positionFilterOptions(scale: RegisterScaleLevels | undefined, axis: 'likelihood' | 'consequence'): { value: string; label: string }[] {
+  const levels = scale ? [...(axis === 'likelihood' ? scale.likelihoods : scale.consequences)].sort((a, b) => a.score - b.score) : [];
+  return [...levels.map(({ label }) => ({ value: label, label })), { value: notOnScaleValue, label: notOnScaleLabel }];
+}
+
+/*
+ * 21-13 (D-15; UI-SPEC §6; UI-D17): the register's two displays. `display` lives in the web's address only: no read sends
+ * it to Strapi (the query parsers strip it) and no saved view holds it.
+ */
+export const registerDisplays = ['table', 'heat-map'] as const;
+export type RegisterDisplay = (typeof registerDisplays)[number];
+export function parseRegisterDisplay(value: unknown): RegisterDisplay {
+  return oneOf(registerDisplays, value) ?? 'table';
+}
+
+/** The register's address for a display: the query's filters, search and chosen sort, then `display`, then any position set here. */
+function registerAddress(query: RiskRegisterQuery, display: RegisterDisplay, positions: Partial<Record<RiskRegisterPositionFilterKey, string>> = {}): string {
+  // The filters in the order the typed layer sends them; `page` and `pageSize` never travel to the other display.
+  const keys = [
+    'q', 'treatmentStatus', 'inherentRating', 'residualRating', 'riskOwner', 'treatmentOwner', 'assessment', 'system', 'asset', 'stage',
+    'treatmentAction', 'dueState', 'assessmentType', 'division', 'businessUnit', 'control', 'riskType', 'progress', 'decisionReview',
+    ...riskRegisterPositionFilterKeys, 'exception', 'mitigationEffectiveness', 'impactedSystem', 'mitigationStatus', 'state', 'targetDateFrom', 'targetDateTo',
+  ] as const satisfies readonly (keyof RiskRegisterQuery)[];
+  const params = new URLSearchParams();
+  for (const key of keys) {
+    const value = query[key];
+    if (value && !(key in positions)) params.set(key, String(value));
+  }
+  if (query.sort !== 'targetDate:asc') params.set('sort', query.sort);
+  params.set('display', display);
+  for (const [key, value] of Object.entries(positions)) params.set(key, value);
+  return `/app/risks?${params.toString()}`;
+}
+
+export function registerDisplayHref(query: RiskRegisterQuery, display: RegisterDisplay): string {
+  return registerAddress(query, display);
+}
+
+/** The heat map with every filter and the search cleared (Clear filters, UI-SPEC §6). */
+export const registerHeatMapClearedHref = '/app/risks?display=heat-map';
+
+/** A matrix cell's list (D-26; UI-SPEC §10): the table with the same filters plus the side's likelihood and consequence. */
+export function heatMapCellHref(query: RiskRegisterQuery, side: 'inherent' | 'residual', likelihood: string, consequence: string): string {
+  return registerAddress(query, 'table', { [`${side}Likelihood`]: likelihood, [`${side}Consequence`]: consequence });
+}
+
+/** An off-scale axis figure's list (UI-SPEC §2.2): the same filters with Not on the scale on that axis alone. */
+export function offScaleHref(query: RiskRegisterQuery, side: 'inherent' | 'residual', axis: 'likelihood' | 'consequence'): string {
+  return registerAddress(query, 'table', { [`${side}${axis === 'likelihood' ? 'Likelihood' : 'Consequence'}`]: notOnScaleValue });
+}
+
+/** UI-SPEC §2.3's register scope string, from the chips' words in the chips' order. */
+export function registerScopeLine(chipValues: readonly string[]): string {
+  return chipValues.length > 0 ? `Risks matching: ${chipValues.join(' · ')}.` : 'All Risks in the register.';
+}
+
+/** Pilot amendment item 2: the matched total, `{n} {Risk|Risks}`. */
+export function registerRiskCount(count: number): string {
+  return `${new Intl.NumberFormat('en-AU').format(count)} ${count === 1 ? 'Risk' : 'Risks'}`;
+}
 /* 20-UI-SPEC §6.2 (20-21): the further filters' option words; `Not set` reads a request with no type. */
 export const riskRegisterAssessmentTypeLabels = { Project: 'Project', BAU: 'BAU', Other: 'Other', none: 'Not set' } as const satisfies Record<(typeof riskRegisterAssessmentTypes)[number], string>;
 export const riskRegisterProgressLabels = { 'Not Started': 'Not started', 'In Progress': 'In progress', Complete: 'Complete' } as const satisfies Record<(typeof riskRegisterProgressValues)[number], string>;

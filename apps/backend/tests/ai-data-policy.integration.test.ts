@@ -26,7 +26,10 @@ test("mounted draft enqueue refuses Restricted data before a job or run exists",
   const jobsData = (await body(jobs)).data;
   assert.equal(jobsData.assessmentDraft, null);
   // D-29: the hub reads the same refusal before anything is queued.
-  assert.deepEqual(jobsData.aiPolicy, { status: "refused", reason: "AI_CLASSIFICATION_ABOVE_CEILING", requestClassification: "Restricted", classificationSource: "assets", ceiling: "Public" });
+  // 22-15 (D-03 item 8): the manual start block rides beside the policy; manual-start.integration pins it.
+  const { manualStart, ...jobsPolicy } = jobsData.aiPolicy;
+  assert.ok(manualStart !== undefined, "THE_POLICY_HAS_NO_MANUAL_START");
+  assert.deepEqual(jobsPolicy, { status: "refused", reason: "AI_CLASSIFICATION_ABOVE_CEILING", requestClassification: "Restricted", classificationSource: "assets", ceiling: "Public" });
 });
 
 test("mounted questionnaire enqueue refuses Restricted and default Internal, and allows Public", async () => {
@@ -204,7 +207,9 @@ test("production with no ceiling refuses both generations at enqueue with AI_POL
           assert.deepEqual(payload.error.details, { reason: NOT_CONFIGURED }, label);
           assert.equal(payload.error.message, NOT_CONFIGURED_MESSAGE, label);
           const jobs = (await body(await harness.request({ path: `/api/v1/assessment_requests/${item.requestId}/generation_jobs`, identity: harness.identities.analyst }))).data;
-          assert.deepEqual(jobs.aiPolicy, { status: "refused", reason: NOT_CONFIGURED, requestClassification: "Restricted", classificationSource: "assets", ceiling: null }, `${label}: GENERATION_JOBS_POLICY`);
+          const { manualStart, ...jobsPolicy } = jobs.aiPolicy;
+          assert.ok(manualStart !== undefined, `${label}: THE_POLICY_HAS_NO_MANUAL_START`);
+          assert.deepEqual(jobsPolicy, { status: "refused", reason: NOT_CONFIGURED, requestClassification: "Restricted", classificationSource: "assets", ceiling: null }, `${label}: GENERATION_JOBS_POLICY`);
           assert.equal(jobs[item.job], null, `${label}: a job was queued`);
         }
       });

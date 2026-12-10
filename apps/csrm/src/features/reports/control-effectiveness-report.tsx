@@ -1,5 +1,6 @@
 import { BarChart } from '@/components/csrm/bar-chart';
 import {
+  controlsUnderAssessmentRows,
   effectivenessRatingRows,
   implementationStatusRows,
   reportEmptyStates,
@@ -11,16 +12,18 @@ import { ReportSection } from './report-section';
 import { ReportTable } from './report-table';
 
 /**
- * The control-effectiveness report (UI-SPEC §4.4, §9.4): mitigation controls (Control
- * Implementations) on open Risks in either stage, the scope of the ineffective-control alert (D-43).
- * Effectiveness is not the severity ladder, so both charts are ink. The figures count mitigation controls,
- * so they stay plain; each row header opens the Risks that hold them (D-36).
+ * The control-effectiveness report (UI-SPEC §4.4, §9.4): mitigation controls (Control Implementations) on released
+ * open Risks, with those on open Risks under assessment counted apart in the last section (Phase 21 21-16; F-W22;
+ * 21-UI-SPEC §4.4). Effectiveness is not the severity ladder, so every chart is ink. The figures count mitigation
+ * controls, so they stay plain; each row header opens the Risks in its stage that hold them (D-36).
  */
 export function ControlEffectivenessReportView({ report }: { report: ControlEffectivenessReport }) {
   const copy = reportSectionCopy;
   const empty = report.implementationStatus.total > 0 ? undefined : reportEmptyStates.mitigationControls;
   const statuses = implementationStatusRows(report.implementationStatus);
   const ratings = effectivenessRatingRows(report.effectivenessRating);
+  const underAssessment = controlsUnderAssessmentRows(report.underAssessment.implementationStatus);
+  const underAssessmentEmpty = report.underAssessment.implementationStatus.total > 0 ? undefined : reportEmptyStates.mitigationControlsUnderAssessment;
 
   return (
     <>
@@ -39,6 +42,21 @@ export function ControlEffectivenessReportView({ report }: { report: ControlEffe
         empty={empty}
         id="control-effectiveness-rating"
         table={<ReportTable caption={copy.effectivenessRating.caption} columns={copy.effectivenessRating.columns} rowHeader={copy.effectivenessRating.rowHeader} rows={ratings} />}
+      />
+      <ReportSection
+        caption={copy.controlsUnderAssessment.caption}
+        chart={<BarChart data={singleValueBars(underAssessment)} presentation="figure-with-table" />}
+        description={copy.controlsUnderAssessment.description}
+        empty={underAssessmentEmpty}
+        id="control-effectiveness-under-assessment"
+        table={
+          <ReportTable
+            caption={copy.controlsUnderAssessment.caption}
+            columns={copy.controlsUnderAssessment.columns}
+            rowHeader={copy.controlsUnderAssessment.rowHeader}
+            rows={underAssessment}
+          />
+        }
       />
     </>
   );

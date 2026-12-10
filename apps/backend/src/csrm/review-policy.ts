@@ -1,3 +1,4 @@
+import { storedSettingValue } from "./configuration/configuration-store";
 import { scaleLabel, type RiskRating } from "./risk-scale";
 
 /*
@@ -15,9 +16,19 @@ export type ReviewPolicy = Readonly<{ peerApproval: ReviewPolicyThreshold }>;
 
 export const DEFAULT_REVIEW_POLICY: ReviewPolicy = Object.freeze({ peerApproval: "critical" });
 
-/** The review policy in force. Phase 22 replaces this body with the Admin-maintained value. */
+/** Each stored policy read once: the same committed value always reads as the same frozen policy. */
+const policyReads = new WeakMap<object, ReviewPolicy>();
+
+/** The review policy in force (Phase 22 D-10, D-15): the Admin's committed `review-policy` (22-05's store), else the default. */
 export function reviewPolicy(): ReviewPolicy {
-  return DEFAULT_REVIEW_POLICY;
+  const stored = storedSettingValue("review-policy");
+  if (stored === undefined) return DEFAULT_REVIEW_POLICY;
+  let read = policyReads.get(stored);
+  if (read === undefined) {
+    read = Object.freeze({ peerApproval: stored.peerApproval });
+    policyReads.set(stored, read);
+  }
+  return read;
 }
 
 export type PeerApprovalRiskFact = Readonly<{ riskNumber: string; residualRating: RiskRating | string | null }>;

@@ -34,13 +34,14 @@
     "Phase 17.2 serves contest points on a risk assessment (docs/contract-gaps/phase-17.2-contest-points.md). While an acceptance round is open, a current participant raises a contest point on an assessment field, a whole risk, a risk field or a control implementation they can read, with a reason and the round they saw, and only its raiser resolves it once answered, withdraws it or undoes their last resolution or withdrawal within two minutes: POST /api/v1/risk_assessments/{assessmentId}/contest_points and its resolve, withdraw and undo operations, and a current risk owner or executive approver with an open contest point of their own sends the assessment back: POST /api/v1/risk_assessments/{assessmentId}/acceptance_rounds/{roundNumber}/return, in the API-only Function function.contest_points.raise_api, granted to role.requestor only, the birthright every person holds, and never to role.security_analyst_agent. Participants and human Security Analysts list the points, read one with its thread, its snapshot and its comparison with the content now, reply to it, and read the assessment's history round by round, without the review log, a withdrawn risk's decisions or the risk history for participants: GET /api/v1/risk_assessments/{assessmentId}/contest_points, GET /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}, POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/replies and GET /api/v1/risk_assessments/{assessmentId}/history, in the API-only Function function.contest_points.read_api, granted to role.security_analyst and role.requestor and never to role.security_analyst_agent. A human Security Analyst who may act on the assessment, never the request's requestor nor a named risk owner or executive approver of it, answers a point changed or kept: POST /api/v1/risk_assessments/{assessmentId}/contest_points/{pointNumber}/answers, in the API-only Function function.contest_points.answer_api, granted to role.security_analyst only and never to role.security_analyst_agent, and refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS). Every operation of the first two Functions is refused to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS), and Strapi enforces every participation, separation-of-duties and record-level rule against the resolved IdamBox User. CsrmContestPoint and CsrmContestEntry have no core route, controller or service: their only routes are these operations, a point's thread is append-only and nothing about a point is ever edited or deleted.",
     "Phase 18 (D-25): the risk table's Functions are API-only and human-only: function.risk_table.changes_api, function.risk_table.import_api, function.risk_table.export_api, function.saved_views.manage_api.",
     "Phase 20 (D-02): the post-release Functions are API-only, granted to role.requestor and role.security_analyst unless stated and never to role.security_analyst_agent, with record rules deciding each act: function.risk_register.treatment_api, function.risk_register.treatment_evidence_api, function.risk_register.decision_review_api, function.risk_register.my_risks_api, function.risk_assessment_requests.field_suggestions_api, and the human-only function.risk_register.post_release_api, which holds the Close Risk FunctionApi moved from function.risk_register.risk_details.",
-    "Phase 21 (D-02, D-25): the records behind a report figure are served through the API-only Function function.reports.records_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/reports/{reportKey}/records lists the records behind one figure of a report that has a drill-down, their total equal to the figure, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). Like every analyst insight it requires each underlying read the report discloses. The register's heat map is served through the API-only Function function.risk_register.heat_map_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/risk_heat_map counts the Risks the register lists for its filters by likelihood and consequence, inherent and residual, its total equal to the register's, requires the register read GET /api/v1/risks, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS)."
+    "Phase 21 (D-02, D-25): the records behind a report figure are served through the API-only Function function.reports.records_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/reports/{reportKey}/records lists the records behind one figure of a report that has a drill-down, their total equal to the figure, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). Like every analyst insight it requires each underlying read the report discloses. The register's heat map is served through the API-only Function function.risk_register.heat_map_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/risk_heat_map counts the Risks the register lists for its filters by likelihood and consequence, inherent and residual, its total equal to the register's, requires the register read GET /api/v1/risks, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS).",
+    "Phase 22 (D-02, D-05, D-06; record 1): role.admin (csrm, not a birthright) holds the eight Administration Functions' reads with role.security_analyst and, alone, the four API-only Functions function.administration.<kind>_manage_api, into which every reference write moved with its name, URL and description: create, import, import preview, import template, import error report and update. The reads keep their built ids. The Admin holds no Security Analyst grant, and Strapi refuses every reference write to the service identity whatever it holds. The four manage Functions are function.administration.risk_types_manage_api, function.administration.controls_manage_api, function.administration.information_systems_manage_api and function.administration.information_assets_manage_api. 22-05: function.configuration.settings_api, held by role.admin alone, reads and changes the five configuration settings; every change is recorded in the change log. 22-10: function.configuration.request_lists_api, held by role.admin alone, keeps the division and business unit lists that requests choose from; every list act is recorded in the change log. From Phase 22 the request form's metadata (GET /api/v1/assessment_requests/form_metadata, function.risk_assessment_requests.new_request.api.01) is served with those lists, to every active user through the Requestor birthright. 22-12: function.access_review.role_holders_api, held by role.admin alone, reads who holds each CSRM role, from the identity records and over CSRM roles only, for the access review; nothing in CSRM assigns or removes a role. function.access_review.change_log_api, held by role.admin alone, reads the change log; every entry stays readable, a departed person's under the name recorded with it. Both access review reads export through Phase 19's pipeline and log. 22-13: function.saved_views.governance_api, held by role.admin alone, governs the register views Security Analysts share, over their definitions' metadata only: the Admin lists them, renames one, stops or restores its sharing and hands it to another active Security Analyst, each act recorded in the change log with an exact Undo; sharing stays the owner's act through function.saved_views.manage_api, whose share, unshare and delete of a shared view are recorded too. 22-14: function.generation.manual_start_api, held by role.security_analyst alone, is the way forward when generation is refused or unavailable: the request's assigned human Security Analyst starts an empty questionnaire or assessment draft by hand, recording who, when and why, with no AI run; there is no start by choice."
   ],
   "roles": [
     {
       "id": "role.security_analyst",
       "name": "Security Analyst",
-      "description": "Reviews and manages cyber risk assessment requests and questionnaires; creates, edits, approves, and releases risk assessments; manages the risk register, mitigation control implementations, risk and control catalogues, reports, and alerts.",
+      "description": "Reviews and manages cyber risk assessment requests and questionnaires; creates, edits, approves, and releases risk assessments; manages the risk register, mitigation control implementations, reports, and alerts; reads the risk and control catalogues and the information systems and assets, which the Admin role maintains.",
       "application": "csrm",
       "birthright": false,
       "functionIds": [
@@ -134,7 +135,8 @@
         "function.risk_register.my_risks_api",
         "function.risk_assessment_requests.field_suggestions_api",
         "function.reports.records_api",
-        "function.risk_register.heat_map_api"
+        "function.risk_register.heat_map_api",
+        "function.generation.manual_start_api"
       ]
     },
     {
@@ -196,6 +198,32 @@
         "function.risk_register.decision_review_api",
         "function.risk_register.my_risks_api",
         "function.risk_assessment_requests.field_suggestions_api"
+      ]
+    },
+    {
+      "id": "role.admin",
+      "name": "Admin",
+      "description": "Owns CSRM's reference data and configuration: Risk Types, controls, information systems and assets, the risk criteria, the review and AI data policies, records retention, request lists and shared register views; reads role holders and the change log. Holds no Security Analyst grant. Roles are assigned in the identity platform.",
+      "application": "csrm",
+      "birthright": false,
+      "functionIds": [
+        "function.administration.risk_types",
+        "function.administration.risk_type_details",
+        "function.administration.risk_types_manage_api",
+        "function.administration.controls",
+        "function.administration.control_details",
+        "function.administration.controls_manage_api",
+        "function.administration.information_systems",
+        "function.administration.information_system_details",
+        "function.administration.information_systems_manage_api",
+        "function.administration.information_assets",
+        "function.administration.information_asset_details",
+        "function.administration.information_assets_manage_api",
+        "function.configuration.settings_api",
+        "function.configuration.request_lists_api",
+        "function.access_review.role_holders_api",
+        "function.access_review.change_log_api",
+        "function.saved_views.governance_api"
       ]
     },
     {
@@ -1325,18 +1353,14 @@
     {
       "id": "function.administration.risk_types",
       "name": "Risk Types",
-      "description": "Lists and creates reusable risk definitions used by the AI and analysts to contextualize risks within assessments.",
+      "description": "Lists, searches and exports reusable risk definitions used by the AI and analysts to contextualize risks within assessments.",
       "menuPath": "Administration:Risk Types",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.risk_types.api.01",
-        "function.administration.risk_types.api.02",
-        "function.administration.risk_types.api.03",
-        "function.administration.risk_types.api.04",
-        "function.administration.risk_types.api.05",
-        "function.administration.risk_types.api.06",
         "function.administration.risk_types.api.07"
       ],
       "sourceEntities": [
@@ -1346,13 +1370,13 @@
     {
       "id": "function.administration.risk_type_details",
       "name": "Risk Type Details",
-      "description": "Displays and edits a reusable risk definition and its applicable control catalogue mappings.",
+      "description": "Displays a reusable risk definition, its applicable control catalogue mappings and where it is used.",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.risk_type_details.api.01",
-        "function.administration.risk_type_details.api.02",
         "function.administration.risk_type_details.api.03"
       ],
       "sourceEntities": [
@@ -1362,20 +1386,37 @@
       ]
     },
     {
+      "id": "function.administration.risk_types_manage_api",
+      "name": "Manage Risk Types API",
+      "description": "Admin-only reference data changes: creates, imports and updates risk types, with the import preview, template and error report. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.administration.risk_types_manage_api.api.01",
+        "function.administration.risk_types_manage_api.api.02",
+        "function.administration.risk_types_manage_api.api.03",
+        "function.administration.risk_types_manage_api.api.04",
+        "function.administration.risk_types_manage_api.api.05",
+        "function.administration.risk_types_manage_api.api.06",
+        "function.administration.risk_types_manage_api.api.07",
+        "function.administration.risk_types_manage_api.api.08"
+      ],
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
       "id": "function.administration.controls",
       "name": "Controls",
-      "description": "Lists and creates reusable control definitions that may be selected as mitigation controls for contextualized risks.",
+      "description": "Lists, searches and exports reusable control definitions that may be selected as mitigation controls for contextualized risks.",
       "menuPath": "Administration:Controls",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.controls.api.01",
-        "function.administration.controls.api.02",
-        "function.administration.controls.api.03",
-        "function.administration.controls.api.04",
-        "function.administration.controls.api.05",
-        "function.administration.controls.api.06",
         "function.administration.controls.api.07"
       ],
       "sourceEntities": [
@@ -1385,13 +1426,13 @@
     {
       "id": "function.administration.control_details",
       "name": "Control Details",
-      "description": "Displays and edits a reusable control definition and shows where it is applied.",
+      "description": "Displays a reusable control definition and shows where it is applied.",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.control_details.api.01",
-        "function.administration.control_details.api.02",
         "function.administration.control_details.api.03"
       ],
       "sourceEntities": [
@@ -1402,20 +1443,35 @@
       ]
     },
     {
+      "id": "function.administration.controls_manage_api",
+      "name": "Manage Controls API",
+      "description": "Admin-only reference data changes: creates, imports and updates controls, with the import preview, template and error report. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.administration.controls_manage_api.api.01",
+        "function.administration.controls_manage_api.api.02",
+        "function.administration.controls_manage_api.api.03",
+        "function.administration.controls_manage_api.api.04",
+        "function.administration.controls_manage_api.api.05",
+        "function.administration.controls_manage_api.api.06"
+      ],
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
       "id": "function.administration.information_systems",
       "name": "Information Systems",
-      "description": "Lists and creates information systems managed by the Security Analyst.",
+      "description": "Lists, searches and exports information systems, which the Admin role maintains.",
       "menuPath": "Administration:Information Systems",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.information_systems.api.01",
-        "function.administration.information_systems.api.02",
-        "function.administration.information_systems.api.03",
-        "function.administration.information_systems.api.04",
-        "function.administration.information_systems.api.05",
-        "function.administration.information_systems.api.06",
         "function.administration.information_systems.api.07"
       ],
       "sourceEntities": [
@@ -1425,13 +1481,13 @@
     {
       "id": "function.administration.information_system_details",
       "name": "Information System Details",
-      "description": "Displays and edits an information system and its related assessment context.",
+      "description": "Displays an information system, its related assessment context and where it is used.",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.information_system_details.api.01",
-        "function.administration.information_system_details.api.02",
         "function.administration.information_system_details.api.03"
       ],
       "sourceEntities": [
@@ -1441,20 +1497,35 @@
       ]
     },
     {
+      "id": "function.administration.information_systems_manage_api",
+      "name": "Manage Information Systems API",
+      "description": "Admin-only reference data changes: creates, imports and updates information systems, with the import preview, template and error report. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.administration.information_systems_manage_api.api.01",
+        "function.administration.information_systems_manage_api.api.02",
+        "function.administration.information_systems_manage_api.api.03",
+        "function.administration.information_systems_manage_api.api.04",
+        "function.administration.information_systems_manage_api.api.05",
+        "function.administration.information_systems_manage_api.api.06"
+      ],
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
       "id": "function.administration.information_assets",
       "name": "Information Assets",
-      "description": "Lists and creates information assets managed by the Security Analyst.",
+      "description": "Lists, searches and exports information assets, which the Admin role maintains.",
       "menuPath": "Administration:Information Assets",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.information_assets.api.01",
-        "function.administration.information_assets.api.02",
-        "function.administration.information_assets.api.03",
-        "function.administration.information_assets.api.04",
-        "function.administration.information_assets.api.05",
-        "function.administration.information_assets.api.06",
         "function.administration.information_assets.api.07"
       ],
       "sourceEntities": [
@@ -1464,19 +1535,38 @@
     {
       "id": "function.administration.information_asset_details",
       "name": "Information Asset Details",
-      "description": "Displays and edits an information asset and its related assessment context.",
+      "description": "Displays an information asset, its related assessment context and where it is used.",
       "roleIds": [
-        "role.security_analyst"
+        "role.security_analyst",
+        "role.admin"
       ],
       "functionApiIds": [
         "function.administration.information_asset_details.api.01",
-        "function.administration.information_asset_details.api.02",
         "function.administration.information_asset_details.api.03"
       ],
       "sourceEntities": [
         "CsrmInformationAsset",
         "CsrmAssessmentRequest",
         "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api",
+      "name": "Manage Information Assets API",
+      "description": "Admin-only reference data changes: creates, imports and updates information assets, with the import preview, template and error report. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.administration.information_assets_manage_api.api.01",
+        "function.administration.information_assets_manage_api.api.02",
+        "function.administration.information_assets_manage_api.api.03",
+        "function.administration.information_assets_manage_api.api.04",
+        "function.administration.information_assets_manage_api.api.05",
+        "function.administration.information_assets_manage_api.api.06"
+      ],
+      "sourceEntities": [
+        "CsrmInformationAsset"
       ]
     },
     {
@@ -2056,6 +2146,120 @@
       ],
       "sourceEntities": [
         "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.configuration.settings_api",
+      "name": "Configuration Settings API",
+      "description": "Admin-only product configuration: reads the risk scale and rating bands, risk appetite, peer review, AI data policy and records retention settings, each with its recent changes, and changes one with the version read and a reason, recorded in the change log. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.configuration.settings_api.api.01",
+        "function.configuration.settings_api.api.02",
+        "function.configuration.settings_api.api.03"
+      ],
+      "sourceEntities": [
+        "CsrmConfigurationSetting",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api",
+      "name": "Request Lists API",
+      "description": "Admin-only request lists: reads the division and business unit lists with how many requests use each entry, adds, renames while unused, reorders, retires and reinstates divisions and business units (a division's retirement carries its active units, and its reinstatement restores exactly those), each act recorded in the change log. Requests keep the values they recorded. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.configuration.request_lists_api.api.01",
+        "function.configuration.request_lists_api.api.02",
+        "function.configuration.request_lists_api.api.03",
+        "function.configuration.request_lists_api.api.04",
+        "function.configuration.request_lists_api.api.05",
+        "function.configuration.request_lists_api.api.06",
+        "function.configuration.request_lists_api.api.07",
+        "function.configuration.request_lists_api.api.08",
+        "function.configuration.request_lists_api.api.09"
+      ],
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "CsrmAssessmentRequest",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.access_review.role_holders_api",
+      "name": "Role Holders API",
+      "description": "Admin-only access review: reads who holds each CSRM role from the identity records, with since when each role is held, the Keycloak link and the access review notes, over CSRM roles only (a person holding only another Application's roles is never listed, counted or exported). Read-only: roles are assigned in the identity platform. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.access_review.role_holders_api.api.01",
+        "function.access_review.role_holders_api.api.02"
+      ],
+      "sourceEntities": [
+        "IdamBoxUser",
+        "Role",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.access_review.change_log_api",
+      "name": "Change Log API",
+      "description": "Admin-only change log: reads every recorded configuration, list, reference data, shared view and CSRM role change, newest first, with who or what made it, when, the subject, each field's before and after value and the reason, filtered by area, subject, who changed it, date and import batch; an unreadable entry is shown in its place, never hidden. Read-only. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.access_review.change_log_api.api.01",
+        "function.access_review.change_log_api.api.02"
+      ],
+      "sourceEntities": [
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api",
+      "name": "Shared View Governance API",
+      "description": "Admin-only governance of the register views Security Analysts share with each other, over their definitions' metadata only: lists every shared view with its owner's status and whether the owner needs replacing, renames one, stops sharing one (it returns to its owner as a personal view) and restores that sharing, and hands one to another active Security Analyst or back; every act is recorded in the change log and has an exact Undo. Sharing stays the owner's act, the register is never read, and built-in views stay in code. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.admin"
+      ],
+      "functionApiIds": [
+        "function.saved_views.governance_api.api.01",
+        "function.saved_views.governance_api.api.02",
+        "function.saved_views.governance_api.api.03",
+        "function.saved_views.governance_api.api.04",
+        "function.saved_views.governance_api.api.05"
+      ],
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.generation.manual_start_api",
+      "name": "Start Without AI API",
+      "description": "Human analyst-only way forward when generation is refused or unavailable: the request's assigned analyst starts an empty questionnaire, or an empty assessment draft, by hand, only at generation's own lifecycle point and only when the Admin's AI data policy refuses generation, the context exceeded its bound, or the latest generation failed or was interrupted. The start records who, when and why, and writes no AI run. This API-only Function intentionally has no menuPath.",
+      "roleIds": [
+        "role.security_analyst"
+      ],
+      "functionApiIds": [
+        "function.generation.manual_start_api.api.01",
+        "function.generation.manual_start_api.api.02"
+      ],
+      "sourceEntities": [
+        "CsrmAssessmentRequest",
+        "CsrmQuestionnaire",
+        "CsrmAssessment"
       ]
     }
   ],
@@ -3397,56 +3601,6 @@
       ]
     },
     {
-      "id": "function.administration.risk_types.api.02",
-      "name": "Create Risk Type",
-      "description": "Creates a reusable risk definition for use in future assessments.",
-      "url": "POST:/api/v1/risk_types",
-      "functionId": "function.administration.risk_types",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
-      "id": "function.administration.risk_types.api.03",
-      "name": "Import Risk Types",
-      "description": "Imports risk types from a validated CSV file selected through the frontend.",
-      "url": "POST:/api/v1/risk_types/import",
-      "functionId": "function.administration.risk_types",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
-      "id": "function.administration.risk_types.api.04",
-      "name": "Preview Risk Type Import",
-      "description": "Validates and classifies a bounded Risk Type CSV before confirmation.",
-      "url": "POST:/api/v1/risk_types/import/preview",
-      "functionId": "function.administration.risk_types",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
-      "id": "function.administration.risk_types.api.05",
-      "name": "Download Risk Types Import Template",
-      "description": "Generates the risk types import template in the requested supported format.",
-      "url": "GET:/api/v1/risk_types/import/template",
-      "functionId": "function.administration.risk_types",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
-      "id": "function.administration.risk_types.api.06",
-      "name": "Download Risk Types Import Error Report",
-      "description": "Rebuilds the rows of an uploaded risk types file that were not imported, with their issues.",
-      "url": "POST:/api/v1/risk_types/import/error_report",
-      "functionId": "function.administration.risk_types",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
       "id": "function.administration.risk_types.api.07",
       "name": "Export Risk Types",
       "description": "Exports the risk types list in the requested supported format, with its import columns.",
@@ -3468,16 +3622,6 @@
       ]
     },
     {
-      "id": "function.administration.risk_type_details.api.02",
-      "name": "Update Risk Type",
-      "description": "Updates the reusable risk definition's name and description.",
-      "url": "PATCH:/api/v1/risk_types/{riskTypeId}",
-      "functionId": "function.administration.risk_type_details",
-      "sourceEntities": [
-        "CsrmRiskType"
-      ]
-    },
-    {
       "id": "function.administration.risk_type_details.api.03",
       "name": "Get Risk Type Usage",
       "description": "Returns where the Risk Type is used: its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
@@ -3489,60 +3633,90 @@
       ]
     },
     {
+      "id": "function.administration.risk_types_manage_api.api.01",
+      "name": "Create Risk Type",
+      "description": "Creates a reusable risk definition for use in future assessments.",
+      "url": "POST:/api/v1/risk_types",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.02",
+      "name": "Import Risk Types",
+      "description": "Imports risk types from a validated CSV file selected through the frontend.",
+      "url": "POST:/api/v1/risk_types/import",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.03",
+      "name": "Preview Risk Type Import",
+      "description": "Validates and classifies a bounded Risk Type CSV before confirmation.",
+      "url": "POST:/api/v1/risk_types/import/preview",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.04",
+      "name": "Download Risk Types Import Template",
+      "description": "Generates the risk types import template in the requested supported format.",
+      "url": "GET:/api/v1/risk_types/import/template",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.05",
+      "name": "Download Risk Types Import Error Report",
+      "description": "Rebuilds the rows of an uploaded risk types file that were not imported, with their issues.",
+      "url": "POST:/api/v1/risk_types/import/error_report",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.06",
+      "name": "Update Risk Type",
+      "description": "Updates the reusable risk definition's name and description.",
+      "url": "PATCH:/api/v1/risk_types/{riskTypeId}",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.07",
+      "name": "Retire Risk Type",
+      "description": "Stops offering a Risk Type for new choices and to the AI; risks that hold it keep it.",
+      "url": "POST:/api/v1/risk_types/{riskTypeId}/retire",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
+      "id": "function.administration.risk_types_manage_api.api.08",
+      "name": "Reinstate Risk Type",
+      "description": "Offers a retired Risk Type again.",
+      "url": "POST:/api/v1/risk_types/{riskTypeId}/reinstate",
+      "functionId": "function.administration.risk_types_manage_api",
+      "sourceEntities": [
+        "CsrmRiskType"
+      ]
+    },
+    {
       "id": "function.administration.controls.api.01",
       "name": "List Controls",
       "description": "Returns reusable controls with filtering, search, sorting, and pagination.",
       "url": "GET:/api/v1/controls",
-      "functionId": "function.administration.controls",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
-      "id": "function.administration.controls.api.02",
-      "name": "Create Control",
-      "description": "Creates a reusable control definition in the control catalogue.",
-      "url": "POST:/api/v1/controls",
-      "functionId": "function.administration.controls",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
-      "id": "function.administration.controls.api.03",
-      "name": "Import Controls",
-      "description": "Imports reusable controls from a validated CSV file selected through the frontend.",
-      "url": "POST:/api/v1/controls/import",
-      "functionId": "function.administration.controls",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
-      "id": "function.administration.controls.api.04",
-      "name": "Preview Control Import",
-      "description": "Validates and classifies a bounded Control CSV before confirmation.",
-      "url": "POST:/api/v1/controls/import/preview",
-      "functionId": "function.administration.controls",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
-      "id": "function.administration.controls.api.05",
-      "name": "Download Controls Import Template",
-      "description": "Generates the controls import template in the requested supported format.",
-      "url": "GET:/api/v1/controls/import/template",
-      "functionId": "function.administration.controls",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
-      "id": "function.administration.controls.api.06",
-      "name": "Download Controls Import Error Report",
-      "description": "Rebuilds the rows of an uploaded controls file that were not imported, with their issues.",
-      "url": "POST:/api/v1/controls/import/error_report",
       "functionId": "function.administration.controls",
       "sourceEntities": [
         "CsrmControl"
@@ -3569,16 +3743,6 @@
       ]
     },
     {
-      "id": "function.administration.control_details.api.02",
-      "name": "Update Control",
-      "description": "Updates the reusable control definition's number, name, description, type, and reference.",
-      "url": "PATCH:/api/v1/controls/{controlId}",
-      "functionId": "function.administration.control_details",
-      "sourceEntities": [
-        "CsrmControl"
-      ]
-    },
-    {
       "id": "function.administration.control_details.api.03",
       "name": "Get Control Usage",
       "description": "Returns where the control is used: the open risks holding it by mitigation status, each figure equal to the list it opens.",
@@ -3590,60 +3754,70 @@
       ]
     },
     {
+      "id": "function.administration.controls_manage_api.api.01",
+      "name": "Create Control",
+      "description": "Creates a reusable control definition in the control catalogue.",
+      "url": "POST:/api/v1/controls",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.controls_manage_api.api.02",
+      "name": "Import Controls",
+      "description": "Imports reusable controls from a validated CSV file selected through the frontend.",
+      "url": "POST:/api/v1/controls/import",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.controls_manage_api.api.03",
+      "name": "Preview Control Import",
+      "description": "Validates and classifies a bounded Control CSV before confirmation.",
+      "url": "POST:/api/v1/controls/import/preview",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.controls_manage_api.api.04",
+      "name": "Download Controls Import Template",
+      "description": "Generates the controls import template in the requested supported format.",
+      "url": "GET:/api/v1/controls/import/template",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.controls_manage_api.api.05",
+      "name": "Download Controls Import Error Report",
+      "description": "Rebuilds the rows of an uploaded controls file that were not imported, with their issues.",
+      "url": "POST:/api/v1/controls/import/error_report",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
+      "id": "function.administration.controls_manage_api.api.06",
+      "name": "Update Control",
+      "description": "Updates the reusable control definition's number, name, description, type, and reference.",
+      "url": "PATCH:/api/v1/controls/{controlId}",
+      "functionId": "function.administration.controls_manage_api",
+      "sourceEntities": [
+        "CsrmControl"
+      ]
+    },
+    {
       "id": "function.administration.information_systems.api.01",
       "name": "List Information Systems",
       "description": "Returns information systems with filtering, search, sorting, and pagination.",
       "url": "GET:/api/v1/information_systems",
-      "functionId": "function.administration.information_systems",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
-      "id": "function.administration.information_systems.api.02",
-      "name": "Create Information System",
-      "description": "Creates an information system in the administration catalogue.",
-      "url": "POST:/api/v1/information_systems",
-      "functionId": "function.administration.information_systems",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
-      "id": "function.administration.information_systems.api.03",
-      "name": "Import Information Systems",
-      "description": "Imports information systems from a validated CSV file selected through the frontend.",
-      "url": "POST:/api/v1/information_systems/import",
-      "functionId": "function.administration.information_systems",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
-      "id": "function.administration.information_systems.api.04",
-      "name": "Preview Information System Import",
-      "description": "Validates and classifies a bounded Information System CSV before confirmation.",
-      "url": "POST:/api/v1/information_systems/import/preview",
-      "functionId": "function.administration.information_systems",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
-      "id": "function.administration.information_systems.api.05",
-      "name": "Download Information Systems Import Template",
-      "description": "Generates the information systems import template in the requested supported format.",
-      "url": "GET:/api/v1/information_systems/import/template",
-      "functionId": "function.administration.information_systems",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
-      "id": "function.administration.information_systems.api.06",
-      "name": "Download Information Systems Import Error Report",
-      "description": "Rebuilds the rows of an uploaded information systems file that were not imported, with their issues.",
-      "url": "POST:/api/v1/information_systems/import/error_report",
       "functionId": "function.administration.information_systems",
       "sourceEntities": [
         "CsrmInformationSystem"
@@ -3672,16 +3846,6 @@
       ]
     },
     {
-      "id": "function.administration.information_system_details.api.02",
-      "name": "Update Information System",
-      "description": "Updates an information system's administration fields.",
-      "url": "PATCH:/api/v1/information_systems/{informationSystemId}",
-      "functionId": "function.administration.information_system_details",
-      "sourceEntities": [
-        "CsrmInformationSystem"
-      ]
-    },
-    {
       "id": "function.administration.information_system_details.api.03",
       "name": "Get Information System Usage",
       "description": "Returns where the information system is used: the requests naming it, its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
@@ -3694,60 +3858,70 @@
       ]
     },
     {
+      "id": "function.administration.information_systems_manage_api.api.01",
+      "name": "Create Information System",
+      "description": "Creates an information system in the administration catalogue.",
+      "url": "POST:/api/v1/information_systems",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
+      "id": "function.administration.information_systems_manage_api.api.02",
+      "name": "Import Information Systems",
+      "description": "Imports information systems from a validated CSV file selected through the frontend.",
+      "url": "POST:/api/v1/information_systems/import",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
+      "id": "function.administration.information_systems_manage_api.api.03",
+      "name": "Preview Information System Import",
+      "description": "Validates and classifies a bounded Information System CSV before confirmation.",
+      "url": "POST:/api/v1/information_systems/import/preview",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
+      "id": "function.administration.information_systems_manage_api.api.04",
+      "name": "Download Information Systems Import Template",
+      "description": "Generates the information systems import template in the requested supported format.",
+      "url": "GET:/api/v1/information_systems/import/template",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
+      "id": "function.administration.information_systems_manage_api.api.05",
+      "name": "Download Information Systems Import Error Report",
+      "description": "Rebuilds the rows of an uploaded information systems file that were not imported, with their issues.",
+      "url": "POST:/api/v1/information_systems/import/error_report",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
+      "id": "function.administration.information_systems_manage_api.api.06",
+      "name": "Update Information System",
+      "description": "Updates an information system's administration fields.",
+      "url": "PATCH:/api/v1/information_systems/{informationSystemId}",
+      "functionId": "function.administration.information_systems_manage_api",
+      "sourceEntities": [
+        "CsrmInformationSystem"
+      ]
+    },
+    {
       "id": "function.administration.information_assets.api.01",
       "name": "List Information Assets",
       "description": "Returns information assets with filtering, search, sorting, and pagination.",
       "url": "GET:/api/v1/information_assets",
-      "functionId": "function.administration.information_assets",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
-      "id": "function.administration.information_assets.api.02",
-      "name": "Create Information Asset",
-      "description": "Creates an information asset in the administration catalogue.",
-      "url": "POST:/api/v1/information_assets",
-      "functionId": "function.administration.information_assets",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
-      "id": "function.administration.information_assets.api.03",
-      "name": "Import Information Assets",
-      "description": "Imports information assets from a validated CSV file selected through the frontend.",
-      "url": "POST:/api/v1/information_assets/import",
-      "functionId": "function.administration.information_assets",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
-      "id": "function.administration.information_assets.api.04",
-      "name": "Preview Information Asset Import",
-      "description": "Validates and classifies a bounded Information Asset CSV before confirmation.",
-      "url": "POST:/api/v1/information_assets/import/preview",
-      "functionId": "function.administration.information_assets",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
-      "id": "function.administration.information_assets.api.05",
-      "name": "Download Information Assets Import Template",
-      "description": "Generates the information assets import template in the requested supported format.",
-      "url": "GET:/api/v1/information_assets/import/template",
-      "functionId": "function.administration.information_assets",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
-      "id": "function.administration.information_assets.api.06",
-      "name": "Download Information Assets Import Error Report",
-      "description": "Rebuilds the rows of an uploaded information assets file that were not imported, with their issues.",
-      "url": "POST:/api/v1/information_assets/import/error_report",
       "functionId": "function.administration.information_assets",
       "sourceEntities": [
         "CsrmInformationAsset"
@@ -3776,16 +3950,6 @@
       ]
     },
     {
-      "id": "function.administration.information_asset_details.api.02",
-      "name": "Update Information Asset",
-      "description": "Updates an information asset's administration fields.",
-      "url": "PATCH:/api/v1/information_assets/{informationAssetId}",
-      "functionId": "function.administration.information_asset_details",
-      "sourceEntities": [
-        "CsrmInformationAsset"
-      ]
-    },
-    {
       "id": "function.administration.information_asset_details.api.03",
       "name": "Get Information Asset Usage",
       "description": "Returns where the information asset is used: the requests naming it, its released open risks by residual rating and those under assessment, each figure equal to the list it opens.",
@@ -3795,6 +3959,66 @@
         "CsrmInformationAsset",
         "CsrmAssessmentRequest",
         "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.01",
+      "name": "Create Information Asset",
+      "description": "Creates an information asset in the administration catalogue.",
+      "url": "POST:/api/v1/information_assets",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.02",
+      "name": "Import Information Assets",
+      "description": "Imports information assets from a validated CSV file selected through the frontend.",
+      "url": "POST:/api/v1/information_assets/import",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.03",
+      "name": "Preview Information Asset Import",
+      "description": "Validates and classifies a bounded Information Asset CSV before confirmation.",
+      "url": "POST:/api/v1/information_assets/import/preview",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.04",
+      "name": "Download Information Assets Import Template",
+      "description": "Generates the information assets import template in the requested supported format.",
+      "url": "GET:/api/v1/information_assets/import/template",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.05",
+      "name": "Download Information Assets Import Error Report",
+      "description": "Rebuilds the rows of an uploaded information assets file that were not imported, with their issues.",
+      "url": "POST:/api/v1/information_assets/import/error_report",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
+      ]
+    },
+    {
+      "id": "function.administration.information_assets_manage_api.api.06",
+      "name": "Update Information Asset",
+      "description": "Updates an information asset's administration fields.",
+      "url": "PATCH:/api/v1/information_assets/{informationAssetId}",
+      "functionId": "function.administration.information_assets_manage_api",
+      "sourceEntities": [
+        "CsrmInformationAsset"
       ]
     },
     {
@@ -4961,6 +5185,284 @@
       "functionId": "function.risk_register.heat_map_api",
       "sourceEntities": [
         "CsrmRisk"
+      ]
+    },
+    {
+      "id": "function.configuration.settings_api.api.01",
+      "name": "List Configuration Settings",
+      "description": "Lists the five configuration settings, each at its current value and version with who changed it when, or at its default at version 0; only for the Admin.",
+      "url": "GET:/api/v1/configuration_settings",
+      "functionId": "function.configuration.settings_api",
+      "sourceEntities": [
+        "CsrmConfigurationSetting",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.settings_api.api.02",
+      "name": "Get Configuration Setting",
+      "description": "Displays one configuration setting at its current value and version with its five most recent changes, newest first; only for the Admin.",
+      "url": "GET:/api/v1/configuration_settings/{settingKey}",
+      "functionId": "function.configuration.settings_api",
+      "sourceEntities": [
+        "CsrmConfigurationSetting",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.settings_api.api.03",
+      "name": "Update Configuration Setting",
+      "description": "Changes one configuration setting from the version read, with a reason, writing the setting and its change log entry together; only for the Admin.",
+      "url": "PUT:/api/v1/configuration_settings/{settingKey}",
+      "functionId": "function.configuration.settings_api",
+      "sourceEntities": [
+        "CsrmConfigurationSetting",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.01",
+      "name": "List Divisions",
+      "description": "Lists every division with its business units, retired ones included, each with how many requests use it; only for the Admin.",
+      "url": "GET:/api/v1/divisions",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmBusinessUnit",
+        "CsrmAssessmentRequest"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.02",
+      "name": "Create Division",
+      "description": "Adds a division at the end of the active divisions, recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/divisions",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.03",
+      "name": "Update Division",
+      "description": "Renames a division no request uses, or moves it among the active divisions, recorded in the change log; only for the Admin.",
+      "url": "PATCH:/api/v1/divisions/{divisionId}",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmAssessmentRequest",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.04",
+      "name": "Retire Division",
+      "description": "Retires a division and the business units active under it, so new requests no longer choose them, recorded in the change log; requests that hold them keep them; only for the Admin.",
+      "url": "POST:/api/v1/divisions/{divisionId}/retire",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.05",
+      "name": "Reinstate Division",
+      "description": "Reinstates a retired division and the business units retired with it, recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/divisions/{divisionId}/reinstate",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.06",
+      "name": "Create Business Unit",
+      "description": "Adds a business unit at the end of a division's active units, recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/divisions/{divisionId}/business_units",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmDivision",
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.07",
+      "name": "Update Business Unit",
+      "description": "Renames a business unit no request uses, or moves it among its division's active units, recorded in the change log; only for the Admin.",
+      "url": "PATCH:/api/v1/business_units/{businessUnitId}",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmBusinessUnit",
+        "CsrmAssessmentRequest",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.08",
+      "name": "Retire Business Unit",
+      "description": "Retires a business unit, so new requests no longer choose it, recorded in the change log; requests that hold it keep it; only for the Admin.",
+      "url": "POST:/api/v1/business_units/{businessUnitId}/retire",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.configuration.request_lists_api.api.09",
+      "name": "Reinstate Business Unit",
+      "description": "Reinstates a retired business unit, recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/business_units/{businessUnitId}/reinstate",
+      "functionId": "function.configuration.request_lists_api",
+      "sourceEntities": [
+        "CsrmBusinessUnit",
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.access_review.role_holders_api.api.01",
+      "name": "List Role Holders",
+      "description": "Lists the people who hold each CSRM role with a per-role summary, filtered by role (including Requestor only), status and review notes; only for the Admin.",
+      "url": "GET:/api/v1/role_holders",
+      "functionId": "function.access_review.role_holders_api",
+      "sourceEntities": [
+        "IdamBoxUser",
+        "Role",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.access_review.change_log_api.api.01",
+      "name": "List Configuration Changes",
+      "description": "Lists the recorded changes, newest first and paginated, filtered by area, subject, who changed it, date range and import batch; only for the Admin.",
+      "url": "GET:/api/v1/configuration_changes",
+      "functionId": "function.access_review.change_log_api",
+      "sourceEntities": [
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.access_review.role_holders_api.api.02",
+      "name": "Export Role Holders",
+      "description": "Exports the role holders the read's filters select as CSV or XLSX with the About sheet, logged; only for the Admin.",
+      "url": "GET:/api/v1/role_holders/export",
+      "functionId": "function.access_review.role_holders_api",
+      "sourceEntities": [
+        "IdamBoxUser",
+        "Role",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.access_review.change_log_api.api.02",
+      "name": "Export Configuration Changes",
+      "description": "Exports the changes the change log's filters select as CSV or XLSX with the About sheet, logged; only for the Admin.",
+      "url": "GET:/api/v1/configuration_changes/export",
+      "functionId": "function.access_review.change_log_api",
+      "sourceEntities": [
+        "CsrmConfigurationChange",
+        "IdamBoxUser"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api.api.01",
+      "name": "List Shared Views",
+      "description": "Lists every view shared with the analysts, by view key, owner and name, with the owner's status, whether the owner needs replacing, when it was last shared and when it last changed; never a definition or a personal view; writes nothing; only for the Admin.",
+      "url": "GET:/api/v1/shared_views",
+      "functionId": "function.saved_views.governance_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api.api.02",
+      "name": "Rename Shared View",
+      "description": "Renames a shared view, its name unique for its owner and table ignoring case, while it is as the page loaded it; recorded in the change log; only for the Admin.",
+      "url": "PATCH:/api/v1/shared_views/{viewId}",
+      "functionId": "function.saved_views.governance_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api.api.03",
+      "name": "Unshare Shared View",
+      "description": "Stops sharing a view, which returns to its owner as a personal view, while it is as the page loaded it; recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/shared_views/{viewId}/unshare",
+      "functionId": "function.saved_views.governance_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api.api.04",
+      "name": "Restore Shared View Sharing",
+      "description": "Shares a view again as the exact Undo of this Admin's latest unshare of it, only while nothing has changed since; recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/shared_views/{viewId}/restore_sharing",
+      "functionId": "function.saved_views.governance_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.saved_views.governance_api.api.05",
+      "name": "Transfer Shared View",
+      "description": "Hands a shared view to an active human Security Analyst, or back to its previous owner as the Undo of this Admin's transfer, under both owners' locks; the new owner's name and 50-view limits hold, the view stays shared, and the transfer is recorded in the change log; only for the Admin.",
+      "url": "POST:/api/v1/shared_views/{viewId}/transfer",
+      "functionId": "function.saved_views.governance_api",
+      "sourceEntities": [
+        "CsrmSavedView",
+        "IdamBoxUser",
+        "CsrmConfigurationChange"
+      ]
+    },
+    {
+      "id": "function.generation.manual_start_api.api.01",
+      "name": "Start Questionnaire Without AI",
+      "description": "Creates an empty questionnaire for a submitted request when generation is refused or unavailable, titled for the request, with no generation facts and no AI run; the governance log records who started it, when and why, and the request stays submitted; only for the request's assigned human Security Analyst.",
+      "url": "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+      "functionId": "function.generation.manual_start_api",
+      "sourceEntities": [
+        "CsrmAssessmentRequest",
+        "CsrmQuestionnaire"
+      ]
+    },
+    {
+      "id": "function.generation.manual_start_api.api.02",
+      "name": "Start Assessment Draft Without AI",
+      "description": "Creates an empty assessment draft for a questionnaire whose answers are submitted when draft generation is refused or unavailable, with no risks, no generation date and no AI run; the draft records who started it, when and why, and the request moves to risk-assessment-drafted; only for the request's assigned human Security Analyst.",
+      "url": "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+      "functionId": "function.generation.manual_start_api",
+      "sourceEntities": [
+        "CsrmAssessmentRequest",
+        "CsrmQuestionnaire",
+        "CsrmAssessment"
       ]
     }
   ]

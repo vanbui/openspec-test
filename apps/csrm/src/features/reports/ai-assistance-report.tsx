@@ -40,8 +40,8 @@ const captions = {
   proposalOutcomes: 'Proposal outcomes',
   editShare: 'Edited before confirming',
 } as const;
-// §4.3's cleared state, its heading given as a title (ReportSection reads a heading for a first-use state only).
-const noFailedRuns = { kind: 'first-use', noun: 'failed AI runs', title: 'No failed AI runs', description: 'No AI run failed or was interrupted in the last 7 days.' } as const;
+// §4.3's cleared state: `No failed AI runs`, from its noun, with its domain fact and never an action (21-UI-REVIEW, Pillar 1).
+const noFailedRuns = { kind: 'cleared', noun: 'failed AI runs', description: 'No AI run failed or was interrupted in the last 7 days.' } as const;
 
 export function AiAssistanceReportView({ report }: { report: AiAssistanceReport }) {
   const failed = aiFailedRunsSection(report);

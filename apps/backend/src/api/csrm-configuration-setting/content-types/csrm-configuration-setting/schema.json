@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "csrm_configuration_settings",
+  "info": {
+    "singularName": "csrm-configuration-setting",
+    "pluralName": "csrm-configuration-settings",
+    "displayName": "CSRM Configuration Setting",
+    "description": "One Admin-governed CSRM setting, its current closed value and version, and who changed it when (Phase 22, docs/contract-gaps/phase-22-configuration-and-change-log.md); hidden from the admin panel and written only by the configuration operations."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "key": { "type": "string", "required": true, "unique": true, "maxLength": 40 },
+    "value": { "type": "json", "required": true },
+    "version": { "type": "integer", "required": true, "min": 1 },
+    "changedBy": { "type": "relation", "relation": "manyToOne", "target": "api::idambox-user.idambox-user" },
+    "changedAt": { "type": "datetime", "required": true }
+  }
+}

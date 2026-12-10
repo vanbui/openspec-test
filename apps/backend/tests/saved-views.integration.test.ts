@@ -478,7 +478,7 @@ async function stillWaiting(pending: Promise<unknown>, ms = 1_500): Promise<bool
 
 /* Parks `first` at the owner's lock, sends `second` while it waits, proves `second` waits, and returns both results. */
 async function race(h: Harness, first: () => Promise<{ status: number; body: Json }>, second: () => Promise<{ status: number; body: Json }>, label: string): Promise<Array<{ status: number; body: Json }>> {
-  return withParkedLock(h, "withOwnerLock", async (seam) => {
+  return withParkedLock(h, "withOwnerLocks", async (seam) => {
     const one = first();
     const early = one.then((result) => { throw new Error(`${label}_FIRST_SETTLED_BEFORE_IT_WAS_PARKED: ${result.status}`); });
     early.catch(() => undefined);
@@ -589,4 +589,93 @@ test("a risk-register view holds the position and exception filters, refuses wha
   });
   const reread = (await listViews(h, h.identities.analyst, "risk-register")).body.data as Json[];
   assert.deepEqual(reread.find((entry) => entry.id === view.id)?.definition, definition, "REGISTER_POSITION_VIEW_KEPT_DISPLAY");
+});
+
+/*
+ * Phase 22 (22-13; D-12, D-20; 18 D-09): the owner's sharing of a view is recorded. Bob's share, unshare and delete of a
+ * shared view each write one change row (area shared-views) with Bob as actor; a personal view's create, rename and
+ * delete write nothing; a share whose row cannot be written leaves neither; and the Admin, who governs the shared set,
+ * still cannot share, create or change a view through these operations.
+ */
+const CHANGE_UID = "api::csrm-configuration-change.csrm-configuration-change";
+
+/** Every shared-view change row about `id`, in id order, as its action, fields, actor and origin. */
+async function sharingRows(h: Harness, id: string): Promise<Json[]> {
+  return h.withBackendFixture(async (backend: Core.Strapi) => (await (backend.db as unknown as { query: (uid: string) => { findMany: (query: Json) => Promise<Json[]> } }).query(CHANGE_UID).findMany({
+    where: { area: "shared-views", subjectRef: id },
+    populate: { actor: { select: ["documentId"] } },
+    orderBy: { id: "asc" },
+  })).map((row) => ({ subjectType: row.subjectType, subjectLabel: row.subjectLabel, action: row.action, fields: ((row.changes as Json).fields as Json[]).map((field) => [field.field, field.before, field.after]), actor: (row.actor as Json | null)?.documentId ?? null, origin: row.origin })));
+}
+
+test("Bob's own share, unshare and delete of a shared view each write one change row with Bob as actor, and a personal view's create, rename and delete write none (22-13; D-12, D-20)", async () => {
+  const h = await harnessPromise;
+  const row = (action: string, label: string, before: string | null, after: string | null) => ({ subjectType: "shared-view", subjectLabel: label, action, fields: [["visibility", before, after]], actor: h.users.analyst, origin: "csrm" });
+
+  const personal = dataOf(await createView(h, h.identities.analyst, { viewKey: VIEW_KEY, name: uniqueName("Recorded personal"), visibility: "personal", definition: OWNERS_ONLY }), "PERSONAL");
+  const personalId = String(personal.id);
+  assert.equal((await updateView(h, h.identities.analyst, personalId, { name: `${String(personal.name)} renamed` })).status, 200, "PERSONAL_RENAME");
+  assert.deepEqual(await sharingRows(h, personalId), [], "A_PERSONAL_VIEW_WROTE_A_ROW");
+
+  const shared = await updateView(h, h.identities.analyst, personalId, { visibility: "analysts", name: "Recorded shared" });
+  assert.equal(shared.status, 200, "SHARE_STATUS");
+  assert.deepEqual(await sharingRows(h, personalId), [row("shared", "Recorded shared", "personal", "analysts")], "SHARE_ROW");
+  assert.equal((await updateView(h, h.identities.analyst, personalId, { name: "Recorded shared, renamed" })).status, 200, "SHARED_RENAME");
+  assert.equal((await sharingRows(h, personalId)).length, 1, "A_RENAME_OF_A_SHARED_VIEW_WROTE_A_ROW");
+  assert.equal((await updateView(h, h.identities.analyst, personalId, { visibility: "personal" })).status, 200, "UNSHARE_STATUS");
+  assert.deepEqual((await sharingRows(h, personalId)).slice(1), [row("unshared", "Recorded shared, renamed", "analysts", "personal")], "UNSHARE_ROW");
+  assert.equal((await updateView(h, h.identities.analyst, personalId, { visibility: "personal" })).status, 200, "UNSHARE_AGAIN_STATUS");
+  assert.equal((await sharingRows(h, personalId)).length, 2, "AN_UNCHANGED_VISIBILITY_WROTE_A_ROW");
+  assert.equal((await deleteView(h, h.identities.analyst, personalId)).status, 204, "PERSONAL_DELETE");
+  assert.equal((await sharingRows(h, personalId)).length, 2, "A_PERSONAL_DELETE_WROTE_A_ROW");
+
+  const createdShared = dataOf(await createView(h, h.identities.analyst, { viewKey: VIEW_KEY, name: uniqueName("Created shared"), visibility: "analysts", definition: OWNERS_ONLY }), "CREATED_SHARED");
+  const sharedId = String(createdShared.id);
+  assert.deepEqual(await sharingRows(h, sharedId), [row("shared", String(createdShared.name), null, "analysts")], "CREATED_SHARED_ROW");
+  assert.equal((await deleteView(h, h.identities.analyst, sharedId)).status, 204, "SHARED_DELETE");
+  assert.deepEqual((await sharingRows(h, sharedId)).slice(1), [row("deleted", String(createdShared.name), "analysts", null)], "DELETE_ROW");
+});
+
+test("a share whose change row cannot be written leaves neither the view's change nor a row (22-13; D-12)", async () => {
+  const h = await harnessPromise;
+  const view = dataOf(await createView(h, h.identities.analyst, { viewKey: VIEW_KEY, name: uniqueName("Rolled back"), visibility: "personal", definition: OWNERS_ONLY }), "ROLLBACK_CREATE");
+  const id = String(view.id);
+  const before = await storedViews(h);
+  const result = await h.withBackendFixture(async (backend: Core.Strapi) => {
+    const strapi = backend as unknown as { documents: (uid: string) => Record<string, unknown> };
+    const original = strapi.documents;
+    // The row is written, then the act throws: the transaction must take both back. `documents` is a getter on Strapi's
+    // prototype, so the seam is an own property, deleted afterwards.
+    Object.defineProperty(strapi, "documents", {
+      configurable: true,
+      writable: true,
+      value: new Proxy(original, {
+        apply(target, self, args: [string]) {
+          const service = Reflect.apply(target, self, args) as Record<string, unknown>;
+          if (args[0] !== CHANGE_UID) return service;
+          return { ...service, create: async (query: unknown) => { await (service.create as (query: unknown) => Promise<unknown>)(query); throw new Error("Injected failure after the change row"); } };
+        },
+      }),
+    });
+    try {
+      return await updateView(h, h.identities.analyst, id, { visibility: "analysts" });
+    } finally {
+      delete (strapi as { documents?: unknown }).documents;
+    }
+  });
+  assert.equal(result.status, 500, `ROLLBACK_STATUS ${JSON.stringify(result.body).slice(0, 300)}`);
+  assert.doesNotMatch(JSON.stringify(result.body), /Injected failure/, "ROLLBACK_LEAKED_THE_ERROR");
+  assert.deepEqual(await storedViews(h), before, "THE_VIEW_CHANGE_STAYED");
+  assert.deepEqual(await sharingRows(h, id), [], "THE_ROW_STAYED");
+});
+
+test("the Admin cannot create, share, change or delete a view through the saved-view operations: sharing stays the owner's act (22-13; 18 D-09; D-02)", async () => {
+  const h = await harnessPromise;
+  const view = dataOf(await createView(h, h.identities.analyst, { viewKey: VIEW_KEY, name: uniqueName("Owner only"), visibility: "personal", definition: OWNERS_ONLY }), "OWNER_ONLY");
+  const id = String(view.id);
+  await refused(h, "ADMIN_CREATE_SHARED", () => createView(h, h.identities.admin, { viewKey: VIEW_KEY, name: "Admin shared", visibility: "analysts", definition: OWNERS_ONLY }), 403, null);
+  await refused(h, "ADMIN_SHARE", () => updateView(h, h.identities.admin, id, { visibility: "analysts" }), 403, null);
+  await refused(h, "ADMIN_DELETE", () => deleteView(h, h.identities.admin, id), 403, null);
+  assert.equal((await listViews(h, h.identities.admin)).status, 403, "ADMIN_LIST");
+  assert.deepEqual(await sharingRows(h, id), [], "AN_ADMIN_REFUSAL_WROTE_A_ROW");
 });

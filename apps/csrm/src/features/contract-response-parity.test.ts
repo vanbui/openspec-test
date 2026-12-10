@@ -962,6 +962,32 @@ describe('contract-to-client-schema parity', () => {
   });
 
   /*
+   * 22-26 (ruling 11; 17.1 WD-11): the analyst detail's executiveApproverRatings, the residual ratings the current appetite
+   * gives an executive approver, parsed in the server-only analystAssessmentReadSchema: required, the four ratings only.
+   */
+  it('parses the analyst detail’s executiveApproverRatings, required and closed to the four ratings, against the contract (22-26)', () => {
+    const detail = specification.components.schemas.AnalystAssessmentDetail as { required?: string[]; properties?: Record<string, JsonObject> };
+    expect(detail.required).toContain('executiveApproverRatings');
+    const published = detail.properties?.executiveApproverRatings as { type?: string; items?: { enum?: unknown[] }; maxItems?: number } | undefined;
+    expect(published?.type).toBe('array');
+    expect(published?.items?.enum).toEqual(['Low', 'Moderate', 'High', 'Critical']);
+    const entry = parsers.find((candidate) => candidate.label === 'getParticipantAssessment (analyst actor)');
+    expect(entry, 'the analyst detail is not registered').toBeDefined();
+    const instance = instanceOf(schemaFor(entry!), 'maximal', entry!.branch) as { data: Record<string, unknown> };
+    const released = { assessmentStatus: 'approved', assessmentDate: '2026-10-15T01:02:03.000Z', approvalDate: '2026-10-15T01:02:03.000Z', approvedBy: { documentId: 'user-bob', displayName: 'Bob Doe' } };
+    const generated: { data: Record<string, unknown> } = { ...instance, data: { ...instance.data, ...released } };
+    const withRatings = (executiveApproverRatings: unknown) => ({ ...generated, data: { ...generated.data, executiveApproverRatings } });
+    for (const ratings of [[], ['High', 'Critical'], ['Moderate', 'High', 'Critical'], ['Low', 'Moderate', 'High', 'Critical']]) {
+      expect(entry!.parser.safeParse(withRatings(ratings)).success, `refuses ${JSON.stringify(ratings)}`).toBe(true);
+    }
+    const { executiveApproverRatings: _ratings, ...withoutRatings } = generated.data;
+    expect(entry!.parser.safeParse({ ...generated, data: withoutRatings }).success, 'a detail without its approver ratings parses').toBe(false);
+    for (const ratings of [['Severe'], ['high'], 'High', [null]]) {
+      expect(entry!.parser.safeParse(withRatings(ratings)).success, `accepts ${JSON.stringify(ratings)}`).toBe(false);
+    }
+  });
+
+  /*
    * Phase 18 (18-05): at the 1,000-risk cap Strapi serves ReleaseForResponseReadiness.requirements at its published
    * maxItems (4,008: one requirement per risk for each of its four checks, and the assessment's own), and the analyst
    * detail must parse there; the Risks route's measured 1,000-risk fixture read the route's error state until it did.

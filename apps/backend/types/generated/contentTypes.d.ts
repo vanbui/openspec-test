@@ -672,6 +672,7 @@ export interface ApiCsrmAssessmentRoundCsrmAssessmentRound
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    criteria: Schema.Attribute.JSON;
     kind: Schema.Attribute.String &
       Schema.Attribute.Required &
       Schema.Attribute.SetMinMaxLength<{
@@ -804,6 +805,209 @@ export interface ApiCsrmAssessmentCsrmAssessment
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmBusinessUnitCsrmBusinessUnit
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_business_units';
+  info: {
+    description: "One business unit within a division on the Admin's request list, with its position, whether it is active and whether it was retired with its division (Phase 22, docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md); hidden from the admin panel and written only by the list operations.";
+    displayName: 'CSRM Business Unit';
+    pluralName: 'csrm-business-units';
+    singularName: 'csrm-business-unit';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    division: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::csrm-division.csrm-division'
+    >;
+    isActive: Schema.Attribute.Boolean &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<true>;
+    label: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 100;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-business-unit.csrm-business-unit'
+    > &
+      Schema.Attribute.Private;
+    position: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
+    publishedAt: Schema.Attribute.DateTime;
+    retiredWithDivision: Schema.Attribute.Boolean &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<false>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmConfigurationChangeCsrmConfigurationChange
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_configuration_changes';
+  info: {
+    description: "One append-only change log entry for a configuration, list, reference data, shared view or role change: who or what made it, the subject, the action and each field's old and new value (Phase 22, docs/contract-gaps/phase-22-configuration-and-change-log.md); hidden from the admin panel and never updated or deleted.";
+    displayName: 'CSRM Configuration Change';
+    pluralName: 'csrm-configuration-changes';
+    singularName: 'csrm-configuration-change';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    action: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    actor: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    actorLabel: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+      }>;
+    area: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    batchId: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    changes: Schema.Attribute.JSON & Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-configuration-change.csrm-configuration-change'
+    > &
+      Schema.Attribute.Private;
+    origin: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    originDetail: Schema.Attribute.JSON;
+    publishedAt: Schema.Attribute.DateTime;
+    reason: Schema.Attribute.Text &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
+    subjectLabel: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 255;
+      }>;
+    subjectRef: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 80;
+      }>;
+    subjectType: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 32;
+      }>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiCsrmConfigurationSettingCsrmConfigurationSetting
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_configuration_settings';
+  info: {
+    description: 'One Admin-governed CSRM setting, its current closed value and version, and who changed it when (Phase 22, docs/contract-gaps/phase-22-configuration-and-change-log.md); hidden from the admin panel and written only by the configuration operations.';
+    displayName: 'CSRM Configuration Setting';
+    pluralName: 'csrm-configuration-settings';
+    singularName: 'csrm-configuration-setting';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    changedAt: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    changedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    key: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Unique &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 40;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-configuration-setting.csrm-configuration-setting'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    value: Schema.Attribute.JSON & Schema.Attribute.Required;
+    version: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      >;
   };
 }
 
@@ -1036,6 +1240,59 @@ export interface ApiCsrmControlCsrmControl extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiCsrmDivisionCsrmDivision
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'csrm_divisions';
+  info: {
+    description: "One division on the Admin's request list, with its position and whether it is active (Phase 22, docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md); hidden from the admin panel and written only by the list operations.";
+    displayName: 'CSRM Division';
+    pluralName: 'csrm-divisions';
+    singularName: 'csrm-division';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  pluginOptions: {
+    'content-manager': {
+      visible: false;
+    };
+    'content-type-builder': {
+      visible: false;
+    };
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    isActive: Schema.Attribute.Boolean &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<true>;
+    label: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 100;
+      }>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::csrm-division.csrm-division'
+    > &
+      Schema.Attribute.Private;
+    position: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      >;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiCsrmInformationAssetCsrmInformationAsset
   extends Struct.CollectionTypeSchema {
   collectionName: 'csrm_information_assets';
@@ -1078,6 +1335,10 @@ export interface ApiCsrmInformationAssetCsrmInformationAsset
       Schema.Attribute.Private;
     location: Schema.Attribute.String;
     name: Schema.Attribute.String & Schema.Attribute.Required;
+    owner: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    >;
     publishedAt: Schema.Attribute.DateTime;
     type: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
@@ -1828,6 +2089,9 @@ export interface ApiCsrmRiskTypeCsrmRiskType
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     description: Schema.Attribute.Text;
+    isActive: Schema.Attribute.Boolean &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<true>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -2901,11 +3165,16 @@ export interface ApiLmsEnrolmentLmsEnrolment
     draftAndPublish: false;
   };
   attributes: {
+    academicPeriod: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-academic-period.lms-academic-period'
+    >;
     campus: Schema.Attribute.Relation<
       'manyToOne',
       'api::lms-campus.lms-campus'
     >;
     childHasOwnEmail: Schema.Attribute.Boolean & Schema.Attribute.Private;
+    closedAt: Schema.Attribute.DateTime;
     contactEmail: Schema.Attribute.Email &
       Schema.Attribute.Required &
       Schema.Attribute.Private;
@@ -2918,6 +3187,11 @@ export interface ApiLmsEnrolmentLmsEnrolment
       Schema.Attribute.Private &
       Schema.Attribute.SetMinMaxLength<{
         maxLength: 120;
+      }>;
+    decisionReason: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
       }>;
     enrolmentStatus: Schema.Attribute.Enumeration<
       ['PENDING', 'APPROVED', 'REJECTED']
@@ -2937,12 +3211,38 @@ export interface ApiLmsEnrolmentLmsEnrolment
     lastName: Schema.Attribute.String &
       Schema.Attribute.Required &
       Schema.Attribute.Private;
+    lifecycleChangedAt: Schema.Attribute.DateTime;
+    lifecycleStatus: Schema.Attribute.Enumeration<
+      [
+        'APPLICANT',
+        'WAITLIST',
+        'TRIAL',
+        'PLACEMENT',
+        'ENROLLED',
+        'WITHDRAWN',
+        'TRANSFERRED',
+        'REJECTED',
+      ]
+    >;
+    lmsClass: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-class.lms-class'
+    >;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
       'api::lms-enrolment.lms-enrolment'
     > &
       Schema.Attribute.Private;
+    pendingContacts: Schema.Attribute.JSON & Schema.Attribute.Private;
+    placementAssignment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-online-test-assignment.lms-online-test-assignment'
+    >;
+    predecessor: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-enrolment.lms-enrolment'
+    >;
     provisionedUser: Schema.Attribute.Relation<
       'manyToOne',
       'api::idambox-user.idambox-user'
@@ -2950,13 +3250,25 @@ export interface ApiLmsEnrolmentLmsEnrolment
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
     requestedConsents: Schema.Attribute.JSON & Schema.Attribute.Private;
+    subjectLevel: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-subject-level.lms-subject-level'
+    >;
     subjects: Schema.Attribute.Relation<
       'manyToMany',
       'api::lms-subject.lms-subject'
     >;
+    trialOutcome: Schema.Attribute.Enumeration<
+      ['ATTENDED', 'NO_SHOW', 'CANCELLED']
+    >;
+    trialSession: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-session.lms-session'
+    >;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    waitlistedAt: Schema.Attribute.DateTime;
     yearLevel: Schema.Attribute.Enumeration<
       [
         'Y1',
@@ -2994,6 +3306,11 @@ export interface ApiLmsEventLogLmsEventLog extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Private;
     actorRole: Schema.Attribute.String;
+    correlationId: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 36;
+      }>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -3014,6 +3331,11 @@ export interface ApiLmsEventLogLmsEventLog extends Struct.CollectionTypeSchema {
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<{}>;
     publishedAt: Schema.Attribute.DateTime;
+    reason: Schema.Attribute.String &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 500;
+      }>;
     schemaVersion: Schema.Attribute.Integer &
       Schema.Attribute.SetMinMax<
         {
@@ -3025,13 +3347,19 @@ export interface ApiLmsEventLogLmsEventLog extends Struct.CollectionTypeSchema {
     sourceDocumentId: Schema.Attribute.String;
     sourceId: Schema.Attribute.Integer;
     sourceType: Schema.Attribute.String & Schema.Attribute.Required;
+    targetDocumentId: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 24;
+      }>;
+    targetType: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    userDocumentId: Schema.Attribute.String &
-      Schema.Attribute.Required &
-      Schema.Attribute.Private;
-    userId: Schema.Attribute.Integer & Schema.Attribute.Required;
+    userDocumentId: Schema.Attribute.String & Schema.Attribute.Private;
+    userId: Schema.Attribute.Integer;
   };
 }
 
@@ -3244,6 +3572,66 @@ export interface ApiLmsHomeworkVideoLmsHomeworkVideo
     videoFile: Schema.Attribute.Media<'videos'> & Schema.Attribute.Private;
     videoProviderId: Schema.Attribute.String;
     videoThumbnailUrl: Schema.Attribute.String;
+  };
+}
+
+export interface ApiLmsImportPreviewLmsImportPreview
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'lms_import_previews';
+  info: {
+    displayName: 'LMS Import Preview';
+    pluralName: 'lms-import-previews';
+    singularName: 'lms-import-preview';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    actor: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::idambox-user.idambox-user'
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    commitSummary: Schema.Attribute.JSON & Schema.Attribute.Private;
+    committedAt: Schema.Attribute.DateTime & Schema.Attribute.Private;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    diagnostics: Schema.Attribute.JSON &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    digest: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+        minLength: 64;
+      }>;
+    expiresAt: Schema.Attribute.DateTime &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    kind: Schema.Attribute.Enumeration<['STUDENTS', 'FAMILIES', 'CLASSES']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::lms-import-preview.lms-import-preview'
+    > &
+      Schema.Attribute.Private;
+    normalizedRows: Schema.Attribute.JSON &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    status: Schema.Attribute.Enumeration<
+      ['READY', 'INVALID', 'COMMITTED', 'EXPIRED']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
   };
 }
 
@@ -3641,6 +4029,11 @@ export interface ApiLmsOnlineTestAssignmentLmsOnlineTestAssignment
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    enrolment: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::lms-enrolment.lms-enrolment'
+    > &
+      Schema.Attribute.Private;
     lastSentBy: Schema.Attribute.Integer & Schema.Attribute.Private;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
@@ -3654,6 +4047,8 @@ export interface ApiLmsOnlineTestAssignmentLmsOnlineTestAssignment
     > &
       Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    purpose: Schema.Attribute.Enumeration<['ENTRANCE', 'PLACEMENT']> &
+      Schema.Attribute.Private;
     revokedAt: Schema.Attribute.DateTime;
     revokedBy: Schema.Attribute.Integer & Schema.Attribute.Private;
     sendCount: Schema.Attribute.Integer &
@@ -5108,10 +5503,14 @@ declare module '@strapi/strapi' {
       'api::csrm-assessment-request.csrm-assessment-request': ApiCsrmAssessmentRequestCsrmAssessmentRequest;
       'api::csrm-assessment-round.csrm-assessment-round': ApiCsrmAssessmentRoundCsrmAssessmentRound;
       'api::csrm-assessment.csrm-assessment': ApiCsrmAssessmentCsrmAssessment;
+      'api::csrm-business-unit.csrm-business-unit': ApiCsrmBusinessUnitCsrmBusinessUnit;
+      'api::csrm-configuration-change.csrm-configuration-change': ApiCsrmConfigurationChangeCsrmConfigurationChange;
+      'api::csrm-configuration-setting.csrm-configuration-setting': ApiCsrmConfigurationSettingCsrmConfigurationSetting;
       'api::csrm-contest-point.csrm-contest-entry': ApiCsrmContestPointCsrmContestEntry;
       'api::csrm-contest-point.csrm-contest-point': ApiCsrmContestPointCsrmContestPoint;
       'api::csrm-control-implementation.csrm-control-implementation': ApiCsrmControlImplementationCsrmControlImplementation;
       'api::csrm-control.csrm-control': ApiCsrmControlCsrmControl;
+      'api::csrm-division.csrm-division': ApiCsrmDivisionCsrmDivision;
       'api::csrm-information-asset.csrm-information-asset': ApiCsrmInformationAssetCsrmInformationAsset;
       'api::csrm-information-system.csrm-information-system': ApiCsrmInformationSystemCsrmInformationSystem;
       'api::csrm-notification.csrm-notification': ApiCsrmNotificationCsrmNotification;
@@ -5148,6 +5547,7 @@ declare module '@strapi/strapi' {
       'api::lms-family-enrolment.lms-family-enrolment': ApiLmsFamilyEnrolmentLmsFamilyEnrolment;
       'api::lms-guardian-link.lms-guardian-link': ApiLmsGuardianLinkLmsGuardianLink;
       'api::lms-homework-video.lms-homework-video': ApiLmsHomeworkVideoLmsHomeworkVideo;
+      'api::lms-import-preview.lms-import-preview': ApiLmsImportPreviewLmsImportPreview;
       'api::lms-knowledge-point.lms-knowledge-point': ApiLmsKnowledgePointLmsKnowledgePoint;
       'api::lms-learner-consent.lms-learner-consent': ApiLmsLearnerConsentLmsLearnerConsent;
       'api::lms-learner-profile.lms-learner-profile': ApiLmsLearnerProfileLmsLearnerProfile;

@@ -67,6 +67,11 @@ export async function sendEnrolmentPasswordSetup(host: Core.Strapi, target: Pass
   } finally { clearTimeout(timer); }
 }
 
+export function passwordSetupAttemptAvailable(enrolmentDocumentId: string): boolean {
+  prune(clock());
+  return !attempts.has(enrolmentDocumentId);
+}
+
 const LEAD = "api::lms-enrolment.lms-enrolment";
 const refusal = (status: 400 | 404 | 409, message: string): never => {
   const name = { 400: "ValidationError", 404: "NotFoundError", 409: "ConflictError" }[status];
@@ -89,4 +94,40 @@ export async function resendEnrolmentPasswordSetup(host: Core.Strapi, enrolmentD
   }
   if (!claimPasswordSetupAttempt(enrolmentDocumentId)) return refusal(409, "A password setup email was sent less than a minute ago. Try again shortly.");
   return sendEnrolmentPasswordSetup(host, { enrolmentDocumentId, userDocumentId: user.documentId, externalSubject: user.externalSubject }, "resend");
+}
+
+
+/** Admitted portal resend is replay-safe; delivery starts only after the audited request commits. */
+export async function resendAdminPasswordSetup(host: Core.Strapi, actor: import("../audit/admin-context").AdminActor, id: string,
+  body: { expectedUpdatedAt: string; requestId: string }): Promise<{ passwordSetup: PasswordSetupOutcome }> {
+  const { runAdminRequest } = await import("../audit/replay");
+  const { lockedLead, checkVersion, writeLifecycle, refuse } = await import("./lifecycle");
+  const { validateLmsInput } = await import("../http/schemas");
+  if (actor.operation !== "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/password_setup") return refuse(403, "ADMIN_OPERATION_REQUIRED", "Administrative admission is required.");
+  validateLmsInput("lms/admin-resend-password-setup", { params: { enrolmentId: id }, body: { data: body } });
+  let lead: import("../model/rules").LmsRow;
+  let target: PasswordSetupTarget;
+  await runAdminRequest(host, actor, { requestId: body.requestId, body, target: { type: "enrolment", documentId: id } }, {
+    admit: async () => {
+      lead = await lockedLead(host, actor, id);
+      const user = lead.provisionedUser as import("../model/rules").LmsRow | null;
+      if (lead.enrolmentStatus !== "APPROVED" || !user || user.accountStatus !== "active" || user.protected || user.identitySource || user.sourceExternalId || user.sourceIdentityKey || !user.externalSubject) {
+        return refuse(409, "PASSWORD_SETUP_UNAVAILABLE", "A password setup email cannot be sent for this enrolment.");
+      }
+      target = { enrolmentDocumentId: id, userDocumentId: user.documentId, externalSubject: String(user.externalSubject) };
+    },
+    checkVersion: async () => checkVersion(lead, body.expectedUpdatedAt),
+    mutate: async () => {
+      if (!passwordSetupAttemptAvailable(id)) return refuse(409, "PASSWORD_SETUP_THROTTLED", "A password setup email was sent less than a minute ago. Try again shortly.");
+      await writeLifecycle(host, actor, lead, {});
+      return { outcome: { enrolmentId: id, status: "requested" }, event: { eventType: "PASSWORD_SETUP_REQUESTED", targetType: "enrolment", targetDocumentId: id,
+        userDocumentId: target.userDocumentId, payload: { deliveryOutcome: "unknown" } } };
+    },
+    deliver: async () => claimPasswordSetupAttempt(id) ? sendEnrolmentPasswordSetup(host, target, "resend") : "failed",
+  });
+  const events = await host.db.query("api::lms-event-log.lms-event-log").findMany({ where: { targetType: "enrolment", targetDocumentId: id, eventType: "PASSWORD_SETUP_REQUESTED",
+    correlationId: body.requestId, actor: { documentId: actor.documentId } } });
+  const delivered = events.find(event => !(event.payload as { _request?: unknown })?._request);
+  const outcome = (delivered?.payload as { deliveryOutcome?: string } | undefined)?.deliveryOutcome;
+  return { passwordSetup: outcome === "sent" || outcome === "not-configured" ? outcome : "failed" };
 }

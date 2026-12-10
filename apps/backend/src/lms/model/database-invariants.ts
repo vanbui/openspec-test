@@ -152,6 +152,13 @@ function concurrentIndexCreation(error: unknown): boolean {
 
 /** Every boot mode, before seeds. Corruption is refused without altering or repairing rows. */
 export async function ensureLmsDatabaseInvariants(strapi: DatabaseHost): Promise<void> {
+  const eventUid = "api::lms-event-log.lms-event-log";
+  const events = strapi.db.metadata.get(eventUid);
+  const subjectId = column(strapi, eventUid, "userId"), subjectDocument = column(strapi, eventUid, "userDocumentId");
+  if (await strapi.db.getConnection(events.tableName).where(builder => {
+    builder.where(group => group.whereNull(subjectId).whereNotNull(subjectDocument))
+      .orWhere(group => group.whereNotNull(subjectId).whereNull(subjectDocument));
+  }).first()) return violation();
   const keys = lmsDatabaseLayout(strapi);
   for (const key of keys) {
     const query = () => strapi.db.getConnection(key.table);

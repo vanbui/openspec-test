@@ -6,7 +6,8 @@ import { LEARNER_RECORD_OPENED } from "./access-events";
  * docs/contract-gaps/lms-phase-20-families-consent.md item 11 and docs/privacy/lms-retention.md: record-opened events
  * are kept 24 calendar months and then deleted; every other LMS event is kept. This is the only deletion from the
  * otherwise append-only event log, so it is a fixed statement on the table that can match nothing but that one event
- * type older than the cut-off, run in batches. It runs once at boot and then daily, only while LMS is enabled; it
+ * type older than the cut-off, run in batches. Subjectless centre events have no deletion schedule (§9 of the
+ * approved Phase 21 operations record). It runs once at boot and then daily, only while LMS is enabled; it
  * needs no shared scheduler configuration.
  */
 export const RETENTION_MONTHS = 24;

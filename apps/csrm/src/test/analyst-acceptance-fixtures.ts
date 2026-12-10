@@ -43,7 +43,9 @@ export const analystAcceptanceFacts = {
   riskTableMode: { editable: true, reason: null, roundNumber: null },
   // Phase 18 (18-06; D-20, D-27): the published scale.
   riskScale: publishedRiskScaleFixture,
-} as const satisfies Pick<AnalystAssessmentDetail, 'review' | 'submissionReadiness' | 'acceptanceRound' | 'actions' | 'contestPoints' | 'viewerContestAnswer' | 'viewerContestActs' | 'contestTargetVocabulary' | 'riskTableMode' | 'riskScale'>;
+  // 22-26 (ruling 11; WD-11): the residual ratings the current appetite gives an executive approver, the default appetite's.
+  executiveApproverRatings: ['High', 'Critical'],
+} as const satisfies Pick<AnalystAssessmentDetail, 'review' | 'submissionReadiness' | 'acceptanceRound' | 'actions' | 'contestPoints' | 'viewerContestAnswer' | 'viewerContestActs' | 'contestTargetVocabulary' | 'riskTableMode' | 'riskScale' | 'executiveApproverRatings'>;
 
 /** One analyst risk's decision facts before its first acceptance round. */
 export const riskAcceptanceFacts = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { approvedExamOperations, readApprovedFeedbackSchemas, readApprovedPasswordSetupSchemas, readApprovedPhase16Operations, readApprovedPhase17Operations,
-  readApprovedPhase19Operations, readApprovedPhase20Operations, readApprovedTestDetailOperation } from "./helpers/lms-endpoint-runtime";
+import { approvedExamOperations, approvedExamMediaOperations, readApprovedFeedbackSchemas, readApprovedPasswordSetupSchemas, readApprovedPhase16Operations, readApprovedPhase17Operations,
+  readApprovedPhase19Operations, readApprovedPhase20Operations, readApprovedPhase21Operations, readApprovedTestDetailOperation } from "./helpers/lms-endpoint-runtime";
 import { createHash } from "node:crypto";
 import { SCIM_ROUTES } from "../src/iam/scim/routes";
 import { readFileSync } from "node:fs";
@@ -18,12 +18,16 @@ import {
   EXPOSED_SYSTEMS_LIMIT,
   MOST_OVERDUE_TREATMENTS_LIMIT,
   RECENT_ACTIVITY_LIMIT,
+  REPORT_TOP_N,
   THROUGHPUT_DEFAULT_PERIOD,
   THROUGHPUT_PERIODS,
   TREND_DEFAULT_PERIOD,
 } from "../src/csrm/insights/insight-constants";
 import { ACTIVITY_KINDS, ACTIVITY_RECORD_TYPES } from "../src/csrm/insights/recent-activity";
 import { TREATMENT_DUE_STATES } from "../src/csrm/insights/treatment-due-state";
+import { CHANGE_ROW_PROBLEMS } from "../src/csrm/configuration/change-entry";
+import { REQUEST_LIFECYCLE_KEYS } from "../src/api/csrm-assessment-request/services/request-lifecycle";
+import { CONFIGURATION_SETTING_KEYS } from "../src/csrm/configuration/configuration-settings";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 type JsonObject = Record<string, any>;
@@ -419,6 +423,16 @@ test("Phase 4 assessment routes have closed DTOs and exact contract/catalogue pa
       assert.deepEqual(releaseBody?.properties?.lastDecisionId, specification.components?.schemas?.AcceptanceRoundSummary?.properties?.lastDecisionId, "RELEASE_AND_CLOSE_TOKEN_IS_NOT_THE_SERVED_TOKEN");
       assert.deepEqual(releaseBody?.properties?.lastDecisionId, { type: ["string", "null"], minLength: 1, maxLength: 255 }, "RELEASE_AND_CLOSE_TOKEN_NOT_NULLABLE");
       assert.deepEqual(releaseBody?.required, ["roundNumber", "lastDecisionId"], "RELEASE_AND_CLOSE_TOKEN_NOT_REQUIRED");
+    } else if (route.operationId === "assessment-workflow/generate-assessment-draft" || route.operationId === "assessment-workflow/retry-assessment-draft-job") {
+      // Phase 22 (22-14 Task 4; ruling 17): generate assessment's and retry's 409s are inline, the workflow conflict whose
+      // description names every reason the operation serves.
+      const conflict = openApiOperation.responses?.["409"];
+      assert.equal(conflict?.$ref, undefined, `DRAFT_CONFLICT_STILL_SHARED_${route.path}`);
+      assert.deepEqual(conflict?.content, { "application/json": { schema: { $ref: "#/components/schemas/AssessmentWorkflowErrorResponse" } } }, `UNEXPECTED_DRAFT_CONFLICT_${route.path}`);
+      const reasons = route.operationId === "assessment-workflow/generate-assessment-draft"
+        ? ["QUESTIONNAIRE_NOT_SUBMITTED", "REQUEST_NOT_ELIGIBLE", "ASSESSMENT_STARTED", "AI_POLICY_NOT_CONFIGURED", "AI_CLASSIFICATION_ABOVE_CEILING", "AI_PROPOSALS_OPEN"]
+        : ["ASSESSMENT_DRAFT_IN_PROGRESS", "ASSESSMENT_STARTED", "AI_POLICY_NOT_CONFIGURED", "AI_CLASSIFICATION_ABOVE_CEILING"];
+      for (const reason of reasons) assert.match(String(conflict?.description), new RegExp(`\\b${reason}\\b`), `DRAFT_CONFLICT_REASON_UNNAMED_${reason}_${route.path}`);
     } else if (["patch", "delete"].includes(route.method) || route.method === "post") {
       assert.equal(openApiOperation.responses?.["409"]?.$ref, "#/components/responses/AssessmentConflict");
     }
@@ -1718,10 +1732,24 @@ test("Phase 7 analyst reports are published closed and match the served report s
     MedianDaysToRelease: ["value", "sampleSize", "truncated"],
     RiskExposureUnderAssessment: ["byResidualRating"],
     // Phase 20 (20-11; D-22): each report's type section, last.
-    RiskExposureReport: ["key", "today", "byResidualRating", "byInherentRating", "acceptedByResidualRating", "residualByTreatmentStatus", "exposedSystems", "underAssessment", "residualRatingByAssessmentType"],
-    TreatmentPerformanceReport: ["key", "today", "dueWindowDays", "dueState", "treatmentStatus", "mostOverdue"],
-    AssessmentThroughputReport: ["key", "today", "period", "periodStart", "released", "medianDaysToRelease", "requestsByStatus", "releasedByAssessmentType"],
-    ControlEffectivenessReport: ["key", "today", "implementationStatus", "effectivenessRating"],
+    // Phase 21 (21-16; D-15): heatMap; then (D-20) the Information Assets, the Risk Types and the review states, last.
+    RiskExposureReport: ["key", "today", "byResidualRating", "byInherentRating", "acceptedByResidualRating", "residualByTreatmentStatus", "exposedSystems", "underAssessment", "residualRatingByAssessmentType", "heatMap", "exposedInformationAssets", "riskTypes", "acceptedReviews"],
+    // Phase 21 (21-16; D-20, D-26): the exposure report's new sections, closed.
+    ExposedInformationAsset: ["documentId", "name", "critical", "high", "total"],
+    ExposedInformationAssets: ["rows", "total", "truncated"],
+    RiskTypeExposureRow: ["riskTypeDocumentId", "name", "critical", "high", "all"],
+    RiskTypeExposure: ["rows", "total"],
+    ReviewStateCounts: ["overdue", "dueSoon", "notConfirmed", "reviewerMissing"],
+    AcceptedReviews: ["accepted", "exceptions"],
+    // Phase 21 (21-16; D-20, D-11): due by treatment owner, and the throughput's 90th percentile, last.
+    TreatmentPerformanceReport: ["key", "today", "dueWindowDays", "dueState", "treatmentStatus", "mostOverdue", "dueByTreatmentOwner"],
+    AssessmentThroughputReport: ["key", "today", "period", "periodStart", "released", "medianDaysToRelease", "requestsByStatus", "releasedByAssessmentType", "p90DaysToRelease"],
+    DueByTreatmentOwner: ["rows", "total"],
+    DueByTreatmentOwnerRow: ["treatmentOwner", "overdue", "dueSoon", "total"],
+    P90DaysToRelease: ["value", "submissionFallbackCount"],
+    // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart, last.
+    ControlEffectivenessReport: ["key", "today", "implementationStatus", "effectivenessRating", "underAssessment"],
+    ControlEffectivenessUnderAssessment: ["implementationStatus"],
     ReportResponse: ["data"],
   };
   for (const [name, keys] of Object.entries(closedComponents)) {
@@ -1763,7 +1791,7 @@ test("Phase 7 analyst reports are published closed and match the served report s
     [...frozenEnum("csrm-assessment-request", "requestStatus").filter((status) => status !== "draft").map(camelCase), "total"],
     "PHASE7_REPORT_REQUEST_STATUS_VOCABULARY",
   );
-  for (const name of ["RatingCounts", "TreatmentStatusCounts", "ControlStatusCounts", "EffectivenessCounts", "RequestStatusCounts", "TreatmentDueStateCounts"]) {
+  for (const name of ["RatingCounts", "TreatmentStatusCounts", "ControlStatusCounts", "EffectivenessCounts", "RequestStatusCounts", "TreatmentDueStateCounts", "ReviewStateCounts"]) {
     for (const [key, value] of Object.entries(schemas[name].properties)) {
       assert.deepEqual(value, count, `PHASE7_REPORT_COUNT_SHAPE_${name}_${key}`);
     }
@@ -1792,6 +1820,25 @@ test("Phase 7 analyst reports are published closed and match the served report s
     truncated: { type: "boolean" },
     risksWithoutSystem: count,
   }, "PHASE7_REPORT_EXPOSED_SYSTEMS");
+  // Phase 21 (21-16; D-20, D-26): the Information Assets in the systems' anatomy, the Risk Types and the review states.
+  assert.deepEqual(schemas.ExposedInformationAsset.properties, schemas.ExposedSystem.properties, "PHASE21_REPORT_EXPOSED_INFORMATION_ASSET");
+  assert.deepEqual(schemas.ExposedInformationAssets.properties, {
+    rows: { type: "array", items: ref("ExposedInformationAsset"), maxItems: EXPOSED_SYSTEMS_LIMIT },
+    total: count,
+    truncated: { type: "boolean" },
+  }, "PHASE21_REPORT_EXPOSED_INFORMATION_ASSETS");
+  assert.deepEqual(schemas.RiskTypeExposureRow.properties, {
+    riskTypeDocumentId: { type: "string", minLength: 1, maxLength: 255 },
+    name: { type: "string", minLength: 1, maxLength: 255 },
+    critical: count,
+    high: count,
+    all: count,
+  }, "PHASE21_REPORT_RISK_TYPE_ROW");
+  assert.deepEqual(schemas.RiskTypeExposure.properties, {
+    rows: { type: "array", items: ref("RiskTypeExposureRow"), maxItems: REPORT_TOP_N },
+    total: count,
+  }, "PHASE21_REPORT_RISK_TYPES");
+  assert.deepEqual(schemas.AcceptedReviews.properties, { accepted: ref("ReviewStateCounts"), exceptions: ref("ReviewStateCounts") }, "PHASE21_REPORT_ACCEPTED_REVIEWS");
   assert.deepEqual(schemas.MostOverdueTreatments.properties, {
     rows: { type: "array", items: ref("AlertItem"), maxItems: MOST_OVERDUE_TREATMENTS_LIMIT },
     total: count,
@@ -1828,7 +1875,15 @@ test("Phase 7 analyst reports are published closed and match the served report s
     underAssessment: ref("RiskExposureUnderAssessment"),
     // Phase 20 (20-11; D-22): the type section, inline and closed.
     residualRatingByAssessmentType: schemas.RiskExposureReport.properties.residualRatingByAssessmentType,
+    // Phase 21 (21-16; D-15; F-B11): the register's heat map of the released open Risks in the report's scope.
+    heatMap: ref("RiskHeatMap"),
+    // Phase 21 (21-16; D-20, D-26; ruling 17): the Information Assets, the Risk Types and the review states.
+    exposedInformationAssets: ref("ExposedInformationAssets"),
+    riskTypes: ref("RiskTypeExposure"),
+    acceptedReviews: ref("AcceptedReviews"),
   }, "PHASE7_REPORT_RISK_EXPOSURE");
+  // Ruling 17 (21-16; the follow-up amendment's item 1): the Accepted figures are the confirmed acceptances.
+  assert.ok(schemas.RiskExposureReport.description.includes("treatmentAction=Accept and decisionReview=confirmed"), "PHASE21_REPORT_ACCEPTED_NOT_CONFIRMED");
   // D-42: the Risks under assessment are counted apart from the released sections, by residual rating.
   assert.deepEqual(schemas.RiskExposureUnderAssessment.properties, { byResidualRating: ref("RatingCounts") }, "PHASE11_REPORT_UNDER_ASSESSMENT");
   assert.deepEqual(schemas.TreatmentPerformanceReport.properties, {
@@ -1838,7 +1893,19 @@ test("Phase 7 analyst reports are published closed and match the served report s
     dueState: ref("TreatmentDueStateCounts"),
     treatmentStatus: ref("TreatmentStatusCounts"),
     mostOverdue: ref("MostOverdueTreatments"),
+    // Phase 21 (21-16; D-20, D-26; G-16): the released tracked treatments overdue and due soon, by treatment owner.
+    dueByTreatmentOwner: ref("DueByTreatmentOwner"),
   }, "PHASE7_REPORT_TREATMENT_PERFORMANCE");
+  assert.deepEqual(schemas.DueByTreatmentOwner.properties, {
+    rows: { type: "array", items: ref("DueByTreatmentOwnerRow"), maxItems: REPORT_TOP_N },
+    total: count,
+  }, "PHASE21_REPORT_DUE_BY_TREATMENT_OWNER");
+  assert.deepEqual(schemas.DueByTreatmentOwnerRow.properties, {
+    treatmentOwner: ref("RiskRegisterUser"),
+    overdue: count,
+    dueSoon: count,
+    total: count,
+  }, "PHASE21_REPORT_DUE_BY_TREATMENT_OWNER_ROW");
   assert.deepEqual(schemas.AssessmentThroughputReport.properties, {
     key: { type: "string", enum: ["assessment-throughput"] },
     today: { type: "string", format: "date" },
@@ -1848,7 +1915,13 @@ test("Phase 7 analyst reports are published closed and match the served report s
     medianDaysToRelease: ref("MedianDaysToRelease"),
     requestsByStatus: ref("RequestStatusCounts"),
     releasedByAssessmentType: schemas.AssessmentThroughputReport.properties.releasedByAssessmentType,
+    // Phase 21 (21-16; D-04, D-11; F-B17): the 90th percentile of the median's one sample.
+    p90DaysToRelease: ref("P90DaysToRelease"),
   }, "PHASE7_REPORT_ASSESSMENT_THROUGHPUT");
+  assert.deepEqual(schemas.P90DaysToRelease.properties, {
+    value: { type: ["number", "null"], minimum: 0 },
+    submissionFallbackCount: count,
+  }, "PHASE21_REPORT_P90_DAYS_TO_RELEASE");
   // Phase 20 (20-11; D-22): both type sections are closed objects of four rows.
   for (const section of [schemas.RiskExposureReport.properties.residualRatingByAssessmentType, schemas.AssessmentThroughputReport.properties.releasedByAssessmentType]) {
     assert.equal(section.additionalProperties, false, "PHASE20_REPORT_TYPE_SECTION_OPEN");
@@ -1859,7 +1932,14 @@ test("Phase 7 analyst reports are published closed and match the served report s
     today: { type: "string", format: "date" },
     implementationStatus: ref("ControlStatusCounts"),
     effectivenessRating: ref("EffectivenessCounts"),
+    // Phase 21 (21-16; F-W22): released open Risks by default, and the open Risks under assessment apart.
+    underAssessment: ref("ControlEffectivenessUnderAssessment"),
   }, "PHASE7_REPORT_CONTROL_EFFECTIVENESS");
+  assert.deepEqual(schemas.ControlEffectivenessUnderAssessment.properties, { implementationStatus: ref("ControlStatusCounts") }, "PHASE21_REPORT_CONTROLS_UNDER_ASSESSMENT");
+  assert.ok(
+    operation(specification, "/v1/reports/{reportKey}", "get").description.includes("control-effectiveness counts the Control Implementations on released open Risks and, apart, those on open Risks still under assessment"),
+    "PHASE21_REPORT_OPERATION_CONTROLS_NOT_RELEASED",
+  );
   assert.deepEqual(schemas.ReportResponse.properties.data, {
     oneOf: REPORT_KEYS.map((key) => ref(reportComponents[key])),
     discriminator: {
@@ -1919,8 +1999,9 @@ test("Phase 7 analyst dashboard summary is published closed and matches the serv
 
   const closedComponents: Record<string, string[]> = {
     DashboardSummaryResponse: ["data"],
-    // Phase 20 (20-11; D-22): exposureByAssessmentType.
-    DashboardSummary: ["today", "dueSoonWindowDays", "reviewQueue", "riskExposure", "highCriticalRisks", "treatmentsDue", "recentActivity", "exposureByAssessmentType"],
+    // Phase 20 (20-11; D-22): exposureByAssessmentType. Phase 21 (21-15; D-18, D-21): failedAiRuns, optional; (D-12):
+    // queueAgeing; (D-20): reviewsDue.
+    DashboardSummary: ["today", "dueSoonWindowDays", "reviewQueue", "riskExposure", "highCriticalRisks", "treatmentsDue", "recentActivity", "exposureByAssessmentType", "failedAiRuns", "queueAgeing", "reviewsDue"],
     DashboardReviewQueue: [
       "requiresAttention",
       "awaitingRequestor",
@@ -1935,18 +2016,28 @@ test("Phase 7 analyst dashboard summary is published closed and matches the serv
     DashboardReviewQueueMine: ["requiresAttention", "awaitingRequestor", "generationInProgress", "withUnreadNotes"],
     DashboardRiskExposure: ["released", "releasedAccepted", "underAssessment"],
     DashboardHighCriticalRisks: ["rows", "total", "truncated"],
-    DashboardRiskRow: ["documentId", "riskNumber", "riskStatement", "residualRating", "targetDate", "treatmentDueState"],
+    // Phase 21 (21-15; the follow-up amendment's item 2): governingDate, optional.
+    DashboardRiskRow: ["documentId", "riskNumber", "riskStatement", "residualRating", "targetDate", "treatmentDueState", "governingDate"],
     DashboardTreatmentsDue: ["overdue", "dueSoon", "total"],
     DashboardRecentActivity: ["rows", "truncated"],
     ActivityItem: ["kind", "recordType", "documentId", "identifier", "title", "actorDisplayName", "occurredAt"],
+    // Phase 21 (21-15; D-21; SC4): the failed AI runs of today and the six days before.
+    DashboardFailedAiRuns: ["count", "windowStart"],
+    // Phase 21 (21-15; D-12, D-26): queue ageing on Home, the history line's facts and 21-08's two ageing tables.
+    DashboardQueueAgeing: ["recordedFrom", "predatingOpen", "team", "yours"],
+    // Phase 21 (21-15; D-20, D-26): released open acceptances by decision review state.
+    DashboardReviewsDue: ["overdue", "dueSoon", "notConfirmed", "reviewerMissing"],
   };
+  // Phase 21 (21-15): the keys published but not required: failedAiRuns, served only with the run read; governingDate, the
+  // follow-up amendment's backward-compatible form (item 2), always served.
+  const optionalKeys: Record<string, string[]> = { DashboardSummary: ["failedAiRuns"], DashboardRiskRow: ["governingDate"] };
   for (const [name, keys] of Object.entries(closedComponents)) {
     const component = schemas[name];
     assert.ok(component, `PHASE7_DASHBOARD_COMPONENT_MISSING_${name}`);
     assert.equal(component.type, "object", `PHASE7_DASHBOARD_COMPONENT_TYPE_${name}`);
     assert.equal(component.additionalProperties, false, `PHASE7_DASHBOARD_COMPONENT_OPEN_${name}`);
     assert.deepEqual(Object.keys(component.properties), keys, `PHASE7_DASHBOARD_COMPONENT_KEYS_${name}`);
-    assert.deepEqual(component.required, keys, `PHASE7_DASHBOARD_COMPONENT_NOT_FULLY_REQUIRED_${name}`);
+    assert.deepEqual(component.required, keys.filter((key) => !(optionalKeys[name] ?? []).includes(key)), `PHASE7_DASHBOARD_COMPONENT_NOT_FULLY_REQUIRED_${name}`);
   }
   for (const name of [...Object.keys(closedComponents), "ActivityKind"]) {
     assert.equal(JSON.stringify(schemas[name]).includes('"pattern"'), false, `PHASE7_DASHBOARD_COMPONENT_PATTERNED_${name}`);
@@ -1966,7 +2057,21 @@ test("Phase 7 analyst dashboard summary is published closed and matches the serv
     recentActivity: ref("DashboardRecentActivity"),
     // Phase 20 (20-11; D-22): the Home's exposure by type, four rows of three counts.
     exposureByAssessmentType: schemas.DashboardSummary.properties.exposureByAssessmentType,
+    // Phase 21 (21-15; D-21; 07 D-34): null when its own read failed.
+    failedAiRuns: { anyOf: [ref("DashboardFailedAiRuns"), { type: "null" }] },
+    // Phase 21 (21-15; D-12; 07 D-34): null when its own read failed.
+    queueAgeing: { anyOf: [ref("DashboardQueueAgeing"), { type: "null" }] },
+    // Phase 21 (21-15; D-20; 07 D-34): null when its own read failed.
+    reviewsDue: { anyOf: [ref("DashboardReviewsDue"), { type: "null" }] },
   }, "PHASE7_DASHBOARD_SUMMARY");
+  assert.deepEqual(schemas.DashboardFailedAiRuns.properties, { count, windowStart: { type: "string", format: "date-time" } }, "PHASE21_DASHBOARD_FAILED_AI_RUNS");
+  assert.deepEqual(schemas.DashboardQueueAgeing.properties, {
+    recordedFrom: { type: ["string", "null"], format: "date" },
+    predatingOpen: count,
+    team: ref("AgeingTable"),
+    yours: ref("AgeingTable"),
+  }, "PHASE21_DASHBOARD_QUEUE_AGEING");
+  assert.deepEqual(schemas.DashboardReviewsDue.properties, { overdue: count, dueSoon: count, notConfirmed: count, reviewerMissing: count }, "PHASE21_DASHBOARD_REVIEWS_DUE");
   assert.deepEqual(schemas.DashboardSummary.properties.exposureByAssessmentType.items.required, ["assessmentType", "critical", "high", "all"], "PHASE20_DASHBOARD_EXPOSURE_BY_TYPE");
   // D-40 to D-42 (11-16): exposure is three rating counts on the one published RatingCounts shape.
   assert.deepEqual(schemas.DashboardRiskExposure.properties, {
@@ -1993,7 +2098,14 @@ test("Phase 7 analyst dashboard summary is published closed and matches the serv
     residualRating: { type: "string", enum: [...HIGH_CRITICAL_RATINGS] },
     targetDate: { type: ["string", "null"], format: "date" },
     treatmentDueState: ref("TreatmentDueState"),
+    governingDate: { type: ["string", "null"], format: "date" },
   }, "PHASE7_DASHBOARD_RISK_ROW");
+  // Phase 21 (21-15; ruling 17): the follow-up amendment's items 1 and 2 as published. No digest constrains the wording (the
+  // 21 strip restores the base's), so it is pinned here, positively.
+  assert.ok(String(summary.description).includes("with treatmentAction=Accept and decisionReview=confirmed for the accepted counts"), "PHASE21_DASHBOARD_SUMMARY_CONFIRMED");
+  assert.ok(String(schemas.DashboardRiskExposure.description).includes("releasedAccepted counts the confirmed acceptances"), "PHASE21_DASHBOARD_EXPOSURE_CONFIRMED");
+  assert.ok(String(schemas.DashboardRiskExposure.description).includes("(with treatmentAction=Accept and decisionReview=confirmed for releasedAccepted)"), "PHASE21_DASHBOARD_EXPOSURE_CONFIRMED_LIST");
+  assert.ok(String(schemas.DashboardHighCriticalRisks.description).includes("then governing date ascending (the treatment resolve date where recorded, else the target date)"), "PHASE21_DASHBOARD_HIGH_CRITICAL_ORDER");
   assert.deepEqual(schemas.DashboardRecentActivity.properties, {
     rows: { type: "array", items: ref("ActivityItem"), maxItems: RECENT_ACTIVITY_LIMIT },
     truncated: { type: "boolean" },
@@ -2953,7 +3065,10 @@ test("19-14 the reference-list exports, import templates and error reports map t
   const authoritativePath = path.join(repositoryDir, "docs", "references", catalogueFilename);
   const bootstrapPath = path.join(appDir, "src", "bootstrap", catalogueFilename);
   assert.equal(Buffer.compare(readFileSync(authoritativePath), readFileSync(bootstrapPath)), 0, "ADMIN_FILES_CATALOGUE_BYTE_DRIFT");
-  const catalogue = parseJsonFile(authoritativePath, "ADMIN_FILES_CATALOGUE_PARSE");
+  // 22-04 (D-02; G-B5): the templates and error reports moved into the Admin-only manage Functions and the reads gained
+  // role.admin; 19-14's pins read the catalogue as it stood before Phase 22, through the 22 strip (PHASE22_ADMIN_REGRANT
+  // pins the new state).
+  const catalogue = withoutPhase21Catalogue(withoutPhase22Catalogue(parseJsonFile(authoritativePath, "ADMIN_FILES_CATALOGUE_PARSE")));
   const specification = parseJsonFile(path.join(repositoryDir, "docs", "references", "specification.json"), "ADMIN_FILES_SPECIFICATION_PARSE");
   const media = ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv; charset=utf-8"];
   for (const collection of administrationFileCollections) {
@@ -3443,7 +3558,7 @@ test("Phase 17.1's delta removal strips exactly its own keys and leaves every ot
   // From 17.1-05, the catalogue removal strips exactly the delta's Functions, FunctionApis, grants and design note 16.
   const strippedCatalogue = withoutPhase17_1Catalogue(catalogue);
   // 17.2-04 Task 1: note 17 follows note 16, so the 17.2 strip comes off first (form 7); 18-07: and note 18 before it.
-  assert.deepEqual(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes, withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue)).designNotes.slice(0, PHASE17_1_CONTRACT_DELTA.designNoteIndex), "PHASE17_1_CATALOGUE_REMOVAL_NOTES");
+  assert.deepEqual(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes, withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue))).designNotes.slice(0, PHASE17_1_CONTRACT_DELTA.designNoteIndex), "PHASE17_1_CATALOGUE_REMOVAL_NOTES");
   assert.deepEqual(strippedCatalogue.functions.map((entry: JsonObject) => entry.id),
     catalogue.functions.map((entry: JsonObject) => entry.id).filter((id: string) => !PHASE17_1_CONTRACT_DELTA.functionIds.includes(id)), "PHASE17_1_CATALOGUE_REMOVAL_FUNCTIONS");
   assert.deepEqual(strippedCatalogue.functionApis.map((entry: JsonObject) => entry.id),
@@ -3650,14 +3765,14 @@ test("Phase 17.2's delta removal strips exactly its own keys and leaves every ot
   const note17 = catalogue.designNotes[PHASE17_2_CONTRACT_DELTA.designNoteIndex] as string;
   assert.ok(note17.startsWith(PHASE17_2_CONTRACT_DELTA.designNotePrefix), "PHASE17_2_NOTE_17_PREFIX");
   // 18-07: note 17 is the last note before Phase 18's, so it is read through the 18 strip (form 7).
-  assert.equal(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))).designNotes.length, PHASE17_2_CONTRACT_DELTA.designNoteIndex + 1, "PHASE17_2_NOTE_17_IS_LAST");
+  assert.equal(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))).designNotes.length, PHASE17_2_CONTRACT_DELTA.designNoteIndex + 1, "PHASE17_2_NOTE_17_IS_LAST");
   for (const id of ["function.contest_points.read_api", "function.contest_points.raise_api", "function.contest_points.answer_api", ...PHASE17_2_CONTRACT_DELTA.functionIds]) {
     assert.ok(note17.includes(id), `PHASE17_2_NOTE_17_MISSING_${id}`);
   }
   assert.ok(note17.includes("no core route"), "PHASE17_2_NOTE_17_CORE_ROUTES");
   // The catalogue removal strips exactly the delta's Functions, FunctionApis, grants and design note 17.
   const strippedCatalogue = withoutPhase17_2Catalogue(catalogue);
-  assert.deepEqual(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue)))).designNotes, withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue)).designNotes.slice(0, PHASE17_2_CONTRACT_DELTA.designNoteIndex), "PHASE17_2_CATALOGUE_REMOVAL_NOTES");
+  assert.deepEqual(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue))))).designNotes, withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue))).designNotes.slice(0, PHASE17_2_CONTRACT_DELTA.designNoteIndex), "PHASE17_2_CATALOGUE_REMOVAL_NOTES");
   assert.deepEqual(strippedCatalogue.functions.map((entry: JsonObject) => entry.id),
     catalogue.functions.map((entry: JsonObject) => entry.id).filter((id: string) => !PHASE17_2_CONTRACT_DELTA.functionIds.includes(id)), "PHASE17_2_CATALOGUE_REMOVAL_FUNCTIONS");
   assert.deepEqual(strippedCatalogue.functionApis.map((entry: JsonObject) => entry.id),
@@ -3783,7 +3898,7 @@ function phase18DeltaMissing(specification: JsonObject, catalogue: JsonObject): 
   if (delta.functionIds.length > 0) {
     const note = catalogue.designNotes[delta.designNoteIndex];
     if (typeof note !== "string" || !note.startsWith(delta.designNotePrefix)) missing.push(`designNote ${delta.designNoteIndex}`);
-    if (withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue)).designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE18_NOTE_18_IS_LAST");
+    if (withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue))).designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE18_NOTE_18_IS_LAST");
   }
   return missing;
 }
@@ -3928,7 +4043,7 @@ function phase20DeltaMissing(specification: JsonObject, catalogue: JsonObject): 
   if (delta.functionIds.length > 0) {
     const note = catalogue.designNotes[delta.designNoteIndex];
     if (typeof note !== "string" || !note.startsWith(delta.designNotePrefix)) missing.push(`designNote ${delta.designNoteIndex}`);
-    if (withoutPhase21Catalogue(catalogue).designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE20_NOTE_19_IS_LAST");
+    if (withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)).designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE20_NOTE_19_IS_LAST");
   }
   return missing;
 }
@@ -4020,6 +4135,22 @@ const PHASE21_CONTRACT_DELTA = {
     // export's request body are modified again; each keeps 21-08's one image (PHASE21_REPORT_IMAGES). ReportRecordsResponse
     // and the records path are 21-09's own, stripped whole.
     "AiAssistanceReport", "AiRunRecords", "AiRunRow",
+    // 21-15 Task 1 (D-18, D-21; SC4; F-B21): the dashboard summary's failed AI runs; DashboardSummary is imaged in
+    // phase21-contract-before.json (PHASE21_DASHBOARD_IMAGES).
+    "DashboardFailedAiRuns",
+    // 21-15 Task 2 (D-12, D-18, D-26): the dashboard summary's queue ageing, its tables 21-08's AgeingTable.
+    "DashboardQueueAgeing",
+    // 21-15 Task 3 (D-18, D-20, D-26): the dashboard summary's reviews due, each the register's count.
+    "DashboardReviewsDue",
+    // 21-16 Task 2 (D-20, D-26; ruling 17): the exposure report's Information Assets, Risk Types and review states;
+    // RiskExposureReport is modified again and keeps Task 1's one image (PHASE21_REPORT_ADDITION_IMAGES).
+    "ExposedInformationAssets", "ExposedInformationAsset", "RiskTypeExposure", "RiskTypeExposureRow", "AcceptedReviews", "ReviewStateCounts",
+    // 21-16 Task 3 (D-04, D-11, D-20; G-16; F-B17): due by treatment owner and the throughput's 90th percentile;
+    // TreatmentPerformanceReport is imaged (PHASE21_REPORT_ADDITION_IMAGES), AssessmentThroughputReport keeps 21-08's image.
+    "DueByTreatmentOwner", "DueByTreatmentOwnerRow", "P90DaysToRelease",
+    // 21-16 Task 4 (D-20; F-W22): control effectiveness's under-assessment section; ControlEffectivenessReport and the
+    // report operation's description are imaged (PHASE21_REPORT_ADDITION_IMAGES).
+    "ControlEffectivenessUnderAssessment",
   ] as readonly string[],
   parameters: [] as readonly string[],
   responses: [] as readonly string[],
@@ -4067,7 +4198,7 @@ function phase21DeltaMissing(specification: JsonObject, catalogue: JsonObject): 
   if (delta.functionIds.length > 0) {
     const note = catalogue.designNotes[delta.designNoteIndex];
     if (typeof note !== "string" || !note.startsWith(delta.designNotePrefix)) missing.push(`designNote ${delta.designNoteIndex}`);
-    if (catalogue.designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE21_NOTE_20_IS_LAST");
+    if (withoutPhase22Catalogue(catalogue).designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE21_NOTE_20_IS_LAST");
   }
   return missing;
 }
@@ -4117,6 +4248,298 @@ function withoutPhase21Catalogue(preserved: JsonObject): JsonObject {
     functionApis };
 }
 
+/*
+ * Phase 22 (form 7 (22); 22-PLAN-CHECK ruling 5): the paths, schemas, parameters, responses, roles, Functions,
+ * FunctionApis and role-side grants Phase 22 adds, each entered by the plan that adds it in the commit that changes the
+ * contract. Every existing specification node and catalogue entry Phase 22 modifies is imaged in
+ * tests/fixtures/phase22-contract-before.json, copied by script from PHASE_22_BASE whether or not an earlier delta also
+ * images it, so the 22 strips, innermost in both chains, return the base exactly; a node keeps the first Phase 22 plan's
+ * image. Design note 21 records the Phase 22 Functions from the plan that adds the first one.
+ *
+ * 22-03 Task 2 opens the delta with no key of its own. It modifies five existing nodes, each imaged: the two reason
+ * schemas, whose enums and descriptions gain the ten Phase 22 reasons (D-03 item 9), and three descriptions from the
+ * follow-up amendment (ruling 14): the core request delete's 409 (item 10), the report records read (item 11) and the
+ * report read (item 12).
+ */
+const PHASE22_CONTRACT_DELTA = {
+  // 22-05 Task 1 (D-02, D-03 group 1, D-10, D-12): the configuration settings operations, their components (P22-E1 item
+  // 2's ConfigurationChangeUnreadable and ConfigurationChangeItem among them), function.configuration.settings_api and
+  // its three FunctionApis. AssessmentWorkflowErrorResponse's details gain problems and current inside 22-03's whole
+  // image; role.admin's grant and design note 21's sentence are Phase 22's own, so no image is added.
+  paths: ["/v1/configuration_settings", "/v1/configuration_settings/{settingKey}",
+    // 22-09 Task 1 (D-18, D-03 group 3): retiring and reinstating a Risk Type, the Admin's alone.
+    "/v1/risk_types/{riskTypeId}/retire", "/v1/risk_types/{riskTypeId}/reinstate",
+    // 22-10 Task 1 (D-19, D-03 group 2): the Admin's list read, a new division and a new business unit, and the request
+    // form's metadata, served from Phase 22 with the lists.
+    "/v1/divisions", "/v1/divisions/{divisionId}/business_units", "/v1/assessment_requests/form_metadata",
+    // 22-10 Task 2 (D-19, D-12): rename or move, retire and reinstate a division or a business unit.
+    "/v1/divisions/{divisionId}", "/v1/divisions/{divisionId}/retire", "/v1/divisions/{divisionId}/reinstate",
+    "/v1/business_units/{businessUnitId}", "/v1/business_units/{businessUnitId}/retire", "/v1/business_units/{businessUnitId}/reinstate",
+    // 22-12 Task 1 (D-07, D-03 group 5; ruling 19): the role holders read, the Admin's alone.
+    "/v1/role_holders",
+    // 22-12 Task 2 (D-12, D-03 group 6; P22-E1 item 2): the change log read, the Admin's alone.
+    "/v1/configuration_changes",
+    // 22-12 Task 3 (D-07, D-12; decision 12): both access review exports, the Admin's alone.
+    "/v1/role_holders/export", "/v1/configuration_changes/export",
+    // 22-13 Task 1 (D-20, D-03 group 7; ruling 20): the Admin's shared-view list and transfer.
+    "/v1/shared_views", "/v1/shared_views/{viewId}/transfer",
+    // 22-13 Task 2 (D-20): the Admin's rename, unshare and restore of a shared view.
+    "/v1/shared_views/{viewId}", "/v1/shared_views/{viewId}/unshare", "/v1/shared_views/{viewId}/restore_sharing",
+    // 22-14 Task 1 (G-20; D-22, D-03 group 8): the assigned analyst's start of a questionnaire without AI.
+    "/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+    // 22-14 Task 2 (G-20; D-22, D-23): the assigned analyst's start of an assessment draft without AI.
+    "/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+    // 22-14 Task 4 (ruling 17; 10 W-1): no new key. Generate assessment's and retry's 409s become inline responses whose
+    // descriptions name their reasons, each 409 imaged in the fixture.
+  ] as readonly string[],
+  schemas: [
+    "ConfigurationSettingKey", "RiskScaleSettingValue", "RiskAppetiteSettingValue", "ReviewPolicySettingValue", "AiDataPolicySettingValue",
+    "RecordRetentionSettingValue", "ConfigurationSettingValue", "ConfigurationPerson", "ConfigurationSetting", "ConfigurationChange",
+    "ConfigurationChangeUnreadable", "ConfigurationChangeItem", "ConfigurationSettingDetail", "ConfigurationSettingUpdateRequest",
+    "ConfigurationSettingListResponse", "ConfigurationSettingDetailResponse", "ConfigurationProblem",
+    // 22-07 Task 3 (D-11, D-14; 22-UI-SPEC §6.7): the round's recorded criteria versions and the setting a readiness
+    // requirement follows.
+    "AcceptanceRoundCriteria", "ReadinessFollows",
+    // 22-08 Task 1 (D-21): the Information Asset's owner as its record serves it.
+    "InformationAssetOwner",
+    // 22-09 Task 4 (ruling 12; follow-up items 6 and 7): an earlier decision review, and a mitigation control as the
+    // owner page reads it.
+    "EarlierDecisionReview", "OwnerMitigationControl",
+    // 22-10 Task 1 (D-19): the lists as the Admin reads them, a new entry's label, and the request form's metadata.
+    "RequestListDivision", "RequestListBusinessUnit", "RequestListLabelRequest", "RequestListsResponse", "RequestListDivisionResponse",
+    "RequestFormMetadata", "RequestFormMetadataResponse",
+    // 22-10 Task 2 (D-19): a rename or a move.
+    "RequestListUpdateRequest",
+    // 22-12 Task 1 (D-07, D-09): the role summary, a held role, a review note, a person and the read's response.
+    "RoleHolderRoleSummary", "RoleHolderRole", "RoleHolderReviewNote", "RoleHolderPerson", "RoleHoldersResponse",
+    // 22-12 Task 2 (D-12; P22-E1 item 2): a page of the change log with its unreadable count.
+    "ConfigurationChangeListResponse",
+    // 22-13 Task 1 (D-20): a shared view as the Admin governs it, a page of them, a transfer and an act's response.
+    "SharedViewGovernanceItem", "SharedViewListResponse", "SharedViewTransferRequest", "SharedViewResponse",
+    // 22-13 Task 2 (D-20): the rename, unshare and restore requests.
+    "SharedViewRenameRequest", "SharedViewUnshareRequest", "SharedViewRestoreRequest",
+    // 22-14 Task 1 (D-22, D-23): the questionnaire a start without AI created. QuestionnaireWorkflowErrorResponse's details
+    // gain because inside 22-03's whole image, so no image is added.
+    "ManualQuestionnaireStartResponse",
+    // 22-14 Task 2 (D-22, D-23): the draft a start without AI created. AssessmentWorkflowErrorResponse's details gain
+    // because inside 22-03's whole image, so no image is added.
+    "ManualAssessmentStartResponse",
+    // 22-15 Task 1 (D-03 item 8; D-22; C-W6): the jobs read's manual start states, per card and viewer. AiPolicyStatus
+    // gains the required manualStart, imaged whole in phase22-contract-before.json from PHASE_22_BASE and listed in
+    // PHASE22_CONTRACT_IMAGES.
+    "ManualStartStates", "ManualStartState",
+    // 22-15 Task 2 (D-23; X-80; C-W6): how a record nobody generated began, on the analyst's generation facts.
+    // AiGenerationFacts gains the required manualStart, imaged whole in phase22-contract-before.json from PHASE_22_BASE
+    // and listed in PHASE22_CONTRACT_IMAGES; AnalystAssessmentDetail's generation description changes inside 22-26's
+    // whole image.
+    "ManualStartFact",
+    // 22-15 Task 3 (P22-E1 item 6, option (a); INT-06): no new key. ActivityKind's enum and MyRequestItem's stage key enum
+    // gain questionnaire-started after questionnaire-generated, each imaged in phase22-contract-before.json from
+    // PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES.
+  ] as readonly string[],
+  parameters: [] as readonly string[],
+  responses: [] as readonly string[],
+  // 22-04 Task 1 (D-02, D-05, D-06; G-B5): role.admin, the four Admin-only manage Functions and the 24 reference writes
+  // moved into them (each kind's create, import, import preview, import template, import error report and update);
+  // the eight Administration Functions, their 24 old FunctionApis and role.security_analyst are imaged. 22-04 Task 3
+  // adds no key: it rewords each kind's template, error report, export and Used in read, the 16 imaged whole.
+  roleIds: ["role.admin"] as readonly string[],
+  functionIds: ["function.administration.risk_types_manage_api", "function.administration.controls_manage_api", "function.administration.information_systems_manage_api", "function.administration.information_assets_manage_api",
+    "function.configuration.settings_api",
+    // 22-10 Task 1 (D-19, D-03 group 2): the Admin's request lists.
+    "function.configuration.request_lists_api",
+    // 22-12 Task 1 (D-07, D-03 group 5): the Admin's role holders read.
+    "function.access_review.role_holders_api",
+    // 22-12 Task 2 (D-12, D-03 group 6): the Admin's change log read.
+    "function.access_review.change_log_api",
+    // 22-13 Task 1 (D-20, D-03 group 7): the Admin's shared-view governance.
+    "function.saved_views.governance_api",
+    // 22-14 Task 1 (G-20; D-22, D-03 group 8): the human Security Analyst's start without AI.
+    "function.generation.manual_start_api"] as readonly string[],
+  functionApiIds: [
+    "function.administration.risk_types_manage_api.api.01", "function.administration.risk_types_manage_api.api.02", "function.administration.risk_types_manage_api.api.03", "function.administration.risk_types_manage_api.api.04", "function.administration.risk_types_manage_api.api.05", "function.administration.risk_types_manage_api.api.06",
+    "function.administration.controls_manage_api.api.01", "function.administration.controls_manage_api.api.02", "function.administration.controls_manage_api.api.03", "function.administration.controls_manage_api.api.04", "function.administration.controls_manage_api.api.05", "function.administration.controls_manage_api.api.06",
+    "function.administration.information_systems_manage_api.api.01", "function.administration.information_systems_manage_api.api.02", "function.administration.information_systems_manage_api.api.03", "function.administration.information_systems_manage_api.api.04", "function.administration.information_systems_manage_api.api.05", "function.administration.information_systems_manage_api.api.06",
+    "function.administration.information_assets_manage_api.api.01", "function.administration.information_assets_manage_api.api.02", "function.administration.information_assets_manage_api.api.03", "function.administration.information_assets_manage_api.api.04", "function.administration.information_assets_manage_api.api.05", "function.administration.information_assets_manage_api.api.06",
+    "function.configuration.settings_api.api.01", "function.configuration.settings_api.api.02", "function.configuration.settings_api.api.03",
+    // 22-09 Task 1 (D-18, D-03 group 3): Retire Risk Type and Reinstate Risk Type, in 22-04's Risk Type manage Function.
+    "function.administration.risk_types_manage_api.api.07", "function.administration.risk_types_manage_api.api.08",
+    // 22-10 Task 1 (D-19): List Divisions, Create Division and Create Business Unit, in the commit that serves them.
+    "function.configuration.request_lists_api.api.01", "function.configuration.request_lists_api.api.02", "function.configuration.request_lists_api.api.06",
+    // 22-10 Task 2 (D-19, D-12): Update, Retire and Reinstate Division, and Update, Retire and Reinstate Business Unit.
+    "function.configuration.request_lists_api.api.03", "function.configuration.request_lists_api.api.04", "function.configuration.request_lists_api.api.05",
+    "function.configuration.request_lists_api.api.07", "function.configuration.request_lists_api.api.08", "function.configuration.request_lists_api.api.09",
+    // 22-12 Task 1 (D-07): List Role Holders, in the commit that serves it.
+    "function.access_review.role_holders_api.api.01",
+    // 22-12 Task 2 (D-12): List Configuration Changes, in the commit that serves it.
+    "function.access_review.change_log_api.api.01",
+    // 22-12 Task 3 (D-07, D-12; decision 12): Export Role Holders and Export Configuration Changes, in the commit that serves them.
+    "function.access_review.role_holders_api.api.02", "function.access_review.change_log_api.api.02",
+    // 22-13 Task 1 (D-20): List Shared Views and Transfer Shared View, in the commit that serves them.
+    "function.saved_views.governance_api.api.01", "function.saved_views.governance_api.api.05",
+    // 22-13 Task 2 (D-20): Rename Shared View, Unshare Shared View and Restore Shared View Sharing, in the commit that serves them.
+    "function.saved_views.governance_api.api.02", "function.saved_views.governance_api.api.03", "function.saved_views.governance_api.api.04",
+    // 22-14 Task 1 (D-22): Start Questionnaire Without AI, in the commit that serves it.
+    "function.generation.manual_start_api.api.01",
+    // 22-14 Task 2 (D-22): Start Assessment Draft Without AI, in the commit that serves it.
+    "function.generation.manual_start_api.api.02",
+  ] as readonly string[],
+  roleGrants: {} as Readonly<Record<string, readonly string[]>>,
+  // 22-06 Task 4 (D-17; ruling 13, follow-up item 3) adds no key: it modifies two existing schemas, each imaged in
+  // phase22-contract-before.json from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES: RequestAttachmentListMeta
+  // gains the required retentionYears, and TreatmentReopeningRequest's base.completedAt admits null (the 22 strip
+  // restores it, so BX-13 holds).
+  // 22-07 Task 3 (D-11, D-14; 22-UI-SPEC §6.7) adds AcceptanceRoundCriteria and ReadinessFollows above and modifies five
+  // existing schemas, each imaged in phase22-contract-before.json from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES:
+  // AcceptanceRoundSummary gains criteria and criteriaDifferFromCurrent, RiskAuthority treatmentExpected, both readiness
+  // requirement variants the required nullable follows, and AcceptanceReadinessOutstandingItem's key the value
+  // executiveApproverNotNeeded.
+  // 22-26 Task 1 (ruling 11; follow-up item 4; 20 D-17) adds no key: both decision reviews gain the required reviewerPart
+  // and reviewerName, so OwnerRiskDetail and RiskDetail are each imaged whole in phase22-contract-before.json from
+  // PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES (the 22 strip restores Phase 20's after-images, so BX-13 holds).
+  // 22-26 Task 2 (ruling 11; 17.1 WD-11) adds no key: AnalystAssessmentDetail gains the required executiveApproverRatings,
+  // imaged whole in phase22-contract-before.json from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES.
+  // 22-08 Task 1 (D-21, D-18) adds InformationAssetOwner above and modifies four existing schemas, each imaged whole in
+  // phase22-contract-before.json from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES: the Information Asset record
+  // gains the optional owner (InformationAssetOwner or null), its create and update inputs the owner's documentId or
+  // null, and RiskTypesAdministrationRecord the required isActive.
+  // 22-09 Task 1 (D-18, D-03 group 3; ruling 12) adds the two retirement paths and FunctionApis above. The Risk Type manage
+  // Function is Phase 22's own (its two new FunctionApi ids and its description change with no image), and
+  // AssessmentWorkflowErrorResponse's details gain riskTypeId (served beside RISK_TYPE_RETIRED) inside 22-03's whole image.
+  // 22-09 Task 2 (D-18; 12 D-09) adds no key: the GET /v1/risk_types operation's parameters gain the status filter and
+  // RiskTypesAdministrationListResponse's meta the required statusCounts, each imaged whole in phase22-contract-before.json
+  // from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES.
+  // 22-09 Task 4 (ruling 12; follow-up items 6 and 7) adds EarlierDecisionReview and OwnerMitigationControl above, and
+  // modifies OwnerRiskDetail (the required category, riskType and mitigationControls, and its decision review's
+  // earlierReviews and earlierReviewCount) and RiskDetail (its decision review's two): each keeps 22-26's one whole image
+  // from PHASE_22_BASE unchanged (an image is the base node, so a later addition never edits it), and no image is added.
+  // 22-10 Task 1 (D-19, D-03 group 2, D-04) adds the three paths, seven schemas, the request lists Function and its three
+  // FunctionApis above, and changes no base node: AssessmentWorkflowErrorResponse's details gain field (served beside
+  // DIVISION_NOT_ON_LIST and BUSINESS_UNIT_NOT_ON_LIST) inside 22-03's whole image; ConfigurationProblem is 22-05's own;
+  // role.admin's grant and design note 21's sentence are Phase 22's own; the form metadata's FunctionApi is unchanged.
+  // 22-12 Task 1 (D-07, D-03 group 5; ruling 19) adds the role holders path, its five schemas, the role holders Function and
+  // its first FunctionApi above, and changes no base node: AdministrationPagination is reused unchanged; role.admin's grant
+  // and design note 21's sentence are Phase 22's own.
+  // 22-12 Task 2 (D-12, D-03 group 6; P22-E1 item 2) adds the change log path, ConfigurationChangeListResponse, the change
+  // log Function and its first FunctionApi above, and changes no base node: ConfigurationChangeItem is 22-05's own and
+  // AdministrationPagination is reused unchanged.
+  // 22-12 Task 3 (D-07, D-12; decision 12) adds the two export paths and the two FunctionApis above, and changes no base node
+  // or component: each export's responses are its own (19-05's binary shape), and both Functions are Phase 22's own.
+  // 22-12 Task 4 (ruling 15; Phase 19's routed items) adds no key: every export operation's responses gain the 429 with
+  // Retry-After and its 422 the 64 MiB bound. The four reference-list exports keep 22-04's whole-operation images (worker
+  // ruling P22-W1); the other twelve export operations' responses are each imaged whole in phase22-contract-before.json
+  // from PHASE_22_BASE and listed in PHASE22_CONTRACT_IMAGES; the two access review exports are this plan's own paths.
+  // 22-13 Task 1 (D-20, D-03 group 7; ruling 20) adds the list and transfer paths, their four schemas, the governance
+  // Function and its .api.01 and .api.05 above, and changes no base node: AdministrationPagination is reused unchanged,
+  // SHARED_VIEW_CHANGED and VIEW_OWNER_NOT_ELIGIBLE are 22-03's, and role.admin's grant and design note 21's sentence are
+  // Phase 22's own.
+  // 22-13 Task 2 (D-20) adds the rename, unshare and restore paths, their three request schemas and .api.02 to .api.04
+  // above, and changes no base node: each answers SharedViewResponse, Task 1's.
+  designNoteIndex: 21,
+  designNotePrefix: "Phase 22 ",
+} as const;
+
+/* Phase 22's before-images take Phase 20's three catalogue kinds and a Role, which 22-04 images first (22-03 holds none). */
+type Phase22BeforeImages = {
+  schemaVersion: 1;
+  specification: Phase17BeforeImages["specification"];
+  catalogue: Array<Phase20CatalogueBeforeImage | { roleId: string; before: JsonObject }>;
+};
+
+/** The closed before-images of every existing key Phase 22 modifies, each copied from PHASE_22_BASE by script. */
+function phase22BeforeImages(): Phase22BeforeImages {
+  const fixture = parseJsonFile(path.join(appDir, "tests", "fixtures", "phase22-contract-before.json"), "PHASE22_BEFORE_IMAGES_PARSE");
+  assert.equal(fixture.schemaVersion, 1, "PHASE22_BEFORE_IMAGES_VERSION");
+  assert.ok(Array.isArray(fixture.specification) && Array.isArray(fixture.catalogue), "PHASE22_BEFORE_IMAGES_SHAPE");
+  return fixture as Phase22BeforeImages;
+}
+
+/** Every key of PHASE22_CONTRACT_DELTA that is not in the specification and catalogue: none once the delta has landed. */
+function phase22DeltaMissing(specification: JsonObject, catalogue: JsonObject): string[] {
+  const delta = PHASE22_CONTRACT_DELTA;
+  const missing: string[] = [];
+  for (const key of delta.paths) if (!(key in (specification.paths ?? {}))) missing.push(`path ${key}`);
+  for (const key of delta.schemas) if (!(key in (specification.components?.schemas ?? {}))) missing.push(`schema ${key}`);
+  for (const key of delta.parameters) if (!(key in (specification.components?.parameters ?? {}))) missing.push(`parameter ${key}`);
+  for (const key of delta.responses) if (!(key in (specification.components?.responses ?? {}))) missing.push(`response ${key}`);
+  for (const id of delta.roleIds) if (!catalogue.roles.some((entry: JsonObject) => entry.id === id)) missing.push(`role ${id}`);
+  for (const id of delta.functionIds) if (!catalogue.functions.some((entry: JsonObject) => entry.id === id)) missing.push(`function ${id}`);
+  for (const id of delta.functionApiIds) if (!catalogue.functionApis.some((entry: JsonObject) => entry.id === id)) missing.push(`functionApi ${id}`);
+  for (const [roleId, functionIds] of Object.entries(delta.roleGrants)) {
+    const role = catalogue.roles.find((entry: JsonObject) => entry.id === roleId);
+    for (const functionId of functionIds) {
+      if (!role?.functionIds.includes(functionId)) missing.push(`grant ${roleId} ${functionId}`);
+      const granted = catalogue.functions.find((entry: JsonObject) => entry.id === functionId);
+      if (!granted?.roleIds?.includes(roleId)) missing.push(`grant ${functionId} ${roleId}`);
+    }
+  }
+  // Design note 21 is checked once the first Phase 22 Function lands, and from then on it is the last note.
+  if (delta.functionIds.length > 0) {
+    const note = catalogue.designNotes[delta.designNoteIndex];
+    if (typeof note !== "string" || !note.startsWith(delta.designNotePrefix)) missing.push(`designNote ${delta.designNoteIndex}`);
+    if (catalogue.designNotes.length !== delta.designNoteIndex + 1) missing.push("PHASE22_NOTE_21_IS_LAST");
+  }
+  return missing;
+}
+
+/**
+ * The specification without PHASE22_CONTRACT_DELTA's paths, schemas, parameters and responses, with each fixture
+ * before-image put back at its pointer. The parsed specification is never mutated.
+ */
+function withoutPhase22Specification(legacy: JsonObject): JsonObject {
+  const delta = PHASE22_CONTRACT_DELTA;
+  const components = legacy.components as JsonObject;
+  let result: JsonObject = { ...legacy, paths: withoutKeys(legacy.paths, delta.paths),
+    components: { ...components, schemas: withoutKeys(components.schemas, delta.schemas),
+      ...(components.parameters === undefined ? {} : { parameters: withoutKeys(components.parameters, delta.parameters) }),
+      ...(components.responses === undefined ? {} : { responses: withoutKeys(components.responses, delta.responses) }) } };
+  for (const entry of phase22BeforeImages().specification) {
+    result = withBeforeImage(result, pointerTokens(entry.pointer), entry.before, entry.after);
+  }
+  return result;
+}
+
+/**
+ * The catalogue without PHASE22_CONTRACT_DELTA's roles, Functions, FunctionApis, role-side grants and its one design note
+ * (found by its prefix, which no earlier note starts with), with each fixture image put back as it was, in place: a
+ * Function and a Role by id; a FunctionApi by id or, when its id is gone, at its base index, in ascending index order; a
+ * design note by index. A removed role's id is also taken out of every Function's roleIds.
+ */
+function withoutPhase22Catalogue(preserved: JsonObject): JsonObject {
+  const delta = PHASE22_CONTRACT_DELTA;
+  const grants: Readonly<Record<string, readonly string[]>> = delta.roleGrants;
+  const roleIds: readonly string[] = delta.roleIds;
+  const images = phase22BeforeImages().catalogue;
+  const apiImages = images.flatMap((entry) => ("functionApiId" in entry ? [entry] : []));
+  const beforeApis = new Map(apiImages.map((entry) => [entry.functionApiId, entry.before] as const));
+  const beforeFunctions = new Map(images.flatMap((entry) => ("functionId" in entry ? [[entry.functionId, entry.before] as const] : [])));
+  const beforeRoles = new Map(images.flatMap((entry) => ("roleId" in entry ? [[entry.roleId, entry.before] as const] : [])));
+  const designNotes = preserved.designNotes.filter((note: string) => !note.startsWith(delta.designNotePrefix)).slice();
+  for (const entry of images) if ("designNoteIndex" in entry) designNotes[entry.designNoteIndex] = entry.before;
+  const functionApis = preserved.functionApis
+    .filter((entry: JsonObject) => !delta.functionApiIds.includes(entry.id))
+    .map((entry: JsonObject) => beforeApis.get(entry.id) ?? entry);
+  const reinserted = apiImages.filter((entry) => typeof entry.index === "number").sort((a, b) => (a.index as number) - (b.index as number));
+  for (const entry of reinserted) {
+    if (!functionApis.some((api: JsonObject) => api.id === entry.functionApiId)) functionApis.splice(entry.index as number, 0, entry.before);
+  }
+  return { ...preserved,
+    designNotes,
+    roles: preserved.roles
+      .filter((role: JsonObject) => !roleIds.includes(role.id))
+      .map((role: JsonObject) => (grants[role.id] === undefined
+        ? role
+        : { ...role, functionIds: role.functionIds.filter((id: string) => !grants[role.id].includes(id)) }))
+      .map((role: JsonObject) => beforeRoles.get(role.id) ?? role),
+    functions: preserved.functions
+      .filter((entry: JsonObject) => !delta.functionIds.includes(entry.id))
+      .map((entry: JsonObject) => beforeFunctions.get(entry.id) ?? entry)
+      .map((entry: JsonObject) => (Array.isArray(entry.roleIds) && entry.roleIds.some((id: string) => roleIds.includes(id))
+        ? { ...entry, roleIds: entry.roleIds.filter((id: string) => !roleIds.includes(id)) }
+        : entry)),
+    functionApis };
+}
+
 /* 21-05 Task 3 (ruling 9; 21-PLAN-CHECK ruling 21): the pointer of send back's description, imaged in phase21-contract-before.json. */
 const PHASE21_SEND_BACK_DESCRIPTION = "/paths/~1v1~1risk_assessments~1{assessmentId}~1acceptance_rounds~1{roundNumber}~1return/post/description";
 
@@ -4153,6 +4576,40 @@ const PHASE21_REGISTER_IMAGES = [
   ["/paths/~1v1~1risks/get/parameters", "tags"],
   ["/paths/~1v1~1risks~1export/get/parameters", "tags"],
   ["/components/schemas/RiskRegisterMeta", "RiskRegisterPagination"],
+] as const;
+
+/*
+ * 21-15 (form 7 (21); F-B4): the dashboard summary's nodes this plan modifies, each with the key before it at
+ * PHASE_21_BASE. Phase 20's images restore DashboardSummary only to the pre-Phase-20 node and BX-13 pins its Phase 20
+ * after-image through the 21 strip, so the 21 strip restores the base's.
+ */
+const PHASE21_DASHBOARD_IMAGES = [
+  // Task 1 (D-18, D-21): failedAiRuns. Tasks 2 (D-12) and 3 (D-20) modify it again (queueAgeing, reviewsDue) and add no
+  // image.
+  ["/components/schemas/DashboardSummary", "DashboardSummaryResponse"],
+  // Task 4 (ruling 17; the follow-up amendment's items 1 and 2): the summary operation's description and the exposure's
+  // name the confirmed acceptances, and the High and Critical rows gain governingDate and sort by it.
+  ["/paths/~1v1~1dashboard~1summary/get/description", "summary"],
+  ["/components/schemas/DashboardRiskExposure", "DashboardReviewQueueMine"],
+  ["/components/schemas/DashboardHighCriticalRisks", "DashboardRiskExposure"],
+  ["/components/schemas/DashboardRiskRow", "DashboardHighCriticalRisks"],
+] as const;
+
+/*
+ * 21-16 (form 7 (21); F-B4): the existing reports' nodes this plan modifies that no earlier Phase 21 plan imaged, each with
+ * the key before it at PHASE_21_BASE. Phase 20 images RiskExposureReport and TreatmentPerformanceReport only to their
+ * pre-Phase-20 nodes and BX-13 pins their Phase 20 after-images through the 21 strip, so the 21 strip restores the
+ * base's. AssessmentThroughputReport keeps 21-08's one image (PHASE21_REPORT_IMAGES).
+ */
+const PHASE21_REPORT_ADDITION_IMAGES = [
+  // Task 1 (D-15; F-B20): heatMap. Task 2 (D-20; ruling 17) modifies it again (three properties and the description) and adds no image.
+  ["/components/schemas/RiskExposureReport", "RiskExposureUnderAssessment"],
+  // Task 3 (D-20; G-16): dueByTreatmentOwner. AssessmentThroughputReport's p90DaysToRelease keeps 21-08's one image.
+  ["/components/schemas/TreatmentPerformanceReport", "RiskExposureReport"],
+  // Task 4 (D-20; F-W22): underAssessment, and the report operation's description, which says control effectiveness counts
+  // released Risks with those under assessment apart.
+  ["/components/schemas/ControlEffectivenessReport", "AssessmentThroughputReport"],
+  ["/paths/~1v1~1reports~1{reportKey}/get/description", "summary"],
 ] as const;
 
 /* 21-07 (D-12): the queue's open stages and its working-day bands, as the queue's closed filters publish them. */
@@ -4500,7 +4957,7 @@ test("Phase 21 publishes the ai-assistance report, its AI runs records and its p
   const list = operation(specification, PHASE21_RECORDS_PATH, "get");
   assert.deepEqual(parameter(list, "outcome")?.schema, { type: "string", enum: PHASE21_AI_RUN_OUTCOMES }, "PHASE21_AI_OUTCOME_PARAMETER");
   assert.deepEqual(parameter(list, "operation")?.schema, { type: "string", enum: PHASE21_AI_RUN_OPERATIONS }, "PHASE21_AI_OPERATION_PARAMETER");
-  assert.deepEqual(parameter(list, "provider")?.schema, { type: "string", pattern: "^[a-z0-9._-]{1,64}$" }, "PHASE21_AI_PROVIDER_PARAMETER");
+  assert.deepEqual(parameter(list, "provider")?.schema, { type: "string", minLength: 1, maxLength: 200 }, "PHASE21_AI_PROVIDER_PARAMETER");
   assert.deepEqual(parameter(list, "window")?.schema, { type: "string", pattern: "^(7d|period|[0-9]{4}-(0[1-9]|1[0-2]))$" }, "PHASE21_AI_WINDOW_PARAMETER");
   assert.ok(String(parameter(list, "reportKey")?.description).includes("cycle-times, risk-trend or ai-assistance"), "PHASE21_RECORDS_KEYS_NAME_AI_ASSISTANCE");
 });
@@ -4677,6 +5134,10 @@ test("Phase 21's delta removal strips exactly its own keys and leaves every othe
     ...PHASE21_AMENDMENT_ACT_DESCRIPTIONS.map((pointer) => [pointer, "summary"] as const),
     // 21-12 Task 2 (ruling 12): the register list's and export's parameters and the register meta.
     ...PHASE21_REGISTER_IMAGES,
+    // 21-15 (form 7 (21)): the dashboard summary's nodes.
+    ...PHASE21_DASHBOARD_IMAGES,
+    // 21-16 (form 7 (21)): the existing reports' nodes.
+    ...PHASE21_REPORT_ADDITION_IMAGES,
   ], "PHASE21_BEFORE_IMAGES_NOT_THIS_PLANS");
   // 21-09 Task 4 (ruling 17): the suggestions Function and its FunctionApi, whose descriptions item 5 corrects.
   assert.deepEqual(images.catalogue.map((entry) => ("functionApiId" in entry ? entry.functionApiId : "functionId" in entry ? entry.functionId : `designNote ${entry.designNoteIndex}`)),
@@ -4704,7 +5165,8 @@ test("Phase 21's delta removal strips exactly its own keys and leaves every othe
     assert.deepEqual(schemas[name], specification.components.schemas[name], `PHASE21_REMOVAL_CHANGED_${name}`);
     // That edit changes no digest (each schema is restored whole by Phase 17's strip), so it is pinned here, positively
     // (ruling 13): the three reasons close the enum and the description names each with its status; no insight reason.
-    const reason = (specification.components.schemas[name] as JsonObject).properties.error.properties.details.properties.reason as JsonObject;
+    // 22-03 Task 2 (form 7 (22)): Phase 22's reasons now close the enum, so this pin reads the schema through the 22 strip.
+    const reason = (withoutPhase22Specification(specification).components.schemas[name] as JsonObject).properties.error.properties.details.properties.reason as JsonObject;
     assert.deepEqual((reason.enum as string[]).slice(-PHASE21_REASON_STATUSES.length), PHASE21_REASON_STATUSES.map(([code]) => code), `PHASE21_REASONS_NOT_THE_TAIL_${name}`);
     for (const [code, status] of PHASE21_REASON_STATUSES) assert.ok(String(reason.description).includes(`${status} ${code} (`), `PHASE21_REASON_NOT_DESCRIBED_${name}_${code}`);
     assert.equal((reason.enum as string[]).includes("INSIGHT_SCOPE_MISSING"), false, `PHASE21_INSIGHT_REASON_PUBLISHED_${name}`);
@@ -4720,15 +5182,17 @@ test("Phase 21's delta removal strips exactly its own keys and leaves every othe
   assert.equal(String(sendBack.description).includes("under the assessment's serialisation and row lock it closes"), false, "PHASE21_SEND_BACK_LOCK_ORDER old lock clause");
   assert.equal(sendBack.responses["409"].content["application/json"].schema.$ref, "#/components/schemas/AssessmentWorkflowErrorResponse", "PHASE21_SEND_BACK_LOCK_ORDER 409 schema");
   // Ruling 4: the core request delete's 409 names no new text; REQUEST_HAS_STAGE_HISTORY is documented by its reason value.
-  assert.equal(JSON.stringify(specification.paths["/csrm-assessment-requests/{id}"].delete).includes("REQUEST_HAS_STAGE_HISTORY"), false, "PHASE21_CORE_DELETE_DESCRIPTION_CHANGED");
+  // 22-03 Task 2 (ruling 14, item 10) names it in the description, so this Phase 21 pin reads through the 22 strip.
+  assert.equal(JSON.stringify(withoutPhase22Specification(specification).paths["/csrm-assessment-requests/{id}"].delete).includes("REQUEST_HAS_STAGE_HISTORY"), false, "PHASE21_CORE_DELETE_DESCRIPTION_CHANGED");
   // No Phase 21 Function exists before 21-09, so no note 20 yet: Phase 20's note 19 stays the last.
   if (PHASE21_CONTRACT_DELTA.functionIds.length === 0) {
     assert.equal(catalogue.designNotes.some((note: string) => note.startsWith(PHASE21_CONTRACT_DELTA.designNotePrefix)), false, "PHASE21_NOTE_BEFORE_ITS_FUNCTION");
   } else {
-    // From 21-09: design note 20 is the one Phase 21 note, the last, and names every Phase 21 Function.
+    // From 21-09: design note 20 is the one Phase 21 note, the last before Phase 22's note 21 (22-04; through the 22
+    // strip), and names every Phase 21 Function.
     const note20 = catalogue.designNotes[PHASE21_CONTRACT_DELTA.designNoteIndex] as string;
     assert.ok(typeof note20 === "string" && note20.startsWith(PHASE21_CONTRACT_DELTA.designNotePrefix), "PHASE21_NOTE_20_PREFIX");
-    assert.equal(catalogue.designNotes.length, PHASE21_CONTRACT_DELTA.designNoteIndex + 1, "PHASE21_NOTE_20_IS_LAST");
+    assert.equal(withoutPhase22Catalogue(catalogue).designNotes.length, PHASE21_CONTRACT_DELTA.designNoteIndex + 1, "PHASE21_NOTE_20_IS_LAST");
     assert.equal(catalogue.designNotes.filter((note: string) => note.startsWith(PHASE21_CONTRACT_DELTA.designNotePrefix)).length, 1, "PHASE21_ONE_NOTE");
     for (const id of PHASE21_CONTRACT_DELTA.functionIds) assert.ok(note20.includes(id), `PHASE21_NOTE_20_MISSING_${id}`);
   }
@@ -4753,6 +5217,445 @@ test("Phase 21's delta removal strips exactly its own keys and leaves every othe
   if (PHASE21_CONTRACT_DELTA.functionIds.length === 0 && images.catalogue.length === 0) {
     assert.deepEqual(strippedCatalogue, catalogue, "PHASE21_EMPTY_STRIP_CHANGED_THE_CATALOGUE");
   }
+});
+
+/* Phase 22 (D-03 item 9): the ten closed reasons, each with its status, which close the reason list after Phase 21's. */
+const PHASE22_REASON_STATUSES = [["CONFIGURATION_CHANGED", 409], ["CONFIGURATION_INVALID", 400], ["DIVISION_NOT_ON_LIST", 400],
+  ["BUSINESS_UNIT_NOT_ON_LIST", 400], ["LIST_LABEL_IN_USE", 409], ["LIST_LABEL_TAKEN", 409], ["RISK_TYPE_RETIRED", 409],
+  ["VIEW_OWNER_NOT_ELIGIBLE", 409], ["SHARED_VIEW_CHANGED", 409], ["MANUAL_START_NOT_AVAILABLE", 409]] as const;
+
+/* 22-03 Task 2 (form 7 (22); ruling 14): the follow-up amendment's three descriptions, items 10, 11 and 12. */
+const PHASE22_CORE_DELETE_409 = "/paths/~1csrm-assessment-requests~1{id}/delete/responses/409/description";
+const PHASE22_RECORDS_READ_DESCRIPTION = "/paths/~1v1~1reports~1{reportKey}~1records/get/description";
+const PHASE22_REPORT_READ_DESCRIPTION = "/paths/~1v1~1reports~1{reportKey}/get/description";
+
+/* 22-03 Task 2 (form 7 (22)): the five nodes 22-03 modifies, each with the key before it at PHASE_22_BASE. */
+const PHASE22_CONTRACT_IMAGES = [
+  ["/components/schemas/AssessmentWorkflowErrorResponse", "AiProposalDecisionResponse"],
+  ["/components/schemas/QuestionnaireWorkflowErrorResponse", "AssessmentRatingSummaryResponse"],
+  [PHASE22_CORE_DELETE_409, null],
+  [PHASE22_RECORDS_READ_DESCRIPTION, "summary"],
+  [PHASE22_REPORT_READ_DESCRIPTION, "summary"],
+  // 22-04 Task 3 (D-02, D-06): each kind's template, error report, export and Used in read, reworded and imaged whole.
+  ...([["risk_types", "riskTypeId"], ["controls", "controlId"], ["information_systems", "informationSystemId"], ["information_assets", "informationAssetId"]] as const)
+    .flatMap(([kind, id]) => [
+      [`/paths/~1v1~1${kind}~1import~1template/get`, null],
+      [`/paths/~1v1~1${kind}~1import~1error_report/post`, null],
+      [`/paths/~1v1~1${kind}~1export/get`, null],
+      [`/paths/~1v1~1${kind}~1{${id}}~1usage/get`, null],
+    ] as const),
+  // 22-06 Task 4 (D-17; ruling 13, follow-up item 3): the files list meta gains retentionYears and the reopening base's
+  // completedAt admits null, both imaged whole.
+  ["/components/schemas/RequestAttachmentListMeta", "RequestAttachmentAddFacts"],
+  ["/components/schemas/TreatmentReopeningRequest", "TreatmentCompletionRequest"],
+  // 22-07 Task 3 (D-11, D-14; 22-UI-SPEC §6.7): the round summary, the authority, both readiness requirement variants and
+  // the outstanding item, each imaged whole.
+  ["/components/schemas/AcceptanceRoundSummary", "AcceptanceProgress"],
+  ["/components/schemas/RiskAuthority", "RiskDecisionRefusalErrorResponse"],
+  ["/components/schemas/ReleaseReadinessRiskRequirement", "ReleaseReadinessAssessmentRequirement"],
+  ["/components/schemas/ReleaseReadinessAssessmentRequirement", "ReleaseReadinessRequirement"],
+  ["/components/schemas/AcceptanceReadinessOutstandingItem", "AcceptanceReadinessErrorResponse"],
+  // 22-26 Task 1 (ruling 11; follow-up item 4): both decision reviews serve reviewerPart and reviewerName, imaged whole.
+  ["/components/schemas/OwnerRiskDetail", "MyRisksSummaryResponse"],
+  ["/components/schemas/RiskDetail", "RiskDetailControlImplementation"],
+  // 22-26 Task 2 (ruling 11; 17.1 WD-11): the analyst detail serves executiveApproverRatings, imaged whole.
+  ["/components/schemas/AnalystAssessmentDetail", "AnalystRiskDetail"],
+  // 22-08 Task 1 (D-21, D-18): the asset record and its two inputs gain the owner, the Risk Type record isActive, each
+  // imaged whole.
+  ["/components/schemas/InformationAssetsAdministrationRecord", "InformationSystemsAdministrationResponse"],
+  ["/components/schemas/InformationAssetsAdministrationCreateInput", "InformationAssetsAdministrationRecord"],
+  ["/components/schemas/InformationAssetsAdministrationUpdateInput", "InformationAssetsAdministrationCreateInput"],
+  ["/components/schemas/RiskTypesAdministrationRecord", "AdministrationImportResultResponse"],
+  // 22-09 Task 2 (D-18): the Risk Type list's status filter and its status counts, each imaged whole.
+  ["/paths/~1v1~1risk_types/get/parameters", "tags"],
+  ["/components/schemas/RiskTypesAdministrationListResponse", "RiskTypesAdministrationUpdateInput"],
+  // 22-12 Task 4 (ruling 15; worker ruling P22-W1): each export's responses gain the 429 and the 64 MiB bound. The four
+  // reference-list exports sit inside 22-04's whole-operation images; the other twelve are imaged here, responses whole.
+  ...([
+    ["my_questionnaires~1export", "get", "parameters"],
+    ["questionnaires~1export", "get", "parameters"],
+    ["assessment_requests~1export", "get", "parameters"],
+    ["my_requests~1export", "get", "parameters"],
+    ["risk_assessments~1export", "get", "parameters"],
+    ["risk_assessments~1{assessmentId}~1export", "get", "parameters"],
+    ["risks~1export", "get", "parameters"],
+    ["my_risk_assessments~1export", "get", "parameters"],
+    ["alerts~1export", "get", "parameters"],
+    ["risk_assessments~1{assessmentId}~1risks~1export", "post", "requestBody"],
+    ["my_risks~1export", "get", "parameters"],
+    ["reports~1{reportKey}~1export", "post", "requestBody"],
+  ] as const).map(([path, method, after]) => [`/paths/~1v1~1${path}/${method}/responses`, after] as const),
+  // 22-14 Task 4 (ruling 17): generate assessment's and retry's 409s, inline with their reasons; the base value of each is
+  // the shared AssessmentConflict.
+  ["/paths/~1v1~1questionnaires~1{questionnaireId}~1generate_assessment/post/responses/409", "404"],
+  ["/paths/~1v1~1assessment_draft_jobs~1{jobId}~1retry/post/responses/409", "404"],
+  // 22-15 Task 1 (D-03 item 8; C-W6): the policy status gains manualStart, imaged whole.
+  ["/components/schemas/AiPolicyStatus", "RequestGenerationJobs"],
+  // 22-15 Task 2 (D-23; C-W6): the generation facts gain manualStart, imaged whole.
+  ["/components/schemas/AiGenerationFacts", "AiRunContextNote"],
+  // 22-15 Task 3 (P22-E1 item 6, option (a)): the two enums gain questionnaire-started.
+  ["/components/schemas/ActivityKind/enum", "description"],
+  ["/components/schemas/MyRequestItem/properties/stage/properties/key/enum", "type"],
+] as const;
+
+/* The request controller's delete refusals, in the order it checks them (the first that applies is returned). */
+const PHASE22_CORE_DELETE_REASONS = ["REQUEST_HAS_ASSESSMENT", "REQUEST_HAS_NOTES", "REQUEST_HAS_ATTACHMENTS", "REQUEST_HAS_STAGE_HISTORY"] as const;
+
+/*
+ * 22-15 Task 3 (P22-E1 item 6, option (a); INT-06): the two enums serve questionnaire-started right after
+ * questionnaire-generated, read raw from the specification (no strip), equal to what the server serves, and generated.
+ */
+test("22-15 Task 3: ActivityKind and My requests' stage key serve questionnaire-started after questionnaire-generated (P22-E1 item 6)", () => {
+  const raw = readFileSync(path.join(repositoryDir, "docs", "references", "specification.json"), "utf8");
+  const schemas = JSON.parse(raw).components.schemas;
+  const activityKinds = schemas.ActivityKind.enum as string[];
+  const stageKeys = schemas.MyRequestItem.properties.stage.properties.key.enum as string[];
+  for (const [label, values] of [["ACTIVITY_KIND", activityKinds], ["MY_REQUEST_STAGE_KEY", stageKeys]] as const) {
+    assert.ok(values.includes("questionnaire-generated"), `${label}_LOST_GENERATED`);
+    assert.equal(values.indexOf("questionnaire-started"), values.indexOf("questionnaire-generated") + 1, `${label}_STARTED_NOT_AFTER_GENERATED`);
+  }
+  assert.deepEqual(activityKinds, [...ACTIVITY_KINDS], "ACTIVITY_KIND_DIVERGES_FROM_THE_SERVER");
+  assert.deepEqual(stageKeys, [...REQUEST_LIFECYCLE_KEYS], "MY_REQUEST_STAGE_KEY_DIVERGES_FROM_THE_SERVER");
+  const generatedSchema = readFileSync(path.join(repositoryDir, "apps", "csrm", "src", "lib", "api", "generated", "schema.d.ts"), "utf8");
+  assert.ok(generatedSchema.includes(`"questionnaire-generated" | "questionnaire-started"`), "GENERATED_SCHEMA_LACKS_STARTED");
+});
+
+test("Phase 22's delta removal strips exactly its own keys, puts back exactly its images and leaves every other key in place (form 7 (22))", () => {
+  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE22_DELTA_SPEC");
+  const catalogue = parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "PHASE22_DELTA_CATALOGUE");
+  const images = phase22BeforeImages();
+  assert.deepEqual(images.specification.map((entry) => [entry.pointer, entry.after]), PHASE22_CONTRACT_IMAGES.map(([pointer, after]) => [pointer, after]), "PHASE22_BEFORE_IMAGES_NOT_THIS_PLANS");
+  // 22-03 images no catalogue entry; 22-04 Task 1 adds the first 33: the eight Administration Functions, the 24 moved
+  // FunctionApis (each kind's five list writes and its details update) with their base index, and role.security_analyst.
+  const regrantKinds = [["risk_types", "risk_type_details"], ["controls", "control_details"],
+    ["information_systems", "information_system_details"], ["information_assets", "information_asset_details"]] as const;
+  assert.deepEqual(images.catalogue.map((entry) => ("functionId" in entry ? `function ${entry.functionId}` : "functionApiId" in entry ? `functionApi ${entry.functionApiId}` : "roleId" in entry ? `role ${entry.roleId}` : "other")), [
+    ...regrantKinds.flatMap(([kind, details]) => [`function function.administration.${kind}`, `function function.administration.${details}`]),
+    ...regrantKinds.flatMap(([kind, details]) => [2, 3, 4, 5, 6].map((n) => `functionApi function.administration.${kind}.api.0${n}`).concat(`functionApi function.administration.${details}.api.02`)),
+    "role role.security_analyst",
+  ], "PHASE22_CATALOGUE_BEFORE_IMAGES_NOT_THIS_PLANS");
+  for (const entry of images.catalogue) if ("functionApiId" in entry) assert.equal(typeof entry.index, "number", `PHASE22_API_IMAGE_WITHOUT_INDEX_${entry.functionApiId}`);
+  const frozen = JSON.stringify(specification);
+  const stripped = withoutPhase22Specification(specification);
+  assert.equal(JSON.stringify(specification), frozen, "PHASE22_REMOVAL_MUTATED_THE_SPECIFICATION");
+  for (const entry of images.specification) {
+    const node = pointerTokens(entry.pointer).reduce<unknown>((value, token) => (value as JsonObject | undefined)?.[token], stripped);
+    assert.deepEqual(node, entry.before, `PHASE22_STRIP_DOES_NOT_RESTORE_${entry.pointer}`);
+  }
+  const schemas = stripped.components.schemas as JsonObject;
+  for (const key of PHASE22_CONTRACT_DELTA.schemas) assert.equal(key in schemas, false, `PHASE22_SCHEMA_NOT_REMOVED_${key}`);
+  // Every other key survives in its order, so a key the delta does not list still changes the digest.
+  assert.deepEqual(Object.keys(schemas), Object.keys(specification.components.schemas).filter((key) => !PHASE22_CONTRACT_DELTA.schemas.includes(key)), "PHASE22_REMOVAL_MOVED_A_KEY");
+  for (const key of PHASE22_CONTRACT_DELTA.paths) assert.equal(key in stripped.paths, false, `PHASE22_PATH_NOT_REMOVED_${key}`);
+  assert.deepEqual(Object.keys(stripped.paths), Object.keys(specification.paths).filter((key) => !PHASE22_CONTRACT_DELTA.paths.includes(key)), "PHASE22_REMOVAL_MOVED_A_PATH");
+  const unlisted = { ...specification, components: { ...specification.components, schemas: { ...specification.components.schemas, UnlistedPhase22Schema: { type: "string" } } } };
+  assert.ok("UnlistedPhase22Schema" in withoutPhase22Specification(unlisted).components.schemas, "PHASE22_REMOVAL_DROPPED_AN_UNLISTED_KEY");
+  // The reason edit changes no digest (the 22 strip restores both schemas whole), so it is pinned here, positively
+  // (D-03 item 9): the ten reasons close each enum, in 22-01's order, and the description names each with its status.
+  for (const name of ["AssessmentWorkflowErrorResponse", "QuestionnaireWorkflowErrorResponse"]) {
+    const reason = (specification.components.schemas[name] as JsonObject).properties.error.properties.details.properties.reason as JsonObject;
+    assert.deepEqual((reason.enum as string[]).slice(-PHASE22_REASON_STATUSES.length), PHASE22_REASON_STATUSES.map(([code]) => code), `PHASE22_REASONS_NOT_THE_TAIL_${name}`);
+    for (const [code, status] of PHASE22_REASON_STATUSES) assert.ok(String(reason.description).includes(`${status} ${code} (`), `PHASE22_REASON_NOT_DESCRIBED_${name}_${code}`);
+  }
+  // Items 11 and 12 (ruling 14), pinned positively: whose requests the records come from, and each report key's parameters.
+  const records = String(pointerTokens(PHASE22_RECORDS_READ_DESCRIPTION).reduce<unknown>((value, token) => (value as JsonObject | undefined)?.[token], specification));
+  assert.ok(records.includes("a human Security Analyst reads every request but another person's draft"), "PHASE22_RECORDS_READ_DRAFTS");
+  const report = String(pointerTokens(PHASE22_REPORT_READ_DESCRIPTION).reduce<unknown>((value, token) => (value as JsonObject | undefined)?.[token], specification));
+  assert.equal(report.includes("Only assessment-throughput takes a query parameter"), false, "PHASE22_REPORT_READ_OLD_CLAUSE");
+  for (const clause of [
+    "risk-exposure takes the request scope (assessmentType, division and businessUnit)",
+    "assessment-throughput, cycle-times and risk-trend take period and the request scope",
+    "ai-assistance takes period alone",
+    "treatment-performance and control-effectiveness take none",
+  ]) assert.ok(report.includes(clause), `PHASE22_REPORT_READ_PARAMETERS ${clause}`);
+  // No Phase 22 Function exists before 22-04, so no note 21 yet: Phase 21's note 20 stays the last.
+  if (PHASE22_CONTRACT_DELTA.functionIds.length === 0) {
+    assert.equal(catalogue.designNotes.some((note: string) => note.startsWith(PHASE22_CONTRACT_DELTA.designNotePrefix)), false, "PHASE22_NOTE_BEFORE_ITS_FUNCTION");
+  } else {
+    const note21 = catalogue.designNotes[PHASE22_CONTRACT_DELTA.designNoteIndex] as string;
+    assert.ok(typeof note21 === "string" && note21.startsWith(PHASE22_CONTRACT_DELTA.designNotePrefix), "PHASE22_NOTE_21_PREFIX");
+    assert.equal(catalogue.designNotes.length, PHASE22_CONTRACT_DELTA.designNoteIndex + 1, "PHASE22_NOTE_21_IS_LAST");
+    assert.equal(catalogue.designNotes.filter((note: string) => note.startsWith(PHASE22_CONTRACT_DELTA.designNotePrefix)).length, 1, "PHASE22_ONE_NOTE");
+    for (const id of PHASE22_CONTRACT_DELTA.functionIds) assert.ok(note21.includes(id), `PHASE22_NOTE_21_MISSING_${id}`);
+  }
+  // The catalogue removal strips exactly the delta's roles, Functions, FunctionApis, grants and design note 21.
+  const strippedCatalogue = withoutPhase22Catalogue(catalogue);
+  const expectedNotes = catalogue.designNotes.filter((note: string) => !note.startsWith(PHASE22_CONTRACT_DELTA.designNotePrefix));
+  for (const entry of images.catalogue) if ("designNoteIndex" in entry) expectedNotes[entry.designNoteIndex] = entry.before;
+  assert.deepEqual(strippedCatalogue.designNotes, expectedNotes, "PHASE22_CATALOGUE_REMOVAL_NOTES");
+  assert.deepEqual(strippedCatalogue.roles.map((role: JsonObject) => role.id),
+    catalogue.roles.map((role: JsonObject) => role.id).filter((id: string) => !PHASE22_CONTRACT_DELTA.roleIds.includes(id)), "PHASE22_CATALOGUE_REMOVAL_ROLES");
+  assert.deepEqual(strippedCatalogue.functions.map((entry: JsonObject) => entry.id),
+    catalogue.functions.map((entry: JsonObject) => entry.id).filter((id: string) => !PHASE22_CONTRACT_DELTA.functionIds.includes(id)), "PHASE22_CATALOGUE_REMOVAL_FUNCTIONS");
+  for (const entry of strippedCatalogue.functions as JsonObject[]) {
+    for (const id of PHASE22_CONTRACT_DELTA.roleIds) assert.equal((entry.roleIds ?? []).includes(id), false, `PHASE22_ROLE_NOT_REMOVED_FROM_${entry.id}_${id}`);
+  }
+  for (const role of strippedCatalogue.roles as JsonObject[]) {
+    for (const ids of Object.values(PHASE22_CONTRACT_DELTA.roleGrants)) for (const id of ids) assert.equal(role.functionIds.includes(id), false, `PHASE22_GRANT_NOT_REMOVED_${role.id}_${id}`);
+  }
+  assert.deepEqual({ ...strippedCatalogue, designNotes: [], roles: [], functions: [], functionApis: [] },
+    { ...catalogue, designNotes: [], roles: [], functions: [], functionApis: [] }, "PHASE22_CATALOGUE_REMOVAL_CHANGED_THE_CATALOGUE");
+  // An unlisted role, Function or FunctionApi survives the strip.
+  const unlistedCatalogue = { ...catalogue, roles: [...catalogue.roles, { id: "role.unlisted_phase22", functionIds: [] }] };
+  assert.ok(withoutPhase22Catalogue(unlistedCatalogue).roles.some((role: JsonObject) => role.id === "role.unlisted_phase22"), "PHASE22_CATALOGUE_REMOVAL_DROPPED_AN_UNLISTED_ROLE");
+  // With nothing of Phase 22's in the catalogue yet, the strip is the identity on it.
+  if (PHASE22_CONTRACT_DELTA.roleIds.length === 0 && PHASE22_CONTRACT_DELTA.functionIds.length === 0 && images.catalogue.length === 0) {
+    assert.deepEqual(strippedCatalogue, catalogue, "PHASE22_EMPTY_STRIP_CHANGED_THE_CATALOGUE");
+  }
+});
+
+/*
+ * 22-03 Task 2 (ruling 14; docs/contract-gaps/phase-20-followup-amendment.md item 10): the core request delete's 409
+ * names every refusal the controller returns, in the order it checks them. The 22 strip restores the base text, so no
+ * digest constrains the edit; it is pinned here, positively.
+ */
+test("PHASE22_CORE_DELETE_409S: the core request delete's 409 names its four refusals in the controller's order (ruling 14, item 10)", () => {
+  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE22_CORE_DELETE_SPEC");
+  const description = String(pointerTokens(PHASE22_CORE_DELETE_409).reduce<unknown>((value, token) => (value as JsonObject | undefined)?.[token], specification));
+  const positions = PHASE22_CORE_DELETE_REASONS.map((code) => description.indexOf(code));
+  for (const [index, code] of PHASE22_CORE_DELETE_REASONS.entries()) assert.ok(positions[index] >= 0, `PHASE22_CORE_DELETE_409S_MISSING_${code}`);
+  for (let index = 1; index < positions.length; index += 1) {
+    assert.ok(positions[index] > positions[index - 1], `PHASE22_CORE_DELETE_409S_ORDER_${PHASE22_CORE_DELETE_REASONS[index]}`);
+  }
+  assert.ok(description.includes("nothing is deleted"), "PHASE22_CORE_DELETE_409S_NOTHING_DELETED");
+  // The controller's own order, read from its source, so the published list follows the code.
+  const controller = readFileSync(path.join(appDir, "src", "api", "csrm-assessment-request", "controllers", "csrm-assessment-request.ts"), "utf8");
+  const served = PHASE22_CORE_DELETE_REASONS.map((code) => controller.indexOf(`"${code}")`));
+  for (const [index, code] of PHASE22_CORE_DELETE_REASONS.entries()) {
+    assert.ok(served[index] >= 0 && (index === 0 || served[index] > served[index - 1]), `PHASE22_CORE_DELETE_CONTROLLER_ORDER_${code}`);
+  }
+  // The 409 still serves the workflow error response, whose reason enum lists all four.
+  const conflict = specification.paths["/csrm-assessment-requests/{id}"].delete.responses["409"] as JsonObject;
+  assert.equal(conflict.content["application/json"].schema.$ref, "#/components/schemas/AssessmentWorkflowErrorResponse", "PHASE22_CORE_DELETE_409S_SCHEMA");
+});
+
+/*
+ * 22-04 Task 1 (D-02, D-05, D-06; G-B5; record 1, "The Re-grant and the Policy Scope"): the re-grant, pinned raw, in a form
+ * later Phase 22 plans keep: role.admin holds the twelve reference Functions (22-05 onwards add their own), design note 21
+ * holds this plan's sentence (later plans extend the note), and the eight Administration Functions, the four manage
+ * Functions and the 24 moved FunctionApis equal their stated values, each derived from its base image in
+ * phase22-contract-before.json.
+ */
+const PHASE22_REFERENCE_KINDS = [
+  { kind: "risk_types", details: "risk_type_details", name: "Risk Types", sourceEntities: ["CsrmRiskType"],
+    listDescription: "Lists, searches and exports reusable risk definitions used by the AI and analysts to contextualize risks within assessments.",
+    detailsDescription: "Displays a reusable risk definition, its applicable control catalogue mappings and where it is used." },
+  { kind: "controls", details: "control_details", name: "Controls", sourceEntities: ["CsrmControl"],
+    listDescription: "Lists, searches and exports reusable control definitions that may be selected as mitigation controls for contextualized risks.",
+    detailsDescription: "Displays a reusable control definition and shows where it is applied." },
+  { kind: "information_systems", details: "information_system_details", name: "Information Systems", sourceEntities: ["CsrmInformationSystem"],
+    listDescription: "Lists, searches and exports information systems, which the Admin role maintains.",
+    detailsDescription: "Displays an information system, its related assessment context and where it is used." },
+  { kind: "information_assets", details: "information_asset_details", name: "Information Assets", sourceEntities: ["CsrmInformationAsset"],
+    listDescription: "Lists, searches and exports information assets, which the Admin role maintains.",
+    detailsDescription: "Displays an information asset, its related assessment context and where it is used." },
+] as const;
+const PHASE22_ADMIN_ROLE = {
+  id: "role.admin",
+  name: "Admin",
+  description: "Owns CSRM's reference data and configuration: Risk Types, controls, information systems and assets, the risk criteria, the review and AI data policies, records retention, request lists and shared register views; reads role holders and the change log. Holds no Security Analyst grant. Roles are assigned in the identity platform.",
+  application: "csrm",
+  birthright: false,
+} as const;
+const PHASE22_ANALYST_ROLE_DESCRIPTION = "Reviews and manages cyber risk assessment requests and questionnaires; creates, edits, approves, and releases risk assessments; manages the risk register, mitigation control implementations, reports, and alerts; reads the risk and control catalogues and the information systems and assets, which the Admin role maintains.";
+const PHASE22_NOTE_21_REGRANT = "Phase 22 (D-02, D-05, D-06; record 1): role.admin (csrm, not a birthright) holds the eight Administration Functions' reads with role.security_analyst and, alone, the four API-only Functions function.administration.<kind>_manage_api, into which every reference write moved with its name, URL and description: create, import, import preview, import template, import error report and update. The reads keep their built ids. The Admin holds no Security Analyst grant, and Strapi refuses every reference write to the service identity whatever it holds.";
+
+test("PHASE22_ADMIN_REGRANT: role.admin holds the reference Functions, the reads keep their ids under both roles and the 24 writes moved whole into four Admin-only Functions (D-02; G-B5)", () => {
+  const catalogue = parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "PHASE22_REGRANT_CATALOGUE");
+  const images = phase22BeforeImages().catalogue;
+  const functionImage = (id: string) => images.find((entry) => "functionId" in entry && entry.functionId === id)?.before as JsonObject | undefined;
+  const apiImage = (id: string) => images.find((entry) => "functionApiId" in entry && entry.functionApiId === id)?.before as JsonObject | undefined;
+  const roleImage = (id: string) => images.find((entry) => "roleId" in entry && entry.roleId === id)?.before as JsonObject | undefined;
+  const find = (list: JsonObject[], id: string) => list.find((entry) => entry.id === id);
+
+  const admin = find(catalogue.roles, "role.admin");
+  assert.ok(admin, "PHASE22_REGRANT_NO_ADMIN_ROLE");
+  assert.deepEqual({ id: admin.id, name: admin.name, description: admin.description, application: admin.application, birthright: admin.birthright }, PHASE22_ADMIN_ROLE, "PHASE22_REGRANT_ADMIN_ROLE");
+  const analystBefore = roleImage("role.security_analyst");
+  assert.ok(analystBefore, "PHASE22_REGRANT_NO_ANALYST_IMAGE");
+  // 22-14 (G-20; D-22, D-03 group 8): role.security_analyst also holds Phase 22's one analyst Function, the start without
+  // AI, appended after its imaged grants; every other grant stays as imaged.
+  const analystPhase22Functions = PHASE22_CONTRACT_DELTA.functionIds.filter((id) => {
+    const roleIds = find(catalogue.functions, id)?.roleIds;
+    return Array.isArray(roleIds) && roleIds.includes("role.security_analyst");
+  });
+  assert.deepEqual(analystPhase22Functions, ["function.generation.manual_start_api"], "PHASE22_REGRANT_ANALYST_FUNCTIONS");
+  assert.deepEqual(find(catalogue.roles, "role.security_analyst"), {
+    ...analystBefore,
+    description: PHASE22_ANALYST_ROLE_DESCRIPTION,
+    functionIds: [...(analystBefore.functionIds as string[]), ...analystPhase22Functions],
+  }, "PHASE22_REGRANT_ANALYST_ROLE");
+  const note21 = catalogue.designNotes[PHASE22_CONTRACT_DELTA.designNoteIndex];
+  assert.ok(typeof note21 === "string" && note21.includes(PHASE22_NOTE_21_REGRANT), "PHASE22_REGRANT_NOTE_21");
+
+  for (const entry of PHASE22_REFERENCE_KINDS) {
+    const list = `function.administration.${entry.kind}`;
+    const details = `function.administration.${entry.details}`;
+    const manage = `${list}_manage_api`;
+    for (const id of [list, details, manage]) assert.ok(admin.functionIds.includes(id), `PHASE22_REGRANT_ADMIN_LACKS_${id}`);
+    const listBefore = functionImage(list);
+    const detailsBefore = functionImage(details);
+    assert.ok(listBefore && detailsBefore, `PHASE22_REGRANT_NO_FUNCTION_IMAGE_${entry.kind}`);
+    assert.deepEqual(find(catalogue.functions, list), { ...listBefore, description: entry.listDescription,
+      roleIds: ["role.security_analyst", "role.admin"], functionApiIds: [`${list}.api.01`, `${list}.api.07`] }, `PHASE22_REGRANT_READS_${list}`);
+    assert.deepEqual(find(catalogue.functions, details), { ...detailsBefore, description: entry.detailsDescription,
+      roleIds: ["role.security_analyst", "role.admin"], functionApiIds: [`${details}.api.01`, `${details}.api.03`] }, `PHASE22_REGRANT_READS_${details}`);
+    const moved = [`${list}.api.02`, `${list}.api.03`, `${list}.api.04`, `${list}.api.05`, `${list}.api.06`, `${details}.api.02`];
+    assert.deepEqual(find(catalogue.functions, manage), {
+      id: manage,
+      name: `Manage ${entry.name} API`,
+      description: `Admin-only reference data changes: creates, imports and updates ${entry.name.toLowerCase()}, with the import preview, template and error report. This API-only Function intentionally has no menuPath.`,
+      roleIds: ["role.admin"],
+      // 22-09 (D-18): the Risk Type manage Function also retires (.api.07) and reinstates (.api.08) a type.
+      functionApiIds: [...moved.map((_, index) => `${manage}.api.0${index + 1}`), ...(entry.kind === "risk_types" ? [`${manage}.api.07`, `${manage}.api.08`] : [])],
+      sourceEntities: [...entry.sourceEntities],
+    }, `PHASE22_REGRANT_MANAGE_${manage}`);
+    for (const [index, before] of moved.entries()) {
+      const image = apiImage(before);
+      assert.ok(image, `PHASE22_REGRANT_NO_API_IMAGE_${before}`);
+      const id = `${manage}.api.0${index + 1}`;
+      assert.deepEqual(find(catalogue.functionApis, id), { ...image, id, functionId: manage }, `PHASE22_REGRANT_MOVED_${before}`);
+      assert.equal(find(catalogue.functionApis, before), undefined, `PHASE22_REGRANT_OLD_ID_KEPT_${before}`);
+      assert.equal(catalogue.functionApis.filter((api: JsonObject) => api.url === image.url).length, 1, `PHASE22_REGRANT_URL_TWICE_${image.url}`);
+    }
+    // The manage FunctionApis follow the details Function's last kept read.
+    const at = (id: string) => catalogue.functionApis.findIndex((api: JsonObject) => api.id === id);
+    assert.equal(at(`${manage}.api.01`), at(`${details}.api.03`) + 1, `PHASE22_REGRANT_PLACE_${manage}`);
+  }
+});
+
+/*
+ * 22-04 Task 3 (D-02, D-06): the published words of the reference operations name who may call them, raw (the 22 strip
+ * restores the base words for every earlier pin). Each kind's template and error report are the Admin's alone; its
+ * export and Used in read name the human Security Analyst or the Admin; no moved write names the Security Analyst.
+ */
+const PHASE22_REFERENCE_WORDING = {
+  templateSummarySuffix: "(Admin only)",
+  template403: "The signed-in identity does not hold the Admin role's template operation",
+  errorReportSummarySuffix: "(Admin only)",
+  errorReport403: "The signed-in identity does not hold the Admin role's error report operation",
+  errorReportClauses: ["for the same person and collection", "the person's own skipped similar rows", "another person's or another collection's"],
+  exportSummarySuffix: "(human Security Analyst or Admin)",
+  exportDescription: (kind: string) => `Only a human Security Analyst or the Admin, holding both the export and GET /api/v1/${kind}, may export; the service identity is refused whatever it holds.`,
+  export403: "it is not a human Security Analyst or the Admin holding both the export and the list read, or it is an automation identity, which every export refuses",
+  usageClauses: ["for a human Security Analyst or the Admin (the ", ".api.03, which both roles hold); the service identity is 403."],
+} as const;
+
+test("PHASE22_REFERENCE_WORDING: the reference template and error report read as the Admin's, the export and Used in read name both roles, and no moved write names the Security Analyst (D-02, D-06)", () => {
+  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE22_WORDING_SPEC");
+  const wording = PHASE22_REFERENCE_WORDING;
+  for (const kind of ["risk_types", "controls", "information_systems", "information_assets"]) {
+    const paths = specification.paths as JsonObject;
+    const itemPath = Object.keys(paths).find((key) => new RegExp(`^/v1/${kind}/[{][A-Za-z]+[}]$`).test(key));
+    const usagePath = Object.keys(paths).find((key) => new RegExp(`^/v1/${kind}/[{][A-Za-z]+[}]/usage$`).test(key));
+    assert.ok(itemPath && usagePath, `PHASE22_WORDING_PATHS_${kind}`);
+    const template = paths[`/v1/${kind}/import/template`].get as JsonObject;
+    assert.ok(String(template.summary).endsWith(wording.templateSummarySuffix), `PHASE22_WORDING_TEMPLATE_SUMMARY_${kind}`);
+    assert.equal(template.responses["403"].description, wording.template403, `PHASE22_WORDING_TEMPLATE_403_${kind}`);
+    const report = paths[`/v1/${kind}/import/error_report`].post as JsonObject;
+    assert.ok(String(report.summary).endsWith(wording.errorReportSummarySuffix), `PHASE22_WORDING_ERROR_REPORT_SUMMARY_${kind}`);
+    assert.equal(report.responses["403"].description, wording.errorReport403, `PHASE22_WORDING_ERROR_REPORT_403_${kind}`);
+    for (const clause of wording.errorReportClauses) assert.ok(JSON.stringify(report).includes(clause), `PHASE22_WORDING_ERROR_REPORT_${kind} ${clause}`);
+    assert.equal(/analyst/i.test(JSON.stringify(report)), false, `PHASE22_WORDING_ERROR_REPORT_NAMES_AN_ANALYST_${kind}`);
+    const exported = paths[`/v1/${kind}/export`].get as JsonObject;
+    assert.ok(String(exported.summary).endsWith(wording.exportSummarySuffix), `PHASE22_WORDING_EXPORT_SUMMARY_${kind}`);
+    assert.ok(String(exported.description).includes(wording.exportDescription(kind)), `PHASE22_WORDING_EXPORT_DESCRIPTION_${kind}`);
+    assert.ok(String(exported.responses["403"].description).includes(wording.export403), `PHASE22_WORDING_EXPORT_403_${kind}`);
+    const usage = paths[usagePath].get as JsonObject;
+    for (const clause of wording.usageClauses) assert.ok(String(usage.description).includes(clause), `PHASE22_WORDING_USAGE_${kind} ${clause}`);
+    for (const [method, writePath] of [["post", `/v1/${kind}`], ["post", `/v1/${kind}/import`], ["post", `/v1/${kind}/import/preview`],
+      ["get", `/v1/${kind}/import/template`], ["post", `/v1/${kind}/import/error_report`], ["patch", itemPath]] as const) {
+      assert.equal(/Security Analyst/.test(JSON.stringify(paths[writePath][method])), false, `PHASE22_WORDING_WRITE_NAMES_THE_ANALYST_${method}_${writePath}`);
+    }
+  }
+});
+
+/*
+ * 22-05 Task 1 (D-02, D-03 group 1, D-10, D-12; ruling 5): the configuration settings operations as published, raw (the 22
+ * strip removes them for every earlier pin). Three operations under the tag configuration on the shared user bearer, each
+ * naming its settingKey; one API-only Function held by role.admin alone; design note 21 recording it; and the refusal
+ * details the write serves: every problem beside CONFIGURATION_INVALID and the current read beside CONFIGURATION_CHANGED.
+ */
+const PHASE22_CONFIGURATION_SETTINGS = {
+  functionId: "function.configuration.settings_api",
+  functionName: "Configuration Settings API",
+  operations: [
+    { method: "get", path: "/v1/configuration_settings", operationId: "configuration/list-configuration-settings", url: "GET:/api/v1/configuration_settings", responses: ["200", "401", "403"] },
+    { method: "get", path: "/v1/configuration_settings/{settingKey}", operationId: "configuration/get-configuration-setting", url: "GET:/api/v1/configuration_settings/{settingKey}", responses: ["200", "401", "403", "404"] },
+    { method: "put", path: "/v1/configuration_settings/{settingKey}", operationId: "configuration/update-configuration-setting", url: "PUT:/api/v1/configuration_settings/{settingKey}", responses: ["200", "400", "401", "403", "404", "409"] },
+  ],
+  forbidden: "The signed-in identity does not hold the Admin role's configuration operation, or it is an automation identity",
+  note: "22-05: function.configuration.settings_api, held by role.admin alone, reads and changes the five configuration settings; every change is recorded in the change log.",
+} as const;
+
+test("PHASE22_CONFIGURATION_SETTINGS: the three configuration operations are published on the user bearer, held by role.admin alone through one API-only Function, and recorded in design note 21 (D-02, D-10, D-12)", () => {
+  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE22_SETTINGS_SPEC");
+  const catalogue = parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "PHASE22_SETTINGS_CATALOGUE");
+  const pin = PHASE22_CONFIGURATION_SETTINGS;
+  const schemas = specification.components.schemas as JsonObject;
+  assert.deepEqual(schemas.ConfigurationSettingKey?.enum, [...CONFIGURATION_SETTING_KEYS], "PHASE22_SETTINGS_KEYS");
+  for (const entry of pin.operations) {
+    const operation = specification.paths[entry.path]?.[entry.method] as JsonObject | undefined;
+    assert.ok(operation, `PHASE22_SETTINGS_OPERATION_MISSING_${entry.operationId}`);
+    assert.equal(operation.operationId, entry.operationId, `PHASE22_SETTINGS_OPERATION_ID_${entry.path}`);
+    assert.deepEqual(operation.tags, ["configuration"], `PHASE22_SETTINGS_TAG_${entry.operationId}`);
+    assert.deepEqual(operation.security, [{ idamboxKeycloakBearer: [] }], `PHASE22_SETTINGS_BEARER_${entry.operationId}`);
+    assert.deepEqual(Object.keys(operation.responses).sort(), [...entry.responses].sort(), `PHASE22_SETTINGS_RESPONSES_${entry.operationId}`);
+    assert.equal(operation.responses["403"].description, pin.forbidden, `PHASE22_SETTINGS_403_${entry.operationId}`);
+    const parameters = (operation.parameters ?? []) as JsonObject[];
+    if (entry.path.includes("{settingKey}")) {
+      assert.deepEqual(parameters.map((parameter) => [parameter.name, parameter.in, parameter.required, parameter.schema?.$ref]),
+        [["settingKey", "path", true, "#/components/schemas/ConfigurationSettingKey"]], `PHASE22_SETTINGS_KEY_PARAMETER_${entry.operationId}`);
+    } else {
+      assert.deepEqual(parameters, [], `PHASE22_SETTINGS_NO_PARAMETER_${entry.operationId}`);
+    }
+  }
+  assert.deepEqual(Object.keys(specification.paths["/v1/configuration_settings"]), ["get"], "PHASE22_SETTINGS_LIST_METHODS");
+  assert.deepEqual(Object.keys(specification.paths["/v1/configuration_settings/{settingKey}"]).sort(), ["get", "put"], "PHASE22_SETTINGS_ITEM_METHODS");
+  const update = specification.paths["/v1/configuration_settings/{settingKey}"].put as JsonObject;
+  assert.equal(update.requestBody?.content?.["application/json"]?.schema?.$ref, "#/components/schemas/ConfigurationSettingUpdateRequest", "PHASE22_SETTINGS_UPDATE_BODY");
+  const request = schemas.ConfigurationSettingUpdateRequest as JsonObject;
+  assert.equal(request.additionalProperties, false, "PHASE22_SETTINGS_UPDATE_CLOSED");
+  assert.deepEqual([...request.required].sort(), ["expectedVersion", "reason", "value"], "PHASE22_SETTINGS_UPDATE_REQUIRED");
+
+  // The refusal details: closed, optional, each served beside one reason.
+  const details = schemas.AssessmentWorkflowErrorResponse.properties.error.properties.details as JsonObject;
+  assert.equal(details.additionalProperties, false, "PHASE22_SETTINGS_DETAILS_CLOSED");
+  assert.equal(details.properties.problems?.items?.$ref, "#/components/schemas/ConfigurationProblem", "PHASE22_SETTINGS_DETAILS_PROBLEMS");
+  assert.equal(details.properties.current?.$ref, "#/components/schemas/ConfigurationSettingDetail", "PHASE22_SETTINGS_DETAILS_CURRENT");
+  assert.equal((details.required ?? []).includes("problems") || (details.required ?? []).includes("current"), false, "PHASE22_SETTINGS_DETAILS_OPTIONAL");
+
+  // P22-E1 item 2: a departed person reads with a null documentId, and an unreadable row is served in its place.
+  const person = (schemas.ConfigurationChange.properties.changedBy.oneOf as JsonObject[]).find((kind) => kind.properties?.kind?.const === "person");
+  assert.ok(person, "PHASE22_SETTINGS_PERSON_KIND");
+  assert.ok(JSON.stringify(person.properties.documentId).includes("null"), "PHASE22_SETTINGS_PERSON_NULLABLE");
+  const unreadable = schemas.ConfigurationChangeUnreadable as JsonObject;
+  assert.equal(unreadable.additionalProperties, false, "PHASE22_SETTINGS_UNREADABLE_CLOSED");
+  assert.equal(unreadable.properties.unreadable.const, true, "PHASE22_SETTINGS_UNREADABLE_CONST");
+  assert.deepEqual(unreadable.properties.problems.items.enum, [...CHANGE_ROW_PROBLEMS], "PHASE22_SETTINGS_UNREADABLE_PROBLEMS");
+  assert.deepEqual(schemas.ConfigurationChangeItem.oneOf, [{ $ref: "#/components/schemas/ConfigurationChange" }, { $ref: "#/components/schemas/ConfigurationChangeUnreadable" }], "PHASE22_SETTINGS_ITEM");
+  assert.equal(schemas.ConfigurationSettingDetail.allOf?.[1]?.properties?.recentChanges?.maxItems ?? schemas.ConfigurationSettingDetail.properties?.recentChanges?.maxItems, 5, "PHASE22_SETTINGS_RECENT_FIVE");
+
+  // The catalogue: one API-only Function, role.admin alone, both ways, and its three FunctionApis once each.
+  const granted = catalogue.functions.find((entry: JsonObject) => entry.id === pin.functionId);
+  assert.ok(granted, "PHASE22_SETTINGS_FUNCTION_MISSING");
+  assert.equal(granted.name, pin.functionName, "PHASE22_SETTINGS_FUNCTION_NAME");
+  assert.equal("menuPath" in granted, false, "PHASE22_SETTINGS_FUNCTION_MENU");
+  assert.ok(String(granted.description).endsWith("This API-only Function intentionally has no menuPath."), "PHASE22_SETTINGS_FUNCTION_DESCRIPTION");
+  assert.deepEqual(granted.roleIds, ["role.admin"], "PHASE22_SETTINGS_FUNCTION_ROLES");
+  assert.deepEqual(granted.functionApiIds, pin.operations.map((_, index) => `${pin.functionId}.api.0${index + 1}`), "PHASE22_SETTINGS_FUNCTION_APIS");
+  pin.operations.forEach((entry, index) => {
+    const api = catalogue.functionApis.find((candidate: JsonObject) => candidate.id === `${pin.functionId}.api.0${index + 1}`);
+    assert.ok(api && api.url === entry.url && api.functionId === pin.functionId, `PHASE22_SETTINGS_API_${entry.url}`);
+    assert.ok(String(api.description).endsWith("only for the Admin."), `PHASE22_SETTINGS_API_DESCRIPTION_${entry.url}`);
+    assert.equal(catalogue.functionApis.filter((candidate: JsonObject) => candidate.url === entry.url).length, 1, `PHASE22_SETTINGS_URL_ONCE_${entry.url}`);
+  });
+  for (const role of catalogue.roles) {
+    assert.equal(role.functionIds.includes(pin.functionId), role.id === "role.admin", `PHASE22_SETTINGS_GRANT_${role.id}`);
+  }
+  const note21 = catalogue.designNotes[PHASE22_CONTRACT_DELTA.designNoteIndex];
+  // 22-10 appends its own sentence after this one, so the settings sentence is held whole, not as the note's end.
+  assert.ok(typeof note21 === "string" && note21.includes(pin.note), "PHASE22_SETTINGS_NOTE_21");
 });
 
 /* Phase 20 (D-19; ruling 5): the history enums' closed values, the backend's and the web's lists with the read fallback. */
@@ -4853,7 +5756,7 @@ test("Phase 20's delta removal strips exactly its own keys and leaves every othe
     // From 20-06: design note 19 is the one Phase 20 note, the last, and names every Phase 20 Function.
     const note19 = catalogue.designNotes[PHASE20_CONTRACT_DELTA.designNoteIndex] as string;
     assert.ok(typeof note19 === "string" && note19.startsWith(PHASE20_CONTRACT_DELTA.designNotePrefix), "PHASE20_NOTE_19_PREFIX");
-    assert.equal(withoutPhase21Catalogue(catalogue).designNotes.length, PHASE20_CONTRACT_DELTA.designNoteIndex + 1, "PHASE20_NOTE_19_IS_LAST");
+    assert.equal(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)).designNotes.length, PHASE20_CONTRACT_DELTA.designNoteIndex + 1, "PHASE20_NOTE_19_IS_LAST");
     assert.equal(catalogue.designNotes.filter((note: string) => note.startsWith(PHASE20_CONTRACT_DELTA.designNotePrefix)).length, 1, "PHASE20_ONE_NOTE");
     for (const id of PHASE20_CONTRACT_DELTA.functionIds) assert.ok(note19.includes(id), `PHASE20_NOTE_19_MISSING_${id}`);
   }
@@ -4893,8 +5796,9 @@ test("BX-13: Phase 20's own contract content is pinned by its after-images, and 
    * so it reads the specification and the catalogue through the 21 strips, which restore them as Phase 20 left them;
    * phase20-contract-after.json is never regenerated (a closed delta's fixture is never edited).
    */
-  const specification = withoutPhase21Specification(parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE20_AFTER_SPEC"));
-  const catalogue = withoutPhase21Catalogue(parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "PHASE20_AFTER_CATALOGUE"));
+  // 22-03 Task 2 (form 7 (22)): Phase 22 modifies nodes too, so the 22 strips run innermost and restore the base first.
+  const specification = withoutPhase21Specification(withoutPhase22Specification(parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE20_AFTER_SPEC")));
+  const catalogue = withoutPhase21Catalogue(withoutPhase22Catalogue(parseJsonFile(path.join(repositoryDir, "docs", "references", catalogueFilename), "PHASE20_AFTER_CATALOGUE")));
   const pinned = parseJsonFile(path.join(appDir, "tests", "fixtures", "phase20-contract-after.json"), "PHASE20_AFTER_IMAGES_PARSE") as {
     schemaVersion: number; specification: Record<string, string>; catalogue: Record<string, string>;
   };
@@ -4986,7 +5890,7 @@ test("Phase 18's delta removal strips exactly its own keys and leaves every othe
     // From 18-07: design note 18 is the one Phase 18 note, the last, and names every Phase 18 Function (D-25).
     const note18 = catalogue.designNotes[PHASE18_CONTRACT_DELTA.designNoteIndex] as string;
     assert.ok(typeof note18 === "string" && note18.startsWith(PHASE18_CONTRACT_DELTA.designNotePrefix), "PHASE18_NOTE_18_PREFIX");
-    assert.equal(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue)).designNotes.length, PHASE18_CONTRACT_DELTA.designNoteIndex + 1, "PHASE18_NOTE_18_IS_LAST");
+    assert.equal(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue))).designNotes.length, PHASE18_CONTRACT_DELTA.designNoteIndex + 1, "PHASE18_NOTE_18_IS_LAST");
     assert.equal(catalogue.designNotes.filter((note: string) => note.startsWith(PHASE18_CONTRACT_DELTA.designNotePrefix)).length, 1, "PHASE18_ONE_NOTE");
     for (const id of PHASE18_CONTRACT_DELTA.functionIds) assert.ok(note18.includes(id), `PHASE18_NOTE_18_MISSING_${id}`);
   }
@@ -5250,7 +6154,7 @@ test("Phase 17 risk owner nomination is one API-only Function granted both ways 
   // Exactly one Phase 17 note, at index 15 after Phase 19.1's.
   const notes = catalogue.designNotes.filter((note: string) => note.startsWith("Phase 17 "));
   assert.equal(notes.length, 1, "PHASE17_DESIGN_NOTE_COUNT");
-  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes.length, 16, "PHASE17_DESIGN_NOTE_LENGTH");
+  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes.length, 16, "PHASE17_DESIGN_NOTE_LENGTH");
   assert.ok(catalogue.designNotes[15].startsWith("Phase 17 ") && catalogue.designNotes[15].includes(functionId), "PHASE17_DESIGN_NOTE_INDEX");
   assert.equal(catalogue.designNotes[14], PHASE19_1_DESIGN_NOTE, "PHASE19_1_DESIGN_NOTE_KEPT");
 });
@@ -5299,7 +6203,7 @@ test("Phase 17 response round control is one API-only Function granted both ways
     assert.deepEqual(operation?.parameters?.[0], { $ref: "#/components/parameters/AssessmentId" }, `PHASE17_ROUNDS_PARAMETER_${url}`);
   }
   assert.ok(catalogue.designNotes[15].startsWith("Phase 17 ") && catalogue.designNotes[15].includes(functionId), "PHASE17_ROUNDS_DESIGN_NOTE");
-  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes.length, 16, "PHASE17_ROUNDS_DESIGN_NOTE_LENGTH");
+  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes.length, 16, "PHASE17_ROUNDS_DESIGN_NOTE_LENGTH");
 });
 
 /*
@@ -5372,7 +6276,7 @@ test("Phase 17 responses are two API-only Functions, the rounds read granted bot
     }
     assert.ok(catalogue.designNotes[15].startsWith("Phase 17 ") && catalogue.designNotes[15].includes(functionId), `PHASE17_RESPONSES_DESIGN_NOTE_${functionId}`);
   }
-  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes.length, 16, "PHASE17_RESPONSES_DESIGN_NOTE_LENGTH");
+  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes.length, 16, "PHASE17_RESPONSES_DESIGN_NOTE_LENGTH");
 });
 
 /*
@@ -5415,7 +6319,7 @@ test("Phase 17 response decisions are one API-only Function granted both ways to
   assert.deepEqual(operation?.security, [{ idamboxKeycloakBearer: [] }], "PHASE17_DECISIONS_BEARER");
   assert.deepEqual(operation?.parameters, [{ $ref: "#/components/parameters/AssessmentId" }], "PHASE17_DECISIONS_PARAMETER");
   assert.ok(catalogue.designNotes[15].startsWith("Phase 17 ") && catalogue.designNotes[15].includes(functionId), "PHASE17_DECISIONS_DESIGN_NOTE");
-  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes.length, 16, "PHASE17_DECISIONS_DESIGN_NOTE_LENGTH");
+  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes.length, 16, "PHASE17_DECISIONS_DESIGN_NOTE_LENGTH");
 });
 
 /*
@@ -5470,7 +6374,7 @@ test("Phase 17 residual reassessment is one API-only Function granted both ways 
   assert.equal(schemas.RiskAiProposalItem.required.includes("citedControls"), false, "PHASE17_RESIDUAL_CITED_CONTROLS_OPTIONAL");
   assert.equal(schemas.RiskAiProposalItem.properties.citedControls?.maxItems, 100, "PHASE17_RESIDUAL_CITED_CONTROLS_BOUND");
   assert.ok(catalogue.designNotes[15].startsWith("Phase 17 ") && catalogue.designNotes[15].includes(functionId), "PHASE17_RESIDUAL_DESIGN_NOTE");
-  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(catalogue))))).designNotes.length, 16, "PHASE17_RESIDUAL_DESIGN_NOTE_LENGTH");
+  assert.equal(withoutPhase17_1Catalogue(withoutPhase17_2Catalogue(withoutPhase18Catalogue(withoutPhase20Catalogue(withoutPhase21Catalogue(withoutPhase22Catalogue(catalogue)))))).designNotes.length, 16, "PHASE17_RESIDUAL_DESIGN_NOTE_LENGTH");
 });
 
 /*
@@ -5543,6 +6447,8 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   assert.deepEqual(phase20DeltaMissing(specification, catalogue), [], "PHASE20_CONTRACT_DELTA_PRESENT");
   // Phase 21 (form 7 (21); ruling 4): the same for its closed delta, whose removal runs innermost, before Phase 20's.
   assert.deepEqual(phase21DeltaMissing(specification, catalogue), [], "PHASE21_CONTRACT_DELTA_PRESENT");
+  // Phase 22 (form 7 (22); ruling 5): the same for its open delta, whose removal runs innermost, before Phase 21's.
+  assert.deepEqual(phase22DeltaMissing(specification, catalogue), [], "PHASE22_CONTRACT_DELTA_PRESENT");
   const legacy0 = { ...specification, paths: Object.fromEntries(Object.entries(specification.paths).filter(([key]) => !key.startsWith("/scim/"))),
     components: { ...Object.fromEntries(Object.entries(specification.components).filter(([key]) => key !== "securitySchemes")),
       schemas: Object.fromEntries(Object.entries(specification.components.schemas).filter(([key]) => !key.startsWith("Scim"))),
@@ -5607,6 +6513,15 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
       phase21Operations.add(operation.operationId);
     }
   }
+  // Phase 22's operations likewise (form 7 (22); ruling 5): each carries the shared user bearer, and servedHuman leaves
+  // them out, so USER_BEARER_OPERATION_COUNT stays 129 (22-03 adds none; 22-05 adds the three configuration operations).
+  const phase22Operations = new Set<string>();
+  for (const key of PHASE22_CONTRACT_DELTA.paths) {
+    for (const [method, operation] of Object.entries(specification.paths[key] as Record<string, JsonObject>)) {
+      assert.deepEqual(operation.security, [{ idamboxKeycloakBearer: [] }], `PHASE22_USER_BEARER_${method}_${key}`);
+      phase22Operations.add(operation.operationId);
+    }
+  }
   const lmsLedger = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-endpoint-contract.md"), "utf8")
     .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: JsonObject[]; schemas: JsonObject };
   const membership = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-shell-membership.md"), "utf8")
@@ -5639,7 +6554,7 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   // Only the exam's own response schemas leave; the attempt schemas it reuses stay with the Phase 4 ledger.
   const examSchemas = [...new Set(approvedExamOperations.map(exam => exam.response.name))].filter(name => !(name in lmsLedger.schemas));
   for (const view of [specification, legacy0]) {
-    for (const exam of approvedExamOperations) delete view.paths[exam.specPath];
+    for (const exam of [...approvedExamOperations, ...approvedExamMediaOperations]) delete view.paths[exam.specPath];
     for (const name of examSchemas) delete view.components.schemas[name];
   }
   // LMS Phases 16, 17, 19 and 20 add operations through their approved records (docs/contract-gaps/lms-phase-*.md). The Phase 4
@@ -5648,7 +6563,7 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   // exam link's do above. Phase 15 adds no operation; its schema changes are the checker's, like Phases 16 to 20's.
   type LaterLmsRow = { row: string; specPath: string; method: string; operationId: string; role: string[] };
   const laterLmsRows = [...readApprovedPhase16Operations(), ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(),
-    ...readApprovedPhase20Operations()] as unknown as LaterLmsRow[];
+    ...readApprovedPhase20Operations(), ...readApprovedPhase21Operations()] as unknown as LaterLmsRow[];
   assert.ok(laterLmsRows.length > 0, "LMS_LATER_ROWS_PRESENT");
   for (const row of laterLmsRows) {
     const operation = specification.paths[row.specPath]?.[row.method.toLowerCase()];
@@ -5691,10 +6606,10 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
     }
   }
   assert.equal(lmsRows.filter(row => row.role.includes("public")).length, 3, "LMS_PHASE4_PUBLIC_COUNT");
-  // LMS Phase 4's paths and Lms* schemas are removed first; Phase 21's, 20's, 18's, 17.2's, 17.1's, 19.1's and 17's deltas then come off.
-  const legacy = withoutPhase17Specification(withoutPhase19_1Specification(withoutPhase17_1Specification(withoutPhase17_2Specification(withoutPhase18Specification(withoutPhase20Specification(withoutPhase21Specification({ ...legacy0,
+  // LMS Phase 4's paths and Lms* schemas are removed first; Phase 22's, 21's, 20's, 18's, 17.2's, 17.1's, 19.1's and 17's deltas then come off.
+  const legacy = withoutPhase17Specification(withoutPhase19_1Specification(withoutPhase17_1Specification(withoutPhase17_2Specification(withoutPhase18Specification(withoutPhase20Specification(withoutPhase21Specification(withoutPhase22Specification({ ...legacy0,
     paths: withoutKeys(legacy0.paths, lmsPaths),
-    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, [...Object.keys(lmsLedger.schemas), ...laterLmsSchemas]) } })))))));
+    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, [...Object.keys(lmsLedger.schemas), ...laterLmsSchemas]) } }))))))));
   const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
   // LMS record 6 (docs/contract-gaps/lms-effective-access.md) adds the optional application query to GET /me/access and
   // words its description and 400/403 responses for it. That exact delta is asserted, then removed, so the rest of the
@@ -5714,6 +6629,7 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
     && !phase17_2Operations.has(route.specOperationId as string) && !phase18Operations.has(route.specOperationId as string)
     && !phase20Operations.has(route.specOperationId as string)
     && !phase21Operations.has(route.specOperationId as string)
+    && !phase22Operations.has(route.specOperationId as string)
     && !route.path.startsWith("/api/v1/lms/"))
     .map(route => route.specOperationId));
   const bearerOperations = new Set<string>();
@@ -5744,10 +6660,12 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   assert.equal(digest(legacy), "e8435422ad1e716db9f0fa138cf70fffa4f396f1a6c74be2c5a77318eeb3c604", "existing contract changed");
   // Records 1 and 2 add Role ownership metadata only; without it the catalogue must be exactly what it was.
   const { RoleToApplication: _roleToApplication, ...relationshipModel } = catalogue.metadata.relationshipModel;
-  const preserved0 = { ...catalogue,
-    metadata: { ...catalogue.metadata, relationshipModel },
-    roles: catalogue.roles.map(({ application: _application, birthright: _birthright, ...role }: JsonObject) => role),
-    functionApis: catalogue.functionApis.map((entry: JsonObject) => {
+  // 22-04: the 22 strip runs first, before the ownership metadata comes off, because its Role images carry that metadata.
+  const catalogue22 = withoutPhase22Catalogue(catalogue);
+  const preserved0 = { ...catalogue22,
+    metadata: { ...catalogue22.metadata, relationshipModel },
+    roles: catalogue22.roles.map(({ application: _application, birthright: _birthright, ...role }: JsonObject) => role),
+    functionApis: catalogue22.functionApis.map((entry: JsonObject) => {
     if (!entry.url.includes(":/scim/")) return entry;
     const { description: _description, ...rest } = entry; return rest;
   }) };
@@ -5811,6 +6729,8 @@ test("records 1 and 2: every catalogued Role names its owning Application and bi
         ["role.security_analyst", "csrm", false],
         ["role.security_analyst_agent", "csrm", false],
         ["role.requestor", "csrm", true],
+        // 22-04 (D-02, D-05; record 1): the Admin role, explicit, owned by CSRM.
+        ["role.admin", "csrm", false],
         ["role.identity_provisioning", "iam", false],
       ],
     );

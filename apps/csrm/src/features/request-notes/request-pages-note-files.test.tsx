@@ -96,7 +96,7 @@ const files: RequestAttachmentsPage = {
     attachment({ documentId: 'att-9', fileName: DECK, fileType: 'pptx', byteSize: 3_727, note: { documentId: 'n2', postedAt: '2026-10-01T05:47:00.000Z' } }),
     attachment({}),
   ],
-  meta: { total: 2, removed: 0, add: { canAdd: true, refusal: null, window: 'after-submission', needsNote: true, remaining: 18, activeCount: 2, storedCount: 2, limits: summary.limits, allowedTypes: [...summary.allowedTypes] } },
+  meta: { total: 2, removed: 0, retentionYears: 7, add: { canAdd: true, refusal: null, window: 'after-submission', needsNote: true, remaining: 18, activeCount: 2, storedCount: 2, limits: summary.limits, allowedTypes: [...summary.allowedTypes] } },
 };
 
 const notesSummary: RequestNotesSummary = { total: 2, unread: 0, accepting: true, closedReason: null };

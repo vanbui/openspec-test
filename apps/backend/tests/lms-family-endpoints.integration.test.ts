@@ -60,8 +60,8 @@ test("Parents read only linked children's released records, record consents and 
     const past = await docs(SESSION).create({ data: { lmsClass: classA.documentId, startsAt: centreInstant(addDays(today, -2), 9).toISOString(),
       endsAt: centreInstant(addDays(today, -2), 10).toISOString(), onlineLink: "https://meet.example.test/family-past" } });
     const tutorRow = await person("lms.tutor@idambox.com");
-    await docs(ATTENDANCE).create({ data: { session: past.documentId, student: one.documentId, status: "ABSENT", absenceReason: "SICK",
-      note: "private tutor aside", recordedBy: tutorRow.documentId, recordedAt: new Date().toISOString() } });
+    await require(`${strapi.dirs.dist.root}/src/lms/model/attendance-recorder.js`).withSeedAttendance(strapi, () => docs(ATTENDANCE).create({ data: { session: past.documentId, student: one.documentId, status: "ABSENT", absenceReason: "SICK",
+      note: "private tutor aside", recordedBy: tutorRow.documentId, recordedAt: new Date().toISOString() } }));
     const module = await docs(MODULE).create({ data: { title: "Family module", moduleType: "LESSON", orderIndex: 900, lmsClass: classA.documentId } });
     const homework = await docs(HOMEWORK).create({ data: { title: "Family homework", writingType: "narrative", promptText: "Write.", module: module.documentId } });
     const second = await docs(HOMEWORK).create({ data: { title: "Unpublished homework", writingType: "narrative", promptText: "Write.", module: module.documentId } });

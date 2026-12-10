@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { LMS_INPUTS, LMS_SCHEMAS, validateLmsInput } from '../src/lms/http/schemas';
-import { approvedExamOperations, readApprovedPhase20Operations } from './helpers/lms-endpoint-runtime';
+import { approvedExamOperations, approvedExamMediaOperations, readApprovedPhase20Operations } from './helpers/lms-endpoint-runtime';
 
 type Operation = { security?: Record<string, unknown[]>[]; parameters?: Array<{ name: string; in: string; required?: boolean }> };
 type Specification = {
@@ -19,7 +19,7 @@ const ledger = JSON.parse(readFileSync(path.join(root, 'docs/contract-gaps/lms-e
   .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: Array<{ method: string; specPath: string | null; role: string[] }> };
 const ledgerPublicOperations = ledger.operations.filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
 // The approved exam-link surface (08-05) admits the x-lms-exam-token header instead of the user bearer.
-const examOperations = approvedExamOperations.map(row => `${row.method.toLowerCase()} ${row.specPath}`);
+const examOperations = [...approvedExamOperations, ...approvedExamMediaOperations].map(row => `${row.method.toLowerCase()} ${row.specPath}`);
 // lms-phase-20-families-consent item 4: the public family enrolment, read through the same checker.
 const familyPublicOperations = (readApprovedPhase20Operations() as unknown as Array<{ method: string; specPath: string; role: string[] }>).filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
 const publicOperations = [...ledgerPublicOperations, ...examOperations, ...familyPublicOperations];
@@ -78,8 +78,8 @@ test('SCIM scheme and complete operations stay identical to the committed contra
   assert.deepEqual(scim(specification), scim(baseline));
   const membershipPath = '/v1/lms/me/membership';
   assert.ok(specification.paths[membershipPath]);
-  assert.deepEqual(Object.keys(specification.paths).filter(key => key !== membershipPath),
-    Object.keys(baseline.paths).filter(key => key !== membershipPath));
+  assert.deepEqual(Object.keys(specification.paths).filter(key => key !== membershipPath).sort(),
+    [...new Set([...Object.keys(baseline.paths), ...approvedExamMediaOperations.map(row => row.specPath)])].filter(key => key !== membershipPath).sort());
 });
 
 test('attested development bridge is guarded and absent from the public contract', () => {

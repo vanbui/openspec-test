@@ -119,6 +119,15 @@ describe('RiskMatrix (X-69; 21-UI-SPEC §2.2)', () => {
     expect(within(matrix()).getAllByRole('link')).toHaveLength(2);
   });
 
+  /* 21-UI-REVIEW UI-1 (direction §4 Print): the band tints print as exact colour, without a new rule in globals.css. */
+  it('keeps every cell’s band tint in print', () => {
+    render(<RiskMatrix {...residual} />);
+
+    const cells = within(matrix()).getAllByRole('cell');
+    expect(cells).toHaveLength(25);
+    for (const cell of cells) expect(cell).toHaveClass('print:[-webkit-print-color-adjust:exact]', 'print:[print-color-adjust:exact]');
+  });
+
   it('writes zero as plain text with no tab stop, so tabbing visits only the non-zero cells', async () => {
     render(<RiskMatrix {...residual} offScale={noneOff} />);
 

@@ -2,17 +2,15 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { bootLmsEndpointRuntime, repositoryDir } from "./helpers/lms-endpoint-runtime";
-import type { EnrolmentProvisioner } from "../src/lms/enrolment/approve";
 import type { Core } from "@strapi/strapi";
+import type { EnrolmentProvisioner } from "../src/lms/enrolment/approve";
 import { LMS_SCHEMAS, validateLmsValue } from "../src/lms/http/schemas";
-import { startLmsEnrolmentApprovalAction, registerLmsEnrolmentApprovalRoute } from "../src/lms/enrolment/admin-routes";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 
 const LEAD = "api::lms-enrolment.lms-enrolment";
 const USER = "api::idambox-user.idambox-user";
 const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 const EVENT = "api::lms-event-log.lms-event-log";
-const ACTION = "admin::lms.enrolment.approve";
 const approval = () => require(path.join(repositoryDir, "apps/backend/dist/src/lms/enrolment/approve.js")) as typeof import("../src/lms/enrolment/approve");
 
 /** Amendment 1: a transition reports passwordSetup; a replay of the same approval does not. */
@@ -21,144 +19,6 @@ const withoutSetup = <T extends object>(result: { data: T }) => {
   return { data };
 };
 const assertApprovalShape = (result: { data: object }) => validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, withoutSetup(result));
-
-async function adminSession(strapi: Core.Strapi, permitted: boolean) {
-  const name = permitted ? "approver" : "observer";
-  const role = await strapi.db.query("admin::role").create({ data: { name: `LMS ${name}`, code: `lms-${name}` } });
-  if (permitted) await strapi.db.query("admin::permission").create({ data: { action: ACTION, role: role.id, conditions: [], properties: {}, actionParameters: {} } });
-  const admin = await strapi.db.query("admin::user").create({ data: {
-    firstname: "Approval", lastname: "Operator", email: `${name}@example.test`, isActive: true, roles: [role.id],
-  } });
-  const session = await strapi.sessionManager("admin").generateRefreshToken(String(admin.id), `${name}-device`, { type: "session" });
-  const access = await strapi.sessionManager("admin").generateAccessToken(session.token);
-  assert.ok("token" in access);
-  return access.token;
-}
-
-test("register declares the exact admin action and bootstrap mounts its separately authenticated route", async () => {
-  const seen: string[] = [];
-  const groups: unknown[] = [];
-  let mounted: unknown;
-  const host = {
-    service: (name: string) => {
-      assert.equal(name, "admin::permission");
-      return { actionProvider: { registerMany: async (actions: unknown) => {
-        assert.deepEqual(actions, [{ uid: "lms.enrolment.approve", pluginName: "admin", section: "settings", displayName: "Approve LMS enrolment", category: "LMS" }]);
-        seen.push("action");
-      } } };
-    },
-    server: { routes: (routes: unknown) => { seen.push("route"); mounted = routes; groups.push(routes); } },
-  } as unknown as Core.Strapi;
-  const previous = process.env.IDAMBOX_APP_LMS_ENABLED;
-  process.env.IDAMBOX_APP_LMS_ENABLED = "false";
-  try {
-    startLmsEnrolmentApprovalAction(host);
-    await registerLmsEnrolmentApprovalRoute(host);
-  } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
-  assert.deepEqual(seen, ["action", "route"]);
-  const route = mounted as { type: string; prefix: string; routes: { method: string; path: string; handler: unknown; config: unknown }[] };
-  assert.equal(route.type, "admin");
-  assert.equal(route.prefix, "/lms");
-  // With LMS off only the approve route is mounted; the password-setup resend joins it when LMS is on (amendment 1).
-  assert.equal(route.routes.length, 1);
-  assert.equal(route.routes[0].method, "POST");
-  assert.equal(route.routes[0].path, "/enrolments/:enrolmentId/approve");
-  assert.equal(typeof route.routes[0].handler, "function");
-  assert.deepEqual(route.routes[0].config, {
-    policies: [{ name: "global::idambox-app-enabled", config: { application: "lms" } },
-      "admin::isAuthenticatedAdmin", { name: "admin::hasPermissions", config: { actions: [ACTION] } }], auth: { scope: [ACTION] },
-  });
-  const handler = route.routes[0].handler as (context: unknown) => Promise<void>;
-  await assert.rejects(handler({ state: { user: { id: 1 } } }), { status: 401 });
-  groups.length = 0;
-  process.env.IDAMBOX_APP_LMS_ENABLED = "true";
-  try {
-    startLmsEnrolmentApprovalAction(host);
-    await registerLmsEnrolmentApprovalRoute(host);
-  } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
-  const enabled = (groups as (typeof route)[]).flatMap(group => { assert.equal(group.type, "admin"); assert.equal(group.prefix, "/lms"); return group.routes; });
-  assert.deepEqual(enabled.map(item => `${item.method} ${item.path}`), ["POST /enrolments/:enrolmentId/approve", "POST /enrolments/:enrolmentId/password-setup"]);
-  assert.deepEqual(enabled[1].config, enabled[0].config);
-  await assert.rejects((enabled[1].handler as (context: unknown) => Promise<void>)({ state: { user: { id: 1 } }, params: {}, request: {} }), { status: 401 });
-});
-
-test("a stored approval grant survives the admin boot-time cleanup of unknown permissions", async () => {
-  const runtime = await bootLmsEndpointRuntime("approval_grant_cleanup");
-  const { strapi } = runtime;
-  try {
-    const role = await strapi.db.query("admin::role").create({ data: { name: "LMS cleanup", code: "lms-cleanup" } });
-    await strapi.db.query("admin::permission").create({ data: { action: ACTION, role: role.id, conditions: [], properties: {}, actionParameters: {} } });
-    const stale = await strapi.db.query("admin::permission").create({ data: { action: "api::lms.unregistered", role: role.id, conditions: [], properties: {}, actionParameters: {} } });
-    assert.ok(strapi.service("admin::permission").actionProvider.has(ACTION));
-    // The same cleanup the admin bootstrap runs before the application bootstrap on every start.
-    await strapi.service("admin::permission").cleanPermissionsInDatabase();
-    assert.equal(await strapi.db.query("admin::permission").count({ where: { action: ACTION, role: role.id } }), 1);
-    assert.equal(await strapi.db.query("admin::permission").count({ where: { id: stale.id } }), 0, "the cleanup ran");
-  } finally { await runtime.close(); }
-});
-
-test("permitted admin approves a pending lead atomically and repeats the linked result", async () => {
-  const runtime = await bootLmsEndpointRuntime("approval_success");
-  const { strapi } = runtime;
-  try {
-    const role = await strapi.db.query("admin::role").create({ data: { name: "LMS approver", code: "lms-approver" } });
-    await strapi.db.query("admin::permission").create({ data: { action: ACTION, role: role.id, conditions: [], properties: {}, actionParameters: {} } });
-    const admin = await strapi.db.query("admin::user").create({ data: {
-      firstname: "Approval", lastname: "Operator", email: "approver@example.test", isActive: true, roles: [role.id],
-    } });
-    const session = await strapi.sessionManager("admin").generateRefreshToken(String(admin.id), "approval-device", { type: "session" });
-    const access = await strapi.sessionManager("admin").generateAccessToken(session.token);
-    assert.ok("token" in access);
-    const campus = await strapi.documents("api::lms-campus.lms-campus").create({ data: { name: "Approval Campus", code: "APPROVAL" } });
-    const lead = await strapi.documents(LEAD).create({ data: {
-      firstName: "Ada", lastName: "Lovelace", contactEmail: "approval@example.test", enrolmentStatus: "PENDING",
-      campus: campus.documentId, contactPhone: "0400111222", guardianName: "Guardian", guardianEmail: "guardian@example.test",
-    } });
-    let calls = 0;
-    const provision: EnrolmentProvisioner = async (host, lockedLead) => {
-      calls++;
-      return host.documents(USER).create({ data: { username: "approved-learner", email: lockedLead.contactEmail,
-        displayName: "Ada Lovelace", accountStatus: "active", protected: false, grantsGeneration: 0 } });
-    };
-    const restore = approval().setEnrolmentProvisionerForTests(strapi, provision);
-    try {
-      const before = await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid as never).count({})));
-      const send = () => runtime.request(`/lms/enrolments/${lead.documentId}/approve`, { method: "POST",
-        headers: { Authorization: `Bearer ${access.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ data: {} }) });
-      const response = await send();
-      assert.equal(response.status, 200, await response.clone().text());
-      const body = await response.json() as { data: { documentId: string; enrolmentStatus: string; provisionedUser: { documentId: string } } };
-      assertApprovalShape(body);
-      // Provisioning is off in this runtime, so no password-setup email is sent (amendments 1 and 2).
-      validateLmsValue(LMS_SCHEMAS.LmsAdminApproveEnrolmentResponse, body);
-      assert.deepEqual(Object.keys(body.data).sort(), ["documentId", "enrolmentStatus", "passwordSetup", "provisionedUser"]);
-      assert.equal((body.data as { passwordSetup?: string }).passwordSetup, "not-configured");
-      assert.equal(body.data.documentId, lead.documentId);
-      assert.equal(body.data.enrolmentStatus, "APPROVED");
-      assert.deepEqual(Object.keys(body.data.provisionedUser), ["documentId"]);
-      const stored = await strapi.db.query(LEAD).findOne({ where: { documentId: lead.documentId }, populate: ["provisionedUser"] });
-      assert.equal(stored.enrolmentStatus, "APPROVED");
-      assert.equal(stored.provisionedUser.documentId, body.data.provisionedUser.documentId);
-      const profile = await strapi.db.query(PROFILE).findOne({ where: { idamboxUser: { documentId: body.data.provisionedUser.documentId } }, populate: ["campus"] });
-      assert.equal(profile.enrolmentSource, "ENROL");
-      assert.equal(profile.campus.documentId, campus.documentId);
-      assert.equal(profile.contactPhone, "0400111222");
-      assert.equal(profile.guardianEmail, "guardian@example.test");
-      const user = await strapi.db.query(USER).findOne({ where: { documentId: body.data.provisionedUser.documentId }, populate: ["roles"] });
-      assert.deepEqual(user.roles, []);
-      const event = await strapi.db.query(EVENT).findOne({ where: { sourceDocumentId: lead.documentId } });
-      assert.equal(event.eventType, "APPROVED");
-      assert.equal(event.userDocumentId, body.data.provisionedUser.documentId);
-      assert.deepEqual(event.payload, { adminId: admin.id });
-      assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid as never).count({}))), before.map(n => n + 1));
-      const repeat = await send();
-      assert.equal(repeat.status, 200);
-      assert.deepEqual(await repeat.json(), withoutSetup(body));
-      assert.equal(calls, 1);
-      assert.deepEqual(await Promise.all([USER, PROFILE, EVENT].map(uid => strapi.db.query(uid as never).count({}))), before.map(n => n + 1));
-    } finally { restore(); }
-  } finally { await runtime.close(); }
-});
 
 // Local database evidence remains executable when the host cannot bind an HTTP listener.
 bothEngines("approval local transaction and private transition", async (dialect, t) => {
@@ -265,138 +125,6 @@ bothEngines("approval local transaction and private transition", async (dialect,
         assert.deepEqual(await snapshot(), before);
       });
     } finally { restore(); }
-  } finally { await runtime.close(); }
-});
-
-test("approval admission and transaction failures leave all application rows unchanged", async t => {
-  const runtime = await bootLmsEndpointRuntime("approval_refusals");
-  const { strapi } = runtime;
-  try {
-    const token = await adminSession(strapi, true);
-    const deniedToken = await adminSession(strapi, false);
-    const lead = await strapi.documents(LEAD).create({ data: {
-      firstName: "Pending", lastName: "Learner", contactEmail: "pending@example.test", enrolmentStatus: "PENDING",
-    } });
-    const student = await runtime.token(await runtime.subjectFor("lms.student.one@idambox.com"));
-    const tutor = await runtime.token(await runtime.subjectFor("lms.tutor@idambox.com"));
-    const uids = Object.keys(strapi.contentTypes).filter(uid => uid.startsWith("api::"));
-    const snapshot = async () => Promise.all(uids.map(async uid => [uid,
-      await strapi.db.query(uid as never).findMany({ orderBy: { id: "asc" }, populate: true }),
-    ]));
-    const send = (bearer?: string, id = lead.documentId, prefix = "", body: unknown = { data: {} }) =>
-      runtime.request(`${prefix}/lms/enrolments/${id}/approve`, { method: "POST",
-        headers: { ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    let calls = 0;
-    let providerCalls = 0;
-    const fetchBefore = globalThis.fetch;
-    globalThis.fetch = async () => { providerCalls++; throw new Error("Unexpected provider request"); };
-    const restore = approval().setEnrolmentProvisionerForTests(strapi, async () => { calls++; throw new Error("Unexpected provisioning"); });
-    try {
-      for (const [name, bearer, status, prefix] of [
-        ["no admin session", undefined, 401, ""],
-        ["admin without action", deniedToken, 403, ""],
-        ["Student bearer", student, 401, ""],
-        ["Tutor bearer", tutor, 401, ""],
-        // Not served under the content API: it answers exactly as an unrouted content API path does.
-        ["content API path", token, 0, "/api"],
-      ] as const) await t.test(name, async () => {
-        const before = await snapshot();
-        const response = await send(bearer, lead.documentId, prefix);
-        const expected = status || (await runtime.request("/api/lms/unrouted/approve", { method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" })).status;
-        if (!status) assert.ok([404, 405].includes(expected), String(expected));
-        assert.equal(response.status, expected, await response.text());
-        assert.deepEqual(await snapshot(), before);
-        assert.equal(calls, 0);
-        assert.equal(providerCalls, 0);
-      });
-      await t.test("disabled LMS", async () => {
-        const before = await snapshot();
-        const enabled = process.env.IDAMBOX_APP_LMS_ENABLED;
-        process.env.IDAMBOX_APP_LMS_ENABLED = "false";
-        try { assert.equal((await send(token)).status, 403); }
-        finally { process.env.IDAMBOX_APP_LMS_ENABLED = enabled; }
-        assert.deepEqual(await snapshot(), before);
-        assert.equal(calls, 0);
-        assert.equal(providerCalls, 0);
-      });
-      await t.test("unknown lead", async () => {
-        const before = await snapshot();
-        assert.equal((await send(token, "z".repeat(24))).status, 404);
-        assert.deepEqual(await snapshot(), before);
-        assert.equal(calls, 0);
-        assert.equal(providerCalls, 0);
-      });
-      await t.test("another stored state conflicts without provisioning", async () => {
-        const meta = strapi.db.metadata.get(LEAD);
-        const column = (meta.attributes.enrolmentStatus as { columnName: string }).columnName;
-        // A legacy-state fixture below the ordinary write guard.
-        await strapi.db.getConnection(meta.tableName).where({ id: lead.id }).update({ [column]: "REJECTED" });
-        try {
-          const before = await snapshot();
-          assert.equal((await send(token)).status, 409);
-          assert.deepEqual(await snapshot(), before);
-          assert.equal(calls, 0);
-          assert.equal(providerCalls, 0);
-        } finally { await strapi.db.getConnection(meta.tableName).where({ id: lead.id }).update({ [column]: "PENDING" }); }
-      });
-      await t.test("invalid approval input", async () => {
-        const before = await snapshot();
-        for (const body of [{}, { data: { provisionedUser: "x" } }, { data: { enrolmentStatus: "APPROVED" } }]) {
-          assert.equal((await send(token, lead.documentId, "", body)).status, 400);
-        }
-        assert.equal((await send(token, "invalid")).status, 400);
-        assert.deepEqual(await snapshot(), before);
-        assert.equal(calls, 0);
-        assert.equal(providerCalls, 0);
-      });
-      await t.test("ordinary Document Service and database writes still cannot approve", async () => {
-        const before = await snapshot();
-        await assert.rejects(strapi.documents(LEAD).update({ documentId: lead.documentId, data: { enrolmentStatus: "APPROVED" } }), /LMS_ENROLMENT_TRANSITION_FORBIDDEN/);
-        await assert.rejects(strapi.db.query(LEAD).update({ where: { id: lead.id }, data: { enrolmentStatus: "APPROVED" } }), { code: "LMS_ENROLMENT_TRANSITION_FORBIDDEN" });
-        assert.deepEqual(await snapshot(), before);
-        assert.equal(calls, 0);
-        assert.equal(providerCalls, 0);
-      });
-    } finally { restore(); globalThis.fetch = fetchBefore; }
-
-    await t.test("existing local identity requires explicit admin resolution", async () => {
-      await strapi.documents(USER).create({ data: { username: "existing-pending", email: "pending@example.test", displayName: "Existing", accountStatus: "active", protected: false, grantsGeneration: 0 } });
-      const before = await snapshot();
-      const response = await send(token);
-      assert.equal(response.status, 409);
-      assert.match(await response.text(), /LMS_ENROLMENT_ADMIN_RESOLUTION_REQUIRED/);
-      assert.deepEqual(await snapshot(), before);
-    });
-    await t.test("seam failure rolls back a locally created user", async () => {
-      const before = await snapshot();
-      const restoreFailure = approval().setEnrolmentProvisionerForTests(strapi, async host => {
-        calls++;
-        await host.documents(USER).create({ data: { username: "rolled-back", email: "rolled-back@example.test",
-          displayName: "Rollback", accountStatus: "active", protected: false, grantsGeneration: 0 } });
-        throw new Error("Injected provisioning failure");
-      });
-      try { assert.equal((await send(token)).status, 500); }
-      finally { restoreFailure(); }
-      assert.equal(calls, 1);
-      assert.equal(providerCalls, 0);
-      assert.deepEqual(await snapshot(), before);
-    });
-    await t.test("audit failure rolls back the user, approved status, relation and profile", async () => {
-      const before = await snapshot();
-      const restoreSuccess = approval().setEnrolmentProvisionerForTests(strapi, async host => {
-        calls++;
-        return host.documents(USER).create({ data: { username: "audit-rollback", email: "audit-rollback@example.test",
-          displayName: "Audit rollback", accountStatus: "active", protected: false, grantsGeneration: 0 } });
-      });
-      const subscriber = { models: [EVENT], beforeCreate: () => { throw new Error("Injected audit storage failure"); } };
-      const unsubscribe = strapi.db.lifecycles.subscribe(subscriber);
-      try { assert.equal((await send(token)).status, 500); }
-      finally { unsubscribe(); restoreSuccess(); }
-      assert.equal(calls, 2);
-      assert.equal(providerCalls, 0);
-      assert.deepEqual(await snapshot(), before);
-    });
   } finally { await runtime.close(); }
 });
 
@@ -667,34 +395,17 @@ bothEngines("approval password-setup email", async (dialect, t) => {
       try { await assert.rejects(approve((await lead("Disabled")).documentId), { status: 403 }); } finally { process.env.IDAMBOX_APP_LMS_ENABLED = "true"; }
       assert.equal(emails.length, before);
     });
-    await t.test("resend: eligibility, the 60-second window and admin authentication", async () => {
-      const approver = await adminSession(strapi, true), observer = await adminSession(strapi, false);
-      const resend = (id: string, bearer: string | null = approver, body: unknown = { data: {} }) => runtime.request(`/lms/enrolments/${id}/password-setup`, { method: "POST",
-        headers: { ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const message = async (response: Response) => ((await response.json()) as { error?: { message?: string } }).error?.message;
+    await t.test("retained password service resends safely without a legacy HTTP registration", async () => {
       const before = emails.length;
-      const early = await resend(sentLead);
-      assert.equal(early.status, 409);
-      assert.equal(await message(early), "A password setup email was sent less than a minute ago. Try again shortly.");
+      await assert.rejects(setup.resendEnrolmentPasswordSetup(strapi, sentLead), { status: 409 });
       now += 61_000;
-      const ok = await resend(sentLead);
-      assert.equal(ok.status, 200, await ok.clone().text());
-      assert.deepEqual(await ok.json(), { data: { passwordSetup: "sent" } });
+      assert.equal(await setup.resendEnrolmentPasswordSetup(strapi, sentLead), "sent");
       assert.equal(emails.length, before + 1);
-      assert.deepEqual([...emails.at(-1)!.url.searchParams].map(([key]) => key), ["client_id", "redirect_uri", "lifespan"]);
-      assert.equal((await resend(sentLead)).status, 409);
+      await assert.rejects(setup.resendEnrolmentPasswordSetup(strapi, sentLead), { status: 409 });
       const pending = await lead("StillPending");
-      const ineligible = await resend(pending.documentId);
-      assert.equal(ineligible.status, 409);
-      assert.equal(await message(ineligible), "A password setup email cannot be sent for this enrolment.");
-      assert.equal((await resend("y".repeat(24))).status, 404);
-      assert.equal((await resend("not-an-id")).status, 400);
-      now += 61_000;
-      assert.equal((await resend(sentLead, approver, { data: { extra: true } })).status, 400);
-      assert.equal((await resend(sentLead, null)).status, 401);
-      assert.equal((await resend(sentLead, observer)).status, 403);
-      process.env.IDAMBOX_APP_LMS_ENABLED = "false";
-      try { assert.equal((await resend(sentLead)).status, 404); } finally { process.env.IDAMBOX_APP_LMS_ENABLED = "true"; }
+      await assert.rejects(setup.resendEnrolmentPasswordSetup(strapi, pending.documentId), { status: 409 });
+      await assert.rejects(setup.resendEnrolmentPasswordSetup(strapi, "y".repeat(24)), { status: 404 });
+      // LMS enablement is enforced by the app-gated portal route policy (the LMS matrix's disabled cases), not by this service.
       assert.equal(emails.length, before + 1);
     });
     await t.test("log lines name only document ids and outcomes", async () => {

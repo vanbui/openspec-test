@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AssessmentThroughputReport, ReportDefinition, RiskExposureReport } from './report-schema';
+import type { AiAssistanceReport, AssessmentThroughputReport, CycleTimesReport, ReportDefinition, RiskExposureReport, RiskTrendReport } from './report-schema';
 
 const calls = vi.hoisted(() => [] as string[]);
 const mocks = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   exportButton: vi.fn(),
   exportReportAction: vi.fn(),
+  getAlertSummary: vi.fn(),
   getReport: vi.fn(),
   granted: vi.fn(),
   listReportDefinitions: vi.fn(),
@@ -45,12 +46,15 @@ vi.mock('@/features/reports/report-service', () => ({
   listReportDefinitions: mocks.listReportDefinitions,
 }));
 vi.mock('@/features/exports/export-actions', () => ({ exportReportAction: mocks.exportReportAction }));
+vi.mock('@/features/alerts/alert-service', () => ({ getAlertSummary: mocks.getAlertSummary }));
 vi.mock('@/components/csrm/export/export-button', () => ({
   ExportButton: (props: { heading: string }) => {
     mocks.exportButton(props);
     return <button type="button">Export <span className="sr-only">{props.heading}</span></button>;
   },
 }));
+// Phase 21 (21-17; X-73): the print note names the viewer's zone, read from the zone cookie on the server.
+vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: async () => 'Australia/Sydney' }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
   E2eUiStateBoundary: ({ children, state }: { children: ReactNode; state: string }) => <section data-ui-state={state}>{children}</section>,
   resolveE2eUiState: mocks.resolveE2eUiState,
@@ -63,8 +67,10 @@ import ReportPage, { ReportDetailContent, generateMetadata } from '../../../app/
 import ReportError from '../../../app/(app)/app/reports/[reportKey]/error';
 import ReportLoading from '../../../app/(app)/app/reports/[reportKey]/loading';
 import ReportNotFound from '../../../app/(app)/app/reports/[reportKey]/not-found';
+import { printNoteText } from './report-index';
+import { aiAssistanceReportFixture, cycleTimesReportFixture, riskHeatMapFixture, riskExposureAdditionsFixture, riskTrendReportFixture } from './test-fixtures';
 
-const reportsDescription = 'Read-only reports computed from the current records you can open.';
+const reportsDescription = 'Where risk and the assessment process stand, then every report. Read-only, from recorded history in your authorised scope.';
 
 const riskExposure: RiskExposureReport = {
   key: 'risk-exposure',
@@ -87,6 +93,8 @@ const riskExposure: RiskExposureReport = {
   },
   underAssessment: { byResidualRating: { Critical: 1, High: 0, Moderate: 0, Low: 0, notRated: 1, total: 2 } },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 
 const assessmentThroughput: AssessmentThroughputReport = {
@@ -105,6 +113,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
     ],
     total: 3,
   },
+  p90DaysToRelease: { value: null, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: 20, sampleSize: 2, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 1, underReview: 3, approved: 5, closed: 1, total: 13 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -147,7 +156,7 @@ const definitions: ReportDefinition[] = [
   {
     key: 'control-effectiveness',
     title: 'Control effectiveness',
-    description: 'Mitigation controls on open Risks by implementation status and effectiveness rating. Includes Risks under assessment.',
+    description: 'Mitigation controls on open Risks by implementation status and effectiveness rating. Released Risks only.',
   },
   {
     key: 'risk-exposure',
@@ -164,7 +173,55 @@ const definitions: ReportDefinition[] = [
     title: 'Treatment performance',
     description: 'Risk treatments by due state and treatment status, and the most overdue treatments. Includes Risks under assessment.',
   },
+  // Phase 21 (21-11, 21-08, 21-14; ruling 15): the three new reports follow the existing four in the served order.
+  {
+    key: 'risk-trend',
+    title: 'Risk trend',
+    description: 'Released open Risks by residual rating at the end of each month, with the Risks behind each point.',
+  },
+  {
+    key: 'cycle-times',
+    title: 'Cycle times',
+    description: 'How long requests spend in each stage, the slowest items, rounds and queue ageing.',
+  },
+  {
+    key: 'ai-assistance',
+    title: 'AI assistance',
+    description: 'AI runs by outcome, failed runs, and how analysts used what the AI proposed.',
+  },
 ];
+
+/* Phase 21 (21-17): the leadership view's four reads, by key; a report page reads the risk exposure unless a test says otherwise. */
+const riskTrend = riskTrendReportFixture(12) as RiskTrendReport;
+const cycleTimes = cycleTimesReportFixture(12) as CycleTimesReport;
+const aiAssistance = aiAssistanceReportFixture(12) as AiAssistanceReport;
+const reportsByKey: Readonly<Record<string, unknown>> = { 'risk-trend': riskTrend, 'risk-exposure': riskExposure, 'cycle-times': cycleTimes, 'ai-assistance': aiAssistance };
+const leadershipKeys = ['risk-trend', 'risk-exposure', 'cycle-times', 'ai-assistance'];
+
+/* P21-E10 (D-26): the alert summary the control-effectiveness page reads for Rated Ineffective, counted over both stages. */
+const controlEffectiveness = {
+  key: 'control-effectiveness',
+  today: '2026-09-24',
+  implementationStatus: { existing: 1, planned: 0, implemented: 2, retired: 0, notProvided: 1, total: 4 },
+  effectivenessRating: { effective: 1, partiallyEffective: 1, ineffective: 1, notAssessed: 0, notProvided: 1, total: 4 },
+  underAssessment: { implementationStatus: { existing: 0, planned: 1, implemented: 0, retired: 0, notProvided: 0, total: 1 } },
+};
+const alertSummary = {
+  byKind: {
+    'risk-treatment-overdue': 0,
+    'risk-treatment-due-soon': 0,
+    'request-overdue': 0,
+    'request-due-soon': 0,
+    'control-implementation-overdue': 0,
+    'assessment-review-due': 0,
+    'critical-residual-risk-untreated': 0,
+    'ineffective-control': 2,
+  },
+  byUrgency: { overdue: 0, 'due-soon': 0, attention: 2 },
+  total: 2,
+  today: '2026-09-24',
+  dueSoonWindowDays: 14,
+};
 
 function signInAsRequestor() {
   mocks.current.mockResolvedValue({ displayName: 'Jane Doe' });
@@ -184,9 +241,13 @@ beforeEach(() => {
     calls.push('report-definitions');
     return { data: definitions, error: null };
   });
-  mocks.getReport.mockImplementation(async () => {
+  mocks.getReport.mockImplementation(async (key: string) => {
     calls.push('report');
-    return { data: riskExposure, error: null };
+    return { data: reportsByKey[key] ?? riskExposure, error: null };
+  });
+  mocks.getAlertSummary.mockImplementation(async () => {
+    calls.push('alert-summary');
+    return { data: alertSummary, error: null };
   });
   mocks.notFound.mockImplementation(() => {
     calls.push('not-found');
@@ -206,7 +267,9 @@ describe('Report index route content', () => {
 
     expect(calls).toEqual(['capability:assessment:review']);
     expect(mocks.listReportDefinitions).not.toHaveBeenCalled();
+    expect(mocks.getReport).not.toHaveBeenCalled();
     expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Leadership view' })).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
     expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/app');
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
@@ -220,6 +283,7 @@ describe('Report index route content', () => {
     render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
 
     expect(mocks.listReportDefinitions).not.toHaveBeenCalled();
+    expect(mocks.getReport).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
   });
 
@@ -231,12 +295,14 @@ describe('Report index route content', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
     expect(document.querySelector('a[href^="/app/reports/"]')).toBeNull();
     expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
+    expect(mocks.getReport).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ui-state]')).toBeNull();
   });
 
-  it('renders the error state with Try again for any other failure', async () => {
+  it('renders the page error with Try again only when every read fails (21-UI-SPEC UI Considerations: error)', async () => {
     const user = userEvent.setup();
     mocks.listReportDefinitions.mockResolvedValue({ data: null, error: { status: 500, message: 'The CSRM service is unavailable. Please try again later.' } });
+    mocks.getReport.mockResolvedValue({ data: null, error: { status: 500, message: 'The CSRM service is unavailable. Please try again later.' } });
 
     render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
 
@@ -245,8 +311,61 @@ describe('Report index route content', () => {
     expect(alert).toHaveTextContent('Please try again. If the problem continues, contact your administrator.');
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(document.querySelector('a[href^="/app/reports/"]')).toBeNull();
     expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed catalogue to itself while the leadership view renders from its reads', async () => {
+    mocks.listReportDefinitions.mockResolvedValue({ data: null, error: { status: 500, message: 'The CSRM service is unavailable. Please try again later.' } });
+
+    render(await ReportIndexContent({ searchParams: Promise.resolve({ __e2eState: 'populated' }) }));
+
+    // Without the served list every leadership report is read, and Strapi authorises each read.
+    expect(mocks.getReport.mock.calls.map(([key]) => key).sort()).toEqual([...leadershipKeys].sort());
+    expect(screen.getByRole('region', { name: 'Leadership view' })).toBeInTheDocument();
+    const catalogue = screen.getByRole('region', { name: 'All reports' });
+    expect(within(catalogue).getByRole('alert')).toHaveTextContent('We couldn’t load reports');
+    expect(within(catalogue).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    // The fixture resolves only after a successful catalogue read.
+    expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
+  });
+
+  it('leads the index with the recorded-history as-at line and the leadership view, then All reports (D-19; UI-D19)', async () => {
+    render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
+
+    expect(calls.slice(0, 3)).toEqual(['capability:assessment:review', 'report-definitions', 'fixture']);
+    expect(calls.slice(3)).toEqual(['report', 'report', 'report', 'report']);
+    expect(mocks.getReport).toHaveBeenCalledWith('risk-trend', { period: 12 });
+    expect(mocks.getReport).toHaveBeenCalledWith('risk-exposure');
+    expect(mocks.getReport).toHaveBeenCalledWith('cycle-times', { period: 12 });
+    expect(mocks.getReport).toHaveBeenCalledWith('ai-assistance', { period: 12 });
+
+    // 21-UI-SPEC pilot amendment item 11: the index's own as-at line; a report page keeps `Computed from current records`.
+    const asAt = screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'Computed from recorded history as at 4 Dec 2026.');
+    expect(asAt.querySelector('time')).toHaveAttribute('dateTime', '2026-12-04');
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings).toEqual(['Leadership view', 'All reports']);
+    const leadership = screen.getByRole('region', { name: 'Leadership view' });
+    const catalogue = screen.getByRole('region', { name: 'All reports' });
+    expect(asAt.compareDocumentPosition(leadership) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(leadership.compareDocumentPosition(catalogue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...leadership.querySelectorAll('[data-slot="leadership-summary"] > h3, [data-slot="leadership-section"] > h3')].map((heading) => heading.textContent)).toEqual([
+      'Summary', 'Open released risks by residual rating', 'Risk matrix', 'Time to release and stage times', 'Accepted risks and exceptions', 'AI assistance',
+    ]);
+    expect(within(catalogue).getByRole('list', { name: 'Reports' })).toBeInTheDocument();
+    expect(screen.queryByText(/Computed from current records/)).not.toBeInTheDocument();
+  });
+
+  it('reads only the leadership reports the server serves the viewer', async () => {
+    mocks.listReportDefinitions.mockResolvedValue({ data: definitions.filter((definition) => definition.key !== 'ai-assistance'), error: null });
+
+    render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
+
+    expect(mocks.getReport.mock.calls.map(([key]) => key).sort()).toEqual(['cycle-times', 'risk-exposure', 'risk-trend']);
+    expect(screen.queryByRole('region', { name: 'AI assistance' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Risk matrix' })).toBeInTheDocument();
   });
 
   it('says there are no reports, without an action, when the server lists none', async () => {
@@ -258,18 +377,23 @@ describe('Report index route content', () => {
     expect(screen.getByText('Reports available to your role appear here.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // No report is served, so the leadership view reads nothing and is absent.
+    expect(mocks.getReport).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Leadership view' })).not.toBeInTheDocument();
   });
 
-  it('renders one card per served definition, in server order, each opened by its titled link', async () => {
+  it('renders one card per served definition under All reports, in server order, each opened by its titled link', async () => {
     render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
 
-    const list = screen.getByRole('list', { name: 'Reports' });
+    const catalogue = screen.getByRole('region', { name: 'All reports' });
+    expect(within(catalogue).getByRole('heading', { level: 2, name: 'All reports' })).toBeInTheDocument();
+    const list = within(catalogue).getByRole('list', { name: 'Reports' });
     const cards = within(list).getAllByRole('listitem');
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(7);
 
     cards.forEach((card, index) => {
       const definition = definitions[index];
-      const heading = within(card).getByRole('heading', { level: 2 });
+      const heading = within(card).getByRole('heading', { level: 3 });
       const link = within(heading).getByRole('link', { name: definition.title });
       expect(link).toHaveAttribute('href', `/app/reports/${definition.key}`);
       expect(within(card).getByText(definition.description)).toBeInTheDocument();
@@ -277,23 +401,28 @@ describe('Report index route content', () => {
       expect(within(card).getAllByRole('link')).toEqual([link]);
       expect(within(card).queryByRole('button')).not.toBeInTheDocument();
     });
-    expect(within(list).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+    expect(within(list).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'Control effectiveness',
       'Risk exposure',
       'Assessment throughput',
       'Treatment performance',
+      'Risk trend',
+      'Cycle times',
+      'AI assistance',
     ]);
+    // Exactly one link on the page is named each report's title: its card (21-10's records route resolves through it).
+    for (const definition of definitions) expect(screen.getAllByRole('link', { name: definition.title })).toHaveLength(1);
   });
 
   it('draws each card in the widget frame with the block-link cue, the link-card hover and a card focus ring', async () => {
     render(await ReportIndexContent({ searchParams: Promise.resolve({}) }));
 
-    const card = screen.getAllByRole('listitem')[0].querySelector<HTMLElement>('[data-slot="report-card"]');
+    const card = within(screen.getByRole('list', { name: 'Reports' })).getAllByRole('listitem')[0].querySelector<HTMLElement>('[data-slot="report-card"]');
     expect(card).not.toBeNull();
     expect(card).toHaveClass('relative', 'rounded-lg', 'border', 'border-border', 'bg-surface', 'p-5');
     expect(card).toHaveClass('hover:border-line-ink-20', 'motion-safe:hover:-translate-y-px', 'duration-(--duration-fast)', 'ease-out-expo');
     expect(card).toHaveClass('has-focus-visible:outline-2', 'has-focus-visible:outline-offset-2', 'has-focus-visible:outline-ring');
-    const heading = within(card!).getByRole('heading', { level: 2 });
+    const heading = within(card!).getByRole('heading', { level: 3 });
     expect(heading).toHaveClass('text-heading-sm');
     // The link's box stretches over the whole card, and the chevron is the at-rest cue (X-13).
     expect(within(heading).getByRole('link')).toHaveClass('after:absolute', 'after:inset-0');
@@ -323,7 +452,8 @@ describe('Report index route content', () => {
 
     const boundary = document.querySelector<HTMLElement>('[data-ui-state="populated"]');
     expect(boundary).not.toBeNull();
-    expect(within(boundary!).getAllByRole('link')).toHaveLength(4);
+    expect(within(within(boundary!).getByRole('list', { name: 'Reports' })).getAllByRole('link')).toHaveLength(7);
+    expect(within(boundary!).getByRole('region', { name: 'Leadership view' })).toBeInTheDocument();
   });
 
   it.each(['loading', 'error', 'permission'] as const)('renders the %s fixture inside its guarded boundary without report links', async (state) => {
@@ -334,7 +464,11 @@ describe('Report index route content', () => {
     const boundary = document.querySelector<HTMLElement>(`[data-ui-state="${state}"]`);
     expect(boundary).not.toBeNull();
     expect(document.querySelector('a[href^="/app/reports/"]')).toBeNull();
-    if (state === 'loading') expect(within(boundary!).getByRole('status', { name: 'Loading reports' })).toBeInTheDocument();
+    if (state === 'loading') {
+      expect(within(boundary!).getAllByRole('status')).toHaveLength(1);
+      expect(within(boundary!).getByRole('status', { name: 'Loading reports' })).toBeInTheDocument();
+      expect(boundary!.querySelector('[data-slot="leadership-trend-skeleton"]')).not.toBeNull();
+    }
     if (state === 'error') {
       expect(within(boundary!).getByRole('alert')).toHaveTextContent('We couldn’t load reports');
       expect(within(boundary!).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
@@ -366,9 +500,18 @@ describe('Report index route files', () => {
     const loading = render(<ReportsLoading />);
     expect(screen.getByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
     expect(screen.getByText(reportsDescription)).toBeInTheDocument();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
     const status = screen.getByRole('status', { name: 'Loading reports' });
     expect(within(status).getByText('Loading reports')).toHaveClass('sr-only');
-    expect(status.querySelectorAll('[data-slot="report-card-skeleton"]')).toHaveLength(4);
+    // 21-UI-SPEC §12: tile, trend, matrix and table skeletons, then the catalogue's cards.
+    expect(status.querySelectorAll('[data-slot="kpi-tile-skeleton"]').length).toBeGreaterThanOrEqual(4);
+    expect(status.querySelector('[data-slot="leadership-trend-skeleton"]')).not.toBeNull();
+    expect(status.querySelectorAll('[data-slot="leadership-matrix-skeleton"]')).toHaveLength(2);
+    expect(status.querySelector('[data-slot="leadership-table-skeleton"]')).not.toBeNull();
+    expect(status.querySelectorAll('[data-slot="report-card-skeleton"]').length).toBeGreaterThanOrEqual(4);
+    const loadingSource = route('loading.tsx');
+    expect(loadingSource).toContain('leadership-view-skeleton');
+    expect(loadingSource).not.toMatch(/reports\/leadership-view'/);
     // Never the Requestor dashboard's skeleton.
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
     loading.unmount();
@@ -455,6 +598,40 @@ describe('Report detail route', () => {
     expect(screen.getByRole('region', { name: 'Under assessment' })).toBeInTheDocument();
   });
 
+  /*
+   * P21-E10 (D-26; 21-16 decision 16 reversed): Rated Ineffective opens the ineffective-control alerts, which span both
+   * stages, so its figure is that list's own count, read from the alert summary beside the report; the released-only
+   * table keeps its own Ineffective row.
+   */
+  it('shows the ineffective-control alerts’ own count on Rated Ineffective, read beside the control-effectiveness report', async () => {
+    mocks.getReport.mockResolvedValue({ data: controlEffectiveness, error: null });
+
+    await renderReportPage('control-effectiveness');
+
+    expect(mocks.getReport).toHaveBeenCalledWith('control-effectiveness', {});
+    expect(mocks.getAlertSummary).toHaveBeenCalledTimes(1);
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).getByRole('link', { name: 'Rated Ineffective 2 Includes Risks under assessment' })).toHaveAttribute('href', '/app/alerts?kind=ineffective-control');
+  });
+
+  it('shows Rated Ineffective as Not available when the alert summary fails, and the rest of the report still renders', async () => {
+    mocks.getReport.mockResolvedValue({ data: controlEffectiveness, error: null });
+    mocks.getAlertSummary.mockResolvedValue({ data: null, error: { status: 500 } });
+
+    await renderReportPage('control-effectiveness');
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(within(summary).queryByRole('link', { name: /^Rated Ineffective/ })).not.toBeInTheDocument();
+    expect(within(summary).getAllByRole('listitem')[1]).toHaveTextContent('Rated IneffectiveNot availableIncludes Risks under assessment');
+    expect(screen.getByRole('region', { name: 'Effectiveness rating' })).toBeInTheDocument();
+  });
+
+  it('reads no alert summary for any other report', async () => {
+    await renderReportPage('risk-exposure');
+
+    expect(mocks.getAlertSummary).not.toHaveBeenCalled();
+  });
+
   it('reads the throughput period from the URL for both the header control and the read', async () => {
     mocks.getReport.mockResolvedValue({ data: { ...assessmentThroughput, period: 12 }, error: null });
 
@@ -526,7 +703,7 @@ describe('Report detail route', () => {
     expect(calls).toEqual(['report', 'fixture']);
     const boundary = document.querySelector<HTMLElement>('[data-ui-state="empty"]');
     expect(boundary).not.toBeNull();
-    expect(within(boundary!).getAllByRole('heading', { name: 'No released open Risks' })).toHaveLength(4); // Phase 20 (20-20): with Residual rating by assessment type.
+    expect(within(boundary!).getAllByRole('heading', { name: 'No released open Risks' })).toHaveLength(8); // Phase 20 (20-20): with Residual rating by assessment type; Phase 21 (21-16): and the Risk matrix, the Information Assets, the Risk Types and the reviews.
     expect(within(boundary!).getByRole('heading', { name: 'No Risks under assessment' })).toBeInTheDocument();
     expect(within(boundary!).queryByRole('table')).not.toBeInTheDocument();
     expect(within(boundary!).getByRole('link', { name: 'Released open Risks 0 Released Risks only' })).toHaveAttribute('href', '/app/risks?state=open&stage=released');
@@ -637,14 +814,20 @@ describe('the report header’s Export (19-11)', () => {
       chips: [],
       searchActive: false,
       multiplePages: false,
-      total: 5,
-      scope: 'The Risk exposure report as at 24 Sept 2026, with its 5 tables.',
+      total: 9,
+      scope: 'The Risk exposure report as at 24 Sept 2026, with its 9 tables.',
       fixedTables: [
         { key: 'ratings', heading: 'Inherent and residual rating' },
+        // Phase 21 (21-16; D-19): the matrix after the ratings.
+        { key: 'risk-matrix', heading: 'Risk matrix' },
         { key: 'residual-by-treatment-status', heading: 'Residual rating by treatment status' },
         // Phase 20 (20-11; pilot amendment 7): the type table follows the treatment-status table.
         { key: 'residual-rating-by-assessment-type', heading: 'Residual rating by assessment type' },
         { key: 'exposed-systems', heading: 'Most exposed Information Systems' },
+        // Phase 21 (21-16; D-19): the assets, Risk Types and review states after the systems.
+        { key: 'exposed-information-assets', heading: 'Most exposed Information Assets' },
+        { key: 'risk-types', heading: 'Risk Types' },
+        { key: 'accepted-risks-and-exceptions', heading: 'Accepted risks and exceptions' },
         { key: 'under-assessment', heading: 'Under assessment' },
       ],
     }));
@@ -725,5 +908,151 @@ describe('the report header’s Export (19-11)', () => {
     const content = source.slice(source.indexOf('export async function ReportDetailContent'), source.indexOf('export default async function ReportPage'));
     expect(content).toContain("can('reports:export'");
     expect(content).not.toContain("can('assessment:review'");
+  });
+});
+
+/*
+ * Phase 21 (21-17; D-19; X-73; 21-UI-SPEC §3.4 and pilot amendment 6): Print on the index and every report page. It
+ * shows only to a viewer who may read reports, after a successful read: never on the permission state, a refused report
+ * URL, a loading or error boundary or a presentation fixture. The page prints as a document on the A4 report page, with
+ * a print-only closing note; the catalogue, the footers, Print, Export, the period control and chevrons do not print.
+ */
+describe('Print on the Reports index and each report (21-17)', () => {
+  const headerOf = (name: string) => screen.getByRole('heading', { level: 1, name }).closest<HTMLElement>('.page-header')!;
+  const noteOf = () => document.querySelector<HTMLElement>('[data-slot="report-print-note"]');
+  const notePattern = (asAt: string) => new RegExp(`^Printed from CSRM on \\d{1,2} [A-Z][a-z]{2,4} \\d{4}, \\d{1,2}:\\d{2} [ap]m \\(Australia/Sydney\\)\\. Figures count the records the printing Security Analyst can read, as at ${asAt}\\.$`);
+
+  it('words the note with the instant in the viewer’s zone, naming UTC while the zone is unknown', () => {
+    expect(printNoteText('2026-12-04T23:30:00.000Z', 'Australia/Sydney', '2026-12-04')).toBe(
+      'Printed from CSRM on 5 Dec 2026, 10:30 am (Australia/Sydney). Figures count the records the printing Security Analyst can read, as at 4 Dec 2026.',
+    );
+    expect(printNoteText('2026-12-04T23:30:00.000Z', null, '2026-12-04')).toBe(
+      'Printed from CSRM on 4 Dec 2026, 11:30 pm (UTC). Figures count the records the printing Security Analyst can read, as at 4 Dec 2026.',
+    );
+  });
+
+  it('gives an analyst Print in the index header and prints the header, the as-at line and the leadership view as one document', async () => {
+    render(await resolveServerTree(await ReportIndexContent({ searchParams: Promise.resolve({}) })));
+
+    const header = headerOf('Reports');
+    expect(within(header).getByRole('button', { name: 'Print' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Print' }).closest('[data-print="hidden"]')).not.toBeNull();
+    const document_ = header.closest<HTMLElement>('[data-report-document]');
+    expect(document_).not.toBeNull();
+    const leadership = screen.getByRole('region', { name: 'Leadership view' });
+    expect(leadership).toHaveAttribute('data-report-document');
+    expect(document_!.contains(leadership)).toBe(true);
+    expect(leadership).toHaveClass('print:[&_.lucide-chevron-right]:hidden');
+    // All reports and the leadership footers do not print.
+    expect(screen.getByRole('region', { name: 'All reports' })).toHaveAttribute('data-print', 'hidden');
+    for (const footer of within(leadership).getAllByRole('link', { name: /^Open the .+ report$/ })) expect(footer.closest('[data-print="hidden"]')).not.toBeNull();
+    // The closing print-only note: last in the document, hidden on screen, the caption size.
+    const note = noteOf();
+    expect(note).not.toBeNull();
+    expect(note!.textContent).toMatch(notePattern('4 Dec 2026'));
+    expect(note).toHaveClass('hidden', 'print:block', 'text-xs');
+    expect(document_!.lastElementChild).toBe(note);
+  });
+
+  it('shows no Print to a viewer refused at the capability check', async () => {
+    signInAsRequestor();
+    render(await resolveServerTree(await ReportIndexContent({ searchParams: Promise.resolve({}) })));
+    expect(within(headerOf('Reports')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+    expect(noteOf()).toBeNull();
+  });
+
+  it.each([
+    ['Strapi refuses the read', () => mocks.listReportDefinitions.mockResolvedValue({ data: null, error: { status: 403, message: 'Forbidden' } })],
+    ['every read fails', () => {
+      mocks.listReportDefinitions.mockResolvedValue({ data: null, error: { status: 500, message: 'x' } });
+      mocks.getReport.mockResolvedValue({ data: null, error: { status: 500, message: 'x' } });
+    }],
+    ['the loading fixture renders', () => mocks.resolveE2eUiState.mockReturnValue('loading')],
+    ['the error fixture renders', () => mocks.resolveE2eUiState.mockReturnValue('error')],
+    ['the permission fixture renders', () => mocks.resolveE2eUiState.mockReturnValue('permission')],
+    ['the empty fixture renders', () => mocks.resolveE2eUiState.mockReturnValue('empty')],
+  ])('shows the index header without Print when %s', async (_, arrange) => {
+    arrange();
+    render(await resolveServerTree(await ReportIndexContent({ searchParams: Promise.resolve({}) })));
+
+    expect(within(headerOf('Reports')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+    expect(noteOf()).toBeNull();
+  });
+
+  it('keeps Print off the loading boundary and the Suspense fallback, which carry the plain header', () => {
+    render(<ReportsLoading />);
+    expect(within(headerOf('Reports')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+    const source = readFileSync(resolve(process.cwd(), 'app/(app)/app/reports/(report-index)/page.tsx'), 'utf8');
+    const fallback = /fallback=\{([\s\S]*?)\}>\s*<ReportIndexContent/.exec(source)?.[1] ?? '';
+    expect(fallback).toContain('<ReportsPageHeader />');
+    expect(fallback).not.toContain('PrintButton');
+    expect(readFileSync(resolve(process.cwd(), 'app/(app)/app/reports/(report-index)/loading.tsx'), 'utf8')).not.toContain('print-button');
+  });
+
+  it('puts Print before Export in a report’s actions, and prints the report as a document with the note', async () => {
+    mocks.granted.mockResolvedValue(new Set(['assessment:review', 'reports:export']));
+    render(await resolveServerTree(await ReportDetailContent({ reportKey: 'risk-exposure', searchParams: Promise.resolve({}) })));
+
+    const header = headerOf('Risk exposure');
+    expect(within(header).getAllByRole('button').map((button) => button.textContent)).toEqual(['Print', 'Export Risk exposure']);
+    expect(within(header).getByRole('button', { name: 'Print' }).closest('[data-print="hidden"]')).not.toBeNull();
+    const page = document.querySelector<HTMLElement>('[data-slot="report-page"]');
+    expect(page).toHaveAttribute('data-report-document');
+    expect(page).toHaveClass('print:[&_.lucide-chevron-right]:hidden');
+    expect(noteOf()!.textContent).toMatch(notePattern('24 Sept 2026'));
+    expect(page!.contains(noteOf())).toBe(true);
+  });
+
+  it('keeps the period control first, then Print and Export together, and offers Print without the export grant', async () => {
+    mocks.granted.mockResolvedValue(new Set(['assessment:review', 'reports:export']));
+    mocks.getReport.mockResolvedValue({ data: { ...assessmentThroughput, period: 12 }, error: null });
+    const view = render(await resolveServerTree(await ReportDetailContent({ reportKey: 'assessment-throughput', searchParams: Promise.resolve({ period: '12' }) })));
+
+    const header = headerOf('Assessment throughput');
+    const radiogroup = within(header).getByRole('radiogroup', { name: 'Period' });
+    const print = within(header).getByRole('button', { name: 'Print' });
+    const exportButton = within(header).getByRole('button', { name: 'Export Assessment throughput' });
+    expect(radiogroup.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(print.compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(print.parentElement).toBe(exportButton.parentElement);
+    view.unmount();
+
+    mocks.granted.mockResolvedValue(new Set(['assessment:review']));
+    render(await resolveServerTree(await ReportDetailContent({ reportKey: 'risk-exposure', searchParams: Promise.resolve({}) })));
+    expect(within(headerOf('Risk exposure')).getByRole('button', { name: 'Print' })).toBeInTheDocument();
+  });
+
+  it.each([403, 500])('shows a report header without Print when the read fails with %i', async (status) => {
+    mocks.getReport.mockResolvedValue({ data: null, error: { status, message: 'x' } });
+    render(await resolveServerTree(await ReportDetailContent({ reportKey: 'risk-exposure', searchParams: Promise.resolve({}) })));
+
+    expect(within(headerOf('Risk exposure')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+    expect(noteOf()).toBeNull();
+  });
+
+  it('shows no Print on a report’s presentation fixture, on a refused URL or on the static fallback', async () => {
+    mocks.resolveE2eUiState.mockReturnValue('empty');
+    const fixture = render(await resolveServerTree(await ReportDetailContent({ reportKey: 'risk-exposure', searchParams: Promise.resolve({ __e2eState: 'empty' }) })));
+    expect(within(headerOf('Risk exposure')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+    fixture.unmount();
+
+    signInAsRequestor();
+    await renderReportPage('risk-exposure');
+    expect(within(headerOf('Reports')).queryByRole('button', { name: 'Print' })).not.toBeInTheDocument();
+
+    const source = readFileSync(resolve(process.cwd(), 'app/(app)/app/reports/[reportKey]/page.tsx'), 'utf8');
+    const page = source.slice(source.indexOf('export default async function ReportPage'));
+    const fallback = /fallback=\{([\s\S]*?)\}>\s*<ReportDetailContent/.exec(page)?.[1] ?? '';
+    expect(fallback).not.toContain('PrintButton');
+    for (const file of ['src/features/reports/report-detail.tsx', 'app/(app)/app/reports/[reportKey]/loading.tsx']) {
+      expect(readFileSync(resolve(process.cwd(), file), 'utf8')).not.toContain('print-button');
+    }
+  });
+
+  it('prints through the existing hooks alone: globals.css carries no new rule', () => {
+    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
+    expect(css).toContain('[data-print="hidden"]');
+    expect(css).toContain('[data-report-document]');
+    expect(css).not.toMatch(/leadership|report-print-note/);
   });
 });

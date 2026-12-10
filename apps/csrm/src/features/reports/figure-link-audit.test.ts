@@ -9,6 +9,7 @@ import {
 import type { DashboardRiskExposure } from '../analyst-dashboard/analyst-dashboard-schema';
 import { needsActionFooter, ownRequestsRows, ratingChipLinks, requestorHomeCopy, sectionFooter, withOthersFooter } from '../home/requestor-home-presentation';
 import { navigationCountMeaning } from '../../config/navigation/navigation';
+import { riskHeatMapFixture, riskExposureAdditionsFixture } from './test-fixtures';
 import {
   dueStateRows,
   effectivenessRatingRows,
@@ -16,6 +17,7 @@ import {
   exposedSystemsNoteLinks,
   formatReportCount,
   implementationStatusRows,
+  controlsUnderAssessmentRows,
   ratingRows,
   ratingTableRows,
   releasedMonthRows,
@@ -72,6 +74,9 @@ const exceptions: Record<string, string> = {
     'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks that hold them.',
   'control-effectiveness | Effectiveness rating | * | Mitigation controls':
     'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks that hold them.',
+  // Phase 21 (21-16; F-W22): the mitigation controls under assessment, as the released ones.
+  'control-effectiveness | Under assessment | * | Mitigation controls':
+    'D-36: a count of mitigation controls never poses as an equal list; its row header opens the Risks under assessment that hold them.',
   'Navigation | My risk assessments | awaited responses | count':
     'Navigation count (Phase 11 D-10; 17-UI-SPEC §14.2): the badge of the My risk assessments item, which opens its page; the count is in the item’s accessible name, never a link of its own, as every navigation count.',
 };
@@ -109,6 +114,8 @@ const riskExposure: RiskExposureReport = {
   },
   underAssessment: { byResidualRating: ratings(1) },
   residualRatingByAssessmentType: zeroResidualRatingByAssessmentType(),
+  heatMap: riskHeatMapFixture(),
+  ...riskExposureAdditionsFixture(),
 };
 
 const treatmentPerformance: TreatmentPerformanceReport = {
@@ -117,6 +124,7 @@ const treatmentPerformance: TreatmentPerformanceReport = {
   dueWindowDays: 14,
   dueState: { overdue: 2, dueWithinWindow: 3, later: 4, noTargetDate: 5, total: 14 },
   treatmentStatus: statuses(1),
+  dueByTreatmentOwner: { rows: [], total: 0 },
   mostOverdue: { rows: [], total: 2, truncated: false },
 };
 
@@ -133,6 +141,7 @@ const assessmentThroughput: AssessmentThroughputReport = {
     })),
     total: 21,
   },
+  p90DaysToRelease: { value: 34, submissionFallbackCount: 0 },
   medianDaysToRelease: { value: 20, sampleSize: 21, truncated: false },
   requestsByStatus: { submitted: 1, questionnaireInProgress: 2, riskAssessmentDrafted: 3, underReview: 4, approved: 5, closed: 6, total: 21 },
   releasedByAssessmentType: zeroReleasedByAssessmentType(),
@@ -143,6 +152,8 @@ const controlEffectiveness: ControlEffectivenessReport = {
   today: '2026-09-24',
   implementationStatus: { existing: 1, planned: 2, implemented: 3, retired: 4, notProvided: 5, total: 15 },
   effectivenessRating: { effective: 1, partiallyEffective: 2, ineffective: 3, notAssessed: 4, notProvided: 5, total: 15 },
+  // Phase 21 (21-16; F-W22): the mitigation controls on open Risks under assessment, apart.
+  underAssessment: { implementationStatus: { existing: 1, planned: 2, implemented: 3, retired: 4, notProvided: 5, total: 15 } },
 };
 
 const kpiCounts = { needsYourAction: 2, overdue: 2, dueSoon: 4, attention: 1 };
@@ -179,12 +190,13 @@ function rowHeaders(surface: string, part: string, rows: readonly ReportTableRow
   return rows.map((row) => ({ key: `${surface} | ${part} | ${row.key} | row header`, visible: row.label, link: row.header, plainAtZero: false, value: row.values[0] ?? 0 }));
 }
 
-function tileFigures(report: Parameters<typeof reportKpiTiles>[0]): AuditedFigure[] {
-  return reportKpiTiles(report).map((tile) => ({
+function tileFigures(report: Parameters<typeof reportKpiTiles>[0], figures?: Parameters<typeof reportKpiTiles>[2]): AuditedFigure[] {
+  return reportKpiTiles(report, {}, figures).map((tile) => ({
     key: `${report.key} | Summary | ${tile.key} | tile`,
     visible: tile.caption,
     link: tile.href ? { href: tile.href } : null,
-    plainAtZero: false,
+    // Phase 21 (21-16; 21-UI-SPEC §2.3): a 90th percentile under ten releases reads Not available and is never a link.
+    plainAtZero: tile.key === 'p90-days-to-release',
     value: tile.value ?? 0,
   }));
 }
@@ -194,12 +206,15 @@ function reportFigures(fixtures: {
   treatmentPerformance: TreatmentPerformanceReport;
   assessmentThroughput: AssessmentThroughputReport;
   controlEffectiveness: ControlEffectivenessReport;
+  /** P21-E10 (D-26): Rated Ineffective is the ineffective-control alerts' own count, read beside the report. */
+  ineffectiveControlAlerts: number;
 }): AuditedFigure[] {
   const { riskExposure: exposure, treatmentPerformance: treatment, assessmentThroughput: throughput, controlEffectiveness: controls } = fixtures;
   const copy = reportSectionCopy;
   const systems = exposedSystemRows(exposure.exposedSystems);
   const implementation = implementationStatusRows(controls.implementationStatus);
   const effectiveness = effectivenessRatingRows(controls.effectivenessRating);
+  const controlsUnderAssessment = controlsUnderAssessmentRows(controls.underAssessment.implementationStatus);
   return [
     ...tileFigures(exposure),
     ...tableFigures('risk-exposure', copy.ratings.caption, copy.ratings.columns,
@@ -232,11 +247,13 @@ function reportFigures(fixtures: {
     ...tableFigures('assessment-throughput', copy.releasedPerMonth.caption, copy.releasedPerMonth.columns, releasedMonthRows(throughput.released.months, throughput.today)),
     ...tableFigures('assessment-throughput', copy.requestLifecycle.caption, copy.requestLifecycle.columns, requestLifecycleRows(throughput.requestsByStatus)),
 
-    ...tileFigures(controls),
+    ...tileFigures(controls, { ineffectiveControlAlerts: fixtures.ineffectiveControlAlerts }),
     ...tableFigures('control-effectiveness', copy.implementationStatus.caption, copy.implementationStatus.columns, implementation),
     ...rowHeaders('control-effectiveness', copy.implementationStatus.caption, implementation),
     ...tableFigures('control-effectiveness', copy.effectivenessRating.caption, copy.effectivenessRating.columns, effectiveness),
     ...rowHeaders('control-effectiveness', copy.effectivenessRating.caption, effectiveness),
+    ...tableFigures('control-effectiveness', copy.controlsUnderAssessment.caption, copy.controlsUnderAssessment.columns, controlsUnderAssessment),
+    ...rowHeaders('control-effectiveness', copy.controlsUnderAssessment.caption, controlsUnderAssessment),
   ];
 }
 
@@ -320,7 +337,7 @@ function homeFigures(fixtures: {
 }
 
 const populated = [
-  ...reportFigures({ riskExposure, treatmentPerformance, assessmentThroughput, controlEffectiveness }),
+  ...reportFigures({ riskExposure, treatmentPerformance, assessmentThroughput, controlEffectiveness, ineffectiveControlAlerts: 7 }),
   ...homeFigures({ kpi: kpiCounts, queue: reviewQueue, exposure: homeExposure, holders: byHolder, chips: homeRatings, sections: homeSections }),
 ];
 
@@ -331,6 +348,7 @@ const zeroed = [
     treatmentPerformance: zeroedReport(treatmentPerformance),
     assessmentThroughput: zeroedReport(assessmentThroughput),
     controlEffectiveness: zeroedReport(controlEffectiveness),
+    ineffectiveControlAlerts: 0,
   }),
   ...homeFigures({
     kpi: { needsYourAction: 0, overdue: 0, dueSoon: 0, attention: 0 },
@@ -352,6 +370,12 @@ const zeroed = [
 ];
 
 describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
+  /* P21-E10 (D-26; 21-16 decision 16 reversed): Rated Ineffective is the alert list's own count, so it opens that list. */
+  it('walks Rated Ineffective as the ineffective-control alerts’ own count, opening their list', () => {
+    const tile = populated.find((figure) => figure.key === 'control-effectiveness | Summary | rated-ineffective | tile');
+    expect([tile?.visible, tile?.link?.href, tile?.value]).toEqual(['Rated Ineffective', '/app/alerts?kind=ineffective-control', 7]);
+  });
+
   it('walks a figure on every surface, with every count above zero', () => {
     const surfaces = new Set(populated.map((figure) => figure.key.split(' | ')[0]));
     expect([...surfaces]).toEqual(['risk-exposure', 'treatment-performance', 'assessment-throughput', 'control-effectiveness', 'analyst Home', 'Requestor Home', 'Navigation']);
@@ -455,7 +479,7 @@ describe('figure link audit (UX-09 criterion 2, D-35 to D-39, X-10)', () => {
 
   it('carries no link on a zero table figure, a zero rating chip or a zero accepted count, while tiles and link rows still link (X-10)', () => {
     expect(zeroed.filter((figure) => figure.plainAtZero && figure.link?.href).map((figure) => figure.key)).toEqual([]);
-    const blockLinks = zeroed.filter((figure) => figure.key.endsWith('| tile') || figure.key.endsWith('| row'));
+    const blockLinks = zeroed.filter((figure) => (figure.key.endsWith('| tile') || figure.key.endsWith('| row')) && !figure.plainAtZero);
     expect(blockLinks.length).toBeGreaterThan(0);
     expect(blockLinks.filter((figure) => !figure.link?.href).map((figure) => figure.key)).toEqual([]);
   });

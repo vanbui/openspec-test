@@ -29,6 +29,16 @@ export const treatmentTrackingSchema = z.object({
   lastProgressUpdate: z.object({ at: z.string(), by: personSchema.nullable() }).strict().nullable(),
 }).strict();
 
+/* 22-09 (ruling 12; follow-up item 7): one decision review before the latest, as Strapi serves it; 22-22 renders it. */
+export const earlierDecisionReviewSchema = z.object({
+  outcome: z.enum(['confirmed', 'not-confirmed']),
+  exception: z.boolean(),
+  reviewer: personSchema.nullable(),
+  part: z.enum(['risk-owner', 'executive-approver']),
+  reviewedAt: z.string(),
+  rationale: z.string().nullable(),
+}).strict();
+
 export const riskPostReleaseShape = {
   tracking: treatmentTrackingSchema.nullable(),
   decisionReview: z.object({
@@ -38,6 +48,12 @@ export const riskPostReleaseShape = {
     opensOn: isoDate.nullable(),
     intervalMonths: z.number().int().nullable(),
     lastConfirmation: z.object({ by: personSchema.nullable(), at: z.string(), outcome: z.string().nullable() }).strict().nullable(),
+    // 22-26 (ruling 11; follow-up item 4): who reviews now, as Strapi's review act admits them, or both null when nobody can.
+    reviewerPart: z.enum(['risk-owner', 'executive-approver']).nullable(),
+    reviewerName: z.string().nullable(),
+    // 22-09 (ruling 12; follow-up item 7): the earlier reviews, newest first and at most 50, and how many there are.
+    earlierReviews: z.array(earlierDecisionReviewSchema).max(50),
+    earlierReviewCount: z.number().int().nonnegative(),
   }).strict().nullable(),
   residualReview: z.object({ reviewedBy: personSchema.nullable(), reviewedAt: z.string().nullable(), rationale: z.string().nullable() }).strict().nullable(),
   closure: z.object({ closedOn: isoDate, closedBy: personSchema.nullable(), reason: z.string().nullable() }).strict().nullable(),

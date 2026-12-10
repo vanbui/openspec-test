@@ -3,7 +3,7 @@ import { isUtcDate, utcToday } from "../insights/utc-date";
 import { writeCsv, type CsvCell } from "../spreadsheets/csv-writer";
 import { sanitizeSpreadsheetCell } from "../spreadsheets/neutralise";
 import { safeSheetName, writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell, type WorkbookSheet } from "../spreadsheets/xlsx-writer";
-import { ExportQueryError, ExportRefusalError } from "./export-errors";
+import { ExportBusyError, ExportFileTooLargeError, ExportQueryError, ExportRefusalError } from "./export-errors";
 import { formatExportedAt, localCalendarDate, parseExportTimeZone, type ExportTimeZone } from "./export-time";
 import type { ExportAuditQuery, ExportCellValue, ExportQueryDescription, ListExportView } from "./export-views";
 import { exportLabel, exportViewColumns, type ExportCellType, type ExportColumn, type ExportTableColumn } from "./export-vocabulary";
@@ -20,7 +20,7 @@ import { EXPORT_MEDIA_TYPES, exportFileName } from "./send-export";
  * except through a view's own repository.
  */
 
-export { ExportQueryError, ExportRefusalError };
+export { ExportBusyError, ExportFileTooLargeError, ExportQueryError, ExportRefusalError };
 export type { ExportTimeZone };
 
 /** The most rows one export may hold (D-17): a data-leakage control, defined here once. */
@@ -28,6 +28,36 @@ export const EXPORT_ROW_CAP = 10_000;
 
 /** How many ids each hydration reads. */
 export const EXPORT_HYDRATE_BATCH = 500;
+
+/*
+ * Phase 19's routed export bounds (22-12; ruling 15). Code constants, with no environment override: at most two exports
+ * at once per person, counted in this process (a deployment of several instances bounds each one; the R-08-36
+ * residual), and no built file larger than the web's EXPORT_RESPONSE_MAX_BYTES, 64 MiB.
+ */
+
+/** The most exports one person may run at once, list and fixed-table exports together. */
+export const EXPORT_CONCURRENCY_PER_ACTOR = 2;
+
+/** The largest file one export may send, in bytes: the web's EXPORT_RESPONSE_MAX_BYTES. */
+export const EXPORT_FILE_BYTE_LIMIT = 67_108_864;
+
+/** The exports each person is running now, by their IdamBox User's documentId. */
+const runningExports = new Map<string, number>();
+
+/** Takes one of the person's export slots, or returns false when they already run EXPORT_CONCURRENCY_PER_ACTOR. */
+function takeExportSlot(actor: ExportActor): boolean {
+  const running = runningExports.get(actor.documentId) ?? 0;
+  if (running >= EXPORT_CONCURRENCY_PER_ACTOR) return false;
+  runningExports.set(actor.documentId, running + 1);
+  return true;
+}
+
+/** Gives back a slot takeExportSlot took; the person's entry goes when they run none. */
+function releaseExportSlot(actor: ExportActor): void {
+  const running = (runningExports.get(actor.documentId) ?? 1) - 1;
+  if (running > 0) runningExports.set(actor.documentId, running);
+  else runningExports.delete(actor.documentId);
+}
 
 export const EXPORT_FORMATS = ["csv", "xlsx"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -254,13 +284,13 @@ function exportEvent(input: EventInput): ExportSecurityEvent {
   };
 }
 
-function rowLimit(rowCount: number): ExportRefusalError {
+function rowLimit(rowCount: number, rowCap: number = EXPORT_ROW_CAP): ExportRefusalError {
   return new ExportRefusalError({
     reason: "EXPORT_ROW_LIMIT",
     status: 422,
-    message: `This export holds ${rowCount} rows, more than the ${EXPORT_ROW_CAP} one export may hold.`,
+    message: `This export holds ${rowCount} rows, more than the ${rowCap} one export may hold.`,
     rowCount,
-    rowCap: EXPORT_ROW_CAP,
+    rowCap,
   });
 }
 
@@ -289,7 +319,9 @@ function cellLimit(column: string): ExportRefusalError {
   });
 }
 
+/** The file to send; a built file over EXPORT_FILE_BYTE_LIMIT is refused, so nothing is sent (22-12; ruling 15). */
 function fileOf(input: { slug: string; format: ExportFormat; bytes: Buffer; rowCount: number; now: Date; timeZone: ExportTimeZone }): ExportFile {
+  if (input.bytes.length > EXPORT_FILE_BYTE_LIMIT) throw new ExportFileTooLargeError();
   const localDate = localCalendarDate(input.now, input.timeZone.zone).iso;
   return {
     fileName: exportFileName({ slug: input.slug, localDate, format: input.format }),
@@ -308,6 +340,11 @@ function fileOf(input: { slug: string; format: ExportFormat; bytes: Buffer; rowC
  * the cap, writes exactly one `export.completed` or `export.refused` line; a scope refusal is a policy denial, logged
  * by Strapi's request log as today. An unexpected failure after parsing (a fault or a database error) writes no line
  * yet: the record's closed reasons name none for it (BE1-04; proposed in the Phase 19 review amendment).
+ *
+ * 22-12 (ruling 15): once the query parses the export takes one of the person's EXPORT_CONCURRENCY_PER_ACTOR slots, or
+ * is refused `EXPORT_BUSY` before any count or read, and gives the slot back however it ends; a built file over
+ * EXPORT_FILE_BYTE_LIMIT is refused `EXPORT_FILE_TOO_LARGE`. A view may lower the row cap (never raise it): BE1-09's
+ * questionnaire view counts against the cap it keeps.
  */
 export async function runListExport<P, R>(input: {
   view: ListExportView<P, R>;
@@ -340,6 +377,32 @@ export async function runListExport<P, R>(input: {
   const event = (name: ExportSecurityEvent["name"], rowCount: number | null, reason?: ExportSecurityEventReason) => exportEvent({
     name, view: view.key, actor, format, columns: columns.map((column) => column.key), table: null, timeZone, audit, rowCount, reason,
   });
+  if (!takeExportSlot(actor)) {
+    logSecurityEvent(log, event("export.refused", null, "EXPORT_BUSY"), now);
+    throw new ExportBusyError();
+  }
+  try {
+    return await buildListExport({ view, parsed, controls, actor, now, today, log, event });
+  } finally {
+    releaseExportSlot(actor);
+  }
+}
+
+/** The list export's work once its query parsed and its slot is taken: one line per attempt, then the file. */
+async function buildListExport<P, R>(input: {
+  view: ListExportView<P, R>;
+  parsed: P;
+  controls: ExportControls;
+  actor: ExportActor;
+  now: Date;
+  today: string;
+  log: SecurityEventLogger;
+  event: (name: ExportSecurityEvent["name"], rowCount: number | null, reason?: ExportSecurityEventReason) => ExportSecurityEvent;
+}): Promise<ExportFile> {
+  const { view, parsed, actor, now, today, log, event } = input;
+  const { format, columns, timeZone } = input.controls;
+  // A view may lower the cap, never raise it (BE1-09's questionnaire view keeps at most its cap).
+  const rowCap = Math.min(view.rowCap ?? EXPORT_ROW_CAP, EXPORT_ROW_CAP);
   // One line per attempt (the review amendment, 2026-10-17, BE1-04): `logged` records that this attempt wrote its line.
   let logged = false;
   let counted: number | null = null;
@@ -349,17 +412,17 @@ export async function runListExport<P, R>(input: {
   };
   const refuse = (rowCount: number): never => {
     write(event("export.refused", rowCount, "EXPORT_ROW_LIMIT"));
-    throw rowLimit(rowCount);
+    throw rowLimit(rowCount, rowCap);
   };
 
   try {
     const total = await view.count(parsed, today);
     counted = total;
-    if (total > EXPORT_ROW_CAP) refuse(total);
+    if (total > rowCap) refuse(total);
     // 19-RESEARCH Pitfall 8: a list that grew past the cap between the count and the read is refused, never cut.
-    const ids = await view.selectIds(parsed, EXPORT_ROW_CAP + 1, today);
+    const ids = await view.selectIds(parsed, rowCap + 1, today);
     // BE1-04: the refusal names the list's count as re-read now (at least the ids read), not the cap plus one.
-    if (ids.length > EXPORT_ROW_CAP) refuse(Math.max(ids.length, await view.count(parsed, today)));
+    if (ids.length > rowCap) refuse(Math.max(ids.length, await view.count(parsed, today)));
 
     const extractors = columns.map((column) => {
       const extractor = view.extractors[column.key];
@@ -368,7 +431,7 @@ export async function runListExport<P, R>(input: {
     });
     const rows: TypedCell[][] = [];
     for (let start = 0; start < ids.length; start += EXPORT_HYDRATE_BATCH) {
-      const documents = await view.hydrate(ids.slice(start, start + EXPORT_HYDRATE_BATCH), columns);
+      const documents = await view.hydrate(ids.slice(start, start + EXPORT_HYDRATE_BATCH), columns, today);
       for (const document of documents) {
         const row = view.project(document, today);
         rows.push(columns.map((column, index) => typedCell(column, extractors[index](row), timeZone.zone)));
@@ -394,15 +457,25 @@ export async function runListExport<P, R>(input: {
         buildAboutSheet({ heading: view.heading, description, columns: header, rowCount: rows.length, now, timeZone, exportedBy: actor.displayName }),
       ]);
     }
+    // The size bound is checked before the completed line, so a refused file is logged once, as refused.
+    const file = fileOf({ slug: view.slug, format, bytes, rowCount: rows.length, now, timeZone });
     write(event("export.completed", rows.length));
-    return fileOf({ slug: view.slug, format, bytes, rowCount: rows.length, now, timeZone });
+    return file;
   } catch (error) {
     // An attempt that fails after parsing (a fault, a writer error, a database error) writes its one line here, with the
-    // log-only EXPORT_FAILED (or INVALID_QUERY for a late query refusal), never the error's message or a cell; the
-    // error goes on unchanged, so the response is Strapi's 500 (the review amendment, 2026-10-17, BE1-04).
-    if (!logged) write(event("export.refused", counted, error instanceof ExportQueryError ? "INVALID_QUERY" : "EXPORT_FAILED"));
+    // log-only EXPORT_FAILED (or INVALID_QUERY for a late query refusal, EXPORT_FILE_TOO_LARGE for a file over the byte
+    // bound), never the error's message or a cell; any other error goes on unchanged, so the response is Strapi's 500
+    // (the review amendment, 2026-10-17, BE1-04).
+    if (!logged) write(event("export.refused", counted, refusedReason(error)));
     throw error;
   }
+}
+
+/** The log-only reason of an attempt that failed after parsing, from its error. */
+function refusedReason(error: unknown): ExportSecurityEventReason {
+  if (error instanceof ExportQueryError) return "INVALID_QUERY";
+  if (error instanceof ExportFileTooLargeError) return "EXPORT_FILE_TOO_LARGE";
+  return "EXPORT_FAILED";
 }
 
 /**
@@ -430,7 +503,8 @@ export function logRefusedFixedTableRequest(input: {
  * One fixed-table export (D-21, D-22; UI-D5): a report's tables or the released assessment's, built by the caller
  * from its own read. XLSX writes one sheet per table, then About this export with the caller's extra rows; CSV writes
  * only the table named by `table`, which a CSV requires and a workbook refuses. The row count is the data rows
- * written, a one-row summary table not counted, and the cap applies to it. One log line per attempt.
+ * written, a one-row summary table not counted, and the cap applies to it. One log line per attempt. It shares the
+ * person's EXPORT_CONCURRENCY_PER_ACTOR slots and the byte bound with the list exports (22-12; ruling 15).
  */
 export async function runFixedTableExport(input: {
   viewKey: string;
@@ -473,6 +547,10 @@ export async function runFixedTableExport(input: {
   const event = (name: ExportSecurityEvent["name"], reason?: ExportSecurityEventReason) => exportEvent({
     name, view: input.viewKey, actor, format, columns: [], table: chosen?.key ?? null, timeZone, audit: null, rowCount, subject: input.subject, reason,
   });
+  if (!takeExportSlot(actor)) {
+    logSecurityEvent(log, event("export.refused", "EXPORT_BUSY"), now);
+    throw new ExportBusyError();
+  }
   let logged = false;
   const write = (line: ExportSecurityEvent): void => {
     logged = true;
@@ -508,11 +586,15 @@ export async function runFixedTableExport(input: {
         buildAboutSheet({ heading: input.heading, description: null, columns: null, rowCount, about: input.about, now, timeZone, exportedBy: actor.displayName }),
       ]);
     }
+    const file = fileOf({ slug: chosen ? chosen.slug : input.slug, format, bytes, rowCount, now, timeZone });
     write(event("export.completed"));
-    return fileOf({ slug: chosen ? chosen.slug : input.slug, format, bytes, rowCount, now, timeZone });
+    return file;
   } catch (error) {
-    // As in runListExport: one EXPORT_FAILED line for an attempt that fails after parsing, never a message or a cell.
-    if (!logged) write(event("export.refused", error instanceof ExportQueryError ? "INVALID_QUERY" : "EXPORT_FAILED"));
+    // As in runListExport: one EXPORT_FAILED (or EXPORT_FILE_TOO_LARGE) line for an attempt that fails after parsing,
+    // never a message or a cell.
+    if (!logged) write(event("export.refused", refusedReason(error)));
     throw error;
+  } finally {
+    releaseExportSlot(actor);
   }
 }

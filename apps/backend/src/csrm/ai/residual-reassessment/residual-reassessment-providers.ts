@@ -1,10 +1,11 @@
 import { CSRM_AI_PROVIDER_MODE, type CsrmAiProviderMode } from "../../ai-provider-selection";
 import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../openai-compatible-client";
+import { withProviderCallSlot } from "../provider-call-limit";
 import { CONSEQUENCES, LIKELIHOODS, type Consequence, type Likelihood } from "../../risk-scale";
 import type { SlotInstruction } from "../analyst-instruction";
 import type { AssessmentContext } from "../assessment-context";
 import { ProposalJobFailure } from "../proposal-job-registry";
-import { RESIDUAL_REASSESSMENT_SYSTEM_INSTRUCTIONS, residualReassessmentWireSchema, type ResidualContextAllowed, type ResidualTargetControl, type ResidualTargetRisk } from "./residual-reassessment";
+import { residualReassessmentSystemInstructions, residualReassessmentWireSchema, type ResidualContextAllowed, type ResidualTargetControl, type ResidualTargetRisk } from "./residual-reassessment";
 
 /*
  * The residual reassessment providers (Phase 17 D-47, D-51). A provider returns model-facing wire JSON, never the stored
@@ -130,13 +131,13 @@ export const openAiCompatibleResidualReassessmentProvider: ResidualReassessmentP
   get version() { return readCsrmAiOperationConfig("assessmentDraft").model; },
   async reassess({ context, residual }) {
     try {
-      return await requestJsonCompletion({
+      return await withProviderCallSlot(() => requestJsonCompletion({
         config: readCsrmAiOperationConfig("assessmentDraft"),
-        systemPrompt: `${RESIDUAL_REASSESSMENT_TASK} ${RESIDUAL_REASSESSMENT_SYSTEM_INSTRUCTIONS}`,
+        systemPrompt: `${RESIDUAL_REASSESSMENT_TASK} ${residualReassessmentSystemInstructions()}`,
         userPrompt: context.userPrompt,
         schemaName: "residual_reassessment",
         jsonSchema: residualReassessmentWireSchema(residual),
-      });
+      }));
     } catch (error) {
       throw providerFailure(error);
     }

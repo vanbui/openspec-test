@@ -211,11 +211,11 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
 - [x] **DASH-03**: Exposure figures state their scope and separate released risks from risks still under assessment.
   - Acceptance: exposure widgets and reports default to released risks, show "under assessment" separately and say so on the widget, and accepted risks are marked (decision 11).
   - Trace: Q1 · UAT-060 · Phase 11
-- [ ] **DASH-04**: Each audience has a metric set that answers its questions, with every figure opening its records.
+- [x] **DASH-04**: Each audience has a metric set that answers its questions, with every figure opening its records.
   - Acceptance: (1) Requestor, Security Analyst and risk-manager metric sets as in `REPORT.md` §4, each widget stating its scope; (2) failed AI jobs in the last seven days are visible to analysts.
   - Trace: Q1 · UAT-059 · Phase 21
   - Amended (2026-10-01, Phase 21 context D-17, D-21): management metrics are for human Security Analysts only, and first-line users keep their personal figures; a failed AI job is a failed or interrupted run in Phase 12's run record, grouped by job.
-- [ ] **DASH-05**: Trends, a heat map, cycle times and ageing come from recorded history.
+- [x] **DASH-05**: Trends, a heat map, cycle times and ageing come from recorded history.
   - Acceptance: (1) open released risks by residual rating over 12 months; (2) a likelihood-by-consequence heat map of inherent and residual positions for the filtered set, readable without colour (decision 13: accessible SVG components with a data-table alternative); (3) median and 90th-percentile time per stage linking to the slowest items, and queue ageing bands.
   - Trace: Q1 · UAT-059 · Phase 21
 
@@ -310,7 +310,7 @@ v1.0's requirements are archived in `.planning/workstreams/csrm/milestones/v1.0-
 | CSV-01, CSV-02, CSV-03 | Phase 19 | Pending |
 | NOTIFY-01 | Phase 19.1 | Complete |
 | RISK-03, RISK-04, RISK-05, RISK-06, ADMIN-06, NOTIFY-02 | Phase 20 | Complete |
-| DASH-04, DASH-05 | Phase 21 | Pending |
+| DASH-04, DASH-05 | Phase 21 | Complete |
 | ADMIN-07, ADMIN-08 | Phase 22 | Pending |
 
 **Post-demo asks** (`NEXT-WAVE-DECISIONS.md`, Post-demo decisions):

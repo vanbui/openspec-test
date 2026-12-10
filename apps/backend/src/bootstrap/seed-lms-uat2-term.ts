@@ -1,3 +1,5 @@
+import { withSeedAttendance } from "../lms/model/attendance-recorder";
+import { withSeedClassMemberships } from "../lms/enrolment/membership";
 import type { Core } from "@strapi/strapi";
 import { buildLmsUatGuidePdf, storeLmsPdf } from "./seed-lms-uat-class-content";
 import { recordConsent } from "../lms/family/consents";
@@ -5,7 +7,7 @@ import { LMS_LEARNER_CONSENT_UID } from "../lms/model/family";
 import { createPendingEnrolment } from "../lms/enrolment/pending";
 import { createFamilyEnrolment } from "../lms/enrolment/family";
 import { withTrustedSessionChange } from "../lms/model/timetable";
-import { weeklyDates } from "../lms/timetable/admin";
+import { weeklyDates } from "../lms/timetable/writes";
 import { centreDay } from "../lms/timetable/centre-time";
 
 /*
@@ -260,12 +262,12 @@ export async function seedLmsUat2Term(strapi: Core.Strapi, env: NodeJS.ProcessEn
     const pair = subject && level ? await query(SUBJECT_LEVEL).findOne({ where: { subject: { id: subject.id }, level: { id: level.id } } }) : null;
     if (!pair) throw new Error("LMS_UAT2_PREREQUISITE_MISSING");
     const students = [...spec.students.map((key) => signer.get(key)!), ...spec.learners.map((index) => learners[index]!)];
-    const row = await findOrCreate(CLASS, { className: spec.className }, () => ({
+    const row = await withSeedClassMemberships(strapi, () => findOrCreate(CLASS, { className: spec.className }, () => ({
       className: spec.className, description: `${spec.subject} for Grade ${spec.grade}, ${spec.day}. Bring your workbook and a pencil.`,
       classDayTime: spec.day, startDate: termStart, endDate: termEnd, subjectLevel: pair.documentId, academicPeriod: period.documentId,
       campus: campuses.get(spec.campus)!.documentId, ...("zoom" in spec ? { zoomLink: spec.zoom } : {}),
       students: students.map((student) => student.documentId), tutors: spec.tutors.map((key) => signer.get(key)!.documentId),
-    }), "classes");
+    }), "classes"));
     classes.set(spec.key, Object.assign(row, { spec, subjectLevel: pair, students }));
   }
 
@@ -535,8 +537,8 @@ export async function seedLmsUat2Term(strapi: Core.Strapi, env: NodeJS.ProcessEn
       const shift = (value: unknown, days: number) => new Date(Date.parse(String(value)) + days * DAY).toISOString();
       await withTrustedSessionChange(strapi, move.documentId, () => (strapi.documents(SESSION as never) as unknown as { update: (input: { documentId: string; data: Record<string, unknown> }) => Promise<Row> })
         .update({ documentId: move.documentId, data: { startsAt: shift(move.startsAt, 1), endsAt: shift(move.endsAt, 1), originalStartsAt: move.startsAt, changeNote: "Moved for the school swimming carnival" } }));
-      await docs(SESSION).create({ data: { lmsClass: lmsClass.documentId, kind: "MAKE_UP", makeUpFor: cancel.documentId, startsAt: shift(cancel.startsAt, 2),
-        endsAt: shift(cancel.endsAt, 2), campus: campuses.get(lmsClass.spec.campus)!.documentId, room: "2", changeNote: "Make-up for the training day" } });
+      await withTrustedSessionChange(strapi, cancel.documentId, () => docs(SESSION).create({ data: { lmsClass: lmsClass.documentId, kind: "MAKE_UP", makeUpFor: cancel.documentId, startsAt: shift(cancel.startsAt, 2),
+        endsAt: shift(cancel.endsAt, 2), campus: campuses.get(lmsClass.spec.campus)!.documentId, room: "2", changeNote: "Make-up for the training day" } }));
       bump("sessionChanges");
     }
     const one = signer.get("studentOne")!, tutor = signer.get("tutor")!;
@@ -544,8 +546,8 @@ export async function seedLmsUat2Term(strapi: Core.Strapi, env: NodeJS.ProcessEn
     const past = sessions.filter(row => Date.parse(String(row.endsAt)) < now.getTime() && row.status === "SCHEDULED");
     for (const [index, session] of past.entries()) {
       const status = index === 1 ? "ABSENT" : index === 3 ? "LATE" : "PRESENT";
-      await docs(ATTENDANCE).create({ data: { session: session.documentId, student: one.documentId, status, ...(status === "ABSENT" ? { absenceReason: "SICK" } : {}),
-        recordedBy: tutor.documentId, recordedAt: session.endsAt } });
+      await withSeedAttendance(strapi, () => docs(ATTENDANCE).create({ data: { session: session.documentId, student: one.documentId, status, ...(status === "ABSENT" ? { absenceReason: "SICK" } : {}),
+        recordedBy: tutor.documentId, recordedAt: session.endsAt } }));
       bump("attendance");
     }
   }

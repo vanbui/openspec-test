@@ -225,7 +225,11 @@ export const AI_RUNS_STATUS_FILTERS = Object.freeze(["failed-or-interrupted", "f
 export const AI_RUNS_OUTCOME_FILTERS = Object.freeze([...AI_RUNS_STATUS_FILTERS, ...RUN_PROPOSAL_OUTCOMES] as const);
 export type AiRunsOutcomeFilter = (typeof AI_RUNS_OUTCOME_FILTERS)[number];
 export type AiRunOperationValue = (typeof AI_RUN_OPERATIONS)[number];
-const AI_RUN_PROVIDER_PATTERN = /^[a-z0-9._-]{1,64}$/;
+/*
+ * Phase 21 code review MD-03: a run's providerName is the configured provider label, which is free text, so the filter
+ * takes any stored name exactly, 1 to 200 characters. It is only ever bound as a value (an exact `where`).
+ */
+const AI_RUN_PROVIDER_MAX_LENGTH = 200;
 const AI_RUN_WINDOW_PATTERN = /^(7d|period|[0-9]{4}-(0[1-9]|1[0-2]))$/;
 
 /** One parsed drill-down: the key, the kind of records it lists with that kind's own selector, and the paging. */
@@ -309,7 +313,7 @@ export function parseReportRecordsRequest(reportKey: unknown, query: unknown): R
     const outcome = closedValue(query.outcome, AI_RUNS_OUTCOME_FILTERS) ?? "failed-or-interrupted";
     const operation = closedValue(query.operation, AI_RUN_OPERATIONS) ?? null;
     const provider = query.provider;
-    if (provider !== undefined && (typeof provider !== "string" || !AI_RUN_PROVIDER_PATTERN.test(provider))) throw new ReportRecordsQueryError();
+    if (provider !== undefined && (typeof provider !== "string" || provider.length < 1 || provider.length > AI_RUN_PROVIDER_MAX_LENGTH)) throw new ReportRecordsQueryError();
     const window = query.window;
     if (window !== undefined && (typeof window !== "string" || !AI_RUN_WINDOW_PATTERN.test(window))) throw new ReportRecordsQueryError();
     return { key: reportKey, kind: "ai-runs", outcome, operation, provider: provider ?? null, window: window ?? "7d", ...paging };

@@ -112,7 +112,7 @@ describe('the released assessment route passes its client view only what it rend
     assessmentRequest: { documentId: 'request-1', requestNumber: 'RAR-2026-0001', title: 'Customer portal', requestStatus: 'approved' },
     reviewedBy: reviewer, approvedBy: reviewer,
   };
-  const generation = { generatedAt: '2026-08-30T00:00:00.000Z', generatedBy: generator, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null };
+  const generation = { generatedAt: '2026-08-30T00:00:00.000Z', generatedBy: generator, providerName: 'deterministic-assessment-draft', providerVersion: '2', runId: 'run-1', aiInputsChanged: null, manualStart: null };
 
   it.each([
     ['the Requestor', {
@@ -238,7 +238,7 @@ describe('the participant page and My risk assessments follow the viewer (WD-01;
       ...participantContestFacts,
       request: { requestNumber: 'RAR-2026-0001', title: 'Customer portal', description: null, assessmentType: null, division: null, businessUnit: null, businessCriticality: null, informationSystems: [], informationAssets: [] },
     };
-    for (const key of ['released', 'generatedBy', 'generation', 'aiProvenance', 'risks', 'ownerLabels', 'releaseReadiness', 'participants', 'responseRounds', 'releaseForResponseReadiness', 'releaseForResponse', 'viewerParticipation', 'submissionReadiness', 'actions', 'viewerContestAnswer', 'riskTableMode', 'riskScale'] as const) delete (participantDetail as Record<string, unknown>)[key];
+    for (const key of ['released', 'generatedBy', 'generation', 'aiProvenance', 'risks', 'ownerLabels', 'releaseReadiness', 'participants', 'responseRounds', 'releaseForResponseReadiness', 'releaseForResponse', 'viewerParticipation', 'submissionReadiness', 'actions', 'viewerContestAnswer', 'riskTableMode', 'riskScale', 'executiveApproverRatings'] as const) delete (participantDetail as Record<string, unknown>)[key];
     const participantRisk = {
       ...analystRisk, issueStatement: 'Access is broader than required.', riskCause: 'Excessive permissions', potentialImpact: 'Restricted data disclosure',
       inherentRatingRationale: 'Broad access increases exposure.', residualRatingRationale: 'Monitoring reduces likelihood.', beingPrepared: false,

@@ -4,7 +4,7 @@ import { evaluateAiDataPolicy, readAiDataPolicyConfiguration, type AiPolicyDecis
 import { isSecurityEventIdentifier, logSecurityEvent, type SecurityEventActor, type SecurityEventLogReason } from "../../../csrm/audit/security-event-log";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { attachmentConfigOf } from "../../../csrm/files/attachment-config";
-import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, TEXT_BEARING_ATTACHMENT_TYPES, type AttachmentType } from "../../../csrm/files/attachment-policy";
+import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, attachmentRetentionYears, TEXT_BEARING_ATTACHMENT_TYPES, type AttachmentType } from "../../../csrm/files/attachment-policy";
 import { ExtractionBusyError, extractAttachmentText, type TextBearingType } from "../../../csrm/files/extraction";
 import { createRescanScheduler, type RescanOutcome, type RescanScheduler } from "../../../csrm/files/rescan-scheduler";
 import { selectMalwareScanner, type MalwareScanner, type ScanVerdict } from "../../../csrm/files/scanner";
@@ -128,8 +128,11 @@ export type AttachmentsRequest = NotesRequest;
 
 export { loadNotesRequest as loadAttachmentsRequest };
 
-/** The list's meta; `aiPolicy` is served only to a viewer holding the AI inclusion (D-28, D-30). */
-export type AttachmentsMeta = { total: number; removed: number; add: RequestAttachmentAddFacts; aiPolicy?: RequestAttachmentAiPolicy };
+/**
+ * The list's meta; `aiPolicy` is served only to a viewer holding the AI inclusion (D-28, D-30). Phase 22 (D-17):
+ * `retentionYears` is the records retention in force (attachmentRetentionYears), so the files section can state it.
+ */
+export type AttachmentsMeta = { total: number; removed: number; retentionYears: number; add: RequestAttachmentAddFacts; aiPolicy?: RequestAttachmentAiPolicy };
 
 function onRequest(requestDocumentId: string): RecordValue {
   return { assessmentRequest: { documentId: { $eq: requestDocumentId } } };
@@ -219,6 +222,7 @@ export async function listRequestAttachments(input: {
     meta: {
       total: attachments.length - removed,
       removed,
+      retentionYears: attachmentRetentionYears(),
       add: projectAddFacts({ request, caller, activeCount, storedCount, configured: configuredScanner(strapi).configured }),
       ...(ai ? { aiPolicy: projectAttachmentAiPolicy({ request, caller, policy: ai.policy }) } : {}),
     },
@@ -626,7 +630,7 @@ async function verifiedAttachmentContent(input: {
  * Removal and restore (D-19 to D-21; docs/contract-gaps/phase-14-request-attachments.md, "Removal, Blocked Files and
  * Retention"). Removal is soft: it sets the current facts `removedAt` and `removedBy` and appends an event, and never
  * touches the stored bytes or the plugin's file record, so the record stays complete and its retention follows the
- * request's (D-22, ATTACHMENT_RETENTION_YEARS_AFTER_CLOSURE). Restore clears both facts and appends its own event.
+ * request's (D-22; Phase 22 D-17: attachmentRetentionYears(), the Admin's records retention). Restore clears both facts and appends its own event.
  */
 
 /** A populated relation's documentId, or null. */

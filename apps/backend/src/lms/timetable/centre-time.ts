@@ -27,14 +27,19 @@ export function isCalendarDay(day: string): boolean {
   return date.toISOString().slice(0, 10) === day;
 }
 
-/** The instant of a centre wall-clock time on a centre calendar day. A time skipped by daylight saving moves forward. */
+/** Sydney wall time: choose the earlier instant in an overlap; move a skipped time forward by the gap. */
 export function centreInstant(day: string, hour = 0, minute = 0): Date {
   const match = DAY.exec(day);
   if (!match || !isCalendarDay(day)) throw new RangeError("Invalid calendar day");
   const naive = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hour, minute);
-  let guess = naive - offset(naive) * 60000;
-  guess = naive - offset(guess) * 60000;
-  return new Date(guess);
+  // Inspect both sides of a transition. Iterating offsets alone oscillates in a spring gap.
+  const candidates = [...new Set([offset(naive - 86400000), offset(naive + 86400000)])]
+    .map(minutes => naive - minutes * 60000).sort((a, b) => a - b);
+  const exact = candidates.find(at => {
+    const w = wall(at);
+    return Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute) === naive;
+  });
+  return new Date(exact ?? candidates[candidates.length - 1]);
 }
 
 /** The centre calendar day of an instant, as YYYY-MM-DD. */

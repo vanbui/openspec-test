@@ -355,7 +355,7 @@ function draftFiles(attachments: RequestAttachment[]): RequestFormFiles {
   const { count: _count, ...add } = draftSummary;
   return {
     requestId: 'request-1', viewer: 'requestor', summary: draftSummary, draftOwnerKey: OWNER,
-    attachments: { attachments, meta: { total: attachments.length, removed: 0, add: { ...add, allowedTypes: [...add.allowedTypes] } } },
+    attachments: { attachments, meta: { total: attachments.length, removed: 0, retentionYears: 7, add: { ...add, allowedTypes: [...add.allowedTypes] } } },
   };
 }
 

@@ -87,10 +87,15 @@ const REFERENCE_HEADERS: Record<string, readonly string[]> = {
 /** Each report's tables: the report section each renders as a ReportTable, in page order. */
 const REPORT_SECTIONS: Record<string, readonly (keyof typeof reportSectionCopy)[]> = {
   // Phase 20 (20-11; pilot amendment 7): each type table directly after its neighbour.
-  'risk-exposure': ['ratings', 'residualByTreatmentStatus', 'residualRatingByAssessmentType', 'exposedSystems', 'underAssessment'],
-  'treatment-performance': ['dueState', 'treatmentStatus'],
+  // Phase 21 (21-16; D-19; F-B16, F-W10): the matrix after the ratings, the assets, Risk Types and review states after the
+  // systems, the owners last on treatment performance and Under assessment last on control effectiveness.
+  'risk-exposure': [
+    'ratings', 'riskMatrix', 'residualByTreatmentStatus', 'residualRatingByAssessmentType', 'exposedSystems', 'exposedInformationAssets',
+    'riskTypes', 'acceptedReviews', 'underAssessment',
+  ],
+  'treatment-performance': ['dueState', 'treatmentStatus', 'dueByTreatmentOwner'],
   'assessment-throughput': ['releasedPerMonth', 'releasedByAssessmentType', 'requestLifecycle'],
-  'control-effectiveness': ['implementationStatus', 'effectivenessRating'],
+  'control-effectiveness': ['implementationStatus', 'effectivenessRating', 'controlsUnderAssessment'],
   // Phase 21 (21-08; D-19; F-W10): the cycle-times page's four sections, each a table named as the page names it.
   'cycle-times': ['timeInEachStage', 'slowestItems', 'rounds', 'queueAgeing'],
   // Phase 21 (21-11; D-19; F-W10): the Risk trend page's one section, its table named as the page names it.
@@ -100,6 +105,16 @@ const REPORT_SECTIONS: Record<string, readonly (keyof typeof reportSectionCopy)[
 };
 
 const kebab = (value: string) => value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/*
+ * Phase 21 (21-16): the two sections whose table key is not their copy key's kebab form: the review states' table is named
+ * for its section's caption, and control effectiveness's Under assessment shares risk exposure's table key.
+ */
+const TABLE_KEYS: Partial<Record<keyof typeof reportSectionCopy, string>> = {
+  acceptedReviews: 'accepted-risks-and-exceptions',
+  controlsUnderAssessment: 'under-assessment',
+};
+const tableKey = (section: keyof typeof reportSectionCopy) => TABLE_KEYS[section] ?? kebab(section);
 
 describe('the export vocabulary (web copy)', () => {
   it('is byte-identical to the Strapi vocabulary', () => {
@@ -146,7 +161,7 @@ describe('the export vocabulary (web copy)', () => {
       expect(report.heading).toBe(reportCopy(key).title);
       expect(report.slug).toBe(`${key}-report`);
       const sections = REPORT_SECTIONS[key];
-      expect(report.tables.map((table) => table.key)).toEqual(sections.map(kebab));
+      expect(report.tables.map((table) => table.key)).toEqual(sections.map(tableKey));
       report.tables.forEach((table, index) => {
         const section = reportSectionCopy[sections[index]] as { caption: string; rowHeader: string; columns?: readonly string[] };
         const columns = section.columns ?? treatmentStatusColumns.map((column) => column.label);

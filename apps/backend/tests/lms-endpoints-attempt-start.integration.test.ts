@@ -1,3 +1,4 @@
+import { seedMemberships } from "./helpers/lms-membership-fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
@@ -408,7 +409,7 @@ test("Student test listing and unique owned start/resume over HTTP", { timeout: 
       const beforeMembership = await query(ATTEMPT).findOne({ where: { documentId: untimedAttempt.documentId }, populate: true });
       const [membershipSave] = await Promise.all([
         request("PUT", `/${untimed.documentId}/attempts/${untimedAttempt.documentId}`, { data: { answers: [] } }),
-        strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } }),
+        seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { students: { disconnect: [one.documentId] } } })),
       ]);
       assert.ok([200, 403].includes(membershipSave.status), await membershipSave.clone().text());
       if (membershipSave.status === 403) assert.deepEqual(await query(ATTEMPT).findOne({ where: { documentId: untimedAttempt.documentId }, populate: true }), beforeMembership);

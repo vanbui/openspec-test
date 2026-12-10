@@ -4,17 +4,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import type { UID } from "@strapi/strapi";
 import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsRefusal, assertLmsResponse,
-  approvedMembership, approvedExamOperations, lmsLedger, repositoryDir, type LmsMatrixActor } from "./helpers/lms-endpoint-runtime";
+  approvedMembership, approvedExamOperations, approvedExamMediaOperations, lmsLedger, repositoryDir, type LmsMatrixActor } from "./helpers/lms-endpoint-runtime";
 
 type ContractSnapshot = { matrixSource: string; routes: Record<string, Array<{ config: string }>> };
 const checker = require(path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs")) as {
   repositorySnapshot(): ContractSnapshot;
-  checkContract(snapshot: ContractSnapshot, options: { complete: boolean }): { pending: unknown[]; operations: number };
+  checkContract(snapshot: ContractSnapshot, options: { complete: boolean }): { pending: unknown[]; operations: number; phase21ServedOperations?: Array<{ method: string; path: string }> };
+  checkMatrix(snapshot: ContractSnapshot): void;
 };
 
 test("complete drift inventory requires every literal matrix row and exact installed security", () => {
   const snapshot = checker.repositorySnapshot();
-  assert.deepEqual(checker.checkContract(snapshot, { complete: true }).pending, []);
+  assert.throws(() => checker.checkContract(snapshot, { complete: true }), /Pending implementation/);
+  assert.ok(checker.checkContract(snapshot, { complete: false }).pending.length > 0);
+  checker.checkMatrix(snapshot);
   const mutations: Array<[string, (copy: ContractSnapshot) => void]> = [
     ["missing matrix", copy => { copy.matrixSource = ""; }],
     ["deleted row", copy => { copy.matrixSource = copy.matrixSource.replace('"row": "01"', '"row": "99"'); }],
@@ -26,14 +29,12 @@ test("complete drift inventory requires every literal matrix row and exact insta
       route.config = route.config.replace("auth: false", "auth: true"); }],
     ["grant operation", copy => { const route = copy.routes["apps/backend/src/api/lms-class/routes/academic.ts"][0];
       route.config = route.config.replace("GET:/api/v1/lms/me/profile", "GET:/api/v1/lms/secret"); }],
-    ["admin permission", copy => { const route = copy.routes["apps/backend/src/lms/enrolment/admin-routes.ts"][0];
-      route.config = route.config.split("admin::lms.enrolment.approve").join("admin::lms.secret"); }],
   ];
   for (const [name, mutate] of mutations) {
     const copy = structuredClone(snapshot); mutate(copy);
-    assert.throws(() => checker.checkContract(copy, { complete: true }), name);
+    assert.throws(() => checker.checkMatrix(copy), name);
     // Matrix proof ownership is exclusive to complete mode.
-    if (!name.includes("declaration") && !["grant operation", "admin permission"].includes(name)) {
+    if (!name.includes("declaration") && name !== "grant operation") {
       assert.doesNotThrow(() => checker.checkContract(copy, { complete: false }), name);
     }
   }
@@ -46,14 +47,18 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
     runtime = await bootLmsEndpointRuntime("lms_contract_matrix", { IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: directory });
     const fixtures = await createLmsMatrixFixtures(runtime, t);
     try {
-      assert.deepEqual(checker.checkContract(checker.repositorySnapshot(), { complete: true }).pending, []);
+      const contract = checker.checkContract(checker.repositorySnapshot(), { complete: false });
+      assert.ok(contract.pending.length > 0, "later approved operations remain pending");
       const normalize = (route: string) => route.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
       const isLms = (route: string) => /(?:^|\/)(?:v1\/)?lms(?:[/-]|$)/.test(route) || route === "/api/v1/me/access";
       const content = runtime.strapi.server.api("content-api").listRoutes() as Array<{ path: string; methods: string[] }>;
       const root = (runtime.strapi.server.router as unknown as { stack: Array<{ path: string; methods: string[] }> }).stack;
       const operations = (layers: typeof content) => layers.filter(layer => isLms(layer.path)).flatMap(layer => layer.methods
         .filter(method => ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)).map(method => `${method}:${normalize(layer.path)}`)).sort();
-      const expectedContent = lmsLedger.filter(operation => operation.row !== "47").map(operation => `${operation.method}:${operation.path}`).sort();
+      const phase21Served = new Set((contract.phase21ServedOperations ?? []).map(row => `${row.method}:${row.path}`));
+      // Served Phase 21 rows join lmsLedger for the matrix loops; they are counted once, through adminContent below.
+      const expectedContent = lmsLedger.filter(operation => operation.row !== "47").map(operation => `${operation.method}:${operation.path}`)
+        .filter(key => !phase21Served.has(key)).sort();
       // 46 reviewed content operations, the Phase 6 test detail, the Phase 16 practice topics and the four Phase 17
       // operations (gradebook, Student page, insights, amend), the four Phase 19 timetable operations and the nine Phase 20
       // family operations (lms-phase-20-families-consent items 4 and 7 to 9).
@@ -61,11 +66,15 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
       // Phase 8 adds the four public exam operations of the approved lms-exam-link-contract.md record.
       const exams = approvedExamOperations.map(operation => `${operation.method}:${operation.path}`);
       assert.equal(exams.length, 4);
-      const expectedWithMembership = [...expectedContent, approvedMembership.operationKey, ...exams].sort();
-      assert.equal(expectedWithMembership.length, 70);
+      const adminContent = (contract.phase21ServedOperations ?? []).map(row => `${row.method}:${row.path}`);
+      for (const key of ["POST:/api/v1/lms/admin/imports/preview", "GET:/api/v1/lms/admin/imports/{previewId}"]) assert.ok(adminContent.includes(key), key);
+      assert.ok(!adminContent.includes("POST:/api/v1/lms/admin/imports/{previewId}/commit"));
+      const expectedWithMembership = [...expectedContent, approvedMembership.operationKey, ...exams, ...approvedExamMediaOperations.map(row => `${row.method}:${row.path}`), ...adminContent].sort();
+      // lms-phase-21-exam-images adds the one token-scoped exam media read.
+      assert.equal(expectedWithMembership.length, 71 + adminContent.length);
       assert.deepEqual(operations(content), expectedWithMembership, "content route table must contain exactly the historical operations plus approved membership, test detail and the exam operations");
       const admin = operations(root).filter(route => !expectedWithMembership.includes(route));
-      // Admin routes only: enrolment approval plus the Phase 8 admin extensions of lms-admin-authoring-extensions.md
+      // Retained admin routes only: the Phase 8 admin extensions of lms-admin-authoring-extensions.md
       // (features, online-test authoring, offline exam import, test assignments, exam link send and revoke), each
       // behind its own admin permission (src/lms/admin/extensions.ts, src/lms/admin/exam-links.ts).
       assert.deepEqual(admin.sort(), [
@@ -75,32 +84,19 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
         "GET:/lms/online-tests",
         "GET:/lms/online-tests/{testId}",
         "GET:/lms/online-tests/{testId}/stats",
-        "GET:/lms/test-assignments",
-        "POST:/lms/enrolments/{enrolmentId}/approve",
-        // lms-enrolment-approval-amendment-1: the password-setup resend (admin only, outside the public contract).
-        "POST:/lms/enrolments/{enrolmentId}/password-setup",
+        "GET:/lms/module-test-assignments",
         "POST:/lms/offline-exams/confirm",
         "POST:/lms/offline-exams/recognize",
         "POST:/lms/online-tests",
         "POST:/lms/online-tests/import",
         "POST:/lms/online-tests/{testId}/confirm-answer-key",
         "POST:/lms/online-tests/{testId}/reset",
-        "POST:/lms/test-assignments",
-        "POST:/lms/test-assignments/{assignmentId}/exam-link",
-        "POST:/lms/test-assignments/{assignmentId}/revoke",
+        "POST:/lms/module-test-assignments",
+        "POST:/lms/module-test-assignments/{assignmentId}/exam-link",
+        "POST:/lms/module-test-assignments/{assignmentId}/revoke",
         "PUT:/lms/online-tests/{testId}",
-        // lms-phase-19-timetable-attendance item 8 (decision 2 option A): generate and change sessions (src/lms/timetable/admin.ts).
-        "POST:/lms/classes/{classId}/sessions/generate",
-        "POST:/lms/sessions/{sessionId}/cancel",
-        "POST:/lms/sessions/{sessionId}/make-up",
-        "POST:/lms/sessions/{sessionId}/move",
-        // lms-phase-20-families-consent items 11 and 12: families, paper consents and learner history (src/lms/family/admin.ts).
-        "GET:/lms/learners",
-        "GET:/lms/learners/{studentId}/family",
+        // Phase 21-10 retains only the legacy learner-history surface until 21-23.
         "GET:/lms/learners/{studentId}/history",
-        "POST:/lms/guardian-links/{linkId}/revoke",
-        "POST:/lms/learners/{studentId}/consents",
-        "POST:/lms/learners/{studentId}/guardians",
       ].sort(), "separate admin routes, with no aliases or generated CRUD");
       await t.test("deep private upload chains, nested marks/answers, forged parents and scoped pagination", async () => {
         const host = runtime!.strapi;
