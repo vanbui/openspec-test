@@ -1,4 +1,5 @@
-import type { Core } from "@strapi/strapi";
+import type { Core, UID } from "@strapi/strapi";
+import { isApplicationEnabled } from "../../platform/application-config";
 import { appendLmsEvent } from "../audit/event-log";
 
 /*
@@ -34,4 +35,31 @@ export async function appendLearnerRecordOpened(host: Core.Strapi, opened: Recor
   } catch (error) {
     host.log?.warn?.(`LMS access event not recorded: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+const PROFILE = "api::lms-learner-profile.lms-learner-profile" as UID.ContentType;
+const ENROLMENT = "api::lms-enrolment.lms-enrolment" as UID.ContentType;
+type Row = { id: number; documentId: string; [key: string]: unknown };
+
+/**
+ * Item 11: a content-manager read of a learner profile or of an approved enrolment is recorded in the learner's history
+ * (actor role CentreStaff, the admin user id in the payload). Only admin content-manager requests are recorded, never
+ * the service's own reads.
+ */
+export function registerLearnerRecordReadHook(host: Core.Strapi): void {
+  if (!isApplicationEnabled("lms")) return;
+  host.documents.use(async (context, next) => {
+    const result = await next();
+    if (context.action !== "findOne" || (context.uid !== PROFILE && context.uid !== ENROLMENT)) return result;
+    const request = (host as unknown as { requestContext?: { get: () => { request?: { url?: string }; state?: { user?: { id?: number } } } | undefined } }).requestContext?.get();
+    const adminId = request?.state?.user?.id;
+    if (!request?.request?.url?.startsWith("/content-manager/") || !Number.isSafeInteger(adminId)) return result;
+    const documentId = (result as { documentId?: unknown } | null)?.documentId;
+    if (typeof documentId !== "string") return result;
+    const row = await host.db.query(context.uid as UID.ContentType).findOne({ where: { documentId }, populate: context.uid === PROFILE ? { idamboxUser: true } : { provisionedUser: true } }) as Row | null;
+    const student = ((context.uid === PROFILE ? row?.idamboxUser : row?.provisionedUser) as Row | null | undefined)?.documentId;
+    if (student) await appendLearnerRecordOpened(host, { actorDocumentId: null, actorRole: "CentreStaff", studentDocumentId: student,
+      resource: context.uid === PROFILE ? "learner-profile" : "enrolment", operation: "content-manager.findOne", adminUserId: adminId });
+    return result;
+  });
 }

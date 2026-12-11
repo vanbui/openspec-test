@@ -5,7 +5,6 @@ import { auditActor } from "./helpers/lms-admin-admission";
 import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import type { Core } from "@strapi/strapi";
 import { LMS_ADMIN_ACTIONS, lmsFeatures, registerLmsAdminExtensionRoutes, startLmsAdminExtensionActions } from "../src/lms/admin/extensions";
-import { registerLmsHistoryRoute, startLmsHistoryAction } from "../src/lms/family/admin";
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from "../src/lms/admin/exam-links";
 
 async function withFlag(enabled: boolean, run: () => Promise<void>) {
@@ -22,22 +21,22 @@ function hostDouble() {
 }
 test("LMS off registers no new action or route", async () => withFlag(false, async () => {
   const { host, actions, routes } = hostDouble();
-  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host); startLmsHistoryAction(host);
-  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host); await registerLmsHistoryRoute(host);
+  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host);
+  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host);
   assert.deepEqual(actions, []); assert.deepEqual(routes, []);
   assert.throws(() => lmsFeatures({ state: {} }), { status: 404 });
 }));
-test("LMS on retains six exact named actions out of the ten historical actions and separately protected routes", async () => withFlag(true, async () => {
+test("LMS on retains five exact named actions out of the ten historical actions and separately protected routes", async () => withFlag(true, async () => {
   const { host, actions, routes } = hostDouble();
-  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host); startLmsHistoryAction(host);
-  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host); await registerLmsHistoryRoute(host);
+  startLmsAdminExtensionActions(host); startLmsExamLinkActions(host);
+  await registerLmsAdminExtensionRoutes(host); await registerLmsExamLinkRoutes(host);
   const historical = [
     "admin::lms.online-test.author", "admin::lms.online-test.import", "admin::lms.offline-exam.import",
     "admin::lms.test-assignment.manage", "admin::lms.exam-link.send", "admin::lms.enrolment.approve",
     "admin::lms.sessions.generate", "admin::lms.sessions.change", "admin::lms.families.manage", "admin::lms.learner-history.read",
   ];
   assert.equal(historical.length, 10);
-  const retained = historical.map(action => action === "admin::lms.exam-link.send" ? "admin::lms.module-exam-link.send" : action).filter(action => !["admin::lms.enrolment.approve", "admin::lms.families.manage", "admin::lms.sessions.generate", "admin::lms.sessions.change"].includes(action)).sort();
+  const retained = historical.map(action => action === "admin::lms.exam-link.send" ? "admin::lms.module-exam-link.send" : action).filter(action => !["admin::lms.enrolment.approve", "admin::lms.families.manage", "admin::lms.sessions.generate", "admin::lms.sessions.change", "admin::lms.learner-history.read"].includes(action)).sort();
   assert.deepEqual(actions.map(a => `admin::${a.uid}`).sort(), retained);
   assert.deepEqual(LMS_ADMIN_ACTIONS.slice().sort(), retained);
   assert.ok(actions.every(a => a.section === "plugins" && a.subCategory === "LMS" && a.pluginName === "admin"));
@@ -47,8 +46,7 @@ test("LMS on retains six exact named actions out of the ten historical actions a
   assert.equal(actions.some(a => /class.*(?:manage|create|update|delete|tutor|student)/i.test(a.uid)), false);
   assert.equal(mounted.some(r => /^\/classes(?:\/[^/]+)?(?:\/(?:tutors|students))?$/.test(r.path)), false);
   assert.equal(mounted.some(r => r.path.startsWith("/enrolments/")), false);
-  assert.deepEqual(mounted.filter(r => !r.path.startsWith("/online-tests")).map(r => r.path).sort(), ["/features", "/offline-exams/assignment-state", "/offline-exams/confirm", "/offline-exams/recognize", "/module-test-assignments", "/module-test-assignments", "/module-test-assignments/:assignmentId/exam-link", "/module-test-assignments/:assignmentId/revoke",
-    "/learners/:studentId/history"].sort());
+  assert.deepEqual(mounted.filter(r => !r.path.startsWith("/online-tests")).map(r => r.path).sort(), ["/features", "/offline-exams/assignment-state", "/offline-exams/confirm", "/offline-exams/recognize", "/module-test-assignments", "/module-test-assignments", "/module-test-assignments/:assignmentId/exam-link", "/module-test-assignments/:assignmentId/revoke"].sort());
   for (const route of mounted) assert.ok(route.config.policies.includes("admin::isAuthenticatedAdmin"));
 }));
 test("features requires an authenticated admin with at least one LMS action", async () => withFlag(true, async () => {
@@ -65,8 +63,7 @@ test("features requires an authenticated admin with at least one LMS action", as
     assert.throws(() => lmsFeatures(retired), { status: 403 });
   }
   retired.state.userAbility.can = action => action === "admin::lms.learner-history.read";
-  lmsFeatures(retired);
-  assert.deepEqual((retired as typeof retired & { body: unknown }).body, { data: { enabled: true, actions: ["admin::lms.learner-history.read"] } });
+  assert.throws(() => lmsFeatures(retired), { status: 403 });
   ctx.state.userAbility.can = () => true;
   lmsFeatures(ctx); assert.deepEqual(ctx.body, { data: { enabled: true, actions: [...LMS_ADMIN_ACTIONS] } });
 }));

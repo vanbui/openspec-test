@@ -39,6 +39,11 @@ export const PHASE21_RETIREMENTS = Object.freeze([Object.freeze({
     'apps/backend/src/admin/lms/pages.tsx': ['Assignments', 'test-assignments'],
     'apps/backend/src/admin/lms/authoring/page.tsx': ['value="entrance"', 'Subject level'],
   },
+}), Object.freeze({
+  plan: '21-23', action: 'admin::lms.learner-history.read',
+  routes: ['GET:/lms/learners/{studentId}/history'],
+  files: [], sourceFiles: ['apps/backend/src/lms/family/admin.ts'],
+  startup: ['startLmsHistoryAction', 'registerLmsHistoryRoute'],
 })]);
 const clone = value => structuredClone(value);
 const text = maxLength => ({ type: 'string', ...(maxLength ? { maxLength } : {}) });
@@ -177,7 +182,7 @@ function add(group, method, path, name, suffix, kind, input, required, response,
     routeFiles: [`apps/backend/src/api/${api}/routes/admin.ts`], controllerFile: `apps/backend/src/api/${api}/controllers/admin.ts`, handler: `admin.${suffix}`,
     ...(options.versionSource ? { versionSource: options.versionSource } : {}),
   });
-  PHASE21_STATUS[`lms/admin-${name}`] = ['preview-import', 'get-import-preview', 'revoke-placement', 'complete-placement', 'send-exam-link', 'list-placement-tests', 'list-placement-assignments', 'assign-placement', 'get-session-roll', 'correct-session-roll', 'cancel-session', 'move-session', 'book-make-up', 'generate-sessions', 'set-class-tutors', 'create-class', 'update-class', 'get-class', 'get-roster', 'grant-tutor', 'revoke-tutor', 'get-family', 'link-guardian', 'revoke-guardian', 'record-consent', 'list-people', 'get-person', 'update-learner-profile', 'list-enrolments', 'get-learner-history', 'list-audit-events', 'list-classes', 'get-references', 'approve-enrolment', 'get-enrolment', 'reject-enrolment', 'record-family-contact', 'resend-password-setup', 'place-enrolment', 'book-trial', 'complete-trial', 'list-sessions', 'withdraw-enrolment', 'reenrol-enrolment', 'transfer-enrolment'].includes(name) ? 'served' : 'pending';
+  PHASE21_STATUS[`lms/admin-${name}`] = ['export-roster', 'export-gradebook', 'export-results', 'commit-import', 'preview-import', 'get-import-preview', 'revoke-placement', 'complete-placement', 'send-exam-link', 'list-placement-tests', 'list-placement-assignments', 'assign-placement', 'get-session-roll', 'correct-session-roll', 'cancel-session', 'move-session', 'book-make-up', 'generate-sessions', 'set-class-tutors', 'create-class', 'update-class', 'get-class', 'get-roster', 'grant-tutor', 'revoke-tutor', 'get-family', 'link-guardian', 'revoke-guardian', 'record-consent', 'list-people', 'get-person', 'update-learner-profile', 'list-enrolments', 'get-learner-history', 'list-audit-events', 'list-classes', 'get-references', 'approve-enrolment', 'get-enrolment', 'reject-enrolment', 'record-family-contact', 'resend-password-setup', 'place-enrolment', 'book-trial', 'complete-trial', 'list-sessions', 'withdraw-enrolment', 'reenrol-enrolment', 'transfer-enrolment'].includes(name) ? 'served' : 'pending';
 }
 const actionResponse = one(ref('LmsAdminEnrolmentAction'));
 const action = (path, name, suffix, extra = {}, optional = [], options = {}) => add('enrolments', 'POST', `/enrolments/{enrolmentId}/${path}`, name, suffix, 'action',
@@ -213,7 +218,7 @@ add('classes', 'PUT', '/classes/{classId}', 'update-class', 'updateClass', 'acti
 add('classes', 'PUT', '/classes/{classId}/tutors', 'set-class-tutors', 'setClassTutors', 'action', { ...W, tutorIds: array(ID, { maxItems: 20, uniqueItems: true }), reason: REASON }, [...Object.keys(W), 'tutorIds', 'reason'], one(CLASS));
 add('classes', 'GET', '/classes/{classId}/roster', 'get-roster', 'getRoster', 'entity', paged({}), [], page(ref('LmsAdminRosterRow')));
 add('classes', 'GET', '/references', 'get-references', 'getReferences', 'collection', object({ kind: enumeration('campuses', 'academicPeriods', 'subjectLevels', 'tutors'), q: text(120), ...PAGE }, ['kind']), [], page(object({ ...REF.properties, startDate: nullable({ type: 'string', format: 'date-time' }), endDate: nullable({ type: 'string', format: 'date-time' }) }, ['documentId', 'name'])), { ownerPlan: '21-04' });
-add('timetable', 'GET', '/sessions', 'list-sessions', 'listSessions', 'collection', query({ from: DAY, to: DAY, classId: ID, campusId: ID }, ['from', 'to']), [], one(object({ sessions: array(ref('LmsAdminSession')) })));
+add('timetable', 'GET', '/sessions', 'list-sessions', 'listSessions', 'collection', query({ from: DAY, to: DAY, classId: ID, campusId: ID }, ['from', 'to']), [], one(object({ sessions: array(ref('LmsAdminSession')) })), { ownerPlan: '21-05' });
 add('timetable', 'POST', '/classes/{classId}/sessions/generate', 'generate-sessions', 'generateSessions', 'action', { ...W, weekday: { type: 'integer', minimum: 1, maximum: 7 }, startTime: { type: 'string', pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$' }, durationMinutes: { type: 'integer', minimum: 1, maximum: 480 }, campusId: ID, room: text(100), onlineLink: HTTPS, reason: REASON }, [...Object.keys(W), 'weekday', 'startTime', 'durationMinutes', 'reason'], one(object({ createdIds: array(ID, { maxItems: 200 }), skipped: COUNT })));
 for (const [path, name, suffix] of [['cancel', 'cancel-session', 'cancelSession'], ['move', 'move-session', 'moveSession'], ['make_up', 'book-make-up', 'bookMakeUp']]) {
   const extra = path === 'cancel' ? {} : { startsAt: INSTANT, endsAt: INSTANT, campusId: ID, room: text(100), onlineLink: HTTPS };

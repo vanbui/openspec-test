@@ -1,3 +1,4 @@
+import { registerLearnerRecordReadHook } from "./family/access-events";
 import { registerImportPreviewGuard } from "./model/import-preview";
 import { registerModuleAdminGuard } from "./model/module-admin";
 import { consumePlacementBinding, placementBindingRelations } from "./admin/placement/service";
@@ -49,6 +50,7 @@ function validationError(error: unknown): unknown {
 }
 
 export function registerLmsModel(strapi: Core.Strapi): void {
+  registerLearnerRecordReadHook(strapi);
   // Mount the Tutor router's static counts path before the Student identifier matcher.
   const writingApi = strapi.api?.("lms-writing-submission");
   if (writingApi?.routes && !Array.isArray(writingApi.routes)) {

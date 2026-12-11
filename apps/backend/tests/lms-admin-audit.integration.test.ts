@@ -81,6 +81,14 @@ test("HTTP audit and learner history enforce distinct grants, safe filters, dedu
       await host.documents("api::lms-learner-profile.lms-learner-profile").create({ data: { idamboxUser: child.documentId } as never });
     }
     const actors = await createAdminMatrixActors(runtime, { classId: classA.documentId, childId: child.documentId });
+    await t.test("retired legacy history cannot be reached with either portal administrator token", async () => {
+      const before = await host.db.query("api::lms-event-log.lms-event-log").count();
+      for (const token of [actors.tokens.administratorOne, actors.tokens.administratorTwo]) {
+        const response = await runtime.request(`/lms/learners/${child.documentId}/history`, { headers: { authorization: `Bearer ${token}` } });
+        assert.ok([401, 403, 404, 405].includes(response.status), String(response.status));
+      }
+      assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), before);
+    });
     const load = (name: string) => require(path.resolve(__dirname, `../../../dist/src/${name}`));
     const log = load("lms/audit/event-log") as typeof import("../src/lms/audit/event-log");
     const event = await log.appendLmsEvent(host, { eventType: "LEARNER_PROFILE_UPDATED", occurredAt: new Date(), userDocumentId: child.documentId,
@@ -99,11 +107,19 @@ test("HTTP audit and learner history enforce distinct grants, safe filters, dedu
       const before = await host.db.query("api::lms-event-log.lms-event-log").count();
       await get("/audit_events"); await get("/audit_events");
       assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), before);
-      for (let i = 0; i < 2; i++) {
-        const response = await get(`/people/${child.documentId}/history`); assert.equal(response.status, 200, await response.clone().text());
-        const value = await response.json(); assert.equal(JSON.stringify(value).includes("SECRET"), false);
+      for (const token of [actors.tokens.administratorOne, actors.tokens.administratorTwo]) {
+        for (let i = 0; i < 2; i++) {
+          const response = await get(`/people/${child.documentId}/history`, token); assert.equal(response.status, 200, await response.clone().text());
+          const value = await response.json() as { data: { documentId: string }[] };
+          assert.equal(JSON.stringify(value).includes("SECRET"), false);
+          assert.equal(value.data.filter(row => row.documentId === event.documentId).length, 1, "legacy evidence appears once in learner history");
+        }
       }
-      assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), before + 1);
+      assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), before + 2);
+      const rows = await host.db.query("api::lms-event-log.lms-event-log").findMany({ where: {
+        eventType: "LEARNER_RECORD_OPENED", userDocumentId: child.documentId, actor: { documentId: { $in: [actors.one.documentId, actors.two.documentId] } },
+      }, populate: ["actor"] });
+      assert.deepEqual(rows.map(row => row.actor.documentId).sort(), [actors.one.documentId, actors.two.documentId].sort());
     });
     for (const target of ["1", "z".repeat(24), classA.documentId, actors.one.documentId]) assert.equal((await get(`/people/${target}/history`)).status, 404, target);
     for (const suffix of ["?from=2024-01-01T00:00:00Z&to=2026-01-01T00:00:00Z", "?from=2026-12-07T00:00:00Z&to=2026-12-01T00:00:00Z",
@@ -115,9 +131,25 @@ test("HTTP audit and learner history enforce distinct grants, safe filters, dedu
     const catalogue = load("bootstrap/idambox-lms-role-function-api-catalogue.json") as { functions: { id: string; name: string }[] };
     const peopleName = catalogue.functions.find(fn => fn.id === "function.admin.people")!.name;
     const peopleFn = functions.find(fn => fn.name === peopleName)!;
+    const auditName = catalogue.functions.find(fn => fn.id === "function.admin.audit")!.name;
+    const auditFn = functions.find(fn => fn.name === auditName)!;
+    await host.documents("api::role.role").update({ documentId: existing.documentId, data: { functions: { set: [auditFn.documentId] } } as never });
+    const beforeRestricted = await host.db.query("api::lms-event-log.lms-event-log").count();
+    for (const token of [actors.tokens.administratorOne, actors.tokens.administratorTwo]) {
+      assert.equal((await get("/audit_events", token)).status, 200);
+      assert.equal((await get(`/people/${child.documentId}/history`, token)).status, 403, "audit grant cannot read People history");
+    }
+    assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), beforeRestricted);
     await host.documents("api::role.role").update({ documentId: existing.documentId, data: { functions: { set: [peopleFn.documentId] } } as never });
     assert.equal((await get(`/people/${child.documentId}/history`)).status, 200);
     assert.equal((await get("/audit_events")).status, 403, "people grant cannot read whole-centre audit");
+    await host.documents("api::role.role").update({ documentId: existing.documentId, data: { functions: { set: [] } } as never });
+    const beforeDenied = await host.db.query("api::lms-event-log.lms-event-log").count();
+    for (const token of [actors.tokens.administratorOne, actors.tokens.administratorTwo]) {
+      assert.equal((await get("/audit_events", token)).status, 403);
+      assert.equal((await get(`/people/${child.documentId}/history`, token)).status, 403);
+    }
+    assert.equal(await host.db.query("api::lms-event-log.lms-event-log").count(), beforeDenied);
   } finally { await runtime.close(); }
 });
 

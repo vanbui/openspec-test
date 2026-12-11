@@ -39,13 +39,18 @@ test("admin keeps authoring, import, math UI without the retired approval/passwo
   assert.ok(startup.includes("readPasswordSetupLifespanHours()"));
 });
 
-test("startup retains direct history and its learner read hook without family operational registrations", () => {
+test("history retires and the content-manager read hook has one stable registration", () => {
   const startup = readFileSync(path.join(backend, "src/index.ts"), "utf8");
-  for (const retained of ["startLmsHistoryAction(strapi)", "registerLmsHistoryRoute(strapi)", "registerLearnerRecordReadHook(strapi)"]) assert.ok(startup.includes(retained), retained);
-  for (const retired of ["startLmsFamilyActions", "registerLmsFamilyRoutes"]) assert.equal(startup.includes(retired), false, retired);
+  for (const retired of ["startLmsFamilyActions", "registerLmsFamilyRoutes", "startLmsHistoryAction", "registerLmsHistoryRoute", "registerLearnerRecordReadHook"]) assert.equal(startup.includes(retired), false, retired);
   const history = readFileSync(path.join(backend, "src/lms/family/admin.ts"), "utf8");
-  for (const retained of ["admin::lms.learner-history.read", '"/learners/:studentId/history"', "appendLearnerRecordOpened"]) assert.ok(history.includes(retained), retained);
-  for (const retired of ["lms.families.manage", '"/learners"', '"/learners/:studentId/family"', '"/learners/:studentId/guardians"', '"/guardian-links/:linkId/revoke"', '"/learners/:studentId/consents"']) assert.equal(history.includes(retired), false, retired);
+  for (const retired of ["admin::lms.learner-history.read", '"/learners/:studentId/history"', "registerLearnerRecordReadHook"]) assert.equal(history.includes(retired), false, retired);
+  const register = readFileSync(path.join(backend, "src/lms/register.ts"), "utf8");
+  assert.equal(register.match(/registerLearnerRecordReadHook\(strapi\)/g)?.length, 1);
+  assert.equal(startup.match(/registerLmsModel\(strapi\)/g)?.length, 1);
+  assert.ok(register.includes('from "./family/access-events"'));
+  const access = readFileSync(path.join(backend, "src/lms/family/access-events.ts"), "utf8");
+  assert.equal(access.match(/export function registerLearnerRecordReadHook/g)?.length, 1);
+  assert.ok(access.includes('startsWith("/content-manager/")'));
 });
 
 test("timetable page, panel, exports and startup retire while served routes and class reads remain", () => {
@@ -128,7 +133,7 @@ test("Content Manager applies MODULE filters to lists and relation selectors bef
   } finally { if (previous === undefined) delete process.env.IDAMBOX_APP_LMS_ENABLED; else process.env.IDAMBOX_APP_LMS_ENABLED = previous; }
 });
 
-test("retired assignment paths refuse before the admin SPA fallback with LMS on and off", async () => {
+test("retired assignment and history paths refuse before the admin SPA fallback with LMS on and off", async () => {
   const { registerLmsAdminPathBoundary } = await import("../src/lms/admin/boundary");
   let middleware: any;
   registerLmsAdminPathBoundary({ server: { use: (handler: any) => { middleware = handler; } } } as unknown as import("@strapi/strapi").Core.Strapi);
@@ -136,7 +141,7 @@ test("retired assignment paths refuse before the admin SPA fallback with LMS on 
   try {
     for (const flag of ["true", "false"]) {
       process.env.IDAMBOX_APP_LMS_ENABLED = flag;
-      for (const path of ["/lms/test-assignments", `/lms/test-assignments/${"e".repeat(24)}/exam-link`, `/lms/test-assignments/${"m".repeat(24)}/revoke`]) {
+      for (const path of [`/lms/learners/${"s".repeat(24)}/history`, "/lms/learners/invalid/history/", "/lms/test-assignments", `/lms/test-assignments/${"e".repeat(24)}/exam-link`, `/lms/test-assignments/${"m".repeat(24)}/revoke`]) {
         let drained = 0;
         const ctx = { path, status: 0, req: { resume: () => { drained++; } } };
         await middleware(ctx, () => assert.fail("retired path reached another router"));

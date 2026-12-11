@@ -385,9 +385,13 @@ const adminTarget: AdminRule = async (descriptor, input) => {
       : key === "assignmentId" ? { onlineTest: true, student: true }
       : key === "linkId" ? { student: true } : undefined);
     if (!row) return null;
-    if (key === "previewId" && (ref(row.actor) !== input.membership.userDocumentId || !["READY", "INVALID"].includes(String(row.status))
-      || !Number.isFinite(Date.parse(String(row.expiresAt)))
-      || Date.parse(String(row.expiresAt)) <= input.now.getTime())) return null;
+    if (key === "previewId") {
+      if (ref(row.actor) !== input.membership.userDocumentId) return null;
+      // Commit must reach persisted replay even after the original preview has expired or committed.
+      if (input.operation !== "POST:/api/v1/lms/admin/imports/{previewId}/commit"
+        && (!["READY", "INVALID"].includes(String(row.status)) || !Number.isFinite(Date.parse(String(row.expiresAt)))
+          || Date.parse(String(row.expiresAt)) <= input.now.getTime())) return null;
+    }
     if (key === "assignmentId") {
       const target = row.onlineTest as Row | null;
       if (target?.testType !== "ENTRANCE" || target.deliveryMode !== "ONLINE" || !ref(row.student)) return null;

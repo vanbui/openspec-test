@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import { auditActor } from "./helpers/lms-admin-admission";
+import { importDomainCounts } from "./helpers/lms-import-domain-counts";
 import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsWireSchema } from "./helpers/lms-endpoint-runtime";
 
 const PREVIEW = "api::lms-import-preview.lms-import-preview", EVENT = "api::lms-event-log.lms-event-log";
@@ -17,8 +18,7 @@ bothEngines("private import persistence, complete pagination and request identit
   const students = (n = 1, invalid = false) => Buffer.from("studentKey,firstName,lastName,email,campusId\n" + Array.from({ length: n }, (_, i) =>
     `s${i},Learner ${i},Preview,preview-${i}@example.test,${invalid && i === 449 ? "z".repeat(24) : f.campus.documentId}`).join("\n"));
   const body = () => ({ requestId: randomUUID(), kind: "STUDENTS" as const });
-  const domain = [f.LEAD, f.USER, f.CLASS, "api::role.role", "api::lms-family-enrolment.lms-family-enrolment", "api::lms-guardian-link.lms-guardian-link", "api::lms-learner-consent.lms-learner-consent"];
-  const counts = () => Promise.all(domain.map(uid => host.db.query(uid as never).count()));
+  const counts = () => importDomainCounts(host);
   try {
     await t.test("both Administrator personas own their 500 rows and all later-page diagnostics", async () => {
       for (const persona of ["Administrator One", "Administrator Two"]) {
@@ -42,6 +42,7 @@ bothEngines("private import persistence, complete pagination and request identit
         const empty = await reads.getImportPreview(host, await actor(owner, GET), created.data.documentId, 6, 100);
         assert.equal(empty.data.rows.length, 0);
         await assert.rejects(reads.getImportPreview(host, await actor(f.admin, GET), created.data.documentId, 1, 100), { status: 404 });
+        assert.deepEqual(await counts(), before, "all page reads and foreign refusal preserve domain counts");
         const events = await f.events(created.data.documentId);
         assert.equal(events.length, 1); assert.equal(events[0].eventType, "IMPORT_PREVIEWED");
         const payload = JSON.stringify(events[0].payload);
@@ -49,20 +50,31 @@ bothEngines("private import persistence, complete pagination and request identit
       }
     });
     await t.test("family and class previews persist privately without creating domain rows", async () => {
-      const cases = [
-        { kind: "FAMILIES" as const, csv: `familyKey,childKey,guardianFirstName,guardianLastName,guardianEmail,relationship,campusId,privacyNoticeVersion,childFirstName,childLastName,dateOfBirth,yearLevel,AI_MARKING,MEDIA,COMMUNICATION\nf1,c1,Pat,Import,guardian-preview@example.test,PARENT,${f.campus.documentId},2026-11-28,Child,Import,2016-01-01,Y5,true,false,true` },
-        { kind: "CLASSES" as const, csv: `classKey,className,subjectLevelId,academicPeriodId,campusId\nc1,Preview Class,${f.subjectLevel.documentId},${f.period.documentId},${f.campus.documentId}` },
-      ];
-      for (const value of cases) {
-        const before = await counts();
-        const result = await service.previewImport(host, await actor(), { requestId: randomUUID(), kind: value.kind }, Buffer.from(value.csv));
-        assert.equal(result.data.kind, value.kind); assert.equal(result.data.status, "READY");
-        assert.deepEqual(result.data.counts, { rows: 1, creates: 1, errors: 0 });
-        assert.deepEqual(await counts(), before); assert.equal((await f.events(result.data.documentId)).length, 1);
+      for (const persona of ["Administrator One", "Administrator Two"]) {
+        const owner = await f.serviceAdministrator(persona, `templates-${persona.replace(/ /g, "-")}@example.test`);
+        const cases = [
+          { kind: "FAMILIES" as const, rows: 2, csv: `familyKey,childKey,guardianFirstName,guardianLastName,guardianEmail,relationship,campusId,privacyNoticeVersion,childFirstName,childLastName,dateOfBirth,yearLevel,AI_MARKING,MEDIA,COMMUNICATION\n` +
+            [1, 2].map(n => `f1,c${n},Pat,Import,guardian-preview@example.test,PARENT,${f.campus.documentId},2026-11-28,Child ${n},Import,2016-01-0${n},Y5,true,false,true`).join("\n") },
+          { kind: "CLASSES" as const, rows: 1, csv: `classKey,className,subjectLevelId,academicPeriodId,campusId\nc1,Preview Class ${randomUUID()},${f.subjectLevel.documentId},${f.period.documentId},${f.campus.documentId}` },
+        ];
+        for (const value of cases) {
+          const before = await counts();
+          const result = await service.previewImport(host, await actor(owner), { requestId: randomUUID(), kind: value.kind }, Buffer.from(value.csv));
+          assert.equal(result.data.kind, value.kind); assert.equal(result.data.status, "READY");
+          assert.deepEqual(result.data.counts, { rows: value.rows, creates: value.rows, errors: 0 });
+          const page = await reads.getImportPreview(host, await actor(owner, GET), result.data.documentId, 1, 25);
+          assert.equal(page.data.rows.length, value.rows);
+          if (value.kind === "FAMILIES") for (const row of page.data.rows) {
+            assert.equal(row.values.familyKey, "f1"); assert.equal(row.values.childEmail, undefined);
+            assert.equal(row.values.AI_MARKING, true); assert.equal(row.values.MEDIA, false); assert.equal(row.values.COMMUNICATION, true);
+          }
+          assert.deepEqual(await counts(), before); assert.equal((await f.events(result.data.documentId)).length, 1);
+        }
       }
     });
     await t.test("50-row READY; normalized replay is serialized, kind/content conflicts cannot reuse request identity", async () => {
       const admitted = await actor(), input = body(), bytes = students(50);
+      const beforeDomain = await counts();
       const before = await host.db.query(PREVIEW).count(), beforeEvents = await host.db.query(EVENT).count();
       const [one, two] = await Promise.all([service.previewImport(host, admitted, input, bytes), service.previewImport(host, admitted, input, bytes)]);
       assert.deepEqual(one, two); assert.equal(one.data.status, "READY"); assert.equal(one.data.rows.length, 50);
@@ -71,9 +83,15 @@ bothEngines("private import persistence, complete pagination and request identit
       await assert.rejects(service.previewImport(host, admitted, input, students(49)), { code: "REQUEST_REPLAY_CONFLICT" });
       const classes = Buffer.from(`classKey,className,subjectLevelId,academicPeriodId,campusId\nc1,New Class,${f.subjectLevel.documentId},${f.period.documentId},${f.campus.documentId}`);
       await assert.rejects(service.previewImport(host, admitted, { ...input, kind: "CLASSES" }, classes), { code: "REQUEST_REPLAY_CONFLICT" });
+      await reads.getImportPreview(host, await actor(f.admin, GET), one.data.documentId, 1, 50);
+      assert.deepEqual(await counts(), beforeDomain, "50-row preview and replay do not create domain records");
       const other = await f.serviceAdministrator("Administrator Two", "preview-replay-other@example.test");
+      const afterOwnerSetup = await counts();
       const separate = await service.previewImport(host, await actor(other), input, bytes);
       assert.notEqual(separate.data.documentId, one.data.documentId, "request ids are scoped to actor");
+      const page = await reads.getImportPreview(host, await actor(other, GET), separate.data.documentId, 1, 50);
+      assert.equal(page.data.rows.length, 50);
+      assert.deepEqual(await counts(), afterOwnerSetup);
     });
     await t.test("invalid typed cells retain safe diagnostics while response obeys the closed schema", async () => {
       const bytes = Buffer.from(`studentKey,firstName,lastName,email,campusId,dateOfBirth\n${"k".repeat(65)},Name,Import,bad-email,invalid,not-a-date`);
@@ -83,6 +101,23 @@ bothEngines("private import persistence, complete pagination and request identit
       assert.equal(result.data.rows[0].values.email, undefined);
       const saved = await host.db.query(PREVIEW).findOne({ where: { documentId: result.data.documentId }, populate: ["actor"] });
       assert.equal(saved.actor.documentId, f.admin.documentId); assert.equal(saved.normalizedRows[0].values.email, "bad-email");
+    });
+    await t.test("INVALID remains reviewable; real TTL refuses an unchanged stored preview; wrong operation is denied", async () => {
+      const admitted = await actor(), reader = await actor(f.admin, GET), before = await counts();
+      const invalid = await service.previewImport(host, admitted, body(), students(500, true));
+      const page = await reads.getImportPreview(host, reader, invalid.data.documentId, 5, 100);
+      assert.equal(page.data.status, "INVALID"); assert.equal(page.data.counts.errors, 1);
+      assert.ok(page.data.rows[49].errors.length);
+      const ready = await service.previewImport(host, admitted, body(), students());
+      const storedDigest = async () => createHash("sha256").update(JSON.stringify(await host.db.query(PREVIEW).findOne({ where: { documentId: ready.data.documentId } }))).digest("hex");
+      const stored = await storedDigest();
+      await assert.rejects(reads.getImportPreview(host, admitted, ready.data.documentId, 1, 25), { status: 403 });
+      const future = Date.parse(ready.data.expiresAt) + 1;
+      const clock = t.mock.method(Date, "now", () => future);
+      try { await assert.rejects(reads.getImportPreview(host, reader, ready.data.documentId, 1, 25), { status: 404 }); }
+      finally { clock.mock.restore(); }
+      assert.equal(await storedDigest(), stored);
+      assert.deepEqual(await counts(), before);
     });
     await t.test("missing, foreign, expired and committed rows refuse uniformly, including replay", async () => {
       const admitted = await actor(), reader = await actor(f.admin, GET), input = body(), bytes = students();
@@ -139,7 +174,8 @@ bothEngines("import multipart HTTP and current administrative admission", async 
   };
   const headers = { authorization: `Bearer ${f.tokens.administratorOne}` };
   try {
-    await t.test("multipart returns 201/private no-store; GET owner only and no raw CRUD or commit route", async () => {
+    await t.test("multipart returns 201/private no-store; GET owner only and no raw CRUD", async () => {
+      const beforeDomain = await importDomainCounts(runtime.strapi);
       const response = await runtime.request("/api/v1/lms/admin/imports/preview", { method: "POST", headers, body: form() });
       const result = await response.json() as { data: { documentId: string } };
       assert.equal(response.status, 201, JSON.stringify(result)); assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/);
@@ -152,10 +188,11 @@ bothEngines("import multipart HTTP and current administrative admission", async 
         const foreign = await runtime.request(`/api/v1/lms/admin/imports/${id}`, { headers: { authorization: `Bearer ${f.tokens.administratorTwo}` } });
         assert.equal(foreign.status, 404); assert.match(foreign.headers.get("cache-control") ?? "", /no-store/);
       }
-      for (const path of ["/api/lms-import-previews", `${route}/commit`]) {
+      for (const path of ["/api/lms-import-previews"]) {
         const denied = await runtime.request(path, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: "{\"data\":{}}" });
         assert.ok([404, 405].includes(denied.status));
       }
+      assert.deepEqual(await importDomainCounts(runtime.strapi), beforeDomain, "multipart preview, owner read and foreign refusals preserve domain counts");
       const before = await runtime.strapi.db.query(PREVIEW).count();
       const host = runtime.strapi;
       const superRole = await host.db.query("admin::role").findOne({ where: { code: "strapi-super-admin" } }); assert.ok(superRole);

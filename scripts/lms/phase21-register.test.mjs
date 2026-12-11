@@ -7,8 +7,8 @@ test('operation register can feed inventory regeneration without claiming invent
   const snapshot = repositorySnapshot();
   const result = checkContract(snapshot, { inventoryRequired: false });
   assert.equal(result.status, 'operation register loaded; served inventory not verified');
-  assert.equal(result.phase21ServedOperations.length, 45);
-  assert.equal(result.pending.filter(row => row.operationId?.startsWith('lms/admin-')).length, 4);
+  assert.equal(result.phase21ServedOperations.length, 49);
+  assert.equal(result.pending.filter(row => row.operationId?.startsWith('lms/admin-')).length, 0);
   // Strict validation continues to reject a missing served row, even after the real inventory is regenerated.
   const row = result.phase21ServedOperations.find(row => row.row === 'admin-list-audit-events');
   snapshot.inventory.lms.served = snapshot.inventory.lms.served.filter(entry => entry.specOperationId !== row.operationId);
@@ -54,7 +54,7 @@ test('People Task 1 mounts only its three new exact-policy operations', () => {
     assert.throws(() => checkContract(mutated, { inventoryRequired: false }), /Phase 21 policy order drift/);
   }
   for (const name of ['export-results']) {
-    assert.ok(result.pending.some(row => row.operationId === `lms/admin-${name}`), `${name} stays pending`);
+    assert.ok(result.phase21ServedOperations.some(row => row.operationId === `lms/admin-${name}`), `${name} is mounted`);
   }
 });
 
@@ -81,7 +81,7 @@ test('Tutor Task 3 mounts only its two exact-policy operations', () => {
   }
 });
 
-test('family retirement refuses every restored route, permission, startup and UI advertisement while retaining history', () => {
+test('family retirement refuses every restored route, permission, startup and UI advertisement while preserving historical evidence', () => {
   const retirement = PHASE21_RETIREMENTS.find(row => row.plan === '21-10');
   assert.equal(retirement.routes.length, 5);
   const mutations = [
@@ -104,8 +104,8 @@ test('family retirement refuses every restored route, permission, startup and UI
     assert.throws(() => checkContract(snapshot), /Phase 21 retired/);
   }
   const snapshot = repositorySnapshot();
-  assert.ok(snapshot.retirementSources['apps/backend/src/lms/family/admin.ts'].includes('admin::lms.learner-history.read'));
-  assert.ok(snapshot.retirementSources['apps/backend/src/index.ts'].includes('registerLearnerRecordReadHook(strapi)'));
+  assert.equal(snapshot.retirementSources['apps/backend/src/lms/family/admin.ts'].includes('admin::lms.learner-history.read'), false);
+  assert.equal(snapshot.retirementSources['apps/backend/src/index.ts'].includes('registerLearnerRecordReadHook(strapi)'), false);
   assert.doesNotThrow(() => checkContract(snapshot, { inventoryRequired: false }));
 });
 
@@ -203,7 +203,7 @@ test('placement Tasks 1–3 serve six operations with unchanged contracts', () =
 test('Task 2b adds one capability media read separately from all 49 Admin rows', () => {
   const result = checkContract(repositorySnapshot(), { inventoryRequired: false });
   assert.equal(result.phase21Operations.length, 49);
-  assert.equal(result.phase21ServedOperations.length, 45);
+  assert.equal(result.phase21ServedOperations.length, 49);
   assert.deepEqual(result.examMediaOperations.map(row => row.operationId), ['lms/get-exam-file']);
   assert.equal(result.examMediaOperations[0].functionAPI, null);
   assert.equal(result.exams.length, 4);
@@ -228,14 +228,41 @@ test('placement retirement refuses restored assignment panels, routes and shared
   }
 });
 
-test('import preview serves exactly its two approved operations; commit stays pending', () => {
+test('import routes mount their three exact-policy operations before inventory verification', () => {
   const result = checkContract(repositorySnapshot(), { inventoryRequired: false });
   const rows = result.phase21ServedOperations.filter(row => row.functionId === 'function.admin.import');
-  assert.deepEqual(rows.map(row => row.operationId).sort(), ['lms/admin-get-import-preview', 'lms/admin-preview-import']);
-  assert.ok(result.pending.some(row => row.operationId === 'lms/admin-commit-import'));
+  assert.deepEqual(rows.map(row => row.operationId).sort(), ['lms/admin-commit-import', 'lms/admin-get-import-preview', 'lms/admin-preview-import']);
+  assert.ok(!result.pending.some(row => row.operationId === 'lms/admin-commit-import'));
   for (const row of rows) {
     const changed = repositorySnapshot();
     changed.routes[row.routeFiles[0]].find(route => route.handler === row.handler).config = '{}';
     assert.throws(() => checkContract(changed, { inventoryRequired: false }), /Phase 21 policy order drift/);
+  }
+});
+
+
+test('export routes mount exactly three approved operations with exact ordered policies', () => {
+  const result = checkContract(repositorySnapshot(), { inventoryRequired: false });
+  const rows = result.phase21ServedOperations.filter(row => row.functionId === 'function.admin.export');
+  assert.deepEqual(rows.map(row => row.operationId).sort(), ['lms/admin-export-gradebook', 'lms/admin-export-results', 'lms/admin-export-roster']);
+  for (const row of rows) {
+    const changed = repositorySnapshot();
+    changed.routes[row.routeFiles[0]].find(route => route.handler === row.handler).config = '{}';
+    assert.throws(() => checkContract(changed, { inventoryRequired: false }), /Phase 21 policy order drift/);
+  }
+});
+
+
+test('history retirement refuses restored route, action and startup', () => {
+  const mutations = [
+    s => { s.routes['restored-history.ts'] = [{ method: 'GET', prefix: '/lms', path: '/learners/:studentId/history', handler: 'restored', config: '{}' }]; },
+    s => { s.retirementSources['apps/backend/src/lms/family/admin.ts'] += '\n{ uid: "lms.learner-history.read" }'; },
+    s => { s.retirementSources['apps/backend/src/lms/admin/extensions.ts'] += '\n"admin::lms.learner-history.read"'; },
+    ...['startLmsHistoryAction', 'registerLmsHistoryRoute'].map(name => s => { s.retirementSources['apps/backend/src/index.ts'] += `\n${name}(strapi);`; }),
+  ];
+  for (const mutate of mutations) {
+    const snapshot = repositorySnapshot(); mutate(snapshot);
+    assert.throws(() => checkContract(snapshot, { inventoryRequired: false }), /Phase 21 retired/);
+    assert.throws(() => checkContract(snapshot), /Phase 21 retired/);
   }
 });

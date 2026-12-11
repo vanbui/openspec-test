@@ -1020,9 +1020,9 @@ test("root inventory rejects missing, duplicate, aliased and unprotected SCIM ro
   mutate(copy => { copy.rootKoaLayers.push({ path: "/scim/v2/Unexpected", methods: ["GET"] }); }, /SCIM_UNDECLARED/);
 });
 
-test("import preview pins its two exact private routes while commit stays unserved", async () => {
+test("import routes pin exact private authentication and grants", async () => {
   const { inventory } = await inventoryPromise;
-  for (const [method, route, suffix] of [["POST", "/api/v1/lms/admin/imports/preview", "previewImport"], ["GET", "/api/v1/lms/admin/imports/{previewId}", "getImportPreview"]]) {
+  for (const [method, route, suffix] of [["POST", "/api/v1/lms/admin/imports/preview", "previewImport"], ["GET", "/api/v1/lms/admin/imports/{previewId}", "getImportPreview"], ["POST", "/api/v1/lms/admin/imports/{previewId}/commit", "commitImport"]]) {
     const row = inventory.lms.served.find(row => row.catalogueUrl === `${method}:${route}`);
     assert.ok(row, `${method}:${route}`);
     assert.equal(row.handler, `api::lms-import-preview.admin.${suffix}`);
@@ -1030,5 +1030,4 @@ test("import preview pins its two exact private routes while commit stays unserv
     assert.deepEqual(row.functionApiIds, [`functionApi.admin.${suffix}`]);
     assert.deepEqual(row.roleIds, ["role.lms_administrator"]);
   }
-  assert.ok(!inventory.lms.served.some(row => row.catalogueUrl === "POST:/api/v1/lms/admin/imports/{previewId}/commit"));
 });

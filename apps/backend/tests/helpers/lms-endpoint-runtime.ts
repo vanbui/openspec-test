@@ -231,7 +231,9 @@ export async function bootLmsEndpointRuntime(label: string, environment: Record<
       strapi, baseUrl, dialect: database.dialect,
       token: (subject: string, application: "csrm" | "lms" = "lms", claims: Record<string, unknown> = {}) => new SignJWT({
         iss: issuer, aud: ["csrm-client", "lms-client"], azp: `${application}-client`, sub: subject, typ: "Bearer",
-        exp: Math.floor(Date.now() / 1000) + 300, ...claims,
+        // Matrix fixtures mint tokens once; the PostgreSQL matrix runs longer than five minutes, so a short lifetime
+        // expired every later actor token and the identity gate refused them. Expiry refusals pass their own exp.
+        exp: Math.floor(Date.now() / 1000) + 3600, ...claims,
       }).setProtectedHeader({ alg: "RS256", kid: "test" }).sign(privateKey),
       /**
        * The fixed D-27 Keycloak subject of a seeded person. The development seed writes it only while the development
@@ -360,6 +362,17 @@ export function assertLmsWireSchema(schema: WireSchema, value: unknown, location
 }
 
 export async function assertLmsResponse(operation: LedgerOperation, response: Response, expected: number, bytes?: Buffer): Promise<unknown> {
+  if (operation.row.startsWith("admin-export-") && expected === 200) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.match(response.headers.get("content-disposition") ?? "", /^attachment; filename="lms-(roster|gradebook|results)-[0-9a-f-]{36}\.(csv|xlsx)"$/);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const mime = response.headers.get("content-type");
+    assert.ok(["text/csv; charset=utf-8", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"].includes(mime ?? ""));
+    if (mime?.startsWith("text/csv")) assert.deepEqual([...bytes.subarray(0, 3)], [239, 187, 191]);
+    else assert.equal(bytes.subarray(0, 2).toString(), "PK");
+    return bytes;
+  }
   const body = await response.text();
   assert.equal(response.status, expected, `${operation.row}: ${body}`);
   if (operation.row === "10" && expected === 200) {
@@ -540,7 +553,7 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
   const privateValues = [bytes.toString(), "Matrix private class material", "Matrix private Student writing", playbackUrl, "https://private.example.test/matrix-embed", "matrix-private-answer", "matrix-private-phone", "matrix-secret-contact@example.test", "matrix-secret-phone"];
   return {
     calls, privateValues, bytes, tokens, classA, dual, adminActors,
-    one, two, tutor, module, homework, criterion, pair, stable, submitted, set, item, lead, campus, secondLead, secondCampus, makeTest,
+    one, two, tutor, module, homework, criterion, pair, stable, submitted, set, item, lead, campus, secondLead, secondCampus, makeTest, adminReadClass,
     linkDual: (linked: boolean) => seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId,
       data: { tutors: { [linked ? "connect" : "disconnect"]: [dual.documentId] } } })),
     prepare: async (operation: LedgerOperation, actor: LmsMatrixActor): Promise<LmsMatrixRequest> => {
@@ -587,7 +600,7 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
         ids.sessionId = target.documentId;
         data = { requestId: require("node:crypto").randomUUID(), expectedUpdatedAt: null, entries: [{ studentId: one.documentId, status: "PRESENT" }], reason: "Matrix reviewed roll" };
       }
-      if (row === "admin-create-class") data = { requestId: require("node:crypto").randomUUID(), className: "Matrix operational create", campusId: campus.documentId,
+      if (row === "admin-create-class") data = { requestId: require("node:crypto").randomUUID(), className: `Matrix operational create ${require("node:crypto").randomUUID().slice(0, 8)}`, campusId: campus.documentId,
         academicPeriodId: adminPeriod.documentId, subjectLevelId: pair.documentId };
       if (["admin-update-class", "admin-set-class-tutors"].includes(row)) {
         const target = await create(CLASS, { className: `Matrix operational edit ${++sequence}`, campus: campus.documentId, academicPeriod: adminPeriod.documentId, subjectLevel: pair.documentId });
@@ -767,20 +780,26 @@ export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: impor
           }
         }
       }
-      if (row === "admin-get-import-preview") {
+      if (row === "admin-get-import-preview" || row === "admin-commit-import") {
         const load = (name: string) => require(path.join(strapi.dirs.dist.root, `src/${name}.js`));
         const { auditActor } = await import("./lms-admin-admission");
         const owner = actor === "administratorTwo" ? adminActors.two : adminActors.one;
         const admitted = await auditActor(strapi, owner.documentId, { context: load("lms/audit/admin-context"), gate: load("platform/function-api-gate"), scope: load("policies/lms-record-scope") }, "POST:/api/v1/lms/admin/imports/preview");
         const result = await load("lms/admin/imports/preview").previewImport(strapi, admitted, { requestId: require("node:crypto").randomUUID(), kind: "STUDENTS" },
-          Buffer.from(`studentKey,firstName,lastName,email,campusId\ns1,Matrix,Import,matrix-import@example.test,${campus.documentId}`));
+          Buffer.from(`studentKey,firstName,lastName,email,campusId\ns1,Matrix,Import,matrix-import-${++sequence}@example.test,${campus.documentId}`));
         ids.previewId = result.data.documentId;
+        if (row === "admin-commit-import") data = { requestId: require("node:crypto").randomUUID(), expectedUpdatedAt: result.data.updatedAt, digest: result.data.digest };
       }
       let route = operation.path.replace(/\{([^}]+)\}/g, (_whole, key: string) => { assert.ok(ids[key], key); return ids[key]; });
       if (row === "admin-update-learner-profile") {
         const current = await strapi.db.query("api::lms-learner-profile.lms-learner-profile").findOne({ where: { idamboxUser: { documentId: one.documentId } } });
         assert.ok(current);
         data = { expectedUpdatedAt: new Date(current.updatedAt).toISOString(), requestId: require("node:crypto").randomUUID(), profile: { daySchoolLevel: "Y6" } };
+      }
+      if (row.startsWith("admin-export-")) {
+        // Exports select operational classes only (campus, subject level and period); seeded Class A has no campus.
+        data = { requestId: require("node:crypto").randomUUID(), classId: adminReadClass.documentId, format: "CSV",
+          ...(row === "admin-export-results" ? { academicPeriodId: adminPeriod.documentId } : {}) };
       }
       if (row === "admin-get-references") route += "?kind=campuses";
       if (row === "01") route += "?application=lms";

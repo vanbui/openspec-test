@@ -1,5 +1,17 @@
 import type { Core } from "@strapi/strapi";
 const router: Core.RouterConfig = { type: "content-api", routes: [
+{ method: "POST", path: "/v1/lms/admin/exports/roster", handler: "admin.exportRoster", config: { auth: { strategies: ["idambox-keycloak"] }, policies: [
+ { name: "global::idambox-app-enabled", config: { application: "lms" } },
+ { name: "global::idambox-function-api", config: { application: "lms", operation: "POST:/api/v1/lms/admin/exports/roster" } },
+ { name: "global::lms-record-scope", config: { operation: "POST:/api/v1/lms/admin/exports/roster" } } ] } },
+{ method: "POST", path: "/v1/lms/admin/exports/gradebook", handler: "admin.exportGradebook", config: { auth: { strategies: ["idambox-keycloak"] }, policies: [
+ { name: "global::idambox-app-enabled", config: { application: "lms" } },
+ { name: "global::idambox-function-api", config: { application: "lms", operation: "POST:/api/v1/lms/admin/exports/gradebook" } },
+ { name: "global::lms-record-scope", config: { operation: "POST:/api/v1/lms/admin/exports/gradebook" } } ] } },
+{ method: "POST", path: "/v1/lms/admin/exports/results", handler: "admin.exportResults", config: { auth: { strategies: ["idambox-keycloak"] }, policies: [
+ { name: "global::idambox-app-enabled", config: { application: "lms" } },
+ { name: "global::idambox-function-api", config: { application: "lms", operation: "POST:/api/v1/lms/admin/exports/results" } },
+ { name: "global::lms-record-scope", config: { operation: "POST:/api/v1/lms/admin/exports/results" } } ] } },
 { method: "PUT", path: "/v1/lms/admin/classes/:classId/tutors", handler: "admin.setClassTutors", config: { auth: { strategies: ["idambox-keycloak"] }, policies: [
  { name: "global::idambox-app-enabled", config: { application: "lms" } },
  { name: "global::idambox-function-api", config: { application: "lms", operation: "PUT:/api/v1/lms/admin/classes/{classId}/tutors" } },

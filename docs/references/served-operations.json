@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T08:15:35.761Z",
+  "generatedAt": "2026-12-11T05:12:40.647Z",
   "served": [
     {
       "method": "DELETE",
@@ -8648,6 +8648,66 @@
       },
       {
         "method": "POST",
+        "path": "/api/v1/lms/admin/exports/gradebook",
+        "catalogueUrl": "POST:/api/v1/lms/admin/exports/gradebook",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.exportGradebook",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.exportGradebook"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-export-gradebook"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/exports/results",
+        "catalogueUrl": "POST:/api/v1/lms/admin/exports/results",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.exportResults",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.exportResults"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-export-results"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/exports/roster",
+        "catalogueUrl": "POST:/api/v1/lms/admin/exports/roster",
+        "apiName": "lms-class",
+        "routerFile": "lms-class/routes/admin.ts",
+        "handler": "api::lms-class.admin.exportRoster",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.exportRoster"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-export-roster"
+      },
+      {
+        "method": "POST",
         "path": "/api/v1/lms/admin/guardian_links/:linkId/revoke",
         "catalogueUrl": "POST:/api/v1/lms/admin/guardian_links/{linkId}/revoke",
         "apiName": "lms-learner-profile",
@@ -8685,6 +8745,26 @@
           "role.lms_administrator"
         ],
         "specOperationId": "lms/admin-preview-import"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/lms/admin/imports/:previewId/commit",
+        "catalogueUrl": "POST:/api/v1/lms/admin/imports/{previewId}/commit",
+        "apiName": "lms-import-preview",
+        "routerFile": "lms-import-preview/routes/admin.ts",
+        "handler": "api::lms-import-preview.admin.commitImport",
+        "authStrategies": [
+          "idambox-keycloak"
+        ],
+        "policyOperation": null,
+        "policyConfig": null,
+        "functionApiIds": [
+          "functionApi.admin.commitImport"
+        ],
+        "roleIds": [
+          "role.lms_administrator"
+        ],
+        "specOperationId": "lms/admin-commit-import"
       },
       {
         "method": "POST",
@@ -9339,31 +9419,6 @@
         "specOperationId": "lms/update-writing-marking"
       }
     ],
-    "specOnly": [
-      {
-        "method": "POST",
-        "path": "/api/v1/lms/admin/exports/gradebook",
-        "operationId": "lms/admin-export-gradebook",
-        "reason": "approved Phase 21 LMS operation (ledger row admin-export-gradebook), pending implementation by plan 21-21"
-      },
-      {
-        "method": "POST",
-        "path": "/api/v1/lms/admin/exports/results",
-        "operationId": "lms/admin-export-results",
-        "reason": "approved Phase 21 LMS operation (ledger row admin-export-results), pending implementation by plan 21-21"
-      },
-      {
-        "method": "POST",
-        "path": "/api/v1/lms/admin/exports/roster",
-        "operationId": "lms/admin-export-roster",
-        "reason": "approved Phase 21 LMS operation (ledger row admin-export-roster), pending implementation by plan 21-21"
-      },
-      {
-        "method": "POST",
-        "path": "/api/v1/lms/admin/imports/{previewId}/commit",
-        "operationId": "lms/admin-commit-import",
-        "reason": "approved Phase 21 LMS operation (ledger row admin-commit-import), pending implementation by plan 21-18"
-      }
-    ]
+    "specOnly": []
   }
 }

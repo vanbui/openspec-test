@@ -15,8 +15,8 @@ const checker = require(path.join(repositoryDir, "scripts/lms/check-phase4-contr
 
 test("complete drift inventory requires every literal matrix row and exact installed security", () => {
   const snapshot = checker.repositorySnapshot();
-  assert.throws(() => checker.checkContract(snapshot, { complete: true }), /Pending implementation/);
-  assert.ok(checker.checkContract(snapshot, { complete: false }).pending.length > 0);
+  // All registered operations are mounted; inventory/HTTP proof remains a separate host gate.
+  assert.deepEqual(checker.checkContract(snapshot, { complete: false }).pending, []);
   checker.checkMatrix(snapshot);
   const mutations: Array<[string, (copy: ContractSnapshot) => void]> = [
     ["missing matrix", copy => { copy.matrixSource = ""; }],
@@ -48,7 +48,7 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
     const fixtures = await createLmsMatrixFixtures(runtime, t);
     try {
       const contract = checker.checkContract(checker.repositorySnapshot(), { complete: false });
-      assert.ok(contract.pending.length > 0, "later approved operations remain pending");
+      assert.deepEqual(contract.pending, [], "all approved operations are mounted");
       const normalize = (route: string) => route.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
       const isLms = (route: string) => /(?:^|\/)(?:v1\/)?lms(?:[/-]|$)/.test(route) || route === "/api/v1/me/access";
       const content = runtime.strapi.server.api("content-api").listRoutes() as Array<{ path: string; methods: string[] }>;
@@ -68,7 +68,7 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
       assert.equal(exams.length, 4);
       const adminContent = (contract.phase21ServedOperations ?? []).map(row => `${row.method}:${row.path}`);
       for (const key of ["POST:/api/v1/lms/admin/imports/preview", "GET:/api/v1/lms/admin/imports/{previewId}"]) assert.ok(adminContent.includes(key), key);
-      assert.ok(!adminContent.includes("POST:/api/v1/lms/admin/imports/{previewId}/commit"));
+      assert.ok(adminContent.includes("POST:/api/v1/lms/admin/imports/{previewId}/commit"));
       const expectedWithMembership = [...expectedContent, approvedMembership.operationKey, ...exams, ...approvedExamMediaOperations.map(row => `${row.method}:${row.path}`), ...adminContent].sort();
       // lms-phase-21-exam-images adds the one token-scoped exam media read.
       assert.equal(expectedWithMembership.length, 71 + adminContent.length);
@@ -95,8 +95,6 @@ test("mounted LMS routes equal the ledger, aliases remain absent, and every serv
         "POST:/lms/module-test-assignments/{assignmentId}/exam-link",
         "POST:/lms/module-test-assignments/{assignmentId}/revoke",
         "PUT:/lms/online-tests/{testId}",
-        // Phase 21-10 retains only the legacy learner-history surface until 21-23.
-        "GET:/lms/learners/{studentId}/history",
       ].sort(), "separate admin routes, with no aliases or generated CRUD");
       await t.test("deep private upload chains, nested marks/answers, forged parents and scoped pagination", async () => {
         const host = runtime!.strapi;

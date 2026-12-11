@@ -642,3 +642,14 @@ test("Administrator operations cannot reuse generic learner, content or marking 
     assert.throws(() => projectForCaller(resource, { documentId: id("secret"), finalScore: 99 }, { branches: ["admin"], callerDocumentId: s1.documentId }), /LMS_PROJECTION_DENIED/);
   }
 });
+
+
+test("only commit admission lets an owned committed or expired preview reach authorized replay", async () => {
+  const commit = "POST:/api/v1/lms/admin/imports/{previewId}/commit", read = "GET:/api/v1/lms/admin/imports/{previewId}";
+  for (const status of ["READY", "INVALID", "COMMITTED", "EXPIRED"]) for (const owner of [s1, s2]) {
+    const scope = input(M.s1, { previewId: id("preview") });
+    scope.reader = { ...reader, find: async () => ({ id: 1, documentId: id("preview"), actor: owner, status, expiresAt: "2000-01-01T00:00:00.000Z" }) };
+    assert.equal(!!await decideLmsScope(op(commit), ["admin"], { ...scope, operation: commit }), owner === s1);
+    assert.equal(await decideLmsScope(op(read), ["admin"], { ...scope, operation: read }), null);
+  }
+});

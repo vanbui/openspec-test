@@ -68,8 +68,8 @@ import { readPasswordSetupLifespanHours } from './lms/enrolment/password-setup';
 import { startLmsExamLinkActions, registerLmsExamLinkRoutes } from './lms/admin/exam-links';
 import { examPublicUrlWarning, readExamConfig } from './lms/exam/config';
 import { startLmsAdminExtensionActions, registerLmsAdminExtensionRoutes } from './lms/admin/extensions';
-import { startLmsHistoryAction, registerLmsHistoryRoute, registerLearnerRecordReadHook } from './lms/family/admin';
 import { startLmsRetention, stopLmsRetention } from './lms/family/retention';
+import { startImportPreviewCleanup, stopImportPreviewCleanup } from './lms/admin/imports/cleanup';
 
 // The deferred AI run sweep each booted instance scheduled, stopped when that instance is destroyed (WR-01).
 const deferredAiRunReconciliations = new WeakMap<object, DeferredAiRunReconciliation>();
@@ -112,8 +112,6 @@ export default {
     }
     startLmsExamLinkActions(strapi);
     startLmsAdminExtensionActions(strapi);
-    // lms-phase-20-families-consent items 11 and 12.
-    startLmsHistoryAction(strapi);
     // Inert unless IDAMBOX_KEYCLOAK_PROVISIONING=true; incomplete Keycloak config stops the boot.
     registerIdamboxUserProvisioning(strapi);
     // Phase 22 (22-11; D-08; ruling 19): always on and registered last, so it is the innermost document middleware, inside
@@ -134,8 +132,6 @@ export default {
     registerEnrolmentDatabaseGuard(strapi);
     await registerLmsExamLinkRoutes(strapi);
     await registerLmsAdminExtensionRoutes(strapi);
-    await registerLmsHistoryRoute(strapi);
-    registerLearnerRecordReadHook(strapi);
     registerScimRoutes(strapi);
     await ensureJobDatabaseInvariants(strapi);
     await ensureIdentityDatabaseInvariants(strapi);
@@ -210,6 +206,7 @@ export default {
     });
     // lms-phase-20-families-consent item 11: record-opened events older than 24 months go, once now and then daily.
     startLmsRetention(strapi);
+    startImportPreviewCleanup(strapi);
     // Register IAM and LMS writing feedback even in off mode, but start one worker only when either is eligible.
     // Writing eligibility never depends on provisioning, and an ineligible writing handler never disables identity
     // work. With neither eligible there is no worker; with one, the runner defers the other's ineligible work without
@@ -230,6 +227,7 @@ export default {
   },
 
   async destroy({ strapi }: { strapi: Core.Strapi }) {
+    await stopImportPreviewCleanup(strapi);
     await stopPasswordSetupDispatcher(strapi);
     await stopJobWorker(strapi);
     await deferredAiRunReconciliations.get(strapi)?.stop();

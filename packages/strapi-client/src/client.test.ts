@@ -24,6 +24,53 @@ type MessagePaths = {
 };
 
 describe('createStrapiClient', () => {
+  it('preserves typed POST streams, delayed bytes, request signals and fresh credentials', async () => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const abort = new AbortController();
+    let token = 'first';
+    const fetch = vi.fn(async (_request: Request) => {
+      let index = 0;
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(c) {
+          if (index++ === 0) c.enqueue(new Uint8Array([1]));
+          else { await gate; c.enqueue(new Uint8Array([2, 3])); c.close(); }
+        },
+      }, { highWaterMark: 0 }));
+    });
+    const client = createStrapiClient<MessagePaths>({ baseUrl: 'https://strapi.test/api',
+      getHeaders: async () => ({ authorization: `Bearer ${token}` }), fetch });
+    const result = await client.POST('/messages', { body: { message: 'Export' }, parseAs: 'stream', cache: 'no-store', signal: abort.signal });
+    expectTypeOf(result.data).toEqualTypeOf<ReadableStream<Uint8Array> | null | undefined>();
+    const reader = result.data!.getReader();
+    expect((await reader.read()).value).toEqual(new Uint8Array([1]));
+    const next = reader.read(); release(); expect((await next).value).toEqual(new Uint8Array([2, 3]));
+    expect((await reader.read()).done).toBe(true);
+    const request = fetch.mock.calls[0]![0];
+    expect(await request.json()).toEqual({ message: 'Export' });
+    expect(request.cache).toBe('no-store'); expect(request.headers.get('authorization')).toBe('Bearer first');
+    abort.abort(); expect(request.signal.aborted).toBe(true);
+    token = 'second';
+    const second = await client.POST('/messages', { body: { message: 'Retry' }, parseAs: 'stream' });
+    expect(fetch.mock.calls[1]![0].headers.get('authorization')).toBe('Bearer second');
+    await second.data!.cancel();
+  });
+
+  it('keeps typed JSON errors separate when the requested success parser is stream', async () => {
+    type ExportPaths = { '/export': { post: {
+      requestBody: { content: { 'application/json': { data: { requestId: string } } } };
+      responses: {
+        200: { content: { 'text/csv': string } };
+        403: { content: { 'application/json': { error: { code: string } } } };
+      };
+    } } };
+    const client = createStrapiClient<ExportPaths>({ baseUrl: 'https://strapi.test/api', getHeaders: async () => undefined,
+      fetch: async () => Response.json({ error: { code: 'DENIED' } }, { status: 403 }) });
+    const result = await client.POST('/export', { body: { data: { requestId: 'request' } }, parseAs: 'stream' });
+    expectTypeOf(result.error).toEqualTypeOf<{ error: { code: string } } | undefined>();
+    expect(result.error).toEqual({ error: { code: 'DENIED' } }); expect(result.data).toBeUndefined();
+  });
+
   it('traverses a caller schema, async credentials and injected transport to a typed response', async () => {
     const fetch = vi.fn(async (_request: Request) => Response.json({ data: { title: 'First entry' } }));
     const getHeaders = vi.fn(async () => ({

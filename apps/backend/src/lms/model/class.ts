@@ -52,6 +52,16 @@ function refuseWithChildren(current: LmsRow | null, attribute: string): void {
   }
 }
 
+/** Import and operational creates share the same normalized tuple under their reference locks. */
+export async function classTupleExists(host: Core.Strapi, data: Record<string, unknown>): Promise<boolean> {
+  const rows = await host.db.query(LMS_CLASS_UID).findMany({ where: {
+    campus: { documentId: data.campus }, academicPeriod: { documentId: data.academicPeriod },
+    subjectLevel: { documentId: data.subjectLevel },
+  }, select: ["className"] });
+  const name = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+  return rows.some(row => name(row.className) === name(data.className));
+}
+
 /** Shared by the operational writer and model rules. Caller holds the class row lock. */
 export async function assertClassReferencesMutable(host: Core.Strapi, current: LmsRow | null, data: Record<string, unknown>): Promise<void> {
   if (!current || !["subjectLevel", "academicPeriod", "campus"].some(field => {

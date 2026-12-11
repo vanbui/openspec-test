@@ -34,3 +34,13 @@ A Tutor can ask the AI marking assistant for suggested feedback on a learner's w
 The retention period is set in code (`apps/backend/src/lms/family/retention.ts`, `RETENTION_MONTHS`). Changing it, or adding a deletion, needs a new contract-gap record and a new notice version.
 
 Phase 21 approved centre-operation events may have no learner subject. They have no deletion schedule in this phase; they remain append-only and are not included in the 24-month learner-record-opened cleanup. Import preview expiry and personal row-data cleanup are separate from audit retention (approved operations record §9).
+
+## Administrative import previews
+
+The approved administrative operations record, section 7, treats import previews as temporary private data. An enabled LMS instance runs a cleanup sweep at boot and every 24 hours. A disabled LMS starts no cleanup and preserves its content types and stored records. Shutdown stops the timer and waits for the active sweep before closing the database. Sweeps do not overlap within an instance; each candidate is locked and rechecked in a transaction, also serializing with commits and other instances.
+
+- READY, INVALID and EXPIRED previews are deleted when their creation time is strictly more than 24 hours old, including the owner relation. Their audit events remain.
+- COMMITTED previews keep their normalized content and diagnostics until their commit time is strictly more than 24 hours old. Cleanup then replaces both private JSON arrays with empty arrays. The next daily sweep performs this removal; it is not an exact-time deletion timer.
+- A retained committed preview contains its id, owner, kind, digest, status, expiry, creation/update/commit timestamps and private safe commit summary (preview id, kind, created ids/count and request id). No source row values are retained in that summary. The retained immutable audit events hold digest/count/target links and private request identity, body digest and safe replay outcome. There is no automatic deletion schedule for those commit events or safe committed summaries.
+
+The 30-minute commit TTL is independent of retention: an expired first commit refuses even while its preview still exists. An identical authorized committed request replays from retained audit metadata before TTL/version checks, including after content purge and restart. Current actor and exact grant checks still apply; a changed request body conflicts and a fresh request cannot recommit. Cleanup issues no general model-write authority, sends no notices, and logs no row content or driver errors. Additive imported records and their audit evidence are never rolled back by preview cleanup.

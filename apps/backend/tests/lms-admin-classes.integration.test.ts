@@ -251,7 +251,8 @@ bothEngines("audited operational class create and update", async (dialect, t) =>
   const state = async () => ({ classes: (await host.db.query(CLASS).findMany({ populate: ["campus", "academicPeriod", "subjectLevel", "students", "tutors"], orderBy: { id: "asc" } })).map((cls: any) => ({
     ...cls, ...Object.fromEntries(["campus", "academicPeriod", "subjectLevel"].map(key => [key, cls[key]?.documentId ?? null])),
     students: cls.students.map((p: any) => p.documentId).sort(), tutors: cls.tutors.map((p: any) => p.documentId).sort() })), events: await host.db.query("api::lms-event-log.lms-event-log").findMany({ orderBy: { id: "asc" } }) });
-  const body = () => ({ requestId: randomUUID(), className: "Operational create", campusId: f.campus.documentId, academicPeriodId: f.period.documentId, subjectLevelId: f.subjectLevel.documentId });
+  let classSequence = 0;
+  const body = () => ({ requestId: randomUUID(), className: `Operational create ${++classSequence}`, campusId: f.campus.documentId, academicPeriodId: f.period.documentId, subjectLevelId: f.subjectLevel.documentId });
   const edit = async (id = f.cls.documentId, extra: object = {}) => ({ requestId: randomUUID(), expectedUpdatedAt: new Date((await row(id)).updatedAt).toISOString(), ...extra });
   try {
     await t.test("create has exact DTO, replay one row/event, digest conflict, and versioned partial edits", async () => {

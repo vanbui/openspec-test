@@ -3,7 +3,7 @@ import test from "node:test";
 import { previewProjection } from "../src/lms/admin/imports/reads";
 import { parseImport } from "../src/lms/admin/imports/parse";
 import { LMS_SCHEMAS, validateLmsValue } from "../src/lms/http/schemas";
-import { registerImportPreviewGuard, createPrivatePreview } from "../src/lms/model/import-preview";
+import { registerImportPreviewGuard, createPrivatePreview, commitPrivatePreview } from "../src/lms/model/import-preview";
 
 test("every diagnostic is reachable; invalid cells cannot break the typed response or disclose private metadata", () => {
   const source = "studentKey,firstName,lastName,email,campusId\n" + Array.from({ length: 500 }, (_, i) =>
@@ -34,4 +34,5 @@ test("raw create/update/delete/bulk and relation calls cannot issue or borrow a 
     await assert.rejects(async () => lifecycle[method]({ params: { data: {} } }), { code: "LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN" });
   for (const method of Object.keys(manager)) await assert.rejects(manager[method]("api::lms-import-preview.lms-import-preview", 1, {}), { code: "LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN" });
   await assert.rejects(createPrivatePreview(host as never, {} as never, {}), /LMS_ADMIN_REQUEST_MUTATION_REQUIRED/);
+  await assert.rejects(commitPrivatePreview(host as never, {} as never, 1, {}), /LMS_ADMIN_REQUEST_MUTATION_REQUIRED/);
 });

@@ -3,14 +3,14 @@ import { requireAdminActor, type AdminActor } from "../../audit/admin-context";
 import { validateFamilyEligibility, validateFamilyChildEligibility, familyLearnerKey, type FamilyChildInput, type FamilyEnrolmentInput } from "../../enrolment/family";
 import { isPendingDuplicate, learnerKey } from "../../enrolment/pending";
 import { LMS_SCHEMAS, validateLmsValue } from "../../http/schemas";
-import { validateClassFields } from "../../model/class";
+import { classTupleExists, validateClassFields } from "../../model/class";
 import { validateOperationalTutors } from "../../model/tutor-authority";
 import type { LmsRow } from "../../model/rules";
 import { validateClassInput, type ClassInput } from "../classes/service";
 import { addImportError, DOCUMENT_ID, IMPORT_TEMPLATES, type ImportRow, type ImportValues, type ParsedImport } from "./templates";
 import { ImportFileError } from "./parse";
 
-const LEAD = "api::lms-enrolment.lms-enrolment", USER = "api::idambox-user.idambox-user", CLASS = "api::lms-class.lms-class";
+const LEAD = "api::lms-enrolment.lms-enrolment", USER = "api::idambox-user.idambox-user";
 const CAMPUS = "api::lms-campus.lms-campus", SUBJECT = "api::lms-subject.lms-subject";
 const text = (v: ImportValues, column: string): string => typeof v[column] === "string" ? v[column] as string : "";
 const ids = (v: ImportValues, column: string): string[] => Array.isArray(v[column]) ? v[column] as string[] : [];
@@ -45,7 +45,7 @@ export function importFamilyChild(v: ImportValues): FamilyChildInput {
     daySchool: text(v, "daySchool") || undefined, subjects: ids(v, "subjectIds"),
     consents: { AI_MARKING: v.AI_MARKING as boolean, MEDIA: v.MEDIA as boolean, COMMUNICATION: v.COMMUNICATION as boolean } };
 }
-function familyInput(rows: ImportRow[]): FamilyEnrolmentInput {
+export function familyInput(rows: ImportRow[]): FamilyEnrolmentInput {
   const v = rows[0].values;
   return { guardian: { firstName: text(v, "guardianFirstName"), lastName: text(v, "guardianLastName"), email: text(v, "guardianEmail"),
     phone: text(v, "guardianPhone") || undefined, relationship: text(v, "relationship") as FamilyEnrolmentInput["guardian"]["relationship"] },
@@ -122,9 +122,8 @@ export async function validateImport(host: Core.Strapi, actor: AdminActor, parse
       for (const tutor of tutors) {
         try { await validateOperationalTutors(host, actor, [], [tutor]); } catch (error) { expected(error, row, "tutorIds", "TUTOR_INELIGIBLE"); }
       }
-      const existing = await host.db.query(CLASS).findMany({ where: { campus: { documentId: text(row.values, "campusId") },
-        academicPeriod: { documentId: text(row.values, "academicPeriodId") }, subjectLevel: { documentId: text(row.values, "subjectLevelId") } }, select: ["className"] });
-      if (existing.some(candidate => normalized(candidate.className) === normalized(row.values.className))) addImportError(row, "className", "CLASS_DUPLICATE");
+      if (await classTupleExists(host, { className: row.values.className, campus: row.values.campusId,
+        academicPeriod: row.values.academicPeriodId, subjectLevel: row.values.subjectLevelId })) addImportError(row, "className", "CLASS_DUPLICATE");
     }
   }
   if (kind === "STUDENTS") {

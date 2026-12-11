@@ -50,10 +50,10 @@ export function validateFamilyEligibility(input: FamilyEnrolmentInput, now = new
 }
 export const familyLearnerKey = (firstName: unknown, lastName: unknown, dob: unknown) => `${learnerKey(firstName, lastName)}\u0000${dob}`;
 
-export async function createFamilyEnrolment(host: Core.Strapi, input: FamilyEnrolmentInput, now = new Date()): Promise<void> {
+export async function createFamilyEnrolment(host: Core.Strapi, input: FamilyEnrolmentInput, now = new Date()): Promise<{ familyId: string | null; documentIds: string[] }> {
   validateFamilyEligibility(input, now);
   const subjects = [...new Set(input.children.flatMap(child => child.subjects ?? []))];
-  await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
+  return host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
     const meta = host.db.metadata.get(CAMPUS);
     const documentId = meta.attributes.documentId as { columnName: string };
     // The first statement takes SQLite's writer lock; PostgreSQL locks the campus row until commit (as createPendingEnrolment).
@@ -71,20 +71,23 @@ export async function createFamilyEnrolment(host: Core.Strapi, input: FamilyEnro
       known.add(key);
       fresh.push(child);
     }
-    if (!fresh.length) return;
+    if (!fresh.length) return { familyId: null, documentIds: [] };
     const family = await host.documents(LMS_FAMILY_ENROLMENT_UID as never).create({ data: {
       guardianFirstName: input.guardian.firstName.trim(), guardianLastName: input.guardian.lastName.trim(), guardianEmail: input.guardian.email,
       guardianPhone: input.guardian.phone?.trim(), relationship: input.guardian.relationship, campus: input.campus,
       privacyNoticeVersion: input.privacyNoticeVersion, submittedAt: now.toISOString(),
     } } as never) as unknown as { documentId: string };
     const guardianName = `${input.guardian.firstName.trim()} ${input.guardian.lastName.trim()}`;
+    const documentIds: string[] = [];
     for (const child of fresh) {
-      await createApplicant(host, {
+      const created = await createApplicant(host, {
         firstName: child.firstName.trim(), lastName: child.lastName.trim(), contactEmail: child.email ?? input.guardian.email,
         contactPhone: input.guardian.phone?.trim(), guardianName, guardianEmail: input.guardian.email, guardianPhone: input.guardian.phone?.trim(),
         campus: input.campus, enrolmentStatus: "PENDING", lifecycleStatus: "APPLICANT", familyEnrolment: family.documentId, dateOfBirth: child.dateOfBirth, yearLevel: child.yearLevel,
         daySchool: child.daySchool?.trim() || undefined, subjects: child.subjects ?? [], requestedConsents: { ...child.consents }, childHasOwnEmail: child.email !== undefined,
-      });
+      }) as { documentId: string };
+      documentIds.push(created.documentId);
     }
+    return { familyId: family.documentId, documentIds };
   });
 }

@@ -1,3 +1,4 @@
+import { serveAdminExport } from "../../../lms/admin/exports/service";
 import { setAdminClassTutors, SET_CLASS_TUTORS, type ClassTutorsInput } from "../../../lms/admin/classes/service";
 import { writeAdminClass, CREATE_CLASS, UPDATE_CLASS, type ClassWriteInput } from "../../../lms/admin/classes/service";
 import { admittedAdminActor } from "../../../lms/audit/admin-context";
@@ -13,6 +14,9 @@ async function write(ctx: AcademicContext, create: boolean) {
   return result;
 }
 export default {
+  exportRoster: (ctx: Parameters<typeof serveAdminExport>[1]) => serveAdminExport(strapi, ctx, "roster"),
+  exportGradebook: (ctx: Parameters<typeof serveAdminExport>[1]) => serveAdminExport(strapi, ctx, "gradebook"),
+  exportResults: (ctx: Parameters<typeof serveAdminExport>[1]) => serveAdminExport(strapi, ctx, "results"),
   setClassTutors: async (ctx: AcademicContext) => {
     const actor = admittedAdminActor(strapi, ctx.state, SET_CLASS_TUTORS);
     const valid = validateLmsInput("lms/admin-set-class-tutors", { params: { classId: ctx.params?.classId }, query: ctx.query, querystring: ctx.querystring, body: ctx.request?.body });

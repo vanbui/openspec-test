@@ -6,7 +6,7 @@ import { checkVersion, lockRecord, refuse } from "../../enrolment/lifecycle";
 import { LMS_SCHEMAS, validateLmsValue, validateLmsInput } from "../../http/schemas";
 import { effectiveRelationIds, persistedRelationIds } from "../../model/effective-relations";
 import type { LmsRow } from "../../model/rules";
-import { assertClassReferencesMutable } from "../../model/class";
+import { classTupleExists, assertClassReferencesMutable } from "../../model/class";
 import { classProjection, classPopulate } from "./reads";
 import { learnerUserIds } from "../people/reads";
 
@@ -50,6 +50,7 @@ export async function writeOperationalClass(host: Core.Strapi, actor: AdminActor
     if (!refId || !await lockRecord(host, uid, refId)) return refuse(404, "NOT_FOUND", "LMS record was not found.");
     if (body[key] !== undefined) data[field] = body[key];
   }
+  if (!id && await classTupleExists(host, data)) return refuse(409, "CLASS_DUPLICATE", "This class already exists.");
   if (current) data.updatedAt = new Date(Math.max(Date.now(), new Date(String(current.updatedAt)).getTime() + 1)).toISOString();
   try { await assertClassReferencesMutable(host, current, data); }
   catch (error) { if ((error as { code?: string }).code === "CLASS_REFERENCES_IMMUTABLE") return refuse(409, "CLASS_REFERENCES_IMMUTABLE", "An active class keeps its campus, period and subject level."); throw error; }

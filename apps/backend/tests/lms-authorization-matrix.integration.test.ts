@@ -233,6 +233,14 @@ LMS_MATRIX_ROWS.push({"row": "admin-complete-placement", "method": "POST", "path
 
 LMS_MATRIX_ROWS.push({"row": "admin-preview-import", "method": "POST", "path": "/api/v1/lms/admin/imports/preview", "security": "bearer+grant", "functionAPI": "functionApi.admin.previewImport", scope: {"resource": "import-preview", "kind": "create", "params": [], "admin": "admin-import", "writable": ["requestId", "kind"]} as unknown as Record<string, string>, "projection": "admin-import-preview", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors, administratorOne: 201, administratorTwo: 201 } });
 LMS_MATRIX_ROWS.push({"row": "admin-get-import-preview", "method": "GET", "path": "/api/v1/lms/admin/imports/{previewId}", "security": "bearer+grant", "functionAPI": "functionApi.admin.getImportPreview", scope: {"resource": "import-preview", "kind": "entity", "params": ["previewId"], "admin": "admin-import", "writable": []} as unknown as Record<string, string>, "projection": "admin-import-preview", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors, administratorOne: 200, administratorTwo: 200 } });
+LMS_MATRIX_ROWS.push({ row: "admin-commit-import", method: "POST", path: "/api/v1/lms/admin/imports/{previewId}/commit", security: "bearer+grant", functionAPI: "functionApi.admin.commitImport", scope: { resource: "import-preview", kind: "action", params: ["previewId"], admin: "admin-import", writable: ["expectedUpdatedAt", "requestId", "digest"] } as unknown as Record<string, string>, projection: "admin-import-preview", actors: { ...LMS_MATRIX_ROWS.find(row => row.row === "admin-list-enrolments")!.actors, administratorOne: 200, administratorTwo: 200 } });
+for (const [row, name, writable] of [
+  ["admin-export-roster", "exportRoster", ["requestId", "classId", "format"]],
+  ["admin-export-gradebook", "exportGradebook", ["requestId", "classId", "format"]],
+  ["admin-export-results", "exportResults", ["requestId", "classId", "academicPeriodId", "format"]],
+] as const) LMS_MATRIX_ROWS.push({ row, method: "POST", path: `/api/v1/lms/admin/exports/${row.slice("admin-export-".length)}`, security: "bearer+grant",
+  functionAPI: `functionApi.admin.${name}`, scope: { resource: "export", kind: "create", params: [], admin: "admin-export", writable: [...writable] } as unknown as Record<string, string>,
+  projection: "admin-export", actors: { ...LMS_MATRIX_ROWS.find(entry => entry.row === "admin-list-enrolments")!.actors, administratorOne: 200, administratorTwo: 200 } });
 
 LMS_MATRIX_ROWS.sort((a, b) => lmsLedger.findIndex(row => row.row === a.row) - lmsLedger.findIndex(row => row.row === b.row));
 
@@ -357,10 +365,27 @@ test("all LMS operations exercise real actor admission, scope, projections and r
           });
         }
       }
+      await t.test("export exact Function revocation refuses all three routes for both Administrators", async () => {
+        const host = runtime!.strapi;
+        const requests = [];
+        for (const actor of ["administratorOne", "administratorTwo"] as const) for (const row of ["admin-export-roster", "admin-export-gradebook", "admin-export-results"]) {
+          requests.push(await fixtures.prepare(lmsLedger.find(entry => entry.row === row)!, actor));
+        }
+        const role = await host.db.query("api::role.role").findOne({ where: { documentId: fixtures.adminActors.admin.documentId }, populate: ["functions"] });
+        const functions = role.functions as { documentId: string; menuPath: string }[];
+        const target = functions.find(fn => fn.menuPath === "Admin:Data:Export")!;
+        assert.ok(target);
+        try {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.filter(fn => fn !== target).map(fn => fn.documentId) } } } as never);
+          for (const request of requests) await assertLmsRefusal(runtime!, request, 403, fixtures, "export/exact-grant-removed");
+        } finally {
+          await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: { set: functions.map(fn => fn.documentId) } } } as never);
+        }
+      });
       await t.test("import exact Function revocation refuses both operations for both Administrators", async () => {
         const host = runtime!.strapi;
         const requests = [];
-        for (const actor of ["administratorOne", "administratorTwo"] as const) for (const row of ["admin-preview-import", "admin-get-import-preview"]) {
+        for (const actor of ["administratorOne", "administratorTwo"] as const) for (const row of ["admin-preview-import", "admin-get-import-preview", "admin-commit-import"]) {
           const operation = lmsLedger.find(entry => entry.row === row)!;
           requests.push(await fixtures.prepare(operation, actor));
         }

@@ -626,6 +626,18 @@ test('Phase 19: the four items compose only with both approval lines, refuse par
   assert.throws(() => checkContract(widened), /Phase 19 (?:Function|function)/);
 });
 
+// A synthetic unmounted row keeps pending-work refusal covered after the last operation mounts.
+function pendingExportSnapshot() {
+  const s = currentRepositorySnapshot();
+  const id = 'lms/admin-export-results';
+  s.phase21Status[id] = 'pending';
+  s.routes['apps/backend/src/api/lms-class/routes/admin.ts'] = s.routes['apps/backend/src/api/lms-class/routes/admin.ts'].filter(route => route.handler !== 'admin.exportResults');
+  s.inventory.lms.served = s.inventory.lms.served.filter(row => row.specOperationId !== id);
+  if (!s.inventory.lms.specOnly.some(row => row.operationId === id)) s.inventory.lms.specOnly.push({ method: 'POST', path: '/api/v1/lms/admin/exports/results', operationId: id,
+    reason: 'approved Phase 21 LMS operation (ledger row admin-export-results), pending implementation by plan 21-21' });
+  return s;
+}
+
 // Register mode is deliberate here: the host regenerates the served inventory after HTTP proof.
 // Inventory enforcement remains independently covered in phase21-register.test.mjs.
 test('Phase 21: closed approved register stages 49 rows and complete parity refuses pending work', () => {
@@ -634,7 +646,7 @@ test('Phase 21: closed approved register stages 49 rows and complete parity refu
   assert.equal(result.phase21Operations.length, 49);
   assert.equal(new Set(result.phase21Operations.map(row => row.functionAPI)).size, 49);
   assert.equal(result.pending.length, 49 - result.phase21ServedOperations.length);
-  assert.throws(() => checkContract(s, { complete: true, inventoryRequired: false }), /Pending implementation/);
+  assert.throws(() => checkContract(pendingExportSnapshot(), { complete: true, inventoryRequired: false }), /Pending implementation/);
 });
 
 const phase21Mutations = {
@@ -657,7 +669,7 @@ const phase21Mutations = {
   'no-store missing': s => { delete s.spec.paths['/v1/lms/admin/people'].get.responses['200'].headers['Cache-Control']; },
 };
 for (const [name, mutate] of Object.entries(phase21Mutations)) test(`Phase 21 drift refuses ${name}`, () => {
-  const s = currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false }));
+  const s = name.startsWith('pending ') ? pendingExportSnapshot() : currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false }));
 });
 
 test('Phase 21 input validation keeps strict envelopes, UTC instants, UUIDs, nullable roll-only version and legacy approval', () => {
@@ -677,7 +689,7 @@ for (const [name, mutate] of Object.entries({
   'descriptor branch': s => { s.registry = s.registry.replace('"admin":"admin-people"', '"student":"self"'); },
   'descriptor parameter': s => { s.registry = s.registry.replace('"params":["enrolmentId"]', '"params":["personId"]'); },
   'birthright Role': s => { s.catalogue.roles.find(role => role.id === 'role.lms_administrator').birthright = true; },
-})) test(`Phase 21 closed catalogue refuses ${name}`, () => { const s = currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false })); });
+})) test(`Phase 21 closed catalogue refuses ${name}`, () => { const s = name.startsWith('pending ') ? pendingExportSnapshot() : currentRepositorySnapshot(); mutate(s); assert.throws(() => checkContract(s, { inventoryRequired: false })); });
 
 test('Phase 21: subtracting the closed delta preserves both distinct catalogue histories byte-for-byte canonically', async () => {
   const { withoutPhase21Catalogue } = await import('./phase21-contract.mjs');
@@ -694,6 +706,31 @@ test('Phase 21: subtracting the closed delta preserves both distinct catalogue h
   }
 });
 
+test('Phase 21 complete parity refuses a second installed registration for each early owner', () => {
+  const live = currentRepositorySnapshot();
+  const result = checkContract(live, { complete: true });
+  const owners = {
+    'list-classes': '21-04', 'get-references': '21-04', 'list-sessions': '21-05',
+    'list-audit-events': '21-03', 'get-learner-history': '21-03',
+  };
+  for (const [name, owner] of Object.entries(owners)) {
+    const row = result.phase21Operations.find(row => row.operationId === `lms/admin-${name}`);
+    assert.equal(row.ownerPlan, owner);
+    const s = structuredClone(live);
+    const route = s.routes[row.routeFiles[0]].find(route => servesOperation(row, route));
+    assert.ok(route);
+    s.routes['duplicate-admin-registration.ts'] = [structuredClone(route)];
+    assert.throws(() => checkContract(s, { complete: true }), /Phase 21 served route missing/);
+  }
+});
+
+test('Phase 21 complete parity refuses an Admin Function granted to another Role', () => {
+  const s = currentRepositorySnapshot();
+  assert.doesNotThrow(() => checkContract(s, { complete: true }));
+  s.catalogue.roles.find(role => role.id === 'role.student').functionIds.push('function.admin.people');
+  assert.throws(() => checkContract(s, { complete: true }), /Phase 21 Admin grant leakage/);
+});
+
 function mediaSnapshot() {
   const s = currentRepositorySnapshot();
   s.spec.paths[EXAM_MEDIA_PATH] = structuredClone(EXAM_MEDIA_SPEC);
@@ -708,7 +745,7 @@ test('exam media is one independently approved non-Admin addition', () => {
   const s = mediaSnapshot(), result = checkContract(s, { inventoryRequired: false });
   assert.deepEqual(result.examMediaOperations.map(row => row.operationId), [EXAM_MEDIA_ID]);
   assert.equal(result.phase21Operations.length, 49);
-  assert.equal(result.phase21ServedOperations.length, 45);
+  assert.equal(result.phase21ServedOperations.length, 49);
 });
 const mediaMutations = {
   'missing approval': s => { s.examMediaApproval = null; },

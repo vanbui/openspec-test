@@ -7,6 +7,7 @@ const CAMPUS = "api::lms-campus.lms-campus";
 export type PendingEnrolmentInput = {
   firstName: string; lastName: string; contactEmail: string; campus: string;
   contactPhone?: string; guardianName?: string; guardianEmail?: string; guardianPhone?: string;
+  dateOfBirth?: string; yearLevel?: string; daySchool?: string; subjects?: string[];
 };
 
 const namePart = (value: unknown) => (typeof value === "string" ? value : "").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
@@ -20,8 +21,8 @@ export function isPendingDuplicate(input: Pick<PendingEnrolmentInput, "firstName
 }
 
 /** Serialize duplicate detection on the existing campus without adding a lead identity key. */
-export async function createPendingEnrolment(host: Core.Strapi, input: PendingEnrolmentInput): Promise<void> {
-  await host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
+export async function createPendingEnrolment(host: Core.Strapi, input: PendingEnrolmentInput): Promise<string | null> {
+  return host.db.transaction(async ({ trx }: { trx: Knex.Transaction }) => {
     const meta = host.db.metadata.get(CAMPUS);
     const documentId = meta.attributes.documentId as { columnName: string };
     // This is the first database statement: SQLite takes its writer lock before any read.
@@ -38,13 +39,15 @@ export async function createPendingEnrolment(host: Core.Strapi, input: PendingEn
     const sameContact = await host.db.query(LMS_ENROLMENT_UID).findMany({ where: {
       enrolmentStatus: "PENDING", contactEmail: { $eqi: input.contactEmail }, campus: { documentId: input.campus },
     }, select: ["firstName", "lastName"] }) as { firstName?: unknown; lastName?: unknown }[];
-    if (isPendingDuplicate(input, sameContact)) return;
+    if (isPendingDuplicate(input, sameContact)) return null;
     // Document Service runs the ordinary pending-only people guards inside this transaction.
-    await createApplicant(host, {
+    const created = await createApplicant(host, {
       firstName: input.firstName, lastName: input.lastName, contactEmail: input.contactEmail,
       contactPhone: input.contactPhone, guardianName: input.guardianName,
       guardianEmail: input.guardianEmail, guardianPhone: input.guardianPhone,
+      dateOfBirth: input.dateOfBirth, yearLevel: input.yearLevel, daySchool: input.daySchool, subjects: input.subjects,
       campus: input.campus, enrolmentStatus: "PENDING", lifecycleStatus: "APPLICANT",
-    });
+    }) as { documentId: string };
+    return created.documentId;
   });
 }

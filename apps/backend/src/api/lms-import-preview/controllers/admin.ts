@@ -7,8 +7,15 @@ import { IMPORT_MAX_BYTES } from "../../../lms/admin/imports/templates";
 import { ImportFileError } from "../../../lms/admin/imports/parse";
 import { previewImport, PREVIEW_IMPORT, type PreviewInput } from "../../../lms/admin/imports/preview";
 import { getImportPreview, READ_PREVIEW } from "../../../lms/admin/imports/reads";
+import { commitImport, COMMIT_IMPORT, type CommitInput } from "../../../lms/admin/imports/commit";
 type Context = AcademicContext & { is: (mime: string) => unknown; request: { body?: unknown; files?: Record<string, unknown> } };
 export default {
+  commitImport: async (ctx: AcademicContext) => {
+    const actor = admittedAdminActor(strapi, ctx.state, COMMIT_IMPORT);
+    const valid = validateLmsInput("lms/admin-commit-import", { params: { previewId: ctx.params?.previewId },
+      query: ctx.query, querystring: ctx.querystring, body: ctx.request?.body });
+    return commitImport(strapi, actor, String(ctx.params?.previewId), (valid.body as { data: CommitInput }).data);
+  },
   previewImport: async (ctx: Context) => {
     const actor = admittedAdminActor(strapi, ctx.state, PREVIEW_IMPORT);
     const body = ctx.request.body as Record<string, unknown> | undefined;

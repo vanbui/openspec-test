@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { lifecycleFixture } from "./lms-admin-lifecycle-fixture";
 import { placementFixture } from "./lms-placement-fixture";
@@ -12,6 +13,8 @@ import type { UID } from "@strapi/strapi";
 import { bootLmsEndpointRuntime } from "./lms-endpoint-runtime";
 import { seedWritingAdvisoryState } from "./lms-writing-advisory-seed";
 import { JOB, writingFeedbackFixtures } from "./lms-writing-feedback-runtime";
+import { readExportCsv } from "./export-files";
+import { importDomainCounts } from "./lms-import-domain-counts";
 
 const CLASS = "api::lms-class.lms-class";
 const USER = "api::idambox-user.idambox-user";
@@ -62,8 +65,9 @@ export async function seedWritingJourney(runtime: Awaited<ReturnType<typeof boot
   const tutorOwn = await strapi.documents(SUBMISSION).create({ data: { student: tutor.documentId, writingHomework: tutorHomework.documentId, submissionText: "Own enrolled Tutor writing.", published: false, submissionStatus: "SUBMITTED", submittedAt: new Date().toISOString() } });
   await seedWritingAdvisoryState(strapi, tutorOwn.documentId, { aiDraftFeedback: advisorySentinel });
   const subject = await runtime.subjectFor("lms.student.one@idambox.com");
-  // Browser jobs include multi-width gates; expiration scenarios use their own explicit tokens.
-  const journeyClaims = { exp: Math.floor(Date.now() / 1000) + 3600 };
+  // Browser jobs include multi-width gates and the long export boundary probe, which outlived a one-hour lifetime;
+  // expiration scenarios use their own explicit tokens.
+  const journeyClaims = { exp: Math.floor(Date.now() / 1000) + 4 * 3600 };
   const credentials = {
     student: await runtime.token(subject, "lms", journeyClaims), foreign: await runtime.token(await runtime.subjectFor("lms.student.two@idambox.com"), "lms", journeyClaims),
     tutor: await runtime.token(await runtime.subjectFor("lms.tutor@idambox.com"), "lms", journeyClaims),
@@ -113,7 +117,7 @@ export async function seedWritingJourney(runtime: Awaited<ReturnType<typeof boot
       secondId: second.documentId, secondCampusId: secondCampus.documentId, secondClassId: secondClass.documentId, secondClassName: String(secondClass.className),
       selfId: self.documentId, staleId: stale.documentId, retryId: retry.documentId, foreignId: classA.documentId,
       familyIds: children.filter(child => child.childHasOwnEmail).map(child => child.documentId), noEmailId: children.find(child => !child.childHasOwnEmail)!.documentId,
-      academicPeriodId: term.academicPeriod.documentId, subjectLevelId: term.subjectLevel.documentId, learners };
+      academicPeriodId: term.academicPeriod.documentId, subjectLevelId: term.subjectLevel.documentId, tutorId: tutor.documentId, learners };
 
   };
   /** 21-16 Task 1: ordinary applicants and approvals, plus authoring-only test fixtures. */
@@ -332,6 +336,211 @@ export async function seedWritingJourney(runtime: Awaited<ReturnType<typeof boot
       tutorId: assigned.documentId, tutorName: String(assigned.displayName), tutorEmail: String(assigned.email), classId: classB.documentId,
       adminOneId: adminOne.documentId, adminTwoId: adminTwo.documentId, secondEmail: String(second.email) };
   };
+  const prepareAdminAudit = async () => {
+    const people = await prepareAdminPeople();
+    const log = require(nodePath.join(strapi.dirs.dist.root, "src/lms/audit/event-log.js")) as typeof import("../../src/lms/audit/event-log");
+    const correlationId = randomUUID();
+    const eventIds: string[] = [];
+    // Historical v1 inputs deliberately contain excluded fields; only the served projection may reach the page.
+    for (let index = 0; index < 27; index++) {
+      const row = await log.appendLmsEvent(strapi, { eventType: "LEARNER_PROFILE_UPDATED", occurredAt: new Date(Date.now() - 1000),
+        userDocumentId: people.learnerId, actorRole: "CentreStaff", sourceType: "class", sourceDocumentId: "z".repeat(24),
+        dedupeKey: `audit-portal-${index}`, correlationId, reason: "Historical review reason ".repeat(15),
+        payload: { targetLabel: "Archived audit class", ...(index % 2 ? { adminUserId: 17 } : {}),
+          before: { status: "open", rawToken: "AUDIT_SECRET_SENTINEL" }, after: { status: "closed" },
+          rawToken: "AUDIT_SECRET_SENTINEL", submissionText: "AUDIT_WORK_SENTINEL", _request: { digest: "AUDIT_DIGEST_SENTINEL" } } });
+      eventIds.push(row.documentId);
+    }
+    return { ...people, eventIds, correlationId };
+  };
+  /** Pre-retirement proof: signed requests drive the same admitted services as the Admin journeys. */
+  const proveAdminAudit = async (persona: "adminOne" | "adminTwo") => {
+    const people = await prepareAdminAudit();
+    const base = await prepareAdminEnrolments();
+    const actorId = persona === "adminOne" ? people.adminOneId : people.adminTwoId;
+    const actor = await find(USER, { documentId: actorId });
+    const headers = { authorization: `Bearer ${credentials[persona]}`, "content-type": "application/json" };
+    const api = "/api/v1/lms/admin";
+    const log = require(nodePath.join(strapi.dirs.dist.root, "src/lms/audit/event-log.js")) as typeof import("../../src/lms/audit/event-log");
+    const events = () => strapi.db.query("api::lms-event-log.lms-event-log");
+    type ProofRow = { documentId: string; updatedAt: string; digest: string; learnerProfile: ProofRow };
+    const expected: { documentId: string; action: string; correlationId: string; reason: string | null;
+      targetId: string; targetType: string; targetLabel: string; studentId: string | null }[] = [];
+    const json = async (suffix: string) => {
+      const response = await runtime.request(`${api}${suffix}`, { headers });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json() as { data: ProofRow }).data;
+    };
+    const write = async (suffix: string, data: Record<string, unknown>, status = 200, method = "POST") => {
+      const response = await runtime.request(`${api}${suffix}`, { method, headers, body: JSON.stringify({ data }) });
+      assert.equal(response.status, status, await response.clone().text());
+      return response;
+    };
+    const remember = async (requestId: string, action: string, targetType: string, targetId: string, studentId: string | null, reason: string | null) => {
+      const matching = await events().findMany({ where: { correlationId: requestId, eventType: action, targetType, targetDocumentId: targetId, userDocumentId: studentId } });
+      // runAdminRequest records a post-commit delivery outcome as a separate `:delivery` event of the same type.
+      // Delivery-outcome types (for example PLACEMENT_LINK_FAILED) exist only as that delivery event.
+      const actionRows = matching.filter((row: { dedupeKey: string }) => !row.dedupeKey.endsWith(":delivery"));
+      assert.ok(matching.length - actionRows.length <= 1, `${action} on ${targetId} records at most one delivery outcome`);
+      const rows = actionRows.length ? actionRows : matching;
+      if (rows.length !== 1) {
+        const related = await events().findMany({ where: { correlationId: requestId }, select: ["eventType", "targetType", "targetDocumentId", "userDocumentId"] });
+        assert.fail(`${action} on ${targetId} exactly once for ${studentId}; correlated rows: ${JSON.stringify(related)}`);
+      }
+      const targets = { enrolment: "api::lms-enrolment.lms-enrolment", person: USER, class: CLASS, export: CLASS, "import-preview": "api::lms-import-preview.lms-import-preview", placement: "api::lms-online-test-assignment.lms-online-test-assignment", "learner-profile": "api::lms-learner-profile.lms-learner-profile" } as const;
+      const target = await find(targets[targetType as keyof typeof targets], { documentId: targetId });
+      const targetLabel = action === "IMPORT_COMMITTED" ? `${targetType} ${targetId}` : targetType === "enrolment"
+        ? [target.firstName, target.lastName].filter(Boolean).join(" ") : String(target.className ?? target.displayName ?? target.name ?? `${targetType} ${targetId}`);
+      expected.push({ documentId: rows[0].documentId, action, correlationId: requestId, targetType, targetId, targetLabel, studentId, reason });
+    };
+    const twice = async (suffix: string, data: Record<string, unknown>, action: string, targetType: string,
+      targetId: string, studentId: string | null = null, status = 200, method = "POST") => {
+      const first = await write(suffix, data, status, method);
+      const count = await events().count();
+      await write(suffix, data, status, method);
+      assert.equal(await events().count(), count, `${action} replay appends nothing`);
+      const subjectId = action === "ENROLMENT_APPROVED" ? String((await strapi.db.query("api::lms-enrolment.lms-enrolment").findOne({
+        where: { documentId: targetId }, populate: ["provisionedUser"] })).provisionedUser.documentId) : studentId;
+      await remember(String(data.requestId), action, targetType, targetId, subjectId, typeof data.reason === "string" ? data.reason : null);
+      return first;
+    };
+    const version = (row: { updatedAt: string }) => new Date(row.updatedAt).toISOString();
+    const w = (row: { updatedAt: string }, reason: string) => ({ requestId: randomUUID(), expectedUpdatedAt: version(row), reason });
+    // Subjectless rejection and second-campus approval are distinct real lifecycle actions.
+    await twice(`/enrolments/${base.rejectId}/reject`, w(await json(`/enrolments/${base.rejectId}`), "Audit proof rejection."), "ENROLMENT_REJECTED", "enrolment", base.rejectId);
+    await twice(`/enrolments/${base.secondId}/approve`, { ...w(await json(`/enrolments/${base.secondId}`), "Audit proof second campus approval."),
+      destination: "WAITLIST", subjectLevelId: base.subjectLevelId, academicPeriodId: base.academicPeriodId }, "ENROLMENT_APPROVED", "enrolment", base.secondId);
+    const approved = await strapi.db.query("api::lms-enrolment.lms-enrolment").findOne({ where: { documentId: base.secondId }, populate: ["provisionedUser"] });
+    assert.ok(approved?.provisionedUser);
+    const approvedId = String(approved.provisionedUser.documentId);
+    await twice(`/people/${approvedId}/learner_profile`, { requestId: randomUUID(), expectedUpdatedAt: version((await json(`/people/${approvedId}`)).learnerProfile),
+      profile: { contactPhone: "0400000222" } }, "LEARNER_PROFILE_UPDATED", "learner-profile",
+      (await find("api::lms-learner-profile.lms-learner-profile", { idamboxUser: { documentId: approvedId } })).documentId, approvedId, 200, "PUT");
+    const profile = (await json(`/people/${approvedId}`)).learnerProfile;
+    await twice(`/people/${approvedId}/consents`, { ...w(profile, "Audit proof second campus paper consent."), kind: "MEDIA", status: "GIVEN" },
+      "CONSENT_RECORDED", "person", approvedId, approvedId);
+    await twice(`/people/${people.learnerId}/guardians`, { ...w((await json(`/people/${people.learnerId}`)).learnerProfile, "Audit proof guardian authority."),
+      guardianEmail: people.candidateEmail, relationship: "GUARDIAN" }, "GUARDIAN_LINKED", "person", people.learnerId, people.learnerId);
+    await twice(`/people/${approvedId}/tutor_role`, w(await json(`/people/${approvedId}`), "Audit proof Tutor appointment."),
+      "TUTOR_ROLE_GRANTED", "person", approvedId, approvedId);
+    const period = await strapi.documents("api::lms-academic-period.lms-academic-period").create({ data: {
+      year: 2099, periodType: "TERM", sequence: 8, startDate: "2099-01-05T00:00:00.000Z", endDate: "2099-01-11T00:00:00.000Z",
+    } as never });
+    const classBody = { requestId: randomUUID(), className: "Audit proof second campus class", campusId: base.secondCampusId,
+      subjectLevelId: base.subjectLevelId, academicPeriodId: period.documentId };
+    const created = await write("/classes", classBody, 201);
+    const cls = (await created.json() as { data: { documentId: string; updatedAt: string } }).data;
+    const createdCount = await events().count(); await write("/classes", classBody, 201);
+    assert.equal(await events().count(), createdCount);
+    await remember(classBody.requestId, "CLASS_CREATED", "class", cls.documentId, null, null);
+    await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: cls.documentId,
+      data: { students: [one.documentId], tutors: [tutor.documentId] } }));
+    const generation = { ...w(await json(`/classes/${cls.documentId}`), "Audit proof scheduled sessions."), weekday: 1, startTime: "09:00", durationMinutes: 60,
+      campusId: base.secondCampusId };
+    await twice(`/classes/${cls.documentId}/sessions/generate`, generation, "SESSIONS_GENERATED", "class", cls.documentId);
+    for (const subjectId of [one.documentId, tutor.documentId]) await remember(generation.requestId, "SESSIONS_GENERATED", "class", cls.documentId, subjectId, generation.reason);
+    await twice(`/classes/${cls.documentId}`, { requestId: randomUUID(), expectedUpdatedAt: version(await json(`/classes/${cls.documentId}`)),
+      description: "Audit proof updated class description." }, "CLASS_UPDATED", "class", cls.documentId, null, 200, "PUT");
+    const entrance = await strapi.documents("api::lms-online-test.lms-online-test").create({ data: {
+      title: "Audit proof entrance", testType: "ENTRANCE", deliveryMode: "ONLINE", durationSeconds: 1800, subjectLevel: base.subjectLevelId,
+    } as never });
+    await strapi.documents("api::lms-online-test-question.lms-online-test-question").create({ data: {
+      onlineTest: entrance.documentId, body: "Choose one.", answerMode: "SINGLE", options: [{ text: "One", isCorrect: true }, { text: "Two", isCorrect: false }], points: 1, order: 1,
+    } });
+    await twice(`/enrolments/${base.secondId}/placement_assignments`, { ...w(await json(`/enrolments/${base.secondId}`), "Audit proof placement review."), testId: entrance.documentId },
+      "PLACEMENT_ASSIGNED", "enrolment", base.secondId, approvedId);
+    const assignment = await find("api::lms-online-test-assignment.lms-online-test-assignment", { student: { documentId: approvedId }, onlineTest: { documentId: entrance.documentId } });
+    const mail = require(nodePath.join(strapi.dirs.dist.root, "src/platform/mailer/service.js")) as typeof import("../../src/platform/mailer/service");
+    const createMailer = mail.createMailer; let sends = 0;
+    mail.createMailer = () => ({ send: async () => { sends++; return { ok: true, provider: "stub" }; } });
+    const sendBody = { requestId: randomUUID(), expectedUpdatedAt: new Date(String(assignment.updatedAt)).toISOString() };
+    try {
+      await twice(`/placement_assignments/${assignment.documentId}/exam_link`, sendBody, "PLACEMENT_LINK_REQUESTED", "placement", assignment.documentId, approvedId);
+      assert.equal(sends, 1, "replay must not send twice");
+      await remember(sendBody.requestId, "PLACEMENT_LINK_FAILED", "placement", assignment.documentId, approvedId, null);
+    } finally { mail.createMailer = createMailer; }
+    const previewBody = { requestId: randomUUID(), kind: "CLASSES" };
+    const csv = `classKey,className,subjectLevelId,academicPeriodId,campusId\nproof,Audit imported class,${base.subjectLevelId},${base.academicPeriodId},${base.secondCampusId}\n`;
+    const upload = async () => {
+      const form = new FormData(); form.set("data", JSON.stringify(previewBody)); form.set("file", new Blob([csv], { type: "text/csv" }), "proof.csv");
+      const response = await runtime.request(`${api}/imports/preview`, { method: "POST", headers: { authorization: headers.authorization }, body: form });
+      assert.equal(response.status, 201, await response.clone().text()); return (await response.json() as { data: ProofRow }).data;
+    };
+    const preview = await upload(); const previewCount = await events().count(); await upload(); assert.equal(await events().count(), previewCount);
+    await remember(previewBody.requestId, "IMPORT_PREVIEWED", "import-preview", preview.documentId, null, null);
+    const commitBody = { requestId: randomUUID(), expectedUpdatedAt: version(preview), digest: preview.digest };
+    const committed = await twice(`/imports/${preview.documentId}/commit`, commitBody, "IMPORT_COMMITTED", "import-preview", preview.documentId);
+    const imported = (await committed.json() as { data: { documentIds: string[] } }).data.documentIds;
+    assert.equal(imported.length, 1);
+    await remember(commitBody.requestId, "IMPORT_COMMITTED", "class", imported[0], null, null);
+    // A refusal and an exception after the real append must leave both family state and events unchanged.
+    const refusedRequestId = randomUUID(), rolledBackRequestId = randomUUID();
+    const selfId = actorId;
+    const familyBefore = await json(`/people/${approvedId}/family`);
+    const selfProfile = (await json(`/people/${selfId}`)).learnerProfile;
+    const beforeFailed = await events().count();
+    await write(`/people/${selfId}/consents`, { ...w(selfProfile, "Audit proof self refusal."),
+      requestId: refusedRequestId, kind: "MEDIA", status: "GIVEN" }, 409);
+    const original = log.appendAdminEvent;
+    let appendedBeforeFailure = false;
+    log.appendAdminEvent = async (...args) => {
+      const row = await original(...args);
+      if (args[2].requestId === rolledBackRequestId) { appendedBeforeFailure = true; throw new Error("Synthetic post-append rollback"); }
+      return row;
+    };
+    try {
+      await write(`/people/${approvedId}/consents`, { ...w((await json(`/people/${approvedId}`)).learnerProfile, "Audit proof rolled back consent."),
+        requestId: rolledBackRequestId, kind: "MEDIA", status: "WITHDRAWN" }, 500);
+    } finally { log.appendAdminEvent = original; }
+    assert.equal(appendedBeforeFailure, true); assert.deepEqual(await json(`/people/${approvedId}/family`), familyBefore);
+    assert.equal(await events().count(), beforeFailed);
+    // Gradebook replay recomputes the release projection instead of persisting private work in replay metadata.
+    const exportModule = await strapi.documents("api::lms-module.lms-module").create({ data: { title: "Audit release lesson", moduleType: "LESSON", orderIndex: 1, lmsClass: cls.documentId } });
+    // Publishing validates a rubric against the homework criteria, as in the writing journey above.
+    const exportWork = await strapi.documents("api::lms-writing-homework.lms-writing-homework").create({ data: { title: "Audit release writing", promptText: "Write a response.", module: exportModule.documentId, criteria: [criterion.documentId] } });
+    const exportSubmission = await strapi.documents(SUBMISSION).create({ data: { student: one.documentId, writingHomework: exportWork.documentId,
+      submissionText: "Private audit proof writing.", published: false, submissionStatus: "SUBMITTED", submittedAt: new Date().toISOString() } });
+    await seedWritingAdvisoryState(strapi, exportSubmission.documentId, { aiDraftFeedback: advisorySentinel });
+    const exportTransition = async (action: "marking" | "publish" | "reset", extra: Record<string, unknown> = {}) => {
+      const current = await find(SUBMISSION, { documentId: exportSubmission.documentId });
+      const response = await runtime.request(`/api/v1/lms/writing_submissions/${exportSubmission.documentId}/${action}`, {
+        method: action === "marking" ? "PUT" : "POST", headers: { authorization: `Bearer ${credentials.tutor}`, "content-type": "application/json" },
+        body: JSON.stringify({ data: { expectedUpdatedAt: new Date(String(current.updatedAt)).toISOString(), ...extra } }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+    };
+    await exportTransition("marking", { tutorFeedback: reviewedSentinels[0], tutorCorrection: reviewedSentinels[1], tutorRubric: [{ criterionId: criterion.documentId, points: 3 }], finalScore: 3 });
+    const exportBody = { requestId: randomUUID(), classId: cls.documentId, format: "CSV" };
+    const exported = await twice("/exports/gradebook", exportBody, "DATA_EXPORTED", "export", cls.documentId);
+    const assertExport = async (response: Response, released: boolean) => {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const text = Buffer.from(bytes).toString("utf8");
+      const [columns, ...rows] = readExportCsv(bytes);
+      const workRows = rows.filter(row => row[columns.indexOf("workId")] === exportWork.documentId);
+      assert.equal(workRows.length, 1, "the export includes the seeded work row exactly once");
+      assert.equal(workRows[0][columns.indexOf("score")], released ? "3" : "");
+      assert.equal(workRows[0][columns.indexOf("releaseStatus")], released ? "Released" : "Not released");
+      const learner = await runtime.request(`/api/v1/lms/writing_submissions/${exportSubmission.documentId}`, { headers: { authorization: `Bearer ${credentials.student}` } });
+      assert.equal(learner.status, 200, await learner.clone().text());
+      assertStudentRelease(await learner.json(), released);
+      assert.equal(text.includes(advisorySentinel), false); assert.equal(text.includes("Private audit proof writing."), false);
+      for (const sentinel of reviewedSentinels) assert.equal(text.includes(sentinel), released && sentinel === reviewedSentinels[0]);
+    };
+    await assertExport(exported, false);
+    await exportTransition("publish"); await assertExport(await write("/exports/gradebook", exportBody), true);
+    await exportTransition("reset"); await assertExport(await write("/exports/gradebook", exportBody), false);
+    assert.equal(await events().count({ where: { correlationId: exportBody.requestId } }), 1);
+    return { ...people, expected, actorId, actorName: String(actor.displayName), approvedId, approvedName: String(approved.provisionedUser.displayName),
+      refusedRequestId, rolledBackRequestId };
+  };
+  let auditFunctions: string[] | undefined;
+  const auditAccess = async (mode: "audit-only" | "no-audit" | "no-audit-people" | "restore") => {
+    const role = await strapi.db.query("api::role.role").findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } }, populate: ["functions"] });
+    assert.ok(role);
+    auditFunctions ??= role.functions.map((fn: { documentId: string }) => fn.documentId);
+    const selected = mode === "restore" ? auditFunctions : role.functions.filter((fn: { menuPath: string }) => mode === "audit-only" ? fn.menuPath === "Admin:Audit" : fn.menuPath !== "Admin:Audit" && (mode !== "no-audit-people" || fn.menuPath !== "Admin:People")).map((fn: { documentId: string }) => fn.documentId);
+    await strapi.documents("api::role.role").update({ documentId: role.documentId, data: { functions: selected } } as never);
+  };
   /** Class-job-only preparation: ordinary transitions use the actual admitted services, never lifecycle patches. */
   const prepareAdminClassJob = async (classId: string) => {
     const cls = await strapi.db.query(CLASS).findOne({ where: { documentId: classId }, populate: ["campus", "academicPeriod", "subjectLevel"] });
@@ -435,7 +644,45 @@ export async function seedWritingJourney(runtime: Awaited<ReturnType<typeof boot
       }
       return { capability };
     },
-    read, prepareAdminEnrolments, prepareAdminPlacement, prepareAdminPeople, prepareAdminClassJob, prepareAdminTimetable,
+    read, prepareAdminAudit, proveAdminAudit, auditAccess, prepareAdminEnrolments, prepareAdminPlacement, prepareAdminPeople, prepareAdminClassJob, prepareAdminTimetable,
+    prepareAdminExportRows: async () => {
+      const placed = await strapi.documents(CLASS).findMany({ filters: { className: "Journey second campus class" }, populate: ["campus", "subjectLevel", "academicPeriod"], limit: 1 }) as unknown as { campus: Row; subjectLevel: Row; academicPeriod: Row }[];
+      assert.ok(placed[0]);
+      const base = { secondCampusId: placed[0].campus.documentId, subjectLevelId: placed[0].subjectLevel.documentId, academicPeriodId: placed[0].academicPeriod.documentId };
+      const longTitle = "Long export class title with words that wrap ".repeat(2).trim();
+      const feedback = "Released feedback with a long explanation that wraps across lines. ".repeat(300);
+      const ids: string[] = [];
+      const learners = [one, tutor, await find(USER, { email: "lms.student.two@idambox.com" })];
+      for (const count of [0, 1, 3]) {
+        const cls = await strapi.documents(CLASS).create({ data: { className: count === 3 ? longTitle : `Export ${count} row class`,
+          campus: base.secondCampusId, subjectLevel: base.subjectLevelId, academicPeriod: base.academicPeriodId } as never });
+        ids.push(cls.documentId);
+        await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: cls.documentId, data: { students: learners.slice(0, count).map(row => row.documentId) } }));
+        const lesson = await strapi.documents("api::lms-module.lms-module").create({ data: { title: "Export row lesson", moduleType: "LESSON", orderIndex: 1, lmsClass: cls.documentId } });
+        const work = await strapi.documents("api::lms-writing-homework.lms-writing-homework").create({ data: { title: "Export row writing", promptText: "Write a response.", module: lesson.documentId } });
+        for (const learner of learners.slice(0, count)) {
+          const row = await strapi.documents(SUBMISSION).create({ data: { student: learner.documentId, writingHomework: work.documentId,
+            submissionText: "Private row writing", published: false, submissionStatus: "SUBMITTED", submittedAt: "2026-12-01T00:00:00.000Z" } });
+          const meta = strapi.db.metadata.get(SUBMISSION);
+          const column = (key: string) => (meta.attributes[key] as { columnName: string }).columnName;
+          await strapi.db.getConnection(meta.tableName).where({ id: row.id }).update(Object.fromEntries(Object.entries({
+            published: true, releasedAt: Date.parse("2026-12-02T00:00:00.000Z"), finalScore: 7, tutorFeedback: feedback,
+          }).map(([key, value]) => [column(key), value])));
+        }
+      }
+      return { rowClassIds: ids, longTitle, feedback, academicPeriodId: base.academicPeriodId };
+    },
+    rosterOnlyAdminExports: async () => {
+      const app = await find("api::application.application", { slug: "lms" });
+      const api = await find("api::function-api.function-api", { url: "POST:/api/v1/lms/admin/exports/roster" });
+      const fn = await strapi.documents("api::function.function").create({ data: {
+        name: "Journey roster export", menuPath: "Admin:Data:Export", application: app.documentId, functionApis: [api.documentId],
+      } } as never);
+      const role = await strapi.db.query("api::role.role").findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } }, populate: ["functions"] }); assert.ok(role);
+      await strapi.documents("api::role.role").update({ documentId: role.documentId, data: { functions: [
+        ...role.functions.filter((item: { menuPath: string }) => item.menuPath !== "Admin:Data:Export").map((item: { documentId: string }) => item.documentId), fn.documentId,
+      ] } } as never);
+    },
     finishAdminTrialSessions: async () => { assert.ok(finishTrialSessions); await finishTrialSessions(); },
     verifyAdminLifecycle: async () => { assert.ok(lifecycleVerify); await lifecycleVerify(); },
     limitAdminPlacement: async () => {
@@ -465,6 +712,11 @@ export async function seedWritingJourney(runtime: Awaited<ReturnType<typeof boot
       const fn = await strapi.db.query("api::function.function").findOne({ where: { menuPath: "Admin:Classes", application: { slug: "lms" } }, populate: ["functionApis"] }); assert.ok(fn);
       await strapi.documents("api::function.function").update({ documentId: fn.documentId,
         data: { functionApis: fn.functionApis.filter((api: { url: string }) => api.url === "GET:/api/v1/lms/admin/classes/{classId}/roster").map((api: { documentId: string }) => api.documentId) } } as never);
+    },
+    readOnlyAdminImports: async () => {
+      const fn = await strapi.db.query("api::function.function").findOne({ where: { menuPath: "Admin:Data:Import", application: { slug: "lms" } }, populate: ["functionApis"] }); assert.ok(fn);
+      await strapi.documents("api::function.function").update({ documentId: fn.documentId,
+        data: { functionApis: fn.functionApis.filter((api: { url: string }) => api.url === "GET:/api/v1/lms/admin/imports/{previewId}").map((api: { documentId: string }) => api.documentId) } } as never);
     },
     restrictAdmin: async () => {
       const role = await strapi.db.query("api::role.role").findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } } });
@@ -557,6 +809,67 @@ async function prepareExamLink(runtime: Awaited<ReturnType<typeof bootLmsEndpoin
   return { token, testId: linked.documentId, otherTestId: other.documentId, fileId: image.documentId };
 }
 
+/** Disposable export data uses metadata-owned tables for bulk inserts, never per-row service calls. */
+async function prepareAdminExports(host: Awaited<ReturnType<typeof bootLmsEndpointRuntime>>["strapi"]) {
+  const create = (uid: string, data: Record<string, unknown>) => host.documents(uid as never).create({ data } as never) as unknown as Promise<{ id: number; documentId: string }>;
+  const cls = await host.db.query(CLASS).findOne({ where: { className: "LMS Development Class A" }, populate: ["subjectLevel", "academicPeriod"] });
+  assert.ok(cls);
+  const campus = await create("api::lms-campus.lms-campus", { name: "Export campus", code: "EXPORT" });
+  const context = { campus: campus.documentId, subjectLevel: cls.subjectLevel.documentId, academicPeriod: cls.academicPeriod.documentId };
+  const makeClass = (className: string) => create(CLASS, { className, ...context });
+  const main = await makeClass("Export operational class"), empty = await makeClass("Export empty class");
+  const exact = await makeClass("Export 10000 class"), over = await makeClass("Export 10001 class");
+  const sentinels = ["PRIVATE_BODY_SENTINEL", "UNRELEASED_FEEDBACK_SENTINEL", "PRIVATE_CORRECTION_SENTINEL", "987654"];
+  const instant = "2026-12-01T23:59:59.123Z";
+  const feedback = "=Reviewed feedback " + "safe text ".repeat(2000);
+  const first = await create(USER, { username: "export-first", email: "export-first@example.test", displayName: "=First learner", accountStatus: "active", protected: false });
+  const second = await create(USER, { username: "export-second", email: "export-second@example.test", displayName: "@Second learner", accountStatus: "active", protected: false });
+  await seedMemberships(host, () => host.documents(CLASS).update({ documentId: main.documentId, data: { students: [first.documentId, second.documentId] } }));
+  const module = await create("api::lms-module.lms-module", { title: "Export module", moduleType: "LESSON", orderIndex: 1, lmsClass: main.documentId });
+  const work = await create("api::lms-writing-homework.lms-writing-homework", { title: "+Published writing", promptText: sentinels[0], dueDate: instant, module: module.documentId });
+  const hidden = await create("api::lms-writing-homework.lms-writing-homework", { title: "-Unreleased writing", promptText: sentinels[0], dueDate: instant, module: module.documentId });
+  const published = await create(SUBMISSION, { student: first.documentId, writingHomework: work.documentId, submissionText: sentinels[0], submissionStatus: "SUBMITTED", submittedAt: instant });
+  const unreleased = await create(SUBMISSION, { student: second.documentId, writingHomework: hidden.documentId, submissionText: sentinels[0], submissionStatus: "SUBMITTED", submittedAt: instant });
+  const meta = host.db.metadata.get(SUBMISSION);
+  const column = (key: string) => (meta.attributes[key] as { columnName: string }).columnName;
+  const patch = (row: { id: number }, values: Record<string, unknown>) => host.db.getConnection(meta.tableName).where({ id: row.id }).update(Object.fromEntries(Object.entries(values).map(([key, value]) => [column(key), value])));
+  await patch(published, { published: true, releasedAt: Date.parse(instant), finalScore: 7, tutorFeedback: feedback, tutorCorrection: sentinels[2] });
+  await patch(unreleased, { published: false, finalScore: 987654, tutorFeedback: sentinels[1], tutorCorrection: sentinels[2] });
+  const userMeta = host.db.metadata.get(USER);
+  const userColumn = (key: string) => (userMeta.attributes[key] as { columnName: string }).columnName;
+  const bulk = async (table: string, rows: Record<string, unknown>[]) => {
+    // Small batches stay below SQLite's parameter/compound-select limits.
+    for (let at = 0; at < rows.length; at += 50) await host.db.getConnection(table).insert(rows.slice(at, at + 50));
+  };
+  const documentIds = Array.from({ length: 10001 }, (_, i) => `export${String(i).padStart(18, "0")}`);
+  await bulk(userMeta.tableName, documentIds.map((documentId, i) => Object.fromEntries(Object.entries({ documentId,
+    username: `bulk-export-${i}`, email: `bulk-export-${i}@example.test`, displayName: `Learner ${String(i).padStart(5, "0")}`,
+    accountStatus: "active", protected: false, grantsGeneration: 0 }).map(([key, value]) => [userColumn(key), value]))));
+  const users = await host.db.getConnection(userMeta.tableName).select("id").where(userColumn("username"), "like", "bulk-export-%").orderBy("id", "asc") as { id: number }[];
+  assert.equal(users.length, 10001);
+  type Join = { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
+  const memberJoin = (host.db.metadata.get(CLASS).attributes.students as unknown as { joinTable: Join }).joinTable;
+  for (const [target, count] of [[exact, 10000], [over, 10001]] as const) {
+    await bulk(memberJoin.name, users.slice(0, count).map(user => ({ [memberJoin.joinColumn.name]: target.id, [memberJoin.inverseJoinColumn.name]: user.id })));
+    const lesson = await create("api::lms-module.lms-module", { title: "Bulk export module", moduleType: "LESSON", orderIndex: 1, lmsClass: target.documentId });
+    const homework = await create("api::lms-writing-homework.lms-writing-homework", { title: "Bulk export writing", promptText: sentinels[0], module: lesson.documentId });
+    const prefix = target === exact ? "exact" : "over";
+    const ids = users.slice(0, count).map((_, i) => `${prefix}${String(i).padStart(24 - prefix.length, "0")}`);
+    await bulk(meta.tableName, ids.map(documentId => Object.fromEntries(Object.entries({ documentId, submissionText: sentinels[0],
+      submissionStatus: "SUBMITTED", submittedAt: Date.parse(instant), published: false }).map(([key, value]) => [column(key), value]))));
+    const submissions = await host.db.getConnection(meta.tableName).select("id").where(column("documentId"), "like", `${prefix}%`).orderBy("id", "asc") as { id: number }[];
+    assert.equal(submissions.length, count);
+    for (const [field, targets] of [["student", users.slice(0, count)], ["writingHomework", users.slice(0, count).map(() => homework)]] as const) {
+      const join = (meta.attributes[field] as unknown as { joinTable: Join }).joinTable;
+      await bulk(join.name, submissions.map((row, i) => ({ [join.joinColumn.name]: row.id, [join.inverseJoinColumn.name]: targets[i].id })));
+    }
+  }
+  return { classId: main.documentId, emptyClassId: empty.documentId, exactClassId: exact.documentId, overClassId: over.documentId,
+    academicPeriod: String(cls.academicPeriod.name || `${cls.academicPeriod.year} ${cls.academicPeriod.periodType} ${cls.academicPeriod.sequence}`),
+    foreignClassId: campus.documentId, nonOperationalClassId: cls.documentId, academicPeriodId: cls.academicPeriod.documentId as string, instant, feedback, sentinels,
+    studentIds: [first.documentId, second.documentId], workIds: [work.documentId, hidden.documentId], attemptIds: [published.documentId, unreleased.documentId] };
+}
+
 // Process-only control keeps signed credentials and database mutations out of HTTP routes.
 if (require.main === module) {
   let runtime: Awaited<ReturnType<typeof bootLmsEndpointRuntime>> | undefined;
@@ -577,9 +890,80 @@ if (require.main === module) {
     await journey.mark();
     process.send?.({ ready: true, credentials: journey.credentials, subject: journey.subject, tutorSubmissionId: journey.tutorSubmissionId, submissionId: journey.submissionId, homeworkId: journey.homeworkId });
     let detail: Awaited<ReturnType<typeof prepareTestDetail>> | undefined;
+    const realNow = Date.now;
+    const host = runtime.strapi;
+    const writer = require(path.join(host.dirs.dist.root, "src/lms/audit/event-log.js")) as typeof import("../../src/lms/audit/event-log");
+    const append = writer.appendAdminEvent;
+    let failAppend = false;
+    writer.appendAdminEvent = async (...args: Parameters<typeof append>) => {
+      if (failAppend && args[2].eventType === "DATA_EXPORTED") throw new Error("Synthetic export audit failure");
+      return append(...args);
+    };
+    const exports = require(path.join(host.dirs.dist.root, "src/lms/admin/exports/service.js")) as typeof import("../../src/lms/admin/exports/service");
+    const serve = exports.serveAdminExport;
+    let mode = "normal", release: (() => void) | undefined;
+    const transfers: { requestId: string; chunks: number; bytes: number; auditedBeforeBytes: boolean; completed: boolean; cancelled: boolean }[] = [];
+    exports.serveAdminExport = async (instance, ctx, kind) => {
+      const requestId = (ctx.request?.body as { data: { requestId: string } }).data.requestId;
+      const transfer = { requestId, chunks: 0, bytes: 0, auditedBeforeBytes: false, completed: false, cancelled: false };
+      transfers.push(transfer);
+      await serve(instance, ctx, kind);
+      const bytes = ctx.body!;
+      const activeMode = mode;
+      transfer.auditedBeforeBytes = await host.db.query("api::lms-event-log.lms-event-log").count({ where: { eventType: "DATA_EXPORTED", correlationId: requestId } }) === 1;
+      assert.equal(transfer.auditedBeforeBytes, true);
+      if (activeMode === "normal") { transfer.bytes = bytes.length; transfer.chunks = 1; transfer.completed = true; return; }
+      const gate = new Promise<void>(done => { release = done; });
+      // Replace only the disposable response body after the real audited generation.
+      const stream = Readable.from((async function* () {
+        try {
+          const cut = Math.max(1, Math.floor(bytes.length / 3));
+          transfer.chunks++; transfer.bytes += cut; yield bytes.subarray(0, cut);
+          await gate;
+          if (activeMode === "error") {
+            // Koa leaves a chunked response open when a body stream fails after headers; a real interruption drops the connection.
+            (ctx as unknown as { res: { destroy: () => void } }).res.destroy();
+            throw new Error("Synthetic export interruption");
+          }
+          for (let at = cut; at < bytes.length; at += cut) {
+            await new Promise(done => setTimeout(done, 25));
+            const chunk = bytes.subarray(at, at + cut); transfer.chunks++; transfer.bytes += chunk.length; yield chunk;
+          }
+          transfer.completed = true;
+        } finally { transfer.cancelled = !transfer.completed; }
+      })(), { objectMode: false, highWaterMark: 1024 });
+      ctx.body = stream as unknown as Buffer;
+    };
+
     process.on("message", (raw: unknown) => { void (async () => {
       const message = raw as { id: number; action: string; bytes?: string; submissionId?: string };
       try {
+        if (message.action === "prepareAdminExports") {
+          process.send?.({ id: message.id, ok: true, data: await prepareAdminExports(host) }); return;
+        }
+        if (message.action === "exportControl") {
+          const control = message as unknown as { mode?: string; release?: boolean; failAppend?: boolean; disabled?: boolean };
+          if (control.mode !== undefined) mode = control.mode;
+          if (control.failAppend !== undefined) failAppend = control.failAppend;
+          if (control.release) { release?.(); release = undefined; }
+          if (control.disabled !== undefined) process.env.IDAMBOX_APP_LMS_ENABLED = control.disabled ? "false" : "true";
+          process.send?.({ id: message.id, ok: true }); return;
+        }
+        if (message.action === "exportEvidence") {
+          const requestId = (message as unknown as { requestId?: string }).requestId;
+          const events = await host.db.query("api::lms-event-log.lms-event-log").findMany({ where: { eventType: "DATA_EXPORTED", ...(requestId ? { correlationId: requestId } : {}) }, orderBy: { id: "asc" } });
+          process.send?.({ id: message.id, ok: true, data: { events: events.map((event: { correlationId: string; payload: { format: string; rowCount: number } }) => ({ requestId: event.correlationId, payload: { format: event.payload.format, rowCount: event.payload.rowCount } })), transfers, memory: { ...process.memoryUsage(), lifetimeMaxRssBytes: process.resourceUsage().maxRSS * 1024 } } }); return;
+        }
+        if (message.action === "importDomainCounts") {
+          process.send?.({ id: message.id, ok: true, data: { importCounts: await importDomainCounts(runtime!.strapi) } }); return;
+        }
+        if (message.action === "importPreviewClock") {
+          // Advance only this disposable backend's clock beyond the real 30-minute TTL.
+          // No preview, owner, expiry or status column is patched. Tokens last one hour.
+          const advance = (message as unknown as { advance: boolean }).advance;
+          Date.now = advance ? () => realNow() + 31 * 60_000 : realNow;
+          process.send?.({ id: message.id, ok: true }); return;
+        }
         if (message.action === "prepareClosure") {
           assert.ok(detail);
           const lmsClass = await runtime!.strapi.documents(CLASS).findOne({ documentId: journey.classId, populate: ["subjectLevel"] }) as unknown as { subjectLevel: Row };
@@ -608,7 +992,10 @@ if (require.main === module) {
           const scenario = await fixtures.scenario("My dog ran fast and I chased him.");
           process.send?.({ id: message.id, ok: true, data: { tutorSubmissionId: scenario.submission.documentId, homeworkTitle: String(scenario.homework.title) } }); return;
         }
-        if (message.action === "readOnlyAdminClasses" || message.action === "rosterOnlyAdminClasses" || message.action === "verifyAdminFamily" || message.action === "restrictAdmin" || message.action === "finishAdminTrialSessions" || message.action === "verifyAdminLifecycle" || message.action === "limitAdminEnrolments" || message.action === "limitAdminPlacement") {
+        if (message.action === "prepareAdminExportRows") {
+          process.send?.({ id: message.id, ok: true, data: await journey.prepareAdminExportRows() }); return;
+        }
+        if (message.action === "rosterOnlyAdminExports" || message.action === "readOnlyAdminImports" || message.action === "readOnlyAdminClasses" || message.action === "rosterOnlyAdminClasses" || message.action === "verifyAdminFamily" || message.action === "restrictAdmin" || message.action === "finishAdminTrialSessions" || message.action === "verifyAdminLifecycle" || message.action === "limitAdminEnrolments" || message.action === "limitAdminPlacement") {
           await journey[message.action](); process.send?.({ id: message.id, ok: true }); return;
         }
         if (message.action === "countTutorClasses") {
@@ -622,6 +1009,16 @@ if (require.main === module) {
         }
         if (message.action === "prepareAdminTimetable") {
           process.send?.({ id: message.id, ok: true, data: await journey.prepareAdminTimetable() }); return;
+        }
+        if (message.action === "prepareAdminAudit") {
+          process.send?.({ id: message.id, ok: true, data: await journey.prepareAdminAudit() }); return;
+        }
+        if (message.action === "proveAdminAudit") {
+          process.send?.({ id: message.id, ok: true, data: await journey.proveAdminAudit((message as unknown as { persona: "adminOne" | "adminTwo" }).persona) }); return;
+        }
+        if (message.action === "auditAccess") {
+          await journey.auditAccess((message as unknown as { mode: "audit-only" | "no-audit" | "no-audit-people" | "restore" }).mode);
+          process.send?.({ id: message.id, ok: true }); return;
         }
         if (message.action === "prepareAdminPeople") {
           process.send?.({ id: message.id, ok: true, data: await journey.prepareAdminPeople() }); return;

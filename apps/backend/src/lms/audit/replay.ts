@@ -19,7 +19,7 @@ export function safeReplayOutcome(value: ReplayOutcome): ReplayOutcome {
   for (const [key, entry] of Object.entries(value)) {
     if (!OUTCOME_KEYS.has(key)) throw new Error("LMS_REPLAY_OUTCOME_INVALID");
     if (key === "eventIds" || key === "createdIds") {
-      if (!Array.isArray(entry) || entry.length > (key === "createdIds" ? 200 : 1000) || entry.some(id => typeof id !== "string" || !/^[a-z0-9]{24}$/.test(id))) throw new Error("LMS_REPLAY_OUTCOME_INVALID");
+      if (!Array.isArray(entry) || entry.length > 1000 || entry.some(id => typeof id !== "string" || !/^[a-z0-9]{24}$/.test(id))) throw new Error("LMS_REPLAY_OUTCOME_INVALID");
     } else if (entry !== null && !(typeof entry === "string" && entry.length <= 120) && typeof entry !== "boolean"
       && !(typeof entry === "number" && Number.isFinite(entry))) throw new Error("LMS_REPLAY_OUTCOME_INVALID");
     if (key.endsWith("Id") && entry !== null && (typeof entry !== "string" || !/^[a-z0-9]{24}$/.test(entry))) throw new Error("LMS_REPLAY_OUTCOME_INVALID");
@@ -80,18 +80,21 @@ export type AdminRequestHandlers = {
   admit: (prior: ReplayOutcome | null) => Promise<void>;
   /** Called only after replay lookup. Services perform their expectedUpdatedAt check here. */
   checkVersion: () => Promise<void>;
+  /** Reconstruct current safe downloads after the digest matches, inside the serialized transaction. */
+  replay?: () => Promise<void>;
   mutate: () => Promise<{ outcome: ReplayOutcome; event: Omit<AdminEventInput, "requestId" | "dedupeKey"> }>;
   afterAppend?: (event: { documentId: string }, outcome: ReplayOutcome) => Promise<void>;
   /** Post-commit only. A crash/unknown result is never automatically resent on request retry. */
   deliver?: (outcome: ReplayOutcome) => Promise<"sent" | "failed" | "unknown" | "not-configured">;
 };
 
-type Mutation = { host: Core.Strapi; actor: AdminActor; trx: Knex.Transaction; active: boolean };
+type Mutation = { host: Core.Strapi; actor: AdminActor; target: AdminRequest["target"]; trx: Knex.Transaction; active: boolean };
 const mutation = new AsyncLocalStorage<Mutation>();
 /** Family services may defer their legacy append only to the enclosing audited request transaction. */
-export async function requireAdminRequestMutation(host: Core.Strapi, actor: AdminActor): Promise<void> {
+export async function requireAdminRequestMutation(host: Core.Strapi, actor: AdminActor, target?: AdminRequest["target"]): Promise<void> {
   const cap = mutation.getStore();
-  if (!cap?.active || cap.host !== host || cap.actor !== actor || !host.db.inTransaction()
+  if (!cap?.active || cap.host !== host || cap.actor !== actor
+    || (target && (target.type !== cap.target.type || target.documentId !== cap.target.documentId)) || !host.db.inTransaction()
     || (await host.db.transaction()).get() !== cap.trx) throw new Error("LMS_ADMIN_REQUEST_MUTATION_REQUIRED");
   await requireAdminActor(host, actor);
 }
@@ -116,10 +119,11 @@ export async function runAdminRequest(host: Core.Strapi, actor: AdminActor, requ
       if (!saved || saved.actor !== actor.documentId || saved.operation !== actor.operation || saved.requestId !== request.requestId || saved.digest !== digest) {
         return conflict("The request identity has already been used with different data.");
       }
+      await handlers.replay?.();
       return { outcome: safeReplayOutcome(saved.outcome), replayed: true as const, event: null };
     }
     await handlers.checkVersion();
-    const mutationCap: Mutation = { host, actor, trx, active: true };
+    const mutationCap: Mutation = { host, actor, target: { ...request.target }, trx, active: true };
     let changed: Awaited<ReturnType<AdminRequestHandlers["mutate"]>>;
     try { changed = await mutation.run(mutationCap, handlers.mutate); }
     finally { mutationCap.active = false; }

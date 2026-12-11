@@ -5,13 +5,13 @@ import { isApplicationEnabled } from "../../platform/application-config";
 const LMS_ADMIN_PATH = /^\/lms\/(?:(?:offline-exams|module-test-assignments|test-assignments)(?:\/|$)|enrolments\/[^/]+\/password-setup\/?$)/i;
 
 /**
- * Retired assignment paths always refuse. While LMS is off retained routes are not registered; paths could otherwise reach another router (405) or the
+ * Retired assignment and learner-history paths always refuse. While LMS is off retained routes are not registered; paths could otherwise reach another router (405) or the
  * admin fallback. Answer 404 before any body is read. Registered whatever the flag; the path test runs first, so other
  * applications pay one anchored regex match per request.
  */
 export function registerLmsAdminPathBoundary(host: Core.Strapi): void {
   host.server.use(async (ctx, next) => {
-    if (/^\/lms\/test-assignments(?:\/|$)/i.test(ctx.path) || (LMS_ADMIN_PATH.test(ctx.path) && !isApplicationEnabled("lms"))) {
+    if (/^\/lms\/test-assignments(?:\/|$)/i.test(ctx.path) || /^\/lms\/learners\/[^/]+\/history\/?$/i.test(ctx.path) || (LMS_ADMIN_PATH.test(ctx.path) && !isApplicationEnabled("lms"))) {
       ctx.status = 404;
       ctx.body = { data: null, error: { status: 404, name: "NotFoundError", message: "Not found.", details: {} } };
       ctx.req.resume();

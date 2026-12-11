@@ -69,7 +69,8 @@ export async function appendAdminEvent(host: Core.Strapi, actor: AdminActor, inp
   const uid = ADMIN_TARGETS[input.targetType];
   const target = uid && await host.db.query(uid as UID.ContentType).findOne({ where: { documentId: input.targetDocumentId } });
   if (!target) throw new LmsDomainError("LMS_REQUIRED_RELATION", "The administrative event target does not exist.");
-  const label = input.targetType === "enrolment" ? [target.firstName, target.lastName].filter(Boolean).join(" ")
+  const label = actor.operation === "POST:/api/v1/lms/admin/imports/{previewId}/commit"
+    ? `${input.targetType} ${target.documentId}` : input.targetType === "enrolment" ? [target.firstName, target.lastName].filter(Boolean).join(" ")
     : target.className ?? target.displayName ?? target.name ?? `${input.targetType} ${target.documentId}`;
   const event: LmsEventInput = { eventType: input.eventType, occurredAt: new Date(), schemaVersion: 2,
     userDocumentId: input.userDocumentId, actorDocumentId: actor.documentId, actorRole: "LMS Administrator",

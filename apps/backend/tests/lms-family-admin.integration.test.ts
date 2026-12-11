@@ -3,18 +3,17 @@ import test from "node:test";
 import type { UID } from "@strapi/strapi";
 import { bootLmsEndpointRuntime } from "./helpers/lms-endpoint-runtime";
 
-// Phase 21-10 retires operational routes, retaining direct history until 21-23.
+// Historical permissions cannot restore retired family or history routes.
 const USER = "api::idambox-user.idambox-user";
 const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 const EVENT = "api::lms-event-log.lms-event-log";
 const LINK = "api::lms-guardian-link.lms-guardian-link";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 
-test("family operations are retired; direct history, trusted primitives, read dedupe and retention remain", { timeout: 600_000 }, async t => {
+test("family operations are retired; history routes are refused, trusted primitives, read dedupe and retention remain", { timeout: 600_000 }, async t => {
   const runtime = await bootLmsEndpointRuntime("lms_family_admin");
   const { strapi } = runtime;
   try {
-    const admin = require(`${strapi.dirs.dist.root}/src/lms/family/admin.js`) as typeof import("../src/lms/family/admin");
     const retention = require(`${strapi.dirs.dist.root}/src/lms/family/retention.js`) as typeof import("../src/lms/family/retention");
     const { appendLearnerRecordOpened } = require(`${strapi.dirs.dist.root}/src/lms/family/access-events.js`) as typeof import("../src/lms/family/access-events");
     const query = (uid: string) => strapi.db.query(uid as UID.ContentType);
@@ -37,7 +36,7 @@ test("family operations are retired; direct history, trusted primitives, read de
       actorDocumentId: null, actorRole: "CentreStaff", adminUserId: operator.id });
     const role = await query("admin::role").create({ data: { name: "Family retirement", code: "family-retirement" } }) as Row;
     // Even a stored historical permission cannot restore the retired operational routes.
-    for (const action of ["admin::lms.families.manage", admin.HISTORY_ACTION]) {
+    for (const action of ["admin::lms.families.manage", "admin::lms.learner-history.read"]) {
       await query("admin::permission").create({ data: { action, role: role.id, conditions: [], properties: {}, actionParameters: {} } });
     }
     await query("admin::user").update({ where: { id: operator.id }, data: { roles: [role.id] } });
@@ -69,15 +68,20 @@ test("family operations are retired; direct history, trusted primitives, read de
       }
     });
 
-    await t.test("the direct legacy history surface still admits its exact permission and retains historical admin evidence", async () => {
-      const response = await runtime.request(`/lms/learners/${one.documentId}/history?type=CONSENT_RECORDED`, { headers });
-      assert.equal(response.status, 200, await response.clone().text());
-      const history = (await response.json() as { data: Awaited<ReturnType<typeof admin.learnerHistory>> }).data;
-      assert.ok(history.entries.some(row => (row.payload as Record<string, unknown>).note === "Retained paper evidence"
+    await t.test("legacy history refuses even a stored historical permission and anonymous requests", async () => {
+      const before = await query(EVENT).count();
+      for (const requestHeaders of [headers, {}]) {
+        for (const suffix of ["", "?type=CONSENT_RECORDED"]) {
+          const response = await runtime.request(`/lms/learners/${one.documentId}/history${suffix}`, { headers: requestHeaders });
+          assert.ok([401, 403, 404, 405].includes(response.status), String(response.status));
+        }
+      }
+      assert.equal(await query(EVENT).count(), before);
+      const evidence = await query(EVENT).findMany({ where: { userDocumentId: one.documentId, eventType: "CONSENT_RECORDED" } }) as Row[];
+      assert.ok(evidence.some(row => (row.payload as Record<string, unknown>).note === "Retained paper evidence"
         && (row.payload as Record<string, unknown>).adminUserId === operator.id));
-      const anonymous = await runtime.request(`/lms/learners/${one.documentId}/history`);
-      assert.ok([401, 403].includes(anonymous.status));
-      await assert.rejects(admin.learnerHistory(strapi, one.documentId, 1, "SOMETHING_ELSE"), { status: 400 });
+      const actions = strapi.service("admin::permission").actionProvider.values() as { actionId?: string; uid?: string }[];
+      assert.equal(actions.some(action => [action.actionId, action.uid].some(id => id?.includes("learner-history.read"))), false);
     });
 
     await t.test("content-manager opens of a learner profile are recorded; the service's own reads are not", async () => {
@@ -89,9 +93,32 @@ test("family operations are retired; direct history, trusted primitives, read de
       const context = (strapi as unknown as { requestContext: { run: <T>(ctx: unknown, fn: () => T) => T } }).requestContext;
       const open = () => context.run({ request: { url: "/content-manager/collection-types/api::lms-learner-profile.lms-learner-profile/x" }, state: { user: { id: operator.id } } },
         () => strapi.documents(PROFILE as never).findOne({ documentId: profile.documentId } as never));
+      for (const request of [
+        { request: { url: "/api/v1/lms/admin/people" }, state: { user: { id: operator.id } } },
+        { request: { url: "/content-manager/collection-types/x" }, state: {} },
+        { request: { url: "/content-manager/collection-types/x" }, state: { user: { id: "forged" } } },
+      ]) await context.run(request, () => strapi.documents(PROFILE as never).findOne({ documentId: profile.documentId } as never));
+      assert.equal(await count(), before, "only authenticated content-manager reads are logged");
       await open();
       await open();
       assert.equal(await count(), before + 1);
+      const event = await query(EVENT).findOne({ where: { eventType: "LEARNER_RECORD_OPENED", userDocumentId: one.documentId, actorRole: "CentreStaff" }, orderBy: { id: "desc" } }) as Row;
+      assert.deepEqual(event.payload, { studentDocumentId: one.documentId, resource: "learner-profile", operation: "content-manager.findOne", adminUserId: operator.id });
+    });
+
+    await t.test("access dedupe keeps independent actors, learners, resources and the next centre hour", async () => {
+      const at = new Date("2026-12-12T01:05:00.000Z");
+      const opened = { actorDocumentId: jane.documentId, actorRole: "Parent", studentDocumentId: one.documentId,
+        resource: "history-dedupe", operation: "test-history-read" };
+      const before = await query(EVENT).count();
+      await appendLearnerRecordOpened(strapi, opened, at);
+      await appendLearnerRecordOpened(strapi, opened, new Date("2026-12-12T01:59:59.000Z"));
+      assert.equal(await query(EVENT).count(), before + 1);
+      await appendLearnerRecordOpened(strapi, { ...opened, actorDocumentId: one.documentId, actorRole: "Student" }, at);
+      await appendLearnerRecordOpened(strapi, { ...opened, studentDocumentId: jane.documentId }, at);
+      await appendLearnerRecordOpened(strapi, { ...opened, resource: "consents-dedupe" }, at);
+      await appendLearnerRecordOpened(strapi, opened, new Date("2026-12-12T02:00:00.000Z"));
+      assert.equal(await query(EVENT).count(), before + 5);
     });
 
     await t.test("revoking ends the link once", async () => {
@@ -99,8 +126,8 @@ test("family operations are retired; direct history, trusted primitives, read de
       assert.equal(await revokeGuardianLink(strapi, linkId, { actorDocumentId: null, actorRole: "CentreStaff", adminUserId: operator.id }), false);
       assert.equal((await query(LINK).findOne({ where: { documentId: linkId } }) as Row).status, "REVOKED");
       for (const type of ["GUARDIAN_LINKED", "GUARDIAN_UNLINKED"]) {
-        const history = await admin.learnerHistory(strapi, one.documentId, 1, type);
-        assert.ok(history.entries.some(row => row.actorRole === "CentreStaff"
+        const history = await query(EVENT).findMany({ where: { userDocumentId: one.documentId, eventType: type } }) as Row[];
+        assert.ok(history.some(row => row.actorRole === "CentreStaff"
           && (row.payload as Record<string, unknown>).adminUserId === operator.id), type);
       }
     });

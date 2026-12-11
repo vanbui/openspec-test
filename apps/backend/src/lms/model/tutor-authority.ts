@@ -1,3 +1,4 @@
+import { consumeImportClassWrite } from "./import-class";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
@@ -158,14 +159,15 @@ export function registerTutorAuthorityGuard(host: Core.Strapi, translate: (error
     }
     return fieldsCache.get(uid)!;
   };
-  const guard = async (uid: string, id: unknown, data: unknown, deleting = false) => {
+  const guard = async (uid: string, id: unknown, data: unknown, deleting = false, stage?: "create" | "attach") => {
     // Deleting a whole IdamBox User is the identity owner's decision (IAM guards it) and only removes access.
     if (deleting && uid === USER) return;
     const field = fields(uid);
     if (!field.roles.length && !field.tutors.length) return;
     const values = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
     if (field.tutors.some(key => deleting || key in values)) {
-      if (!await seedClassMembershipWrite(host) && !await authorized(host, tutorWrites, uid, id)) {
+      if (!await seedClassMembershipWrite(host) && !await authorized(host, tutorWrites, uid, id)
+        && !(!deleting && await consumeImportClassWrite(host, uid, id, data, stage))) {
         const row = deleting ? await host.db.query(uid as UID.ContentType).findOne({ where: { id }, populate: field.tutors }) : null;
         if (!deleting || field.tutors.some(key => row?.[key]?.length)) return fail();
       }
@@ -190,14 +192,14 @@ export function registerTutorAuthorityGuard(host: Core.Strapi, translate: (error
       if ([...before, ...after].some(key => lms.has(key) && before.includes(key) !== after.includes(key))) return fail();
     }
   };
-  const safe = async (uid: string, id: unknown, data: unknown, deleting = false) => {
-    try { return await guard(uid, id, data, deleting); } catch (error) { throw translate(error); }
+  const safe = async (uid: string, id: unknown, data: unknown, deleting = false, stage?: "create" | "attach") => {
+    try { return await guard(uid, id, data, deleting, stage); } catch (error) { throw translate(error); }
   };
   const manager = host.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   if (manager) for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
     const original = manager[method];
     manager[method] = async function (uid, id, data, ...rest) {
-      await safe(String(uid), id, data, method === "deleteRelations");
+      await safe(String(uid), id, data, method === "deleteRelations", method === "attachRelations" ? "attach" : undefined);
       return original.call(this, uid, id, data, ...rest);
     };
   }
@@ -208,7 +210,7 @@ export function registerTutorAuthorityGuard(host: Core.Strapi, translate: (error
       return;
     }
     if (event.action === "beforeCreate") {
-      await safe(uid, undefined, event.params.data);
+      await safe(uid, undefined, event.params.data, false, "create");
       const cap = roleWrites.getStore();
       if (cap?.active && cap.host === host && cap.uid === uid && !cap.documentId && typeof event.params.data?.documentId === "string") cap.documentId = event.params.data.documentId;
       return;
