@@ -24,16 +24,13 @@ cd ../overlay-target-repo/ && rm -rf apps && rm -rf .planning && rm -rf docs && 
 rsync -av --remove-source-files ../overlay-source-repo/ ./
 
 # devs/interns who are given access to bproton-dev/csrm should not need to know the current LMS roadmap
-rm -rf .planning/workstreams/lms
-git checkout .planning/workstreams/lms
+#rm -rf .planning/workstreams/lms
+#git checkout .planning/workstreams/lms
 # devs/interns who are given access to bproton-dev/csrm should not need to have the v2 LMS code
-rm -rf apps/lms
-git checkout apps/lms
+#rm -rf apps/lms
+#git checkout apps/lms
 
-rm -rf .agents
-git checkout .agents
-
-pnpm --dir apps/lms api:generate
+#pnpm --dir apps/lms api:generate
 
 git checkout overlay-onto-openspec-test.sh
 

@@ -32,9 +32,6 @@ git checkout .planning/workstreams/lms
 rm -rf apps/lms
 git checkout apps/lms
 
-rm -rf .agents
-git checkout .agents
-
 pnpm --dir apps/lms api:generate
 
 rm -rf overlay-onto-bproton-dev-csrm.sh
