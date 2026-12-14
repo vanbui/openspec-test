@@ -30446,6 +30446,21 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "The Administration list's Risk Type status filter, as the list read takes it (22 review R MD-01; D-18): active, retired or all (the default, which adds no filter). The About this export sheet names it as Show.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "retired",
+                "all"
+              ],
+              "default": "all"
+            }
+          },
+          {
             "name": "format",
             "in": "query",
             "required": true,
@@ -35018,7 +35033,7 @@
     "/v1/information_assets/{informationAssetId}/usage": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "administration/get-information-asset-usage", "summary": "Where one Information Asset is used", "description": "Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Information Asset's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the non-draft requests naming it (the review queue's queue=all with informationAsset), its released open risks by residual rating (the register's stage=released&state=open&asset=) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.", "tags": ["administration"], "parameters": [{"name": "informationAssetId", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_-]+$"}}], "responses": {"200": {"description": "Information Asset usage", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InformationAssetUsageResponse"}}}}, "400": {"description": "invalid query", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 400}, "403": {"description": "forbidden", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 403}, "404": {"description": "not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 404}}}},
     "/v1/controls/{controlId}/usage": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "administration/get-control-usage", "summary": "Where one Control is used", "description": "Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Control's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the open risks holding the control by mitigation status (the register's control=&mitigationStatus=&state=open) and in all. Each figure equals the total of the list it opens.", "tags": ["administration"], "parameters": [{"name": "controlId", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_-]+$"}}], "responses": {"200": {"description": "Control usage", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ControlUsageResponse"}}}}, "400": {"description": "invalid query", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 400}, "403": {"description": "forbidden", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 403}, "404": {"description": "not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 404}}}},
     "/v1/risk_types/{riskTypeId}/usage": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "administration/get-risk-type-usage", "summary": "Where one Risk Type is used", "description": "Phase 20 (D-24; ADMIN-06): for a human Security Analyst or the Admin (the Risk Type's Administration details Function, .api.03, which both roles hold); the service identity is 403. Counts the type's released open risks by residual rating (the register's riskType=&stage=released&state=open) and, apart, its open risks under assessment. Each figure equals the total of the list it opens.", "tags": ["administration"], "parameters": [{"name": "riskTypeId", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9_-]+$"}}], "responses": {"200": {"description": "Risk Type usage", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RiskTypeUsageResponse"}}}}, "400": {"description": "invalid query", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 400}, "403": {"description": "forbidden", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 403}, "404": {"description": "not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministrationErrorResponse"}}}, "x-csrm-status": 404}}}},
-    "/v1/request_field_suggestions": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "assessment-requests/list-request-field-suggestions", "summary": "Suggest divisions and business units in use", "description": "Phase 20 (D-22), for every person through the Requestor birthright and for human Security Analysts; the service identity is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical: a human Security Analyst reads every request but another person's draft, anyone else only the requests they raised.", "tags": ["assessment-requests"], "parameters": [{"name": "field", "in": "query", "required": true, "schema": {"type": "string", "enum": ["division", "businessUnit"]}}, {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 100}}], "responses": {"200": {"description": "The suggestions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestFieldSuggestionsResponse"}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}}}},
+    "/v1/request_field_suggestions": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "assessment-requests/list-request-field-suggestions", "summary": "Suggest divisions and business units in use", "description": "Phase 20 (D-22), narrowed in Phase 22 (D-19): human Security Analysts only; every other caller, the service identity and the Admin among them, is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical, from every request but another person's draft.", "tags": ["assessment-requests"], "parameters": [{"name": "field", "in": "query", "required": true, "schema": {"type": "string", "enum": ["division", "businessUnit"]}}, {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 100}}], "responses": {"200": {"description": "The suggestions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestFieldSuggestionsResponse"}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}}}},
     "/v1/risk_assessments/{assessmentId}/risk_owners": {"put": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "risk-owners/nominate-risk-owners", "summary": "Name the risk owners of an assessment's Risks", "description": "Human Security Analyst only (Phase 17 D-16, D-17, D-19, D-20, D-64). Names, or with `ownerId: null` clears, the owner of 1 to 200 Risks of one editable assessment in one transaction, taking the request's lock before the assessment's serialisation and its editable guard. Every pair is checked before anything is written: a Risk that does not exist or belongs to another assessment refuses the whole batch with 404; a withdrawn Risk is 409 RISK_WITHDRAWN; an owner that is a registered source service or no user is 400; an owner who is not an eligible person (inactive, or holding the Security Analyst Agent role) is 409 OWNER_NOT_ELIGIBLE; the request's current assigned analyst is 409 OWNER_IS_ASSIGNED_ANALYST. A pair whose Risk already has that owner is reported in `unchanged` with no history row; each other pair is reported in `applied` with the owner it replaced and records one `nomination` history row, every row of one call sharing one batch id. Sending the returned previous owners back as pairs undoes it. A call that applies a pair takes the accepted-edit transition; one that applies none changes nothing. A released or otherwise not editable assessment is 409 ASSESSMENT_NOT_MUTABLE.", "tags": ["risk-owners"], "parameters": [{"$ref": "#/components/parameters/AssessmentId"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RiskOwnerNominationRequest"}}}}, "responses": {"200": {"description": "The pairs the call applied, each with the owner it replaced, and the ones it left unchanged, in the request's order", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RiskOwnerNominationResponse"}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}, "404": {"$ref": "#/components/responses/AssessmentNotFound"}, "409": {"$ref": "#/components/responses/AssessmentConflict"}}}},
     "/v1/risk_assessments/{assessmentId}/response_rounds/{roundNumber}/close": {"post": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "response-rounds/close-response-round", "summary": "Close a risk assessment's open response round", "description": "Human Security Analyst only, and only the request's assigned analyst (Phase 17 D-12, D-64). Closes the open round in one transaction under the request's lock then the assessment's serialisation: records who closed it and when, and ends the turn of every participant who has not submitted, whose response becomes not-submitted with its draft kept. Editing resumes, and the gate stays. The body is empty or {}; any other body or a round number that is not a whole number of at least 1 is 400. An unknown assessment is 404. A request nobody holds is 409 REQUEST_UNASSIGNED and another analyst is 403 NOT_ASSIGNED_ANALYST. A released assessment is 409 ASSESSMENT_NOT_MUTABLE and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. A round number that is not the open round's is 409 RESPONSE_ROUND_NOT_OPEN. A refusal writes nothing.", "tags": ["response-rounds"], "parameters": [{"$ref": "#/components/parameters/AssessmentId"}, {"name": "roundNumber", "in": "path", "required": true, "description": "The number of the open round to close", "schema": {"type": "integer", "minimum": 1}}], "requestBody": {"required": false, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}, "responses": {"200": {"description": "The round closed, with who closed it and how many participants submitted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseRoundResponse"}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}, "404": {"$ref": "#/components/responses/AssessmentNotFound"}, "409": {"$ref": "#/components/responses/AssessmentConflict"}}}},
     "/v1/risk_assessments/{assessmentId}/response_rounds": {"get": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "response-rounds/list-response-rounds", "summary": "List a risk assessment's response rounds with the submitted responses", "description": "For human Security Analysts and the participants of the assessment (Phase 17 D-36, D-64). Every response round, newest first, with who opened and closed it, its counts and the responses its participants submitted: each attributed with the responder's name, their parts when the round opened and whether they no longer take part (former), with its items in order, the owners they name by name and each item's decision once made. A draft is never listed. A participant reads the rounds once the assessment is shared with them and never receives an item on a withdrawn Risk; a human Security Analyst reads every assessment's rounds. Anyone else is 404, and the service identity is 403 whatever it holds.", "tags": ["response-rounds"], "parameters": [{"$ref": "#/components/parameters/AssessmentId"}], "responses": {"200": {"description": "The response rounds with their submitted responses", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/ResponseRoundsView"}}, "required": ["data"], "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}, "404": {"$ref": "#/components/responses/AssessmentNotFound"}}}, "post": {"security": [{"idamboxKeycloakBearer": []}], "operationId": "response-rounds/open-response-round", "summary": "Release a risk assessment for response", "description": "Human Security Analyst only, and only the request's assigned analyst (Phase 17 D-09 to D-11, D-13, D-64). Opens the assessment's next numbered response round in one transaction, taking the request's lock before the assessment's serialisation and its editable guard: asks the Requestor and each current owner of an active Risk for a response, with the parts each holds at opening, and on the first round shares the assessment with them (the gate, which is never cleared). Editing pauses until the round closes. The optional message is plain text of at most 2,000 characters after trimming; any other body is 400. An unknown assessment is 404. A request nobody holds is 409 REQUEST_UNASSIGNED and another analyst is 403 NOT_ASSIGNED_ANALYST. A released assessment is 409 ASSESSMENT_NOT_MUTABLE, an open round 409 RESPONSE_ROUND_OPEN and an analyst who owns one of its Risks 409 ACTOR_IS_RISK_OWNER. An assessment that is not ready is 409 RELEASE_FOR_RESPONSE_NOT_READY with the outstanding readiness keys, and a 21st round is 409 RESPONSE_ROUND_LIMIT. A refusal writes nothing.", "tags": ["response-rounds"], "parameters": [{"$ref": "#/components/parameters/AssessmentId"}], "requestBody": {"required": false, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseRoundOpenRequest"}}}}, "responses": {"201": {"description": "The round opened, with who opened it and how many participants were asked", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseRoundResponse"}}}}, "400": {"$ref": "#/components/responses/AssessmentBadRequest"}, "403": {"$ref": "#/components/responses/AssessmentForbidden"}, "404": {"$ref": "#/components/responses/AssessmentNotFound"}, "409": {"description": "The assessment cannot be released for response now: a workflow conflict, or RELEASE_FOR_RESPONSE_NOT_READY with its outstanding readiness keys", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/AssessmentWorkflowErrorResponse"}, {"$ref": "#/components/schemas/ReleaseForResponseNotReadyErrorResponse"}]}}}}}}},
@@ -54897,6 +54912,16 @@
             }
           },
           {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "description": "One IdamBox User's documentId (1 to 64 of A-Z, a-z, 0-9, _ and -): only that person, when they are in the review and the other filters select them, so the total is 0 or 1. A reference to no one, or to someone outside the review, selects no one rather than a refusal. Any other value, or the parameter repeated, is rejected with 400.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -55024,6 +55049,16 @@
                 "any",
                 "none"
               ]
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "description": "The read's person filter: only that person, when they are in the review and the other filters select them. Any other value, or the parameter repeated, is rejected with 400.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
             }
           },
           {
@@ -56062,7 +56097,7 @@
         ],
         "operationId": "configuration/transfer-shared-view",
         "summary": "Hand a shared view to a new owner (Admin only)",
-        "description": "Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md \"Shared View Governance\"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { ownerId, expectedUpdatedAt } hands the shared view to an active person who holds the human Security Analyst role (any other new owner is 409 VIEW_OWNER_NOT_ELIGIBLE); { ownerId, undoOf } hands it back to the previous owner without that check, as the Undo, only while undoOf is this Admin's own transferred change log entry, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED). The act takes the owner locks of every owner it touches (the current owner and, for a transfer, the new owner) in a fixed order by owner id, then the view row, and reads the view again (ruling 20): an owner changed since the request was read, or a view no longer shared, is 409 SHARED_VIEW_CHANGED. The new owner's name uniqueness for the view's table and 50-view limit are checked under the new owner's lock. The view stays shared and its definition untouched. The act and its transferred change log entry (the owner's display names and ids) are written in one transaction; meta.changeId is that entry's id, which the Undo sends as undoOf. A refusal writes nothing.",
+        "description": "Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md \"Shared View Governance\"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { ownerId, expectedUpdatedAt } hands the shared view to an active person who holds the human Security Analyst role (any other new owner is 409 VIEW_OWNER_NOT_ELIGIBLE); { ownerId, undoOf } hands it back to the previous owner, as the Undo, only while undoOf is this Admin's own transferred change log entry, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED), and only while that owner is still an active human Security Analyst (else 409 VIEW_OWNER_NOT_ELIGIBLE, the same check). The act takes the owner locks of every owner it touches (the current owner and, for a transfer, the new owner) in a fixed order by owner id, then the view row, and reads the view again (ruling 20): an owner changed since the request was read, or a view no longer shared, is 409 SHARED_VIEW_CHANGED. The new owner's name uniqueness for the view's table and 50-view limit are checked under the new owner's lock. The view stays shared and its definition untouched. The act and its transferred change log entry (the owner's display names and ids) are written in one transaction; meta.changeId is that entry's id, which the Undo sends as undoOf. A refusal writes nothing.",
         "tags": [
           "configuration"
         ],
@@ -56141,7 +56176,7 @@
             }
           },
           "409": {
-            "description": "VIEW_OWNER_NOT_ELIGIBLE: the new owner is not an active human Security Analyst; SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, it is no longer shared, or undoOf is not this Admin's newest transfer of the view back to ownerId; SAVED_VIEW_NAME_TAKEN: the new owner already has a view of that table with the name, ignoring case; SAVED_VIEW_LIMIT: the new owner already keeps 50 views of that table. Nothing is written.",
+            "description": "VIEW_OWNER_NOT_ELIGIBLE: the new owner, or for the Undo the previous owner, is not an active human Security Analyst; SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, it is no longer shared, or undoOf is not this Admin's newest transfer of the view back to ownerId; SAVED_VIEW_NAME_TAKEN: the new owner already has a view of that table with the name, ignoring case; SAVED_VIEW_LIMIT: the new owner already keeps 50 views of that table. Nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -62559,7 +62594,7 @@
               "Critical Infrastructure Sensitive",
               null
             ],
-            "description": "The highest information classification the AI provider is approved for; null leaves the deployment's value in force."
+            "description": "The highest information classification the AI provider is approved for. Once recorded the setting governs whole: null records no ceiling, which refuses every generation outside development and admits every classification in development."
           },
           "unclassifiedDefault": {
             "type": "string",
@@ -62683,6 +62718,24 @@
               "none"
             ],
             "description": "ai-data-policy only: setting when the Admin has set it, deployment when the deployment's ceiling applies, none when neither does."
+          },
+          "ceilingInForce": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ],
+            "description": "ai-data-policy only (22 review F HI-01): the ceiling every AI path applies now: the Admin's recorded ceiling once one is recorded (null included), else the deployment's, else null (none)."
+          },
+          "developmentRuntime": {
+            "type": "boolean",
+            "description": "ai-data-policy only (22 review F MD-01): whether Strapi runs as development by its own rule (NODE_ENV and CSRM_ENVIRONMENT both development), where no ceiling admits every classification; elsewhere no ceiling refuses every generation."
           }
         }
       },
@@ -63083,6 +63136,24 @@
               "none"
             ],
             "description": "ai-data-policy only: setting when the Admin has set it, deployment when the deployment's ceiling applies, none when neither does."
+          },
+          "ceilingInForce": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Public",
+              "Internal",
+              "Restricted",
+              "Critical Infrastructure Sensitive",
+              null
+            ],
+            "description": "ai-data-policy only (22 review F HI-01): the ceiling every AI path applies now: the Admin's recorded ceiling once one is recorded (null included), else the deployment's, else null (none)."
+          },
+          "developmentRuntime": {
+            "type": "boolean",
+            "description": "ai-data-policy only (22 review F MD-01): whether Strapi runs as development by its own rule (NODE_ENV and CSRM_ENVIRONMENT both development), where no ceiling admits every classification; elsewhere no ceiling refuses every generation."
           },
           "recentChanges": {
             "type": "array",
@@ -67705,9 +67776,9 @@
       },
       "AgeingTable": {
         "type": "object",
-        "description": "Phase 21 (D-12): the open requests by stage, one row per open stage holding any, in process order. total counts every open request, those whose stage began before the stage history included, so total less the rows' totals is the Not recorded count.",
-        "properties": { "rows": { "type": "array", "items": { "$ref": "#/components/schemas/AgeingRow" }, "maxItems": 6 }, "total": { "type": "integer", "minimum": 0 } },
-        "required": ["rows", "total"],
+        "description": "Phase 21 (D-12): the open requests by stage, one row per open stage holding any, in process order. total counts every open request, those whose stage began before the stage history included. Phase 22 (22-23; LW-06): notRecorded is served, the open requests with no stage row, equal to the review queue filtered by ageBand=not-recorded; it is never total less the rows' totals, so when an open request's latest stage row is outside the open stages the rows and notRecorded fall short of total and the gap stays visible.",
+        "properties": { "rows": { "type": "array", "items": { "$ref": "#/components/schemas/AgeingRow" }, "maxItems": 6 }, "total": { "type": "integer", "minimum": 0 }, "notRecorded": { "type": "integer", "minimum": 0, "description": "The open requests with no stage row: the review queue filtered by ageBand=not-recorded (with assignee=me for yours)." } },
+        "required": ["rows", "total", "notRecorded"],
         "additionalProperties": false
       },
       "QueueAgeing": {
@@ -68090,9 +68161,11 @@
           "residualReview": { "type": ["object", "null"], "properties": { "reviewedBy": { "type": ["object", "null"], "properties": { "documentId": { "type": "string", "minLength": 1, "maxLength": 255 }, "displayName": { "type": ["string", "null"] } }, "required": ["documentId", "displayName"], "additionalProperties": false }, "reviewedAt": { "type": ["string", "null"], "format": "date-time" }, "rationale": { "type": ["string", "null"] } }, "required": ["reviewedBy", "reviewedAt", "rationale"], "additionalProperties": false, "description": "Phase 20 (D-16): the latest residual review, or null." },
           "closure": { "type": ["object", "null"], "properties": { "closedOn": { "type": "string", "format": "date" }, "closedBy": { "type": ["object", "null"], "properties": { "documentId": { "type": "string", "minLength": 1, "maxLength": 255 }, "displayName": { "type": ["string", "null"] } }, "required": ["documentId", "displayName"], "additionalProperties": false }, "reason": { "type": ["string", "null"] } }, "required": ["closedOn", "closedBy", "reason"], "additionalProperties": false, "description": "Phase 20 (D-14): the closure, or null for an open Risk." },
           "allowedActs": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "Phase 20 (D-13 to D-16): the acts the server allows the viewer now; empty before release." },
-          "withheldReason": { "type": ["string", "null"], "enum": ["own-request", "holds-part", null], "description": "Phase 20 (D-13): why the analyst acts are withheld from this analyst, or null." }
+          "withheldReason": { "type": ["string", "null"], "enum": ["own-request", "holds-part", null], "description": "Phase 20 (D-13): why the analyst acts are withheld from this analyst, or null." },
+          "exceptionRatings": { "type": "array", "maxItems": 4, "items": { "type": "string", "enum": ["Low", "Moderate", "High", "Critical"] }, "description": "Phase 22 (22 verification gap 1; D-14): the residual ratings the current risk appetite makes the executive approver's time-limited exception, in scale order, so the residual review judges a rating chosen and not yet saved by the Admin's appetite: a review that takes an exempted risk to any other rating ends its exception." },
+          "executiveApproverRatings": { "type": "array", "maxItems": 4, "items": { "type": "string", "enum": ["Low", "Moderate", "High", "Critical"] }, "description": "Phase 22 (22 verification gap 1; 22-26): the residual ratings the current risk appetite gives an executive approver, in scale order, so the residual review judges a rating chosen and not yet saved by the Admin's appetite." }
         },
-        "required": ["documentId", "riskNumber", "parentLock", "issueStatement", "riskStatement", "riskCategory", "riskSubCategory", "riskCause", "potentialImpact", "dataClassification", "inherentLikelihood", "highestInherentConsequence", "inherentRating", "inherentRatingRationale", "residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale", "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate", "isExempted", "exemptionReviewDate", "escalationDetails", "comments", "riskCommunicationDate", "treatmentAction", "treatmentPlan", "treatmentResolveDate", "treatmentStatus", "riskType", "riskOwner", "treatmentOwner", "informationSystemImpacted", "informationAssetImpacted", "assessment", "controlImplementations", "withdrawal", "decision", "tracking", "decisionReview", "residualReview", "closure", "allowedActs", "withheldReason"],
+        "required": ["documentId", "riskNumber", "parentLock", "issueStatement", "riskStatement", "riskCategory", "riskSubCategory", "riskCause", "potentialImpact", "dataClassification", "inherentLikelihood", "highestInherentConsequence", "inherentRating", "inherentRatingRationale", "residualLikelihood", "highestResidualConsequence", "residualRating", "residualRatingRationale", "controlEffectiveness", "riskVelocity", "identifiedDate", "targetDate", "closureDate", "isExempted", "exemptionReviewDate", "escalationDetails", "comments", "riskCommunicationDate", "treatmentAction", "treatmentPlan", "treatmentResolveDate", "treatmentStatus", "riskType", "riskOwner", "treatmentOwner", "informationSystemImpacted", "informationAssetImpacted", "assessment", "controlImplementations", "withdrawal", "decision", "tracking", "decisionReview", "residualReview", "closure", "allowedActs", "withheldReason", "exceptionRatings", "executiveApproverRatings"],
         "additionalProperties": false
       },
       "RiskDetailResponse": {

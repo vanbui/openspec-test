@@ -149,6 +149,42 @@ bothEngines("administrative Tutor Role, assignment cleanup and persistence guard
       await assert.rejects(host.db.query(USER).updateMany({ where: { id: target.id }, data: { roles: { disconnect: [roles[1].id] } } } as never));
       for (const value of [null, [], { set: [] }, { disconnect: [target.id] }]) await assert.rejects(host.db.query(ROLE).update({ where: { id: roles[1].id }, data: { idamboxUsers: value } } as never), /LMS_OPERATIONAL_WRITE_FORBIDDEN/);
       await assert.rejects(host.db.query(ROLE).create({ data: { name: "Raw inverse bypass", application: lms.id, birthright: false, idamboxUsers: [target.id] } } as never), /LMS_OPERATIONAL_WRITE_FORBIDDEN/);
+      // A raw write attaches relations inside a transaction it passes only as an option. The guard reads through that
+      // transaction: a second connection would wait for SQLite's only one until the pool times out.
+      const raw = await host.db.query(USER).create({ data: { username: "raw-csrm", email: "raw-csrm@tutor.test", displayName: "Raw CSRM", accountStatus: "active", protected: false, grantsGeneration: 0, roles: [otherRole.id] } } as never);
+      assert.deepEqual((await stored(raw.documentId)).roles.map((r: any) => r.documentId), [otherRole.documentId]);
+      await host.db.query(USER).update({ where: { id: raw.id }, data: { roles: [] } } as never);
+      assert.deepEqual((await stored(raw.documentId)).roles, []);
+      // Something else may have replaced db.transaction with a function bound to the real database (test doubles do).
+      // The relation write must still use the open transaction, not ask for a second connection.
+      const replaceable = host.db as unknown as { transaction?: unknown };
+      replaceable.transaction = host.db.transaction.bind(host.db);
+      try { await host.db.query(USER).update({ where: { id: raw.id }, data: { roles: [otherRole.id] } } as never); }
+      finally { delete replaceable.transaction; }
+      assert.deepEqual((await stored(raw.documentId)).roles.map((r: any) => r.documentId), [otherRole.documentId]);
+      await host.db.query(USER).update({ where: { id: raw.id }, data: { roles: [] } } as never);
+      const open = await host.db.transaction();
+      try {
+        const relations = host.db.entityManager as any, options = { transaction: open.get() };
+        await assert.rejects(relations.attachRelations(USER, raw.id, { roles: [roles[1].id] }, options), /LMS_OPERATIONAL_WRITE_FORBIDDEN/);
+        await assert.rejects(relations.updateRelations(USER, target.id, { roles: [] }, options), /LMS_OPERATIONAL_WRITE_FORBIDDEN/);
+        assert.equal((open.get() as any).isCompleted(), false, "the guard must leave the framework's transaction open");
+      } finally { await open.rollback(); }
+      assert.deepEqual((await stored(raw.documentId)).roles, []);
+      // The other relation guards read on the same path: class references, class membership, sessions, and the
+      // enrolment and advisory links (whose absent row is enough to reach the read).
+      const rawClass = await host.db.query(CLASS).create({ data: { className: "Raw class", subjectLevel: pair.id, academicPeriod: period.id } } as never);
+      await host.db.query(CLASS).update({ where: { id: rawClass.id }, data: { academicPeriod: period.id } } as never);
+      await assert.rejects(host.db.query("api::lms-session.lms-session").create({ data: { lmsClass: rawClass.id } } as never), /LMS_SESSION_CHANGE_ACTION_REQUIRED/);
+      const link = await host.db.transaction();
+      try {
+        const relations = host.db.entityManager as any, options = { transaction: link.get() };
+        await relations.updateRelations("api::lms-enrolment.lms-enrolment", 999_999, { lmsClass: null }, options);
+        await relations.updateRelations("api::lms-writing-submission.lms-writing-submission", 999_999, { aiDraftJob: null }, options);
+      } finally { await link.rollback(); }
+      await host.db.query(CLASS).delete({ where: { id: rawClass.id } });
+      await host.db.query(USER).delete({ where: { id: raw.id } });
+      assert.equal(await host.db.query(CLASS).findOne({ where: { id: rawClass.id } }), null);
       for (const value of [null, [], { set: [] }, { connect: [target.documentId] }, { disconnect: [target.documentId] }]) {
         await assert.rejects(update(CLASS, classes[0].documentId, { tutors: value }), /LMS_OPERATIONAL_WRITE_FORBIDDEN/);
       }

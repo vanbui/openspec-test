@@ -35,9 +35,12 @@ const granted = new Set([
   'risk:manage',
 ] as const);
 
-const analystGranted = new Set([...granted, 'administration:manage'] as const);
+const analystGranted = new Set([...granted, 'reference-data:read'] as const);
 
 const requestorGranted = new Set(['assessment-request:create', 'assessment-request:read'] as const);
+
+/* The Admin (22-18; D-24): the Requestor's grants and the four Phase 22 capabilities. */
+const adminGranted = new Set(['assessment-request:create', 'assessment-request:read', 'reference-data:read', 'reference-data:manage', 'configuration:manage', 'access-review:read'] as const);
 
 /*
  * Test-local items prove the current-item rule apart from the shipped profiles, which the
@@ -50,7 +53,7 @@ const localItems: readonly NavigationItem[] = [
   { href: '/app/review/requests', label: 'Requests', capability: 'assessment:review', icon: FileTextIcon },
   { href: '/app/alerts', label: 'Alerts', capability: 'assessment:review', icon: AlarmClockIcon },
   { href: '/app/reports', label: 'Reports', capability: 'assessment:review', icon: FileTextIcon },
-  { href: '/app/admin/controls', label: 'Controls', capability: 'administration:manage', icon: LayersIcon },
+  { href: '/app/admin/controls', label: 'Controls', capability: 'reference-data:read', icon: LayersIcon },
 ];
 
 function currentLinks() {
@@ -96,7 +99,7 @@ describe('activeNavigationHref', () => {
     expect(activeNavigationHref('/app/unknown', localItems)).toBeNull();
     // The retired analyst dashboard address redirects to Home; no item claims it (D-17).
     expect(activeNavigationHref('/app/review', localItems)).toBeNull();
-    expect(activeNavigationHref('/app/admin/controls', localItems.filter((item) => item.capability !== 'administration:manage'))).toBeNull();
+    expect(activeNavigationHref('/app/admin/controls', localItems.filter((item) => item.capability !== 'reference-data:read'))).toBeNull();
   });
 });
 
@@ -310,6 +313,26 @@ describe('the drawer renders the same profile (D-12)', () => {
     expect(document.activeElement).toBe(within(sheet).getByRole('link', { name: 'Home' }));
     expect(sectionOutline(primaryNavigation(sheet))).toEqual(['My work']);
   });
+  it('lists the Admin’s My work, Reference data and Administration in the sheet, and no analyst section (22-UI-SPEC §1.1)', async () => {
+    usePathname.mockReturnValue('/app');
+    const user = userEvent.setup();
+
+    render(<MobileNavigation granted={adminGranted} />);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+
+    const sheet = screen.getByRole('dialog', { name: 'Navigation' });
+    const nav = primaryNavigation(sheet);
+    expect(sectionOutline(nav)).toEqual(['My work', 'Reference data', 'Administration']);
+    expect(ungroupedLinks(nav)).toEqual(['New request', 'Home']);
+    expect(within(within(nav).getByRole('group', { name: 'Administration' })).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Configuration', '/app/admin/configuration'],
+      ['Divisions and units', '/app/admin/divisions'],
+      ['Shared views', '/app/admin/shared-views'],
+      ['Role holders', '/app/admin/role-holders'],
+      ['Change log', '/app/admin/change-log'],
+    ]);
+    for (const name of ['Reports', 'Alerts', 'Risk register', 'Requests', 'Assigned to me']) expect(within(sheet).queryByRole('link', { name })).not.toBeInTheDocument();
+  });
 });
 
 describe('the Requestor’s New request primary action (X-6, UI-D43)', () => {
@@ -361,6 +384,7 @@ describe('the analyst’s collapsible My own work (D-08, UI-D7, UI-SPEC §1.4)',
     expect(within(group!).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['My requests', '/app/requests'],
       ['New request', '/app/requests/new'],
+      ['My risk assessments', '/app/assessments'],
     ]);
     expect(document.activeElement).toBe(toggle);
     expect(toggle.querySelector('svg')).toHaveClass('lucide-chevron-down');
@@ -895,7 +919,7 @@ describe('capability navigation', () => {
     usePathname.mockReturnValue('/app');
     const user = userEvent.setup();
 
-    render(<MobileNavigation granted={new Set([...granted, 'administration:manage'])} />);
+    render(<MobileNavigation granted={new Set([...granted, 'reference-data:read'])} />);
 
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }));

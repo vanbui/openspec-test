@@ -6,7 +6,7 @@ import type { InsightsOutcome } from './tutor-test-service';
 import type { ScoreSummary, CohortRow } from './tutor-test-schema';
 const scope = 'b'.repeat(64), testId = 't'.repeat(24);
 const score: ScoreSummary = { count: 2, meanScore: 25, minScore: 0, maxScore: 50 };
-const rows: CohortRow[] = [{ knowledgePointId: 'k'.repeat(24), correct: 1, total: 4, mastery: 0.25 }];
+const rows: CohortRow[] = [{ knowledgePointId: 'k'.repeat(24), knowledgePoint: { title: 'Adding fractions', code: 'MA5-F1', subject: { documentId: 's'.repeat(24), name: 'Mathematics' } }, correct: 1, total: 4, mastery: 0.25 }];
 const available = <T,>(data: T): InsightsOutcome<T> => ({ status: 'available', data, scope });
 function setup() { return { testId, scope, loadScore: vi.fn(async () => available(score)), loadCohort: vi.fn(async () => available(rows)) }; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { resolve, promise }; }
@@ -18,7 +18,7 @@ describe.each(['edbright', 'bproton'])('Tutor insights in %s', theme => {
     expect(screen.getByText('0%', { selector: 'dd' })).toBeVisible();
     const table = screen.getByRole('table', { name: 'Knowledge point evidence from the linked class' });
     expect(within(table).getAllByRole('columnheader').map(node => node.textContent)).toEqual(['Knowledge point', 'Correct', 'Total', 'Mastery (%)']);
-    expect(within(table).getByRole('rowheader')).toHaveTextContent('Knowledge point name unavailableRow 1Knowledge point ID:');
+    expect(within(table).getByRole('rowheader')).not.toHaveTextContent(/Knowledge point ID|[a-z0-9]{24}/);
     expect(within(table).getByText('25%')).toBeVisible();
     expect(screen.getByText(/including ungraded links/)).toBeVisible();
     expect(screen.queryByRole('link', { name: /Student|preview/ })).toBeNull();
@@ -32,7 +32,7 @@ describe.each(['edbright', 'bproton'])('Tutor insights in %s', theme => {
     expect(screen.getAllByText('Unavailable')).toHaveLength(3);
     expect(screen.queryByText('0%')).toBeNull(); expect(screen.getByRole('table')).toBeVisible();
     props.loadScore.mockResolvedValue(available({ ...score, meanScore: null }));
-    props.loadCohort.mockResolvedValue(available([{ ...rows[0], correct: 0, mastery: 0 }, { knowledgePointId: 'z'.repeat(24), correct: 0, total: 0, mastery: null }]));
+    props.loadCohort.mockResolvedValue(available([{ ...rows[0], correct: 0, mastery: 0 }, { knowledgePointId: 'z'.repeat(24), knowledgePoint: { title: 'Place value', code: null, subject: null }, correct: 0, total: 0, mastery: null }]));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh test insights' }));
     await screen.findByText('No answer evidence yet');
     expect(within(screen.getByRole('table')).getByText('0%')).toBeVisible();

@@ -444,24 +444,14 @@ test('P20_SC6: the treatment owner cannot change the treatment, others cannot re
       await expectReadsAsFabricated(request, 'Riley', call.method, call.path, [dueId, evidenceId], call.body, 404, `SC6: Riley ${call.method} ${named}`);
     }
 
-    // F-W20: a value on Jane's own draft is suggested to her and never to Maya.
-    const division = 'PD20 Division';
-    await signInAs(jane, 'Requestor');
-    await jane.goto('/app/requests/new');
-    const title = jane.getByRole('textbox', { name: 'Request title' });
-    await expect(title).toBeVisible();
-    await title.fill(`PD20 suggestions ${division}`, ACT);
-    await jane.getByRole('textbox', { name: 'Description' }).fill('A draft that holds a listed division.', ACT);
-    await jane.getByLabel('Division', { exact: true }).fill(division, ACT);
-    await jane.getByRole('button', { name: 'Save draft' }).click(ACT);
-    await expect(jane).toHaveURL(/\/app\/requests\/(?!new$)[^/]+$/);
-    const suggestions = async (identity: Persona) => {
-      const read = await strapiRequest(request, { identity, method: 'GET', path: '/v1/request_field_suggestions?field=division&q=PD20' });
-      expect(read.status, `SC6: ${identity} reads division suggestions`).toBe(200);
-      return ((read.json as { data?: unknown[] } | null)?.data ?? []).map(String);
-    };
-    expect(await suggestions('Jane'), 'SC6: Jane is offered the division on her own draft').toContain(division);
-    expect(await suggestions('Maya'), 'SC6: Maya is never offered another Requestor’s division (D-22)').not.toContain(division);
+    /*
+     * F-W20, narrowed in Phase 22 (22-29; D-19): the request form chooses from the Admin's lists, so the division and
+     * business-unit suggestions read is the human Security Analysts' alone. Jane and Maya are refused it, Bob reads it.
+     */
+    const suggestions = async (identity: Persona) => (await strapiRequest(request, { identity, method: 'GET', path: '/v1/request_field_suggestions?field=division&q=PD20' })).status;
+    expect(await suggestions('Jane'), 'SC6: Jane is refused the division suggestions (D-19)').toBe(403);
+    expect(await suggestions('Maya'), 'SC6: Maya is refused the division suggestions (D-19)').toBe(403);
+    expect(await suggestions('Bob'), 'SC6: Bob reads the division suggestions (D-19)').toBe(200);
   } finally {
     await closeActors([morgan, jane]);
   }

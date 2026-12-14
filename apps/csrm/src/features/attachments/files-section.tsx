@@ -143,6 +143,10 @@ export function FilesPanel({ attachments, draftOwnerKey, queueDisabled = false, 
           {...(attachments.meta.aiPolicy ? { aiPolicy: attachments.meta.aiPolicy } : {})}
         />
       )}
+      {attachments ? (
+        /* 22-UI-SPEC §6.6 (D-17): the Admin's records retention, as served with the list; CSRM deletes nothing itself. */
+        <p className="text-xs text-foreground-secondary tabular-nums">{`Files are kept for ${attachments.meta.retentionYears.toLocaleString('en-AU')} ${attachments.meta.retentionYears === 1 ? 'year' : 'years'} after the request closes.`}</p>
+      ) : null}
       {locked && LockedIcon ? (
         /* In place of the field, so focus can land here once the last kept row beneath it is removed (§1.4). */
         <p className="flex items-start gap-2 text-sm text-foreground-secondary outline-none" data-files-locked="" tabIndex={-1}>

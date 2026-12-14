@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beginAnswer, choose, initialPracticeState, nextQuestion, settleAnswer } from './practice-state';
 import { dueItems } from './practice-schema';
-import { acknowledgement, set } from './practice-test-data';
+import { acknowledgement, settledAcknowledgement, set } from './practice-test-data';
 const due = dueItems([set])[0];
 describe('practice state', () => {
   it('does not record or advance without explicit selection and acknowledgment', () => {
@@ -27,9 +27,9 @@ describe('practice state', () => {
   });
   it('counts acknowledgments once and creates a new request only for a deliberate next answer', () => {
     const recording = beginAnswer(choose(initialPracticeState, 0, false), due, () => 'first');
-    const ack = settleAnswer(recording, { status: 'available', data: acknowledgement });
+    const ack = settleAnswer(recording, { status: 'available', data: settledAcknowledgement });
     expect(ack.recorded).toBe(1);
-    expect(settleAnswer(ack, { status: 'available', data: acknowledgement })).toBe(ack);
+    expect(settleAnswer(ack, { status: 'available', data: settledAcknowledgement })).toBe(ack);
     const next = nextQuestion(ack);
     expect(next.index).toBe(1); expect(next.selected).toEqual([]); expect(next.pending).toBeUndefined();
     expect(beginAnswer(choose(next, 1, false), dueItems([set])[1], () => 'second').pending?.requestId).toBe('second');

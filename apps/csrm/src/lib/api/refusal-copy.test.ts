@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { closeResponseRoundRefusal, myResponseRefusal, responseDecisionRefusal, riskOwnerRefusal } from '@/features/responses/response-refusal-copy';
 import { CONFLICT_REASONS, type ConflictReason } from './conflict-reasons';
+import { assessmentDraftRefusalRefreshes, manualStartRefusal, requestListFieldRefusal } from './refusal-copy';
 import { aiDecisionRefusalCopy, aiPolicyRefusalCopy, contestRefusal, type ContestRefusalContext, answerSaveRefusal, assessmentDraftJobFailureCopy, questionnaireJobFailureCopy, attachmentAddRefusal, attachmentAiRefusal, attachmentFileRefusal, assessmentEditRefusalMessage, releaseAndCloseRefusal, releaseAndCloseRefusalMessage, executiveApproverRefusal, decisionRefusal, downloadCheckFailedMessage, downloadFailureTitle, assignmentRefusal, noteAiInputRefusal, noteRefusal, refusalMessage, requestConflictMessage, reviewRefusal, type RefusalFamily } from './refusal-copy';
 
 const modulePath = resolve(process.cwd(), 'src/lib/api/refusal-copy.ts');
@@ -87,8 +88,8 @@ const families: Record<RefusalFamily, { rows: Partial<Record<ConflictReason, str
   },
   questionnaireGeneration: {
     rows: {
-      AI_CLASSIFICATION_ABOVE_CEILING: 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.',
-      AI_POLICY_NOT_CONFIGURED: 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.',
+      AI_CLASSIFICATION_ABOVE_CEILING: 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.',
+      AI_POLICY_NOT_CONFIGURED: 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.',
       REQUEST_NOT_ELIGIBLE: 'A questionnaire can be generated only while the request is submitted, and this request has moved on.',
       QUESTIONNAIRE_RELEASED: 'This questionnaire has been released to the Requestor, so it can’t be replaced. Return it to analyst review first.',
       /* 15-UI-SPEC §13, family I's additions (§8.3's lines). */
@@ -106,10 +107,13 @@ const families: Record<RefusalFamily, { rows: Partial<Record<ConflictReason, str
    */
   assessmentDraft: {
     rows: {
-      AI_CLASSIFICATION_ABOVE_CEILING: 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.',
-      AI_POLICY_NOT_CONFIGURED: 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.',
+      AI_CLASSIFICATION_ABOVE_CEILING: 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.',
+      AI_POLICY_NOT_CONFIGURED: 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.',
       QUESTIONNAIRE_NOT_SUBMITTED: 'Draft generation can begin only after the linked questionnaire is submitted.',
       ASSESSMENT_STARTED: 'An assessment already exists for this request, so a draft can’t be generated.',
+      /* 22-UI-SPEC pilot amendment 4 (rulings 17, 27): the two reasons 22-14 adds to generate assessment's and retry's 409s. */
+      REQUEST_NOT_ELIGIBLE: 'An assessment draft can’t be generated for this questionnaire in its current state. Refresh the page to see where it is.',
+      ASSESSMENT_DRAFT_IN_PROGRESS: 'A generation is running for this request. Wait for it to finish or fail.',
       /* 15-UI-SPEC §13, the draft card's addition. */
       AI_PROPOSALS_OPEN: 'The questionnaire has open AI proposals. Decide them before you generate the draft.',
     },
@@ -146,7 +150,7 @@ const familyNames = Object.keys(families) as RefusalFamily[];
 describe('AI data policy refusal copy', () => {
   it('names the request classification and approved limit when served', () => {
     expect(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING', { requestClassification: 'Restricted', ceiling: 'Public' }))
-      .toBe('This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.');
+      .toBe('This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.');
   });
   /*
    * WR-408, IN-303 (12-UI-SPEC §11.3, D-28): a refusal at enqueue reads §11.1's description, never the §11.2 sentence
@@ -154,7 +158,7 @@ describe('AI data policy refusal copy', () => {
    * and the cards supply the details from the policy as it stands (see the card tests).
    */
   it('uses §11.1’s fixed refusal, never the job failure sentence, when policy details are absent', () => {
-    expect(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING')).toBe('This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.');
+    expect(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING')).toBe('This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.');
     expect(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING', { requestClassification: 'Restricted', ceiling: null })).toBe(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING'));
     expect(aiPolicyRefusalCopy('AI_CLASSIFICATION_ABOVE_CEILING')).not.toMatch(/now classified|nothing was sent/);
     for (const family of ['questionnaireGeneration', 'assessmentDraft'] as const) {
@@ -348,6 +352,8 @@ describe('assessmentEditRefusalMessage', () => {
     ACCEPTANCE_ROUND_OPEN: 'An acceptance round is open, so the assessment can’t change until you recall it.',
     /* Phase 17.1 (17.1-10; 17.1-UI-SPEC §12 V6; new decision 18): the exemption fields, which only release and close writes. */
     DECISION_FIELD_NOT_WRITABLE: 'The exemption is recorded from the executive approver’s decision at release, so it can’t be set here.',
+    // 22-22 (§12 AA3): the field names the type (riskTypeRetiredMessage); without a name, its second sentence.
+    RISK_TYPE_RETIRED: 'Choose an active Risk Type.',
   };
 
   it.each(Object.entries(saveReasons))('reads %s’s own sentence on a save', (reason, sentence) => {
@@ -728,7 +734,7 @@ describe('attachmentAiRefusal (family P)', () => {
     [409, 'ATTACHMENT_QUARANTINED', 'It can be included once it passes the malware check.'],
     [409, 'ATTACHMENT_BLOCKED', 'This file can’t be included any more. Refresh the page.'],
     [409, 'ATTACHMENT_REMOVED', 'This file can’t be included any more. Refresh the page.'],
-    [409, 'AI_POLICY_NOT_CONFIGURED', 'Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. Contact your administrator.'],
+    [409, 'AI_POLICY_NOT_CONFIGURED', 'Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. The Admin sets this limit in the AI data policy.'],
     [409, 'ATTACHMENTS_CLOSED', 'The assessment has been released, so what the AI uses can’t change.'],
     [409, 'REQUEST_NOT_SUBMITTED', 'This request is a draft now, so its AI inputs can’t change.'],
     /*
@@ -745,7 +751,7 @@ describe('attachmentAiRefusal (family P)', () => {
 
   it('names the classification and the approved limit', () => {
     expect(attachmentAiRefusal({ status: 409, reason: 'AI_CLASSIFICATION_ABOVE_CEILING', classification: 'Confidential', ceiling: 'Official' })).toEqual({
-      message: 'Files can’t be included in the AI inputs: this request’s information is classified Confidential, above the Official limit the AI provider is approved for.',
+      message: 'Files can’t be included in the AI inputs: this request’s information is classified Confidential, above the Official limit the AI provider is approved for. The Admin sets this limit in the AI data policy.',
       kind: 'blocked',
     });
   });
@@ -753,7 +759,7 @@ describe('attachmentAiRefusal (family P)', () => {
   it('keeps the classification sentence’s words when the values are unknown', () => {
     for (const values of [{}, { classification: 'Confidential' }, { classification: 'Confidential', ceiling: null }]) {
       expect(attachmentAiRefusal({ status: 409, reason: 'AI_CLASSIFICATION_ABOVE_CEILING', ...values }).message).toBe(
-        'Files can’t be included in the AI inputs: this request’s information is classified above the limit the AI provider is approved for.',
+        'Files can’t be included in the AI inputs: this request’s information is classified above the limit the AI provider is approved for. The Admin sets this limit in the AI data policy.',
       );
     }
   });
@@ -1340,5 +1346,88 @@ describe('family W4: the contest items in V3 and V5 (17.2-10)', () => {
 
   it('keeps the release action’s own sentence when only contest points are open, as for a refusal naming no risk', () => {
     expect(releaseAndCloseRefusal({ status: 409, reason: 'RELEASE_NOT_READY' }, { waitingRisks: [], contestPoints: [3] })).toBeNull();
+  });
+});
+
+/*
+ * Phase 22 (22-22; 22-UI-SPEC §12 family AA3; D-06, D-18): a refused reference write. A 403 says who maintains reference
+ * data; RISK_TYPE_RETIRED names the retired type at the field; anything else on a retire or reinstate is put back with
+ * Try again.
+ */
+describe('family AA3: reference data (22-22)', () => {
+  it('words the reference write 403 and RISK_TYPE_RETIRED verbatim', async () => {
+    const { referenceRefusal, riskTypeRetiredMessage } = await import('./refusal-copy');
+    expect(referenceRefusal({ status: 403 }, { act: 'retire', name: 'Legacy' })).toEqual({ message: 'Reference data is maintained by the Admin. You can read and export it.', kind: 'blocked' });
+    expect(riskTypeRetiredMessage('Legacy')).toBe('“Legacy” is retired. Choose an active Risk Type.');
+    expect(riskTypeRetiredMessage(null)).toBe('Choose an active Risk Type.');
+    expect(referenceRefusal({ status: 409, reason: 'RISK_TYPE_RETIRED' }, { act: 'retire', name: 'Legacy' })).toEqual({ message: '“Legacy” is retired. Choose an active Risk Type.', kind: 'field' });
+  });
+
+  it('puts a failed retire or reinstate back, with Try again', async () => {
+    const { referenceRefusal } = await import('./refusal-copy');
+    expect(referenceRefusal({ status: 503 }, { act: 'retire', name: 'Legacy' })).toEqual({ message: 'We couldn’t retire “Legacy”. It’s back where it was.', kind: 'retryable' });
+    expect(referenceRefusal({}, { act: 'reinstate', name: 'Legacy' })).toEqual({ message: 'We couldn’t reinstate “Legacy”. It’s back where it was.', kind: 'retryable' });
+  });
+
+  it('reads the Risk save’s RISK_TYPE_RETIRED without a reload', async () => {
+    const { assessmentEditRefusalMessage } = await import('./refusal-copy');
+    expect(assessmentEditRefusalMessage('RISK_TYPE_RETIRED')).toBe('Choose an active Risk Type.');
+  });
+});
+
+/* 22-UI-SPEC pilot amendment 4 (rulings 17, 27; RC-Y2-W1): the draft card's refusals that ask for a refresh. */
+describe('the assessment draft’s refusals with Refresh page', () => {
+  it('offers Refresh page with exactly the four reasons 22-14 serves on generate assessment and retry', () => {
+    for (const reason of ['QUESTIONNAIRE_NOT_SUBMITTED', 'ASSESSMENT_STARTED', 'REQUEST_NOT_ELIGIBLE', 'ASSESSMENT_DRAFT_IN_PROGRESS'] as const) {
+      expect(assessmentDraftRefusalRefreshes(reason), reason).toBe(true);
+    }
+    for (const reason of [undefined, 'AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED', 'AI_PROPOSALS_OPEN'] as const) {
+      expect(assessmentDraftRefusalRefreshes(reason), String(reason)).toBe(false);
+    }
+  });
+});
+
+/* 22-UI-SPEC §12 AA4 (G-20; D-22): a refused start without AI. */
+describe('manualStartRefusal (family AA4)', () => {
+  const blocked = (message: string, refresh: boolean) => ({ message, kind: 'blocked', refresh });
+
+  it('reads MANUAL_START_NOT_AVAILABLE by why it is not available, with Refresh page', () => {
+    const notAvailable = (because?: 'generation-allowed' | 'job-running' | 'record-exists') => ({ status: 409, reason: 'MANUAL_START_NOT_AVAILABLE' as const, ...(because ? { because } : {}) });
+    expect(manualStartRefusal('questionnaire', notAvailable('generation-allowed'))).toEqual(blocked('AI generation is available for this request, so start it with Generate questionnaire.', true));
+    expect(manualStartRefusal('assessmentDraft', notAvailable('generation-allowed'))).toEqual(blocked('AI generation is available for this request, so start it with Generate assessment draft.', true));
+    expect(manualStartRefusal('assessmentDraft', notAvailable('job-running'))).toEqual(blocked('A generation is running for this request. Wait for it to finish or fail.', true));
+    expect(manualStartRefusal('questionnaire', notAvailable('record-exists'))).toEqual(blocked('A questionnaire already exists for this request. Refresh the page to open it.', true));
+    expect(manualStartRefusal('assessmentDraft', notAvailable('record-exists'))).toEqual(blocked('A draft already exists for this request. Refresh the page to open it.', true));
+    expect(manualStartRefusal('questionnaire', notAvailable())).toEqual(blocked('This can’t be started without AI in the request’s current state. Refresh the page to see where it is.', true));
+  });
+
+  it('reads 13’s assignee rule in AA4’s words', () => {
+    expect(manualStartRefusal('questionnaire', { status: 403, reason: 'NOT_ASSIGNED_ANALYST' }, { assigneeName: 'Bob Doe' })).toEqual(blocked('Only Bob Doe, the assigned Security Analyst, can start this without AI.', false));
+    expect(manualStartRefusal('questionnaire', { status: 403, reason: 'NOT_ASSIGNED_ANALYST' })).toEqual(blocked('Only the assigned Security Analyst can start this without AI.', false));
+    expect(manualStartRefusal('assessmentDraft', { status: 409, reason: 'REQUEST_UNASSIGNED' })).toEqual(blocked('Pick up this request first, then start it without AI.', false));
+    expect(manualStartRefusal('assessmentDraft', { status: 403, reason: 'OWN_REQUEST' })).toEqual(blocked('You raised this request, so another Security Analyst starts it.', false));
+  });
+
+  it('reads generation’s own lifecycle refusals in the generation families’ words, with Refresh page', () => {
+    expect(manualStartRefusal('assessmentDraft', { status: 409, reason: 'QUESTIONNAIRE_NOT_SUBMITTED' })).toEqual(blocked('Draft generation can begin only after the linked questionnaire is submitted.', true));
+    expect(manualStartRefusal('assessmentDraft', { status: 409, reason: 'ASSESSMENT_STARTED' })).toEqual(blocked('An assessment already exists for this request, so a draft can’t be generated.', true));
+    expect(manualStartRefusal('questionnaire', { status: 409, reason: 'REQUEST_NOT_ELIGIBLE' })).toEqual(blocked('A questionnaire can be generated only while the request is submitted, and this request has moved on.', true));
+  });
+
+  it('reads a refused permission, a missing record and anything else by status', () => {
+    // 22 review UI 8: a 403 says who can, never a dead end.
+    expect(manualStartRefusal('questionnaire', { status: 403 })).toEqual(blocked('Only the assigned Security Analyst can start this without AI.', false));
+    expect(manualStartRefusal('questionnaire', { status: 404 })).toEqual(blocked('This request is no longer available.', false));
+    expect(manualStartRefusal('assessmentDraft', { status: 404 })).toEqual(blocked('This questionnaire is no longer available.', false));
+    expect(manualStartRefusal('questionnaire', { status: 500 })).toEqual({ message: 'We couldn’t start it without AI. Try again.', kind: 'retryable', refresh: false });
+    expect(manualStartRefusal('questionnaire', {})).toEqual({ message: 'We couldn’t start it without AI. Try again.', kind: 'retryable', refresh: false });
+  });
+});
+
+/* 22 review LW-06: a division cleared while the unit is kept is refused at businessUnit, worded as the unit's next step. */
+describe('requestListFieldRefusal (family AA2; 22 review LW-06)', () => {
+  it('words a unit refused with no division sent at the unit field, asking for a division first', () => {
+    expect(requestListFieldRefusal('BUSINESS_UNIT_NOT_ON_LIST', { division: '', businessUnit: 'Security Operations' })).toEqual({ field: 'businessUnit', message: 'Choose a division first.' });
+    expect(requestListFieldRefusal('BUSINESS_UNIT_NOT_ON_LIST', { division: 'Technology' })).toEqual({ field: 'businessUnit', message: 'Choose a business unit in Technology.' });
   });
 });

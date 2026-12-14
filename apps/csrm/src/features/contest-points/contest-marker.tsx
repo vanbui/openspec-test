@@ -53,7 +53,7 @@ export function ContestMarker({ className, counts, guard, panelPath, targetKey, 
   return (
     <button
       aria-label={contestMarkerAccessibleName(targetLabel, counts)}
-      className={cn('record-link inline-flex min-h-6 items-center gap-1 font-sans text-caption font-medium normal-case tracking-normal tabular-nums max-md:min-h-11', className)}
+      className={cn('record-link inline-flex min-h-6 items-center gap-1 font-sans text-xs font-medium normal-case tracking-normal tabular-nums max-md:min-h-11', className)}
       data-contest-marker=""
       onClick={() => {
         const search = targetKey ? contestMarkerSearch(targetKey) : targetRisk ? contestRollUpSearch(targetRisk) : '';

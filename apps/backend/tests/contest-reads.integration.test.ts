@@ -127,6 +127,12 @@ async function participantDetail(h: Harness, identity: string, fixture: Fixture)
   return ok(await send(h, identity, "GET", base(fixture.assessmentId)), 200, `PARTICIPANT_DETAIL_${identity}`);
 }
 
+/*
+ * Phase 22 (22-07; D-11): a risk names an executive approver only where its residual rating needs one under the appetite,
+ * else submission lists executiveApproverNotNeeded, so a risk that names one is rated High (Likely by Major).
+ */
+const APPROVER_RATED: Json = { residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "High" };
+
 const treatmentPlanOf = (fixture: Fixture, index: number): Json => ({ kind: "risk-field", riskId: fixture.riskIds[index], field: "treatmentPlan" });
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -288,7 +294,7 @@ test("an analyst named risk owner reads the answer as refused ACTOR_IS_RISK_OWNE
 
 test("an analyst named executive approver reads the participant's raise vocabulary with their acts, and an analyst who takes no part reads neither (D-04, D-19; 17.2-PLAN-CHECK ruling 31)", async () => {
   const h = await harnessPromise;
-  const fixture = await openRoundFixture(h, { risks: [{}, { executiveApprover: h.users.secondAnalyst }] });
+  const fixture = await openRoundFixture(h, { risks: [{}, { ...APPROVER_RATED, executiveApprover: h.users.secondAnalyst }] });
   const approver = await analystDetail(h, h.identities.secondAnalyst, fixture);
   assert.deepEqual(approver.viewerContestActs, { raise: { allowed: true }, sendBack: { allowed: false, reason: "SEND_BACK_NEEDS_OPEN_POINT", ownOpenPointCount: 0 } }, "NAMED_APPROVER_ACTS");
   assert.deepEqual(approver.viewerContestAnswer, { allowed: false, reason: "ACTOR_IS_EXECUTIVE_APPROVER" }, "NAMED_APPROVER_ANSWER");
@@ -448,7 +454,7 @@ const numbersOf = (page: ListPage): string[] => page.rows.map((row) => String(ro
 
 test("My risk assessments counts the open points and the viewer's answered ones; an answered point never awaits the viewer; ruling 7's round, re-decide and approver counts are served (D-16; ruling 7)", async () => {
   const h = await harnessPromise;
-  const fixture = await openRoundFixture(h, { risks: [{}, { executiveApprover: h.users.executiveApprover }] });
+  const fixture = await openRoundFixture(h, { risks: [{}, { ...APPROVER_RATED, executiveApprover: h.users.executiveApprover }] });
   await raised(h, h.identities.riskOwner, fixture, treatmentPlanOf(fixture, 0), "Payroll Operations must own the plan");
   await raised(h, h.identities.owner, fixture, { kind: "assessment-field", field: "summary" }, "The summary names the wrong system");
   await answered(h, fixture, 2);

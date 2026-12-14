@@ -114,15 +114,15 @@ export function ProgressNotes({ accepting, attach = null, closedLine = true, not
   return (
     <div className="grid gap-4">
       {notes.length === 0 ? (
-        <div className="grid gap-1"><p className="text-body font-medium text-foreground">No progress notes yet</p><p className="text-body text-foreground-secondary">Add a note when work on the treatment moves on.</p></div>
+        <div className="grid gap-1"><p className="text-sm font-medium text-foreground">No progress notes yet</p><p className="text-sm text-foreground-secondary">Add a note when work on the treatment moves on.</p></div>
       ) : (
         <ol className="grid gap-4" data-slot="progress-notes">
           {notes.map((note) => (
             <li className="grid gap-1 scroll-mt-24" id={`note-${note.id}`} key={note.id}>
-              <p className="text-caption text-foreground-secondary">
+              <p className="text-xs text-foreground-secondary">
                 {[note.author?.displayName?.trim(), partLabel(note.authorPart)].filter(Boolean).join(' · ')} · <LocalInstant style="date-time" value={note.notedAt} />
               </p>
-              <p className="whitespace-pre-wrap break-words text-body text-foreground">{note.text}</p>
+              <p className="whitespace-pre-wrap break-words text-sm text-foreground">{note.text}</p>
             </li>
           ))}
         </ol>
@@ -130,7 +130,7 @@ export function ProgressNotes({ accepting, attach = null, closedLine = true, not
       {accepting ? (
         <form className="grid gap-2" noValidate onSubmit={submit}>
           <Label htmlFor={ids.field}>Add a progress note</Label>
-          <p className="text-caption text-foreground-secondary" id={ids.hint}>Everyone who works on this risk can read progress notes. A note can’t be changed once added.</p>
+          <p className="text-xs text-foreground-secondary" id={ids.hint}>Everyone who works on this risk can read progress notes. A note can’t be changed once added.</p>
           <Textarea aria-describedby={error ? `${ids.hint} ${ids.error}` : ids.hint} aria-invalid={error ? true : undefined} id={ids.field} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} rows={3} value={text} />
           {error ? <p className="text-sm text-destructive" id={ids.error}>{error}</p> : null}
           {refusal ? <Alert role="alert" variant={refusal.kind === 'conflict' ? 'warning' : 'destructive'}><AlertDescription>{refusal.body}</AlertDescription></Alert> : null}
@@ -139,7 +139,7 @@ export function ProgressNotes({ accepting, attach = null, closedLine = true, not
           <div><Button disabled={pending} type="submit" variant="outline">Add note</Button></div>
         </form>
       ) : closedLine ? (
-        <p className="flex items-center gap-2 text-caption text-foreground-secondary"><LockIcon aria-hidden="true" className="size-4" />Notes closed when this risk was closed.</p>
+        <p className="flex items-center gap-2 text-xs text-foreground-secondary"><LockIcon aria-hidden="true" className="size-4" />Notes closed when this risk was closed.</p>
       ) : null}
     </div>
   );

@@ -4,6 +4,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/features/access/access-service', () => ({ getShellAccess: vi.fn() }));
 import { createTestService, type TestIdentity } from './test-service';
 import { detailResponseSchema, introMetadata } from './test-schema';
+import { resultDefinition, resultSubjectLevel } from './test-data';
 const testId = 't'.repeat(24), questionId = 'q'.repeat(24), attemptId = 'a'.repeat(24), scope = 'b'.repeat(64);
 const operations = ['GET:/api/v1/lms/online_tests/{testId}', 'POST:/api/v1/lms/online_tests/{testId}/attempts', 'GET:/api/v1/lms/online_tests/{testId}/result'];
 const actor = async () => ({ scope, operations });
@@ -11,7 +12,7 @@ const input = { testId, scope };
 const definition = () => ({ documentId: testId, title: 'Assigned test', testType: 'MODULE', deliveryMode: 'ONLINE', durationSeconds: 600, passages: [], questions: [{ documentId: questionId, body: 'Private question body', answerMode: 'SINGLE', options: [{ text: 'One' }, { text: 'Two' }] }] });
 const receipt = { documentId: attemptId, attemptStatus: 'IN_PROGRESS', startedAt: '2026-11-13T09:00:00Z', elapsedSeconds: 0, answers: [] };
 const options = (fetch: (request: Request) => Promise<Response>) => ({ baseUrl: 'https://strapi.test/api', getCredentials: async () => ({ authorization: 'Bearer student' }), fetch });
-const list = () => ({ data: [definition()], meta: { pagination: { page: 1, pageSize: 25, total: 1, pageCount: 1 } } });
+const list = () => ({ data: [{ ...definition(), ownAttempt: { state: 'NOT_STARTED' } }], meta: { pagination: { page: 1, pageSize: 25, total: 1, pageCount: 1 } } });
 describe('assigned tests and explicit attempts', () => {
   it('uses bounded authenticated no-store list and direct cold id GETs without a mutation or catalogue scan', async () => {
     const requests: Request[] = [];
@@ -35,6 +36,21 @@ describe('assigned tests and explicit attempts', () => {
       expect(await createTestService(options(async () => Response.json({ data })), actor).detail(testId)).toEqual({ status: 'unavailable', reason: 'malformed' });
     }
     for (const body of [{}, { data: null }, { ...list(), data: [definition(), definition()] }, { ...list(), meta: { pagination: { page: 2, pageSize: 25, total: 1, pageCount: 1 } } }]) expect((await createTestService(options(async () => Response.json(body)), actor).list()).status).toBe('unavailable');
+  });
+  it('needs the authoritative own state on every row and reads all pages before claiming a complete inventory (item 1)', async () => {
+    const row = (id: string, ownAttempt: unknown = { state: 'NOT_STARTED' }) => ({ ...definition(), documentId: id, ownAttempt });
+    expect((await createTestService(options(async () => Response.json({ ...list(), data: [{ ...definition() }] })), actor).list()).status).toBe('unavailable');
+    expect((await createTestService(options(async () => Response.json({ ...list(), data: [row(testId, { state: 'SUBMITTED', attemptId: 'a'.repeat(24) })] })), actor).list()).status).toBe('unavailable');
+    const ids = Array.from({ length: 101 }, (_, index) => String(index).padStart(24, 'x'));
+    const pages: string[] = [];
+    const paged = createTestService(options(async request => { const url = new URL(request.url); const page = Number(url.searchParams.get('page')); pages.push(url.search);
+      return Response.json({ data: ids.slice((page - 1) * 100, page * 100).map(id => row(id)), meta: { pagination: { page, pageSize: 100, total: 101, pageCount: 2 } } }); }), actor);
+    const all = await paged.all();
+    expect(all.status).toBe('available'); expect(all.status === 'available' && all.data.map(test => test.documentId)).toEqual(ids);
+    expect(pages).toEqual(['?page=1&pageSize=100', '?page=2&pageSize=100']);
+    let calls = 0;
+    const broken = createTestService(options(async () => ++calls === 1 ? Response.json({ data: ids.slice(0, 100).map(id => row(id)), meta: { pagination: { page: 1, pageSize: 100, total: 101, pageCount: 2 } } }) : new Response(null, { status: 503 })), actor);
+    expect((await broken.all()).status).toBe('unavailable');
   });
   it.each(['isCorrect', 'explanation', 'score', 'correctOptionIndices', 'tutorFeedback', 'privateDraft'])('refuses %s anywhere in the pre-answer definition', field => {
     for (const locate of [(d: ReturnType<typeof definition>) => d, (d: ReturnType<typeof definition>) => d.questions[0], (d: ReturnType<typeof definition>) => d.questions[0].options[0]]) {
@@ -79,7 +95,7 @@ describe('assigned tests and explicit attempts', () => {
     const service = createTestService(options(async request => {
       requests.push(request.method + ' ' + new URL(request.url).pathname);
       if (request.method === 'POST') return Response.json({}, { status: 409 });
-      return Response.json({ data: request.url.endsWith('/result') ? { ...receipt, attemptStatus: 'SUBMITTED', submittedAt: receipt.startedAt, score: 0, answers: [] } : definition() });
+      return Response.json({ data: request.url.endsWith('/result') ? { ...receipt, attemptStatus: 'SUBMITTED', submittedAt: receipt.startedAt, score: 0, answers: [], definition: resultDefinition, subjectLevel: resultSubjectLevel, submissionOrigin: 'UNKNOWN' } : definition() });
     }), actor);
     expect(await service.start(input)).toEqual({ status: 'available', data: { documentId: attemptId, attemptStatus: 'SUBMITTED' } });
     expect(requests).toHaveLength(3);
@@ -94,10 +110,10 @@ describe('assigned tests and explicit attempts', () => {
     expect((await createTestService(options(fetch), async () => ({ scope, operations: operations.slice(0, 2) })).start(input)).status).toBe('refused');
     expect(await createTestService(options(async () => { throw new Error('private'); }), actor).detail(testId)).toEqual({ status: 'unavailable', reason: 'network' });
   });
-  it('formats supplied metadata in UTC with missing duration distinct', () => {
+  it('formats supplied metadata in centre time with missing duration distinct', () => {
     const parsed = detailResponseSchema.parse({ data: definition() }).data;
     expect(introMetadata(parsed)).toContainEqual(['Duration', '10 min']);
-    expect(introMetadata({ ...parsed, durationSeconds: undefined, dueDate: '2026-11-13T09:00:00Z' })).toContainEqual(['Due', '13 Nov 2026, 9:00 am UTC']);
+    expect(introMetadata({ ...parsed, durationSeconds: undefined, dueDate: '2026-11-13T09:00:00Z' })).toContainEqual(['Due', '13 Nov 2026, 8:00 pm']);
   });
 });
 

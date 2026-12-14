@@ -46,7 +46,15 @@ export function RiskRegisterHeatMap({ chips, heatMap, query }: RiskRegisterHeatM
   const residual = heatMap.available ? matrixOf(heatMap, 'residual', query, scope) : null;
 
   let body;
-  if (!inherent || !residual) body = <p className="text-body text-foreground-secondary">Not available</p>;
+  if (!inherent || !residual) {
+    // 22-UI-SPEC pilot amendment 6: Not available always says why, in 19's export-limit words.
+    body = (
+      <div className="space-y-1">
+        <p className="text-sm text-foreground-secondary">Not available</p>
+        <p className="text-xs text-foreground-secondary">{`${registerRiskCount(heatMap.total)} match, and the heat map counts at most 25,000. Narrow the search or filters.`}</p>
+      </div>
+    );
+  }
   // The filtered empty state in place of the matrices (UI-SPEC §6); an empty register keeps its zero matrices as data (§12).
   else if (heatMap.total === 0 && chips.length > 0) body = <EmptyState clearFiltersHref={registerHeatMapClearedHref} filtered noun="Risks" />;
   else body = <RiskMatrixPair inherent={inherent} residual={residual} />;

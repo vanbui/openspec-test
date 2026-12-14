@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import type { ClassCardModel } from './classes-service';
 import { DescriptionList } from '@/components/page/description-list';
+import { Badge } from '@/components/ui/badge';
 
 /** Missing class details are hidden rather than printed as "Not provided" (P13-13). */
 const shown = (value: string) => value === 'Not provided' ? undefined : value;
@@ -16,9 +17,10 @@ export function ClassMetadata({ item }: { item: ClassCardModel }) {
 export function ClassCard({ item }: { item: ClassCardModel }) {
   return <Card className={item.href ? 'lms-stretched-card grid h-full min-w-0 gap-4 wrap-anywhere' : 'grid h-full min-w-0 gap-4 wrap-anywhere'}>
     <div className="flex min-w-0 items-start justify-between gap-4">
-      <h2 className="lms-section-title">{item.href ? <Link className="lms-inline-link lms-stretched-link" href={item.href}>{item.title}</Link> : item.title}</h2>
+      <h2 className="lms-section-title">{item.href ? <Link className="lms-inline-link lms-stretched-link inline-block min-h-6" href={item.href}>{item.title}</Link> : item.title}</h2>
       {item.href && <ChevronRight className="lms-icon" aria-hidden="true" />}
     </div>
+    {item.past && <p><Badge>Past term</Badge></p>}
     <ClassMetadata item={item} />
   </Card>;
 }

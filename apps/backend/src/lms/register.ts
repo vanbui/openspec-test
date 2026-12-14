@@ -5,6 +5,7 @@ import { consumePlacementBinding, placementBindingRelations } from "./admin/plac
 import { registerAttendanceRecorderGuard } from "./model/attendance-recorder";
 import { registerTutorAuthorityGuard } from "./model/tutor-authority";
 import { registerClassMembershipGuard } from "./enrolment/membership";
+import { registerRelationTransaction } from "./model/relation-transaction";
 import type { Core, UID } from "@strapi/strapi";
 import { lifecycleRelationWrite } from "./enrolment/lifecycle";
 import { successorRelationWrite } from "./enrolment/successors";
@@ -191,6 +192,7 @@ export function registerLmsModel(strapi: Core.Strapi): void {
       return original.call(this, uid, ...args);
     };
   }
+  registerRelationTransaction(strapi);
 }
 
 /** One-way operational associations have no editable inverse; relation-manager calls still require authority. */

@@ -568,12 +568,12 @@ test("mounted analyst reads say which marked notes changed the questionnaire's A
 
   const marked = { count: 1, notes: [{ documentId: note.documentId, part: "requestor", sequence: 1, postedAt: note.postedAt, change: "marked" }], files: [] };
   assert.deepEqual((await generationOf()).aiInputsChanged, marked, "AI_INPUTS_MARKED_NOTE_NOT_LISTED");
-  // WR-202: the Security Analyst Agent reads the analyst questionnaire too, but the signal is human analyst work only.
-  const agentQuestionnaire = await readJson(questionnairePath, harness.identities.serviceAnalystAgent, "AI_INPUTS_AGENT_QUESTIONNAIRE_READ");
-  const agentGeneration = agentQuestionnaire.data.generation as Record<string, unknown> | null;
-  assert.ok(agentGeneration !== null && typeof agentGeneration === "object", "AI_INPUTS_AGENT_QUESTIONNAIRE_GENERATION_MISSING");
-  assert.equal(agentGeneration.aiInputsChanged, null, "AI_INPUTS_AGENT_QUESTIONNAIRE_SIGNAL");
-  assert.ok(!agentQuestionnaire.text.includes(String(note.documentId)), "AI_INPUTS_AGENT_QUESTIONNAIRE_SAW_THE_NOTE");
+  // WR-202: the signal is human analyst work only. Since Phase 22 D-09 (22-16) the Security Analyst Agent holds no
+  // explicit grant, so it is refused the analyst questionnaire read and sees neither the note nor the signal.
+  const agentQuestionnaire = await request(questionnairePath, harness.identities.serviceAnalystAgent);
+  assert.equal(agentQuestionnaire.status, 403, "AI_INPUTS_AGENT_QUESTIONNAIRE_READ");
+  const agentText = await agentQuestionnaire.text();
+  assert.ok(!agentText.includes(String(note.documentId)) && !agentText.includes("aiInputsChanged"), "AI_INPUTS_AGENT_QUESTIONNAIRE_SAW_THE_NOTE");
   const bobRequest = (await readJson(requestPath, analyst, "AI_INPUTS_BOB_REQUEST_READ")).data;
   assert.deepEqual(bobRequest.aiInputs, { questionnaire: marked, assessment: null }, "AI_INPUTS_BOB_REQUEST_READ_SIGNAL");
   const janeRequest = await readJson(requestPath, owner, "AI_INPUTS_JANE_REQUEST_READ");

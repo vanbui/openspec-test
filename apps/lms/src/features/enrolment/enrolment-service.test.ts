@@ -136,7 +136,9 @@ describe('enrolment form state', () => {
   });
 
   it('never carries contact details into the confirmation', () => {
-    expect(stateForOutcome({ status: 'submitted' }, { contactEmail: 'ada@example.test' })).toEqual({ status: 'submitted' });
+    expect(stateForOutcome({ status: 'submitted' }, { contactEmail: 'ada@example.test' })).toEqual({ status: 'submitted', learner: '' });
+    // ENR-06: only the stored learner's name is confirmed, never the contact details.
+    expect(stateForOutcome({ status: 'submitted' }, { firstName: '  Freya ', lastName: 'Lindqvist', contactEmail: 'ada@example.test' })).toEqual({ status: 'submitted', learner: 'Freya Lindqvist' });
     expect(stateForOutcome({ status: 'unavailable' }, { contactEmail: 'ada@example.test' })).toEqual({ status: 'unavailable', values: { contactEmail: 'ada@example.test' } });
   });
 });

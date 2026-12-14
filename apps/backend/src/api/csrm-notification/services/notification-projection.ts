@@ -494,8 +494,15 @@ const pointOn = (page: "participant" | "analyst") => (ids: DestinationIds) => {
   const path = `${page === "analyst" ? "/app/review/assessments" : "/app/assessments"}/${encode(ids.assessmentId)}`;
   return ids.pointNumber === null ? path : `${path}#point-${ids.pointNumber}`;
 };
-const participantPoint = pointOn("participant");
 const analystPoint = pointOn("analyst");
+
+/*
+ * The third recorded exception to D-08 and D-17 (2026-12-14, extending decisions 10 and 11): these kinds are told before
+ * release, when the participant page reads as missing to a human Security Analyst, who takes part on the analyst page.
+ */
+const asTakingPart = (participant: DestinationBuilder, analyst: DestinationBuilder): DestinationBuilder =>
+  (ids) => (ids.recipientIsHumanAnalyst ? analyst : participant)(ids);
+const participantPoint = asTakingPart(pointOn("participant"), analystPoint);
 
 /*
  * Phase 20 (D-25; 20-UI-SPEC §13): a part holder's risk opens their owner page, an analyst's the register's risk detail,
@@ -509,8 +516,12 @@ const analystAssessmentPage = (ids: DestinationIds) =>
   (ids.assessmentId === null ? analystRequestPage(ids) : `/app/review/assessments/${encode(ids.assessmentId)}`);
 
 /* Phase 17.2: a returned assessment opens the participant page at the acceptance round. */
-const participantAcceptanceRound = (ids: DestinationIds) =>
-  (ids.assessmentId === null ? requestorRequestPage(ids) : `/app/assessments/${encode(ids.assessmentId)}#acceptance-round`);
+const participantAcceptanceRound = asTakingPart(
+  (ids) => (ids.assessmentId === null ? requestorRequestPage(ids) : `/app/assessments/${encode(ids.assessmentId)}#acceptance-round`),
+  analystAssessmentAt("acceptance-round"),
+);
+/* Phase 17.1: a recalled round opens the assessment itself. */
+const recalledAssessment = asTakingPart(participantAssessmentPage, analystAssessmentPage);
 
 /* D-17: the page the recipient's part opens, per kind; `satisfies` keeps every kind linked. */
 const DESTINATIONS = {
@@ -548,7 +559,7 @@ const DESTINATIONS = {
   "executive-approval-requested": { "executive-approver": yourDecisions },
   "decision-recorded": { "security-analyst": analystAssessmentAt("acceptance-round") },
   "acceptance-round-recalled": {
-    requestor: participantAssessmentPage, "risk-owner": participantAssessmentPage, "executive-approver": participantAssessmentPage,
+    requestor: recalledAssessment, "risk-owner": recalledAssessment, "executive-approver": recalledAssessment,
   },
   "peer-approval-requested": { "security-analyst": analystAssessmentAt("peer-approval") },
   "peer-approval-given": { "security-analyst": analystAssessmentAt("review-and-submit") },
@@ -642,8 +653,8 @@ export function notificationSentence(row: NotificationRow, people: ReadonlyMap<s
  * The in-app path the recipient's part opens (D-17), with every id URI-encoded, or null for a kind or part the
  * registry does not hold. A note kind opens at the note `facts` names, and at the request when `facts` is null; a
  * contest point kind at the point `facts` names, and at the assessment page when `facts` is null (Phase 17.2). Only a
- * response request (decision 10) and the three decider kinds (decision 11) read `options.recipientIsHumanAnalyst`;
- * absent, it is false.
+ * response request (decision 10), the three decider kinds (decision 11), and a recall, a contest point's answer or
+ * reply and a return (2026-12-14) read `options.recipientIsHumanAnalyst`; absent, it is false.
  */
 export function notificationDestination(row: NotificationRow, facts: NotificationFacts | null, options: NotificationProjectionOptions = {}): string | null {
   const resolved = resolveKindAndPart(row);

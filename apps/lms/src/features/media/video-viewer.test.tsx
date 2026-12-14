@@ -18,7 +18,7 @@ it.each(['refused', 'expired', 'not-found', 'malformed'] as const)('stops and cl
   const view = render(<VideoViewer initial={initial} resource="homework-video" classId={'c'.repeat(24)} />);
   const node = view.container.querySelector('video')!;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh playback access' }));
-  await screen.findByText(/Reload to check your session/);
+  await screen.findByText(/This page isn't available./);
   expect(node.getAttribute('src')).toBeNull(); expect(node.pause).toHaveBeenCalled(); expect(screen.queryByText('Private recording')).toBeNull(); expect(screen.queryByText('Private description')).toBeNull();
   expect(refreshPlayback).toHaveBeenCalledWith({ id: initial.media.documentId, scope: initial.scope, resource: 'homework-video' });
 });
@@ -38,4 +38,18 @@ it('ignores late refresh after a session-change signal', async () => {
   fireEvent(window, new StorageEvent('storage', { key: 'authjs.session' }));
   await act(async () => resolve({ status: 'available', data: initial }));
   expect(view.container.querySelector('video')).toBeNull(); expect(screen.queryByText('Private description')).toBeNull();
+});
+
+it('uses only a supplied verified trail, hides blank descriptions, and discards class context on refusal', async () => {
+  vi.mocked(refreshPlayback).mockResolvedValue({ status: 'refused' });
+  const view = render(<VideoViewer initial={{ ...initial, media: { ...initial.media, description: '   ' } }} resource="recording" trail={[{ href: '/classes', label: 'My classes' }, { href: '/classes/verified', label: 'Verified class' }]} />);
+  expect(screen.getByRole('link', { name: 'Verified class' })).toBeVisible();
+  expect(view.container.querySelector('.whitespace-pre-wrap')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh playback access' }));
+  await screen.findByText(/This page isn't available./);
+  expect(screen.queryByRole('link', { name: 'Verified class' })).toBeNull();
+});
+it('does not construct a class link from a legacy URL ID', () => {
+  render(<VideoViewer initial={initial} resource="recording" classId={'c'.repeat(24)} />);
+  expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelectorAll('a')).toHaveLength(1);
 });

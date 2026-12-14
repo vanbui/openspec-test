@@ -16,6 +16,10 @@ human_verification:
   - test: "Compare the committed 1440px dashboard and 390px request-form snapshots with the approved Phase 7 UI-SPEC."
     expected: "The desktop dashboard has the approved action-first hierarchy, and the mobile form, dialog, and popover remain readable and operable."
     why_human: "Visual design approval cannot be established by source inspection or a passing browser assertion. This is the deferred Plan 07-08 human checkpoint."
+audit_acknowledged:
+  milestone: v2.0
+  at: 2026-12-15
+  status: human_needed
 ---
 
 # Phase 7: Requestor Request Workflow Verification Report

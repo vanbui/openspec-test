@@ -22,7 +22,13 @@ export function RiskTrendReportView({ filters = {}, report }: { filters?: Report
   return (
     <div className="space-y-6">
       <ReportSection caption={caption} description={description} id="report-residual-trend">
-        {chart ? <RiskTrendChart {...chart} /> : <p className="text-sm text-foreground-secondary">{notAvailable}</p>}
+        {chart ? <RiskTrendChart {...chart} /> : (
+          // 22-UI-SPEC pilot amendment 6: Not available says why.
+          <div className="space-y-1">
+            <p className="text-sm text-foreground-secondary">{notAvailable}</p>
+            <p className="text-xs text-foreground-secondary">The trend is over its counting limits, so no partial figure is shown.</p>
+          </div>
+        )}
       </ReportSection>
     </div>
   );

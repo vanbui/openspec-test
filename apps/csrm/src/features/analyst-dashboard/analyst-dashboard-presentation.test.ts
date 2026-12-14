@@ -642,7 +642,7 @@ describe('emptyAnalystDashboard', () => {
           },
         },
         // Phase 21 (21-15): no open request, and no stage history yet.
-        queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } } },
+        queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } } },
         reviewsDue: { status: 'ready', data: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 } },
         highCritical: { status: 'ready', data: { rows: [], total: 0, truncated: false } },
         treatmentsDue: { status: 'ready', data: { rows: [], total: 0 } },
@@ -659,8 +659,8 @@ describe('dashboardQueueAgeingView', () => {
   const ageing = {
     recordedFrom: '2026-09-01',
     predatingOpen: 1,
-    team: { rows: [{ stage: 'intake' as const, bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
-    yours: { rows: [{ stage: 'drafting' as const, bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1 },
+    team: { rows: [{ stage: 'intake' as const, bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4, notRecorded: 1 },
+    yours: { rows: [{ stage: 'drafting' as const, bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1, notRecorded: 0 },
   };
 
   it('links each non-zero cell to the open queue with its stage and band, Yours assigned to the viewer, and states the history', () => {

@@ -218,7 +218,7 @@ function show(recordFacts: Partial<RiskCardRecord> = {}, riskFacts: Partial<Risk
 }
 
 const contestFacts = { counts: { open: 2, answered: 0, closed: 0 }, byTarget: [{ key: 'risk:risk-1:residualRating', open: 1, answered: 0, closed: 0 }, { key: 'risk:risk-1:executiveApprover', open: 1, answered: 0, closed: 0 }], byRisk: [{ riskId: 'risk-1', open: 2, answered: 0, closed: 0 }] } as unknown as NonNullable<RiskCardRecord['contestFacts']>;
-const approvingAuthority = { kind: 'risk-owner-with-executive-approval', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true };
+const approvingAuthority = { kind: 'risk-owner-with-executive-approval', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true, treatmentExpected: true };
 const acceptance = { documentId: 'risk-1', executiveApprover: { documentId: 'alex-id', displayName: 'Alex Kim' }, acceptanceState: null, authority: approvingAuthority, decisions: [], decisionOutlook: null, viewerActs: [] } as unknown as RiskCardRiskFacts['acceptance'];
 
 describe('RiskCard (18-15 Task 1; F-B19): every per-risk surface from its facts', () => {

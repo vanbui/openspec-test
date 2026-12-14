@@ -20,6 +20,7 @@ import { controlImplementationWritableFields, riskWritableFields } from './asses
 import { canMutateAssessment } from './assessment-domain';
 import type { AiProvenanceHeaderProps } from '@/features/ai-assistance/ai-provenance-domain';
 import type { RiskAiProposals, RiskAiRunFacts } from '@/features/risk-curation/risk-curation-domain';
+import { similarRiskFixture, suggestionsRunFixture } from '@/features/risk-curation/test-fixtures';
 
 const actionMocks = vi.hoisted(() => ({
   createControlImplementationAction: vi.fn(),
@@ -1552,6 +1553,31 @@ describe('risk curation and AI proposals in the assessment editor (16-14)', () =
 
   /* 18-17 (W-4): 'reads §6.3’s empty lists: every Risk withdrawn, none withdrawn while editable, and none withdrawn once released' retired: the lists are the table's. Covered by risk-table-views.test.tsx › 'first use reads No risks yet with Add row, and read-only mode offers no action', › 'Withdrawn with none reads No withdrawn risks' and › 'Show reads Active ({n}) and Withdrawn ({w}), and withdrawn rows never appear under Active', and risks-summary.test.tsx › 'shows No risks yet with Open risks when the assessment has no risks'. */
 
+  /*
+   * 22 verification gap 8 (P22-E8; D10; X-77): the Overview's `Compare with …` reads a risk's held retired Risk Type as
+   * `{name} (retired)`, the route's held types passed in as 22-22 passed them elsewhere, never as unset.
+   */
+  it('compares a held retired Risk Type as {name} (retired) with the AI’s proposed type, never as unset', async () => {
+    const holder = { ...risk, riskType: 'risk-type-retired' } as AnalystRisk;
+    const similar = {
+      ...similarRiskFixture,
+      similarTo: { ...similarRiskFixture.similarTo, riskId: holder.documentId, riskNumber: holder.riskNumber },
+    } as unknown as RiskAiProposals['items'][number];
+    render(curatedEditor({
+      risks: [holder],
+      heldRiskTypes: [{ documentId: 'risk-type-retired', name: 'Legacy exposure' }],
+      proposals: proposalsRead({ openCount: 1, items: [similar], runs: [suggestionsRunFixture as unknown as RiskAiRunFacts] }),
+    }));
+
+    const compare = await screen.findByRole('button', { name: `Compare with ${holder.riskNumber}` });
+    fireEvent.click(compare);
+    const table = compare.closest('[id^="ai-proposal-"]')!.querySelector('table')!;
+    const row = within(table).getByRole('rowheader', { name: 'Risk type' }).closest('tr')!;
+    expect(row).toHaveTextContent('Legacy exposure (retired)');
+    expect(row).toHaveTextContent('Data integrity');
+    expect(row).not.toHaveTextContent('Not recorded');
+  });
+
   it('links the header’s open AI proposals to the section', () => {
     const provenance: AiProvenanceHeaderProps = {
       kind: 'assessment',
@@ -2002,7 +2028,7 @@ describe('the paused editor while an acceptance round is open (17.1-14; §5.1, �
     riskOwner: 'riley-id',
     executiveApprover: null,
     acceptanceState: 'awaiting-owner' as const,
-    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
     decisions: [],
     decisionOutlook: null,
     viewerActs: [],

@@ -1237,6 +1237,9 @@ test("Phase 7 analyst insight grants are API-only and human-analyst only", () =>
     assert.ok(menuFunction, `PHASE7_MENU_FUNCTION_MISSING_${functionId}`);
     assert.deepEqual(menuFunction.functionApiIds, functionApiIds, `PHASE7_MENU_FUNCTION_APIS_${functionId}`);
   }
+  // 22-16 (D-09; BE2-07, F-I1): the empty Reports menu Function is no longer granted to the service agent.
+  assert.deepEqual(catalogue.functions.find((entry: JsonObject) => entry.id === "function.reports.reports")?.roleIds,
+    ["role.security_analyst"], "PHASE22_REPORTS_MENU_FUNCTION_ROLES");
 
   for (const unserved of phase7UnservedOperations) {
     const catalogueUrl = `${unserved.method}:/api${unserved.path}`;
@@ -2181,8 +2184,11 @@ test("Phase 12 draft generation, the AI run read and the proposal decisions are 
   for (const functionId of ["function.risk_assessment_requests.core_api", "function.risk_assessment_requests.reference_data_api"]) {
     assert.ok(catalogue.functions.find((entry: JsonObject) => entry.id === functionId).roleIds.includes("role.requestor"), `PHASE12_REQUESTOR_LOST_${functionId}`);
   }
-  assert.ok(agent.functionIds.includes("function.risk_assessments.risk_assessment_details"), "PHASE12_AGENT_LOST_ASSESSMENT_DETAILS");
-  assert.ok(agent.functionIds.includes("function.current_user.access_api"), "PHASE12_AGENT_LOST_ACCESS");
+  // 22-16 (Phase 22 D-09; reverses 12 D-33 and 16 D-44 in part): the role review withdrew every explicit grant, so the
+  // agent's role holds no Function and no Function lists it; a holder keeps only the Requestor birthright.
+  assert.deepEqual(agent.functionIds, [], "PHASE22_AGENT_HOLDS_A_FUNCTION");
+  assert.deepEqual(catalogue.functions.filter((entry: JsonObject) => (entry.roleIds ?? []).includes("role.security_analyst_agent")).map((entry: JsonObject) => entry.id),
+    [], "PHASE22_FUNCTION_STILL_GRANTS_AGENT");
 });
 
 /*
@@ -4435,6 +4441,26 @@ const PHASE22_CONTRACT_DELTA = {
   // Phase 22's own.
   // 22-13 Task 2 (D-20) adds the rename, unshare and restore paths, their three request schemas and .api.02 to .api.04
   // above, and changes no base node: each answers SharedViewResponse, Task 1's.
+  // 22-16 Task 1 (D-09; R-08-42) adds no key: it withdraws every explicit grant of role.security_analyst_agent, so the
+  // role and the 14 Functions that listed it are each imaged whole in phase22-contract-before.json from PHASE_22_BASE
+  // (none held an earlier Phase 22 image), and design note 21's sentence is Phase 22's own.
+  // 22-29 Task 2 (D-19; moved from 22-10) adds no key: the suggestions read narrows to human Security Analysts, so its
+  // Function, its FunctionApi, role.requestor and the operation's description are each imaged in
+  // phase22-contract-before.json from PHASE_22_BASE (none held an earlier Phase 22 image).
+  // 22-23 Task 4 (P22-E1 item 8; LW-06) adds no key: AgeingTable gains the required notRecorded, the served Not recorded
+  // count (the review queue's ageBand=not-recorded list), imaged whole in phase22-contract-before.json from PHASE_22_BASE
+  // and listed in PHASE22_CONTRACT_IMAGES (none held an earlier Phase 22 image).
+  // 22 verification gap 1 (P22-E3; D-14) adds no key: RiskDetail gains the required exceptionRatings and
+  // executiveApproverRatings, and its PHASE_22_BASE node is already imaged whole and listed in PHASE22_CONTRACT_IMAGES (22-26).
+  // 22 verification gap 7 (22-19 truth 2; 22-UI-SPEC §10) adds no key: the role holders read and its export, both Phase
+  // 22's own paths above, gain the optional closed person filter, so no image is added.
+  // 22 review LW-03 (D-20; T-22-33) adds no key: the transfer's Undo re-checks the previous owner's eligibility, so the
+  // transfer operation's description and its 409's description change, a Phase 22 path above, and no image is added.
+  // 22 review F HI-01 and F MD-01 (D-16) add no key: ConfigurationSetting and ConfigurationSettingDetail, Phase 22's own
+  // schemas above, gain the optional ai-data-policy facts ceilingInForce and developmentRuntime, and
+  // AiDataPolicySettingValue's ceiling description says a recorded null is no ceiling, so no image is added.
+  // 22 review R MD-01 (D-18) adds no key: GET /v1/risk_types/export gains the list's optional closed status filter; its
+  // whole-operation image is already 22-04's (worker ruling P22-W1), so no image is added.
   designNoteIndex: 21,
   designNotePrefix: "Phase 22 ",
 } as const;
@@ -4669,7 +4695,9 @@ test("Phase 21's queue filters, inStage sort and inStage are published on the qu
  * parameters and request body), so they are pinned here, positively.
  */
 test("Phase 21 publishes the cycle-times report, its closed parts and its parameters (21-08; D-03; ruling 15)", () => {
-  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE21_CYCLE_TIMES_SPEC");
+  // 22-23 Task 4 (P22-E1 item 8; LW-06): AgeingTable now requires notRecorded, so these pins read the specification
+  // through the 22 strip, which restores the base's AgeingTable from its image; Phase 21's assertions are unchanged.
+  const specification = withoutPhase22Specification(parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE21_CYCLE_TIMES_SPEC"));
   const schemas = specification.components.schemas as JsonObject;
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
   // 21-11 appends risk-trend after it (ruling 15), so these read the fifth place.
@@ -5086,8 +5114,10 @@ const PHASE21_AMENDMENT_ACT_DESCRIPTIONS = [
 
 test("Phase 21 publishes the follow-up amendment's items 5 and 9: whose requests the suggestions read, and the withdrawn risk's 409 (21-09; ruling 17)", () => {
   // Item 5 (BA-12): the suggestions read serves values on the requests the caller raised, every value to a human analyst.
+  // 22-29 (D-19; ruling 5) narrows the read to human Security Analysts, so Phase 21's words are read at their own layer,
+  // through the Phase 22 strip, innermost; 22-29's test pins the narrowed grant and words.
   for (const file of [path.join(repositoryDir, "docs", "references", catalogueFilename), path.join(appDir, "src", "bootstrap", catalogueFilename)]) {
-    const catalogue = parseJsonFile(file, "PHASE21_AMENDMENT_CATALOGUE");
+    const catalogue = withoutPhase22Catalogue(parseJsonFile(file, "PHASE21_AMENDMENT_CATALOGUE"));
     const granted = catalogue.functions.find((entry: JsonObject) => entry.id === PHASE21_SUGGESTIONS_FUNCTION);
     const api = catalogue.functionApis.find((entry: JsonObject) => entry.id === `${PHASE21_SUGGESTIONS_FUNCTION}.api.01`);
     assert.equal(granted?.description, "Suggests division and business-unit values already in use as a request is written: every value for a human Security Analyst, and otherwise only values on the requests the caller raised. This API-only Function intentionally has no menuPath.", `PHASE21_ITEM_5_FUNCTION ${file}`);
@@ -5296,7 +5326,66 @@ const PHASE22_CONTRACT_IMAGES = [
   // 22-15 Task 3 (P22-E1 item 6, option (a)): the two enums gain questionnaire-started.
   ["/components/schemas/ActivityKind/enum", "description"],
   ["/components/schemas/MyRequestItem/properties/stage/properties/key/enum", "type"],
+  // 22-29 Task 2 (D-19): the suggestions read's description names its narrowing to human Security Analysts.
+  ["/paths/~1v1~1request_field_suggestions/get/description", "summary"],
+  // 22-23 Task 4 (P22-E1 item 8; LW-06): each ageing table serves notRecorded, imaged whole. 22-25: anchored after
+  // AgeingRow, its key at the base, as the static gate's before-images group requires.
+  ["/components/schemas/AgeingTable", "AgeingRow"],
 ] as const;
+
+/*
+ * 22-29 Task 2 (D-19; moved from 22-10; P22-E1 items 4 and 5): the division and business-unit suggestions read is the
+ * human Security Analyst's alone. role.requestor no longer holds its Function, and the Function, FunctionApi and operation
+ * say so, pinned raw in both catalogue copies; only the grant and the words moved from each base image, which the 22
+ * strip restores, so BX-13 and both digests hold. The record rule is unchanged, and the operation stays out of the
+ * human-only literal (ruling 6).
+ */
+const PHASE22_SUGGESTIONS_FUNCTION = "function.risk_assessment_requests.field_suggestions_api";
+const PHASE22_SUGGESTIONS_DESCRIPTION = "/paths/~1v1~1request_field_suggestions/get/description";
+const PHASE22_SUGGESTIONS_WORDING = {
+  function: "Suggests division and business-unit values already in use, for the register's and reports' filters: a human Security Analyst reads the values on every request but another person's draft. This API-only Function intentionally has no menuPath.",
+  functionApi: "Lists at most eight division or business-unit values in use that contain the typed text, for a human Security Analyst: the values on every request but another person's draft.",
+  operation: "Phase 20 (D-22), narrowed in Phase 22 (D-19): human Security Analysts only; every other caller, the service identity and the Admin among them, is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical, from every request but another person's draft.",
+} as const;
+
+test("22-29: the suggestions read is granted to human Security Analysts alone, and its Function, FunctionApi and operation say so (D-19)", () => {
+  const images = phase22BeforeImages();
+  const functionImage = images.catalogue.find((entry) => "functionId" in entry && entry.functionId === PHASE22_SUGGESTIONS_FUNCTION)?.before as JsonObject | undefined;
+  const apiImage = images.catalogue.find((entry) => "functionApiId" in entry && entry.functionApiId === `${PHASE22_SUGGESTIONS_FUNCTION}.api.01`)?.before as JsonObject | undefined;
+  const requestorImage = images.catalogue.find((entry) => "roleId" in entry && entry.roleId === "role.requestor")?.before as JsonObject | undefined;
+  assert.ok(functionImage && apiImage && requestorImage, "PHASE22_SUGGESTIONS_IMAGES_MISSING");
+  assert.ok((requestorImage.functionIds as string[]).includes(PHASE22_SUGGESTIONS_FUNCTION), "PHASE22_SUGGESTIONS_BASE_REQUESTOR_GRANT");
+  for (const file of [path.join(repositoryDir, "docs", "references", catalogueFilename), path.join(appDir, "src", "bootstrap", catalogueFilename)]) {
+    const catalogue = parseJsonFile(file, "PHASE22_SUGGESTIONS_CATALOGUE");
+    const granted = catalogue.functions.find((entry: JsonObject) => entry.id === PHASE22_SUGGESTIONS_FUNCTION);
+    const api = catalogue.functionApis.find((entry: JsonObject) => entry.id === `${PHASE22_SUGGESTIONS_FUNCTION}.api.01`);
+    const requestor = catalogue.roles.find((role: JsonObject) => role.id === "role.requestor");
+    assert.deepEqual(granted?.roleIds, ["role.security_analyst"], `PHASE22_SUGGESTIONS_GRANT ${file}`);
+    for (const role of catalogue.roles as JsonObject[]) {
+      assert.equal(role.functionIds.includes(PHASE22_SUGGESTIONS_FUNCTION), role.id === "role.security_analyst", `PHASE22_SUGGESTIONS_ROLE_SIDE_${role.id} ${file}`);
+    }
+    assert.equal(granted?.description, PHASE22_SUGGESTIONS_WORDING.function, `PHASE22_SUGGESTIONS_FUNCTION_WORDS ${file}`);
+    assert.equal(api?.description, PHASE22_SUGGESTIONS_WORDING.functionApi, `PHASE22_SUGGESTIONS_FUNCTION_API_WORDS ${file}`);
+    for (const description of [granted?.description, api?.description]) {
+      assert.equal(String(description).includes("the requests the caller raised"), false, `PHASE22_SUGGESTIONS_OLD_CLAUSE ${file}`);
+    }
+    // Only the grant and the words moved: the name, FunctionApi ids, URL and source entities are the base's.
+    assert.deepEqual({ ...granted, roleIds: null, description: null }, { ...functionImage, roleIds: null, description: null }, `PHASE22_SUGGESTIONS_FUNCTION_ONLY_GRANT_AND_WORDS ${file}`);
+    assert.deepEqual({ ...api, description: null }, { ...apiImage, description: null }, `PHASE22_SUGGESTIONS_FUNCTION_API_ONLY_WORDS ${file}`);
+    assert.deepEqual(requestor, { ...requestorImage, functionIds: (requestorImage.functionIds as string[]).filter((id) => id !== PHASE22_SUGGESTIONS_FUNCTION) }, `PHASE22_SUGGESTIONS_REQUESTOR_ONLY_LOSES_IT ${file}`);
+    // The 22 strip restores each image, so the earlier layers read the base.
+    const stripped = withoutPhase22Catalogue(catalogue);
+    assert.deepEqual(stripped.functions.find((entry: JsonObject) => entry.id === PHASE22_SUGGESTIONS_FUNCTION), functionImage, `PHASE22_SUGGESTIONS_FUNCTION_NOT_RESTORED ${file}`);
+    assert.deepEqual(stripped.functionApis.find((entry: JsonObject) => entry.id === `${PHASE22_SUGGESTIONS_FUNCTION}.api.01`), apiImage, `PHASE22_SUGGESTIONS_FUNCTION_API_NOT_RESTORED ${file}`);
+    assert.deepEqual(stripped.roles.find((role: JsonObject) => role.id === "role.requestor"), requestorImage, `PHASE22_SUGGESTIONS_REQUESTOR_NOT_RESTORED ${file}`);
+  }
+  const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "PHASE22_SUGGESTIONS_SPEC");
+  const read = (source: JsonObject) => pointerTokens(PHASE22_SUGGESTIONS_DESCRIPTION).reduce<unknown>((node, token) => (node as JsonObject | undefined)?.[token], source);
+  assert.equal(read(specification), PHASE22_SUGGESTIONS_WORDING.operation, "PHASE22_SUGGESTIONS_OPERATION_WORDS");
+  const image = images.specification.find((entry) => entry.pointer === PHASE22_SUGGESTIONS_DESCRIPTION);
+  assert.ok(image, "PHASE22_SUGGESTIONS_OPERATION_IMAGE_MISSING");
+  assert.equal(read(withoutPhase22Specification(specification)), image.before, "PHASE22_SUGGESTIONS_OPERATION_NOT_RESTORED");
+});
 
 /* The request controller's delete refusals, in the order it checks them (the first that applies is returned). */
 const PHASE22_CORE_DELETE_REASONS = ["REQUEST_HAS_ASSESSMENT", "REQUEST_HAS_NOTES", "REQUEST_HAS_ATTACHMENTS", "REQUEST_HAS_STAGE_HISTORY"] as const;
@@ -5327,12 +5416,24 @@ test("Phase 22's delta removal strips exactly its own keys, puts back exactly it
   assert.deepEqual(images.specification.map((entry) => [entry.pointer, entry.after]), PHASE22_CONTRACT_IMAGES.map(([pointer, after]) => [pointer, after]), "PHASE22_BEFORE_IMAGES_NOT_THIS_PLANS");
   // 22-03 images no catalogue entry; 22-04 Task 1 adds the first 33: the eight Administration Functions, the 24 moved
   // FunctionApis (each kind's five list writes and its details update) with their base index, and role.security_analyst.
+  // 22-16 Task 1 (D-09) adds 15: the 14 Functions the service agent's role held at the base, in its base order, and
+  // role.security_analyst_agent.
   const regrantKinds = [["risk_types", "risk_type_details"], ["controls", "control_details"],
     ["information_systems", "information_system_details"], ["information_assets", "information_asset_details"]] as const;
   assert.deepEqual(images.catalogue.map((entry) => ("functionId" in entry ? `function ${entry.functionId}` : "functionApiId" in entry ? `functionApi ${entry.functionApiId}` : "roleId" in entry ? `role ${entry.roleId}` : "other")), [
     ...regrantKinds.flatMap(([kind, details]) => [`function function.administration.${kind}`, `function function.administration.${details}`]),
     ...regrantKinds.flatMap(([kind, details]) => [2, 3, 4, 5, 6].map((n) => `functionApi function.administration.${kind}.api.0${n}`).concat(`functionApi function.administration.${details}.api.02`)),
     "role role.security_analyst",
+    ...["function.dashboard.dashboard", "function.risk_assessment_requests.request_details", "function.risk_assessment_requests.requests",
+      "function.questionnaires.questionnaires", "function.questionnaires.questionnaire_details", "function.risk_assessments.risk_assessments",
+      "function.risk_assessments.risk_assessment_details", "function.risk_register.risk_register", "function.risk_register.risk_details",
+      "function.risk_register.mitigation_controls", "function.risk_register.mitigation_control_details", "function.reports.reports",
+      "function.reports.alerts", "function.current_user.access_api"].map((id) => `function ${id}`),
+    "role role.security_analyst_agent",
+    // 22-29 Task 2 (D-19) adds 3: the suggestions Function, its FunctionApi with its base index, and role.requestor.
+    "function function.risk_assessment_requests.field_suggestions_api",
+    "functionApi function.risk_assessment_requests.field_suggestions_api.api.01",
+    "role role.requestor",
   ], "PHASE22_CATALOGUE_BEFORE_IMAGES_NOT_THIS_PLANS");
   for (const entry of images.catalogue) if ("functionApiId" in entry) assert.equal(typeof entry.index, "number", `PHASE22_API_IMAGE_WITHOUT_INDEX_${entry.functionApiId}`);
   const frozen = JSON.stringify(specification);
@@ -6443,8 +6544,10 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   assert.deepEqual(phase17_2DeltaMissing(specification, catalogue), [], "PHASE17_2_CONTRACT_DELTA_PRESENT");
   // Phase 18 (form 7): the same for its closed delta, whose removal runs innermost, before Phase 17.2's.
   assert.deepEqual(phase18DeltaMissing(specification, catalogue), [], "PHASE18_CONTRACT_DELTA_PRESENT");
-  // Phase 20 (form 7): the same for its closed delta, whose removal runs innermost, before Phase 18's.
-  assert.deepEqual(phase20DeltaMissing(specification, catalogue), [], "PHASE20_CONTRACT_DELTA_PRESENT");
+  // Phase 20 (form 7): the same for its closed delta, whose removal runs innermost, before Phase 18's. 22-29 (D-19;
+  // ruling 5) withdraws Phase 20's one role-side grant, role.requestor's of the suggestions Function, so the delta is
+  // read at its own layer, through the Phase 22 strip, which restores that grant from its base image.
+  assert.deepEqual(phase20DeltaMissing(withoutPhase22Specification(specification), withoutPhase22Catalogue(catalogue)), [], "PHASE20_CONTRACT_DELTA_PRESENT");
   // Phase 21 (form 7 (21); ruling 4): the same for its closed delta, whose removal runs innermost, before Phase 20's.
   assert.deepEqual(phase21DeltaMissing(specification, catalogue), [], "PHASE21_CONTRACT_DELTA_PRESENT");
   // Phase 22 (form 7 (22); ruling 5): the same for its open delta, whose removal runs innermost, before Phase 21's.

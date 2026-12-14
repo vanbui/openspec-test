@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/csrm/page-header';
 import { ErrorState, PermissionDeniedState } from '@/components/states/states';
 import { RequestForm } from '@/features/requests/request-form';
-import { listInformationAssets, listInformationSystems } from '@/features/requests/request-service';
+import { getRequestFormMetadata, listInformationAssets, listInformationSystems } from '@/features/requests/request-service';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
@@ -17,15 +17,16 @@ export default async function NewRequestPage() {
     return <><PageHeader description="Save a structured draft now and submit it when it is ready for assessment." title={pageHeadings.newRequest} /><PermissionDeniedState area="create requests" /></>;
   }
 
-  const [systems, assets] = await Promise.all([listInformationSystems(), listInformationAssets()]);
-  const error = systems.error ?? assets.error;
+  /* 22-29 (D-19; 22-UI-SPEC §7.3): Division and Business unit choose from the Admin's lists. */
+  const [systems, assets, lists] = await Promise.all([listInformationSystems(), listInformationAssets(), getRequestFormMetadata()]);
+  const error = systems.error ?? assets.error ?? lists.error;
 
   return (
     <>
       <PageHeader description="Save a structured draft now and submit it when it is ready for assessment." title={pageHeadings.newRequest} />
       {error ? error.status === 403 ? <PermissionDeniedState /> : <ErrorState /> : (
         /* 14-UI-SPEC §2.1 (D-26): files chosen with the request are kept in the tab under the signed-in person's key. */
-        <RequestForm assets={assets.data ?? []} draftOwnerKey={session ? draftOwnerKey(session) : null} mode="create" systems={systems.data ?? []} />
+        <RequestForm assets={assets.data ?? []} divisions={lists.data ?? []} draftOwnerKey={session ? draftOwnerKey(session) : null} mode="create" systems={systems.data ?? []} />
       )}
     </>
   );

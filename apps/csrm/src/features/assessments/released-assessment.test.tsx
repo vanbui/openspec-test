@@ -1337,9 +1337,9 @@ function decisionRow(overrides: Partial<DecisionRow> & Pick<DecisionRow, 'id'>):
     ...overrides,
   };
 }
-const moderateAuthority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false };
-const highAuthority = { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true };
-const criticalAuthority = { kind: 'executive-exception' as const, reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true };
+const moderateAuthority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false };
+const highAuthority = { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: true };
+const criticalAuthority = { kind: 'executive-exception' as const, reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true };
 const acceptBlock = {
   authority: moderateAuthority,
   decisions: [decisionRow({ id: 'd-accept', rationale: 'Within appetite: retain it.', reviewDate: '2027-11-02' })],

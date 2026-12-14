@@ -4,6 +4,10 @@ phase: 20-oversight-registers-and-post-release-tracking
 source: [20-VERIFICATION.md]
 started: "2026-12-03"
 updated: "2026-12-03"
+audit_acknowledged:
+  milestone: v2.0
+  at: 2026-12-15
+  gap_snapshot: "pending::scenarios=4"
 ---
 
 # Phase 20 human verification

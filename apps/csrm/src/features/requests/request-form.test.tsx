@@ -49,9 +49,11 @@ type RequestFormFiles = {
   attachments: RequestAttachmentsPage | null;
   draftOwnerKey: string | null;
 };
+type RequestFormListEntry = { readonly id: string; readonly label: string; readonly isActive: boolean };
 type RequestFormProps = {
   assets: readonly InventoryOption[];
   defaultValues?: Partial<RequestDraftInput>;
+  divisions?: readonly (RequestFormListEntry & { readonly businessUnits: readonly RequestFormListEntry[] })[];
   documentId?: string;
   draftOwnerKey?: string | null;
   files?: RequestFormFiles | null;
@@ -93,6 +95,19 @@ const persistedDraft: RequestDraftInput = {
   informationAssets: ['asset-1'],
 };
 
+/* The Admin's lists as the form metadata read serves them: active entries in list order, then retired ones by label. */
+const adminLists = [
+  { id: 'div-tech', label: 'Technology', isActive: true, businessUnits: [
+    { id: 'bu-secops', label: 'Security Operations', isActive: true },
+    { id: 'bu-legacy', label: 'Legacy Infrastructure', isActive: false },
+  ] },
+  { id: 'div-cd', label: 'Customer and Digital', isActive: true, businessUnits: [{ id: 'bu-ds', label: 'Digital Services', isActive: true }] },
+  { id: 'div-fin', label: 'Finance', isActive: false, businessUnits: [{ id: 'bu-pay', label: 'Payroll', isActive: false }] },
+] as const;
+
+const optionLabels = (select: HTMLElement) => Array.from((select as HTMLSelectElement).options, (option) => option.textContent);
+const selectedLabel = (select: HTMLElement) => (select as HTMLSelectElement).selectedOptions[0]?.textContent;
+
 const submitted: RequestMutationResult = {
   ...persistedDraft,
   documentId: 'request-1',
@@ -129,21 +144,119 @@ afterEach(() => {
 });
 
 describe('RequestForm', () => {
-  /* Phase 20 (20-20; D-22; X-67; 20-UI-SPEC §11.2): Division and Business unit suggest the values in use. */
-  it('suggests divisions and business units in use, keeping their hints and whatever is typed', async () => {
+  /*
+   * Phase 22 (22-29; D-19, D-04; 22-UI-SPEC §7.3; UI-D11): Division and Business unit are selects of the Admin's lists.
+   * X-67's suggestion fields leave the request form.
+   */
+  it('offers the active divisions in list order with Not set, and a division’s active units once it is chosen', async () => {
     const user = userEvent.setup();
     const RequestForm = await loadRequestForm();
-    render(<RequestForm assets={assets} mode="create" systems={systems} />);
-    const division = screen.getByRole('textbox', { name: 'Division' });
-    expect(screen.getByText('Organisation division responsible for this request.')).toBeInTheDocument();
-    expect(screen.getAllByText('Choose a value in use, or type a new one.')).toHaveLength(2);
-    await user.type(division, 'f');
-    await screen.findByRole('listbox', { name: 'In use' });
-    expect(suggestRequestFieldValuesAction).toHaveBeenCalledWith({ field: 'division', q: 'f' });
-    await user.click(screen.getByRole('option', { name: 'Finance' }));
-    expect(division).toHaveValue('Finance');
-    await user.type(screen.getByRole('textbox', { name: 'Business unit' }), 'b');
-    await waitFor(() => expect(suggestRequestFieldValuesAction).toHaveBeenCalledWith({ field: 'businessUnit', q: 'b' }));
+    render(<RequestForm assets={assets} divisions={adminLists} mode="create" systems={systems} />);
+    const division = screen.getByRole('combobox', { name: 'Division' });
+    // 22 review F IN-03: the list selects share the filters' native select classes, so focus ring and height can't drift.
+    const { nativeSelectClassName } = await import('@/components/csrm/native-select');
+    for (const select of [division, screen.getByRole('combobox', { name: 'Business unit' })]) expect(select).toHaveClass(...nativeSelectClassName.split(' '));
+    expect(optionLabels(division)).toEqual(['Not set', 'Technology', 'Customer and Digital']);
+    expect(division).toHaveValue('');
+    const unit = screen.getByRole('combobox', { name: 'Business unit' });
+    expect(unit).toBeDisabled();
+    expect(unit).toHaveAccessibleDescription(expect.stringContaining('Choose a division first.'));
+
+    await user.selectOptions(division, 'Technology');
+    expect(unit).toBeEnabled();
+    expect(unit).not.toHaveAccessibleDescription(expect.stringContaining('Choose a division first.'));
+    expect(optionLabels(unit)).toEqual(['Not set', 'Security Operations']);
+    await user.selectOptions(unit, 'Security Operations');
+    expect(unit).toHaveValue('Security Operations');
+    expect(screen.queryByText('Business unit cleared.')).not.toBeInTheDocument();
+
+    await user.selectOptions(division, 'Customer and Digital');
+    expect(unit).toHaveValue('');
+    expect(optionLabels(unit)).toEqual(['Not set', 'Digital Services']);
+    expect(screen.getByText('Business unit cleared.')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Business unit cleared.')).toHaveAttribute('aria-live', 'polite');
+
+    createRequestAction.mockResolvedValueOnce(undefined);
+    await user.type(screen.getByRole('textbox', { name: 'Request title' }), 'Customer portal review');
+    await user.selectOptions(unit, 'Digital Services');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(createRequestAction).toHaveBeenCalledWith(expect.objectContaining({ division: 'Customer and Digital', businessUnit: 'Digital Services' })));
+  });
+
+  it('keeps a recorded value that is off the list or retired selected, saying it is no longer offered', async () => {
+    const RequestForm = await loadRequestForm();
+    const view = render(<RequestForm assets={assets} defaultValues={{ ...persistedDraft, division: 'Legacy Ops', businessUnit: 'Night Shift' }} divisions={adminLists} documentId="request-1" mode="edit" systems={systems} />);
+    const division = screen.getByRole('combobox', { name: 'Division' });
+    expect(division).toHaveValue('Legacy Ops');
+    expect(selectedLabel(division)).toBe('Legacy Ops (not on the list)');
+    expect(division).toHaveAccessibleDescription(expect.stringContaining('No longer offered. It stays unless you choose another.'));
+    const unit = screen.getByRole('combobox', { name: 'Business unit' });
+    expect(unit).toBeEnabled();
+    expect(selectedLabel(unit)).toBe('Night Shift (not on the list)');
+    view.unmount();
+
+    render(<RequestForm assets={assets} defaultValues={{ ...persistedDraft, division: 'Finance', businessUnit: 'Payroll' }} divisions={adminLists} documentId="request-1" mode="edit" systems={systems} />);
+    expect(selectedLabel(screen.getByRole('combobox', { name: 'Division' }))).toBe('Finance (retired)');
+    expect(selectedLabel(screen.getByRole('combobox', { name: 'Business unit' }))).toBe('Payroll (retired)');
+    expect(optionLabels(screen.getByRole('combobox', { name: 'Division' }))).toEqual(['Not set', 'Finance (retired)', 'Technology', 'Customer and Digital']);
+  });
+
+  it('keeps a recorded retired unit of an active division, and saves recorded values unchanged', async () => {
+    const user = userEvent.setup();
+    const RequestForm = await loadRequestForm();
+    updateRequestAction.mockResolvedValueOnce(undefined);
+    render(<RequestForm assets={assets} defaultValues={{ ...persistedDraft, division: 'Technology', businessUnit: 'Legacy Infrastructure' }} divisions={adminLists} documentId="request-1" mode="edit" systems={systems} />);
+    const division = screen.getByRole('combobox', { name: 'Division' });
+    expect(selectedLabel(division)).toBe('Technology');
+    expect(division).not.toHaveAccessibleDescription(expect.stringContaining('No longer offered.'));
+    const unit = screen.getByRole('combobox', { name: 'Business unit' });
+    expect(optionLabels(unit)).toEqual(['Not set', 'Legacy Infrastructure (retired)', 'Security Operations']);
+    expect(unit).toHaveAccessibleDescription(expect.stringContaining('No longer offered. It stays unless you choose another.'));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(updateRequestAction).toHaveBeenCalledWith(expect.objectContaining({ division: 'Technology', businessUnit: 'Legacy Infrastructure' })));
+  });
+
+  it('says to leave Division as Not set when no divisions are listed yet', async () => {
+    const RequestForm = await loadRequestForm();
+    render(<RequestForm assets={assets} divisions={[]} mode="create" systems={systems} />);
+    const division = screen.getByRole('combobox', { name: 'Division' });
+    expect(optionLabels(division)).toEqual(['Not set']);
+    expect(division).toHaveAccessibleDescription(expect.stringContaining('No divisions are listed yet. Leave this as Not set.'));
+    expect(screen.getByRole('combobox', { name: 'Business unit' })).toBeDisabled();
+  });
+
+  it('shows a refused division or business unit at its field, keeping the choice (§12 AA2)', async () => {
+    const user = userEvent.setup();
+    const RequestForm = await loadRequestForm();
+    createRequestAction.mockResolvedValueOnce({ ok: false, fieldErrors: { division: ['“Technology” isn’t on the division list any more. Choose another division.'] } });
+    render(<RequestForm assets={assets} divisions={adminLists} mode="create" systems={systems} />);
+    await user.type(screen.getByRole('textbox', { name: 'Request title' }), 'Customer portal review');
+    const division = screen.getByRole('combobox', { name: 'Division' });
+    await user.selectOptions(division, 'Technology');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('“Technology” isn’t on the division list any more. Choose another division.')).toBeInTheDocument();
+    expect(division).toHaveAttribute('aria-invalid', 'true');
+    expect(division).toHaveAccessibleDescription(expect.stringContaining('isn’t on the division list any more'));
+    expect(division).toHaveValue('Technology');
+
+    createRequestAction.mockResolvedValueOnce({ ok: false, fieldErrors: { businessUnit: ['Choose a business unit in Technology.'] } });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Business unit' }), 'Security Operations');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Choose a business unit in Technology.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Business unit' })).toHaveValue('Security Operations');
+  });
+
+  it('renders no suggestion field and never asks for suggestions (D-04; UI-D11)', async () => {
+    const user = userEvent.setup();
+    const RequestForm = await loadRequestForm();
+    render(<RequestForm assets={assets} divisions={adminLists} mode="create" systems={systems} />);
+    expect(screen.queryByRole('textbox', { name: 'Division' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Business unit' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose a value in use, or type a new one.')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Division' }), 'Technology');
+    expect(suggestRequestFieldValuesAction).not.toHaveBeenCalled();
+    const source = readFileSync(formPath, 'utf8');
+    expect(source).not.toMatch(/SuggestionField|SuggestedTextField|suggestRequestFieldValuesAction/);
   });
 
   it('offers the primary return-to-draft trigger first only in the eligible submitted state', async () => {
@@ -181,7 +294,7 @@ describe('RequestForm', () => {
         expect(screen.getByLabelText(label)).toBeInTheDocument();
         continue;
       }
-      expect(screen.getByRole(label === 'Third-party involvement' ? 'checkbox' : /Information/.test(label) ? 'group' : /Description|purpose|details|requirements/.test(label) ? 'textbox' : /type|criticality/.test(label) ? 'combobox' : 'textbox', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole(label === 'Third-party involvement' ? 'checkbox' : /Information/.test(label) ? 'group' : /Description|purpose|details|requirements/.test(label) ? 'textbox' : /type|criticality|Division|Business unit/.test(label) ? 'combobox' : 'textbox', { name: label })).toBeInTheDocument();
     }
 
     expect(screen.queryByLabelText(/sponsor/i)).not.toBeInTheDocument();
@@ -192,7 +305,7 @@ describe('RequestForm', () => {
     const RequestForm = await loadRequestForm();
     const user = userEvent.setup();
     createRequestAction.mockResolvedValueOnce({ ok: false, formError: 'The request service is unavailable. Please try again later.' });
-    render(<RequestForm assets={assets} mode="create" systems={systems} />);
+    render(<RequestForm assets={assets} divisions={adminLists} mode="create" systems={systems} />);
 
     const title = screen.getByRole('textbox', { name: 'Request title' });
     await user.click(title);
@@ -202,13 +315,13 @@ describe('RequestForm', () => {
     expect(titleError.closest('[data-slot="form-message"]')?.querySelector('svg')).not.toBeNull();
 
     await user.type(title, 'Customer portal review');
-    await user.type(screen.getByRole('textbox', { name: 'Division' }), 'Digital');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Division' }), 'Technology');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('request service is unavailable');
     expect(title).toHaveValue('Customer portal review');
-    expect(screen.getByRole('textbox', { name: 'Division' })).toHaveValue('Digital');
-    expect(createRequestAction).toHaveBeenCalledWith(expect.objectContaining({ title: 'Customer portal review', division: 'Digital' }));
+    expect(screen.getByRole('combobox', { name: 'Division' })).toHaveValue('Technology');
+    expect(createRequestAction).toHaveBeenCalledWith(expect.objectContaining({ title: 'Customer portal review', division: 'Technology' }));
   });
 
   it('keeps confirm-time validation visible and associates relation errors', async () => {
@@ -764,7 +877,7 @@ describe('leaving the new-request form (§10)', () => {
    */
   it('asks in a saved request’s words once the first save has created the draft (IN-502)', async () => {
     const { user } = await saveWithOneRefused();
-    await user.type(screen.getByRole('textbox', { name: 'Division' }), ' and Finance');
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), ' and Finance');
     await waitFor(() => expect(screen.getByTestId('guard')).toHaveTextContent('blocking'));
     const dialog = await leaveByLink(user);
     expect(within(dialog).getByRole('heading', { name: 'Leave this request?' })).toBeInTheDocument();

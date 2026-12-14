@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { realApi, startRealBackend } from './real-backend';
 
 // Actual signed OIDC → real Strapi policies, scope, job runner and deterministic provider; no fixture stands in.
@@ -15,6 +15,11 @@ async function studentRead(request: APIRequestContext, submissionId: string) {
   // Never any advisory field for the Student, before or after release.
   expect(text).not.toMatch(ADVISORY_KEY);
   return { text, data: (JSON.parse(text) as { data: Record<string, unknown> }).data };
+}
+
+/** Below 1280px the marking workspace shows one of its Essay, Marking and AI tabs at a time (UIX-09). */
+async function showMarkingTab(page: Page, name: 'Essay' | 'Marking' | 'AI') {
+  if ((page.viewportSize()?.width ?? 1440) < 1280) await page.getByRole('tab', { name, exact: true }).click();
 }
 
 test('Tutor requests real suggestions, adopts them locally, saves, publishes and resets; the Student sees only released marking', async ({ page, context, request }) => {
@@ -37,22 +42,27 @@ test('Tutor requests real suggestions, adopts them locally, saves, publishes and
   const section = page.getByRole('region', { name: 'AI suggestions' });
   await expect(section.getByRole('status')).toHaveText('No AI suggestions requested.');
   expect(await runtime.feedbackJobs(id)).toBe(0);
+  await showMarkingTab(page, 'AI');
   await section.getByRole('button', { name: 'Request AI suggestions' }).click();
   await expect(section.getByRole('status')).toHaveText('AI suggestions ready — review before adopting.', { timeout: 90_000 });
   expect(await runtime.feedbackJobs(id)).toBe(1);
-  // Completion never fills the editors by itself.
-  await expect(page.getByRole('textbox', { name: 'Feedback for Student' })).toHaveValue('');
+  // Completion never fills the editors by itself (on phones the editor sits in the hidden Marking tab).
+  await expect(page.getByRole('textbox', { name: 'Feedback for Student', includeHidden: true })).toHaveValue('');
   const suggested = await section.getByRole('region', { name: 'Suggested feedback' }).locator('p').first().innerText();
   expect(suggested).toMatch(/Year 3 narrative/);
   // The Student still sees nothing advisory while suggestions exist.
   const pending = await studentRead(request, id);
   expect(pending.text).not.toContain(suggested);
 
-  await section.getByRole('button', { name: 'Adopt feedback into editor' }).click();
-  await section.getByRole('button', { name: 'Adopt correction into editor' }).click();
-  await section.getByRole('button', { name: 'Adopt rubric selections' }).click();
+  // On phones each adoption moves to the Marking tab, so return to AI before the next one.
+  for (const name of ['Adopt feedback into editor', 'Adopt correction into editor', 'Adopt rubric selections']) {
+    await showMarkingTab(page, 'AI');
+    await section.getByRole('button', { name }).click();
+  }
+  await showMarkingTab(page, 'Marking');
   await expect(page.getByRole('textbox', { name: 'Feedback for Student' })).toHaveValue(suggested);
-  await expect(page.getByText(/^Final score: \d+ points$/)).toBeVisible();
+  // STU-14: the rubric shows the score out of its maximum.
+  await expect(page.getByText(/^Score: \d+ out of \d+$/)).toBeVisible();
   // Adoption is local: nothing is saved or released yet.
   expect((await studentRead(request, id)).text).not.toContain('"tutorFeedback"');
   await page.getByRole('button', { name: 'Save marking' }).click();
@@ -73,6 +83,7 @@ test('Tutor requests real suggestions, adopts them locally, saves, publishes and
   await page.getByRole('button', { name: 'Reset marking' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Reset marking' }).click();
   await expect(page.getByText('Marking reset. The essay remains submitted.')).toBeVisible();
+  await showMarkingTab(page, 'AI');
   await expect(section.getByRole('status')).toHaveText('No AI suggestions requested.');
   const reset = await studentRead(request, id);
   for (const field of ['tutorFeedback', 'tutorCorrection', 'tutorRubric', 'finalScore', 'releasedAt']) expect(reset.text).not.toContain(`"${field}"`);
@@ -97,12 +108,14 @@ test('Tutor previews a class test and reads its insights read-only; entrance tes
   await expect(page.getByRole('button', { name: /Start test|Submit test/ })).toHaveCount(0);
   await runtime.transition('assertNoTestAttempt');
   await page.goto(`/tests/${detail.testId}/insights`);
-  await expect(page.getByRole('heading', { name: 'Test insights', exact: true })).toBeVisible();
+  // Phase 17: the insights page is titled with the test's name inside its Test insights region.
+  await expect(page.getByRole('region', { name: 'Test insights', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Score statistics' })).toBeVisible();
   await runtime.transition('assertNoTestAttempt');
   // An entrance test is never previewable by a Tutor, and its answer key never appears.
   await page.goto(`/tests/${detail.entranceTestId}/preview`);
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable' })).toBeVisible();
+  // QA-06: a refused preview is the uniform 404 page.
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   expect(await page.content()).not.toContain('isCorrect');
   // The Student and a CSRM token cannot reach the Tutor aggregates.
   for (const bearer of [runtime.credentials.student, runtime.credentials.csrm]) {

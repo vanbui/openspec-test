@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { effectiveRemainingSeconds, formatRemaining, LINK_SUBMIT_MARGIN_SECONDS, linkRemainingSeconds, remainingSeconds } from './timer';
+import { crossesWarning, effectiveRemainingSeconds, formatRemaining, LINK_SUBMIT_MARGIN_SECONDS, linkRemainingSeconds, remainingSeconds, warningText, warningThreshold } from './timer';
+it('warns at min(5 minutes, a quarter of the duration), only when crossing it', () => {
+  expect(warningThreshold(120)).toBe(30); expect(warningThreshold(600)).toBe(150); expect(warningThreshold(3600)).toBe(300); expect(warningThreshold(undefined)).toBe(300);
+  expect(crossesWarning(undefined, 20, 30)).toBe(false); expect(crossesWarning(31, 30, 30)).toBe(true); expect(crossesWarning(30, 29, 30)).toBe(false); expect(crossesWarning(31, 0, 30)).toBe(false);
+  expect(warningText(30)).toBe('30 seconds or less remaining.'); expect(warningText(150)).toBe('2 minutes 30 seconds or less remaining.'); expect(warningText(300)).toBe('Five minutes or less remaining.'); expect(warningText(60)).toBe('One minute or less remaining.');
+});
 const startedAt = '2026-11-13T09:00:00Z', start = Date.parse(startedAt);
 const timing = { startedAt, durationSeconds: 600, elapsedSeconds: 30, receivedAt: start + 20_000 };
 it('uses persisted elapsed as a floor and wall time passage through backgrounding', () => {

@@ -22,3 +22,7 @@ export async function startExam(token: string): Promise<StartExamResult> {
   if (result.status === 'available') return { status: 'available', player: await examPlayer(token, result.data) };
   return result.status === 'rate-limited' || result.status === 'unavailable' ? { status: 'retry' } : { status: 'not-found' };
 }
+
+export async function loadExamImage(token: string, fileId: unknown) {
+  return (await service(token)).image(fileId);
+}

@@ -519,3 +519,85 @@ test("a round opened before Phase 22 records no criteria versions, and still say
   const after = (await analystDetail(h, fixture.assessmentId)).acceptanceRound as Json;
   assert.deepEqual([after.criteria, after.criteriaDifferFromCurrent], [null, true], "AFTER_A_CHANGE");
 });
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * 22 verification gap 1 (P22-E3; D-11, D-14): whether an executive approver decides or approves a risk awaiting them
+ * follows the authority the round's criteria give its rating, never a fixed Critical: the Requestor's lifecycle facts and
+ * the participant's pending acts both read it. The appetite in force here is the code default, so only the snapshot can
+ * make High a decide or Critical an approve.
+ * ------------------------------------------------------------------------------------------------------------------- */
+
+/* The Requestor's lifecycle facts (My requests and the request header), read through the one batched read. */
+async function requestorAcceptanceFacts(h: Harness, requestId: string): Promise<Json> {
+  const { loadLifecycleRoundFacts } = require("../src/api/csrm-assessment-request/services/request-lifecycle") as typeof import("../src/api/csrm-assessment-request/services/request-lifecycle");
+  const facts = await h.withBackendFixture(async (backend) => loadLifecycleRoundFacts(backend, [requestId]));
+  return (facts.get(requestId) as unknown as Json).acceptance as Json;
+}
+
+/*
+ * Jane's pending decide and approve counts on the assessment, read through My risk assessments' one batched read scoped
+ * to this assessment: her whole list would also cover the earlier test's assessment whose snapshot is unreadable on
+ * purpose, and that read fails closed (22-07 decision 4).
+ */
+async function janePendingActs(h: Harness, assessmentId: string): Promise<[unknown, unknown]> {
+  const { loadPendingAcceptanceActs } = require("../src/api/csrm-assessment/services/assessment-participation-repository") as typeof import("../src/api/csrm-assessment/services/assessment-participation-repository");
+  return h.withBackendFixture(async (backend) => {
+    const db = (backend as unknown as { db: { query: (uid: string) => { findOne: (input: unknown) => Promise<{ id: number } | null> } } }).db;
+    const assessment = await db.query("api::csrm-assessment.csrm-assessment").findOne({ where: { documentId: assessmentId }, select: ["id"] });
+    const jane = await db.query("api::idambox-user.idambox-user").findOne({ where: { documentId: h.users.owner }, select: ["id"] });
+    assert.ok(assessment && jane, "JANE_OR_THE_ASSESSMENT_IS_MISSING");
+    const acts = (await loadPendingAcceptanceActs(backend, [assessment.id], jane.id)).get(assessment.id);
+    assert.ok(acts, "JANE_MISSES_THE_ASSESSMENT");
+    return [acts.decide, acts.approve] as [unknown, unknown];
+  });
+}
+
+/* One risk of `rating` awaiting its executive approver, Jane (the Requestor), in a round opened under `criteria`. */
+function awaitingJane(h: Harness, rating: Rating): RiskSpec {
+  return { rating, extra: { executiveApprover: h.users.owner, acceptanceState: "awaiting-executive" } };
+}
+
+test("22 gap 1: a round whose criteria give High the executive approver's exception counts a High risk awaiting its approver as one they decide, in the Requestor's lifecycle facts and the participant's pending acts (D-11, D-14; P22-E3)", async () => {
+  const h = await harnessPromise;
+  const criteria = DEFAULT_CRITERIA();
+  criteria.appetite.bands.High.authority = "executive-exception";
+  const fixture = await fixtureWith(h, [awaitingJane(h, "High")], { criteria });
+  const facts = await requestorAcceptanceFacts(h, fixture.requestId);
+  assert.deepEqual([facts.requestorDecideCount, facts.requestorApproveCount], [1, 0], "THE_REQUESTOR_DECIDES_THE_HIGH_EXCEPTION");
+  assert.deepEqual(await janePendingActs(h, fixture.assessmentId), [1, 0], "THE_PARTICIPANT_DECIDES_THE_HIGH_EXCEPTION");
+});
+
+test("22 gap 1: a round whose criteria give Critical the risk owner with the executive approver's approval counts a Critical risk awaiting its approver as one they approve (D-11, D-14; P22-E3)", async () => {
+  const h = await harnessPromise;
+  const criteria = DEFAULT_CRITERIA();
+  criteria.appetite.bands.Critical.authority = "risk-owner-with-executive-approval";
+  const fixture = await fixtureWith(h, [awaitingJane(h, "Critical")], { criteria });
+  const facts = await requestorAcceptanceFacts(h, fixture.requestId);
+  assert.deepEqual([facts.requestorDecideCount, facts.requestorApproveCount], [0, 1], "THE_REQUESTOR_APPROVES_THE_CRITICAL_DECISION");
+  assert.deepEqual(await janePendingActs(h, fixture.assessmentId), [0, 1], "THE_PARTICIPANT_APPROVES_THE_CRITICAL_DECISION");
+});
+
+test("22 gap 1: under the default criteria a High risk awaiting its approver is still approved and a Critical one decided (D-14)", async () => {
+  const h = await harnessPromise;
+  const fixture = await fixtureWith(h, [awaitingJane(h, "High"), awaitingJane(h, "Critical")], { criteria: DEFAULT_CRITERIA() });
+  const facts = await requestorAcceptanceFacts(h, fixture.requestId);
+  assert.deepEqual([facts.requestorDecideCount, facts.requestorApproveCount], [1, 1], "THE_DEFAULT_SPLIT");
+  assert.deepEqual(await janePendingActs(h, fixture.assessmentId), [1, 1], "THE_DEFAULT_PENDING_SPLIT");
+});
+
+/*
+ * 22 review (22-VERIFICATION, request-lifecycle.ts:669-673): an open acceptance round is never counted as closed. Two open
+ * rounds cannot arise through CSRM (a second submission is refused ACCEPTANCE_ROUND_OPEN), so they are written directly,
+ * the higher-numbered first, so the read meets the lower-numbered open round after it.
+ */
+test("a lower-numbered open acceptance round is not counted as a closed one in the lifecycle facts (22 review, verification request-lifecycle.ts:669-673)", async () => {
+  const h = await harnessPromise;
+  const fixture = await fixtureWith(h, [{ rating: "Moderate" }], "none");
+  for (const number of [2, 1]) {
+    await h.createFixtureDocument(ROUND_UID, {
+      assessment: fixture.assessmentId, kind: "acceptance", number, openedAt: "2026-11-09T00:01:00.000Z", openedBy: h.users.analyst, criteria: DEFAULT_CRITERIA(),
+    });
+  }
+  const facts = await requestorAcceptanceFacts(h, fixture.requestId);
+  assert.deepEqual([facts.openNumber, facts.closedCount], [2, 0], "THE_HIGHEST_OPEN_ROUND_AND_NONE_CLOSED");
+});

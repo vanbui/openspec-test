@@ -15,7 +15,7 @@ export function ClassesContent({ result, pagination, retry, dashboardAllowed, au
   if (result.data.stale) return <UnavailableSection announce="none" message="This page of classes is unavailable. Return to the first page to continue." action={<Link className="lms-inline-link" href="/classes">Back to first page</Link>} />;
   if (result.data.classes.length === 0 && audience === 'tutor') return <EmptyState title="No assigned classes yet" message="Classes you teach will appear here once your learning centre assigns them to you." />;
   if (result.data.classes.length === 0) return <EmptyState title="No classes yet" message="Your classes will appear here when you’re enrolled. If you expected a class, contact your learning centre." />;
-  return <div className="grid gap-6"><ul className="grid min-w-0 gap-6 lg:grid-cols-2">{result.data.classes.map((item, index) => <li className="min-w-0" key={item.href ?? index}><ClassCard item={item} /></li>)}</ul><Pagination model={pagination} /></div>;
+  return <div className="grid gap-6"><ul className="grid min-w-0 gap-6 lg:grid-cols-2">{[...result.data.classes.filter(item => !item.past), ...result.data.classes.filter(item => item.past)].map((item, index) => <li className="min-w-0" key={item.href ?? index}><ClassCard item={item} /></li>)}</ul><Pagination model={pagination} /></div>;
 }
 
 export function ClassesSkeleton() {

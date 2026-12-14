@@ -2,6 +2,7 @@ import { PrivateImage } from '@/features/media/private-image';
 import { renderMathMarkdown } from '@idambox/math-markdown/render-math-markdown';
 import { SafeMath } from '@/features/content/safe-math';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { Card } from '@/components/ui/card';
 import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,9 +12,12 @@ import { homeworkPagination, type WritingList, type WritingPageResult } from './
 import type { Homework } from './writing-schema';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 import { PageHeader } from '@/components/page/page-header';
-import { WorkList } from '@/components/page/work-list';
+import { WorkList, type WorkStatus } from '@/components/page/work-list';
+import { Badge } from '@/components/ui/badge';
 import { LocalTime } from '@/components/page/local-time';
 import { homeworkStatuses } from './homework-status';
+import { rubricMaximum } from './rubric-presentation';
+import type { OwnWritingResult } from './submission-service';
 
 export function WritingSkeleton() {
   return <LoadingState label="homework" className="grid min-w-0 gap-6">
@@ -63,48 +67,75 @@ export function HomeworkListView({ result, retry }: { result: WritingPageResult<
   </div>;
 }
 
-function WritingCriteria({ criteria }: { criteria: NonNullable<Homework['criteria']> }) {
-  return <details className="lms-state-panel p-4 md:p-6">
-    <summary className="lms-inline-link">Writing criteria</summary>
-    <ul className="grid gap-4 mt-4">
-      {criteria.map((criterion, index) => <li key={criterion.documentId ?? index}>
-        <h2 className="lms-section-title">{criterion.name || 'Writing criterion'}</h2>
+/** Required prompt context is safe to write against: prompt text, and any required image's id. */
+export function promptReady(homework: Homework): boolean {
+  return !!homework.promptText?.trim() && (!homework.promptImage || !!homework.promptImage.documentId);
+}
+
+/** C13: a listed own submission that can't be read blocks editing; it never becomes an empty editor. */
+export function OwnWritingUnavailable({ retry }: { retry: SectionRetry }) {
+  return <StatePanel message="We couldn't load your writing. Please try again." retryLabel="Retry homework" retry={retry} />;
+}
+
+function ownStatus(own: OwnWritingResult | undefined): WorkStatus | undefined {
+  if (!own || own.status === 'unavailable' || own.status === 'expired') return undefined;
+  if (own.status === 'none') return { label: 'Not started', tone: 'neutral' };
+  if (own.writing.submissionStatus === 'DRAFT') return { label: 'Draft', tone: 'info' };
+  return own.feedback.status === 'released' ? { label: 'Feedback ready', tone: 'success' } : { label: 'Submitted', tone: 'info' };
+}
+
+/** R5: the rubric is primary context, open on every width, with its validated total or C15, never an invented total. */
+function MarkingRubric({ criteria }: { criteria: NonNullable<Homework['criteria']> }) {
+  const total = rubricMaximum(criteria);
+  return <Card className="grid min-w-0 gap-4 p-4 md:p-6"><section aria-labelledby="rubric-title" className="grid min-w-0 gap-4">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 id="rubric-title" className="lms-section-title">Marking rubric</h2>
+      <p className="font-medium">{total === undefined ? 'Total marks unavailable' : `Total: ${total} ${total === 1 ? 'mark' : 'marks'}`}</p>
+    </div>
+    {total === undefined && <p>Some marking details aren't available right now.</p>}
+    <ul className="grid gap-4">
+      {criteria.map((criterion, index) => <li key={criterion.documentId ?? index} className="grid gap-2">
+        <h3 className="font-medium">{criterion.name || 'Writing criterion'}</h3>
         {criterion.description && <p className="whitespace-pre-wrap">{criterion.description}</p>}
-        {criterion.tiers && <ul className="grid gap-2">
+        {criterion.tiers && <ul className="grid gap-1">
           {criterion.tiers.map((tier, i) => <li key={i}>
-            {tier.points !== undefined && <span>{tier.points} points: </span>}<span>{tier.description}</span>
+            {tier.points !== undefined && <span>{tier.points} {tier.points === 1 ? 'point' : 'points'}: </span>}<span>{tier.description}</span>
           </li>)}
         </ul>}
       </li>)}
     </ul>
-  </details>;
+  </section></Card>;
 }
 
-export function HomeworkDetailView({ result, retry, scope, onSubmissionPage = false }: { result: WritingPageResult<Homework>; retry: SectionRetry; scope?: string; onSubmissionPage?: boolean }) {
+export function HomeworkDetailView({ result, retry, scope, own, work, submitted }: {
+  result: WritingPageResult<Homework>; retry: SectionRetry; scope?: string; own?: OwnWritingResult; work?: ReactNode; submitted?: ReactNode;
+}) {
   if (result.status !== 'available') return <>
-    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current={onSubmissionPage ? 'Your submission' : 'Homework'} />} title="Homework" headingTabIndex={-1} /><WritingFailure result={result} retry={retry} />
+    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current="Homework" />} title="Homework" headingTabIndex={-1} /><WritingFailure result={result} retry={retry} />
   </>;
   const homework = result.data;
+  const status = ownStatus(own);
+  const ready = promptReady(homework);
+  const released = own?.status === 'available' && own.feedback.status === 'released';
+  const jump = released ? { href: '#feedback', label: 'Read feedback' } : ready && work ? { href: '#write', label: 'Write your answer' } : undefined;
   return <div className="grid min-w-0 gap-8 wrap-anywhere">
-    <PageHeader breadcrumb={onSubmissionPage
-      ? <Breadcrumb trail={[{ href: '/homework', label: 'Homework' }, { href: `/homework/${homework.documentId}`, label: homework.title || 'Writing homework' }]} current="Your submission" />
-      : <Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current={homework.title || 'Writing homework'} />} title={homework.title || 'Writing homework'} headingTabIndex={-1} />
-    {homework.dueDate && <p><LocalTime value={homework.dueDate} prefix="Due" /></p>}
-    <Card className="grid min-w-0 gap-4 p-4 md:p-6">
-      <h2 className="lms-section-title">Writing prompt</h2>
-      {homework.promptText?.trim() ? <SafeMath html={renderMathMarkdown(homework.promptText)} label="Writing prompt content" /> : <p>The writing prompt is not available yet.</p>}
-      {homework.promptImage && (homework.promptImage.documentId && scope ? <PrivateImage fileId={homework.promptImage.documentId} scope={scope} alt={homework.promptImage.name || "Writing prompt image"} /> : <LiveMessage>This image could not be loaded. Required prompt content is unavailable; writing submission is blocked.</LiveMessage>)}
-    </Card>
-    {!!homework.criteria?.length && <WritingCriteria criteria={homework.criteria} />}
-    {!!homework.submissions.length && <section className="grid gap-4">
-      <h2 className="lms-section-title">Your writing submissions</h2>
-      <ul className="grid gap-2">
-        {homework.submissions.map((submission, index) => <li key={submission.documentId}>
-          <Link className="lms-inline-link" href={submission.href}>
-            View {submission.submissionStatus === 'DRAFT' ? 'your draft' : 'your submission'}{homework.submissions.length > 1 ? ` ${index + 1}` : ''}
-          </Link>
-        </li>)}
-      </ul>
-    </section>}
+    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current={homework.title || 'Writing homework'} />} title={homework.title || 'Writing homework'} headingTabIndex={-1} />
+    {(status || homework.dueDate || jump) && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {status && <Badge tone={status.tone}>{status.label}</Badge>}
+      {homework.dueDate && <span><LocalTime value={homework.dueDate} prefix="Due" /></span>}
+      {jump && <a className="lms-inline-link inline-flex min-h-11 items-center" href={jump.href}>{jump.label}</a>}
+    </div>}
+    <div className="grid min-w-0 gap-8 xl:grid-cols-2 xl:items-start">
+      <div className="grid min-w-0 content-start gap-6">
+        <Card className="grid min-w-0 gap-4 p-4 md:p-6">
+          <h2 className="lms-section-title">Writing prompt</h2>
+          {homework.promptText?.trim() ? <SafeMath html={renderMathMarkdown(homework.promptText)} label="Writing prompt content" />
+            : <StatePanel message="Your writing task isn't available right now. Please try again." retryLabel="Retry homework" retry={retry} />}
+          {homework.promptImage && (homework.promptImage.documentId && scope ? <PrivateImage fileId={homework.promptImage.documentId} scope={scope} alt={homework.promptImage.name || 'Writing prompt image'} /> : <LiveMessage>This image could not be loaded. Required prompt content is unavailable; writing submission is blocked.</LiveMessage>)}
+        </Card>
+        {!!homework.criteria?.length && <MarkingRubric criteria={homework.criteria} />}
+      </div>
+      {(work || submitted) && <div id="write" className="grid min-w-0 scroll-mt-24 content-start gap-6">{work}{submitted}</div>}
+    </div>
   </div>;
 }

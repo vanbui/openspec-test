@@ -4,7 +4,7 @@ import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime"
 import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import { auditActor } from "./helpers/lms-admin-admission";
 import { importDomainCounts } from "./helpers/lms-import-domain-counts";
-import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsWireSchema } from "./helpers/lms-endpoint-runtime";
+import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsWireSchema, privateStorageEnvironment } from "./helpers/lms-endpoint-runtime";
 
 const PREVIEW = "api::lms-import-preview.lms-import-preview", EVENT = "api::lms-event-log.lms-event-log";
 const POST = "POST:/api/v1/lms/admin/imports/preview", GET = "GET:/api/v1/lms/admin/imports/{previewId}";
@@ -166,7 +166,7 @@ bothEngines("private import persistence, complete pagination and request identit
 });
 
 bothEngines("import multipart HTTP and current administrative admission", async (dialect, t) => {
-  const runtime = await bootLmsEndpointRuntime("import_http", {}, { dialect });
+  const runtime = await bootLmsEndpointRuntime("import_http", privateStorageEnvironment(t), { dialect });
   const f = await createLmsMatrixFixtures(runtime, t);
   const form = (extra = false, bytes?: string, name = "import.csv") => {
     const value = new FormData(); value.set("data", JSON.stringify({ requestId: randomUUID(), kind: "STUDENTS", ...(extra ? { actor: f.adminActors.two.documentId } : {}) }));

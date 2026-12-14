@@ -11,9 +11,9 @@ export const jane = { documentId: 'jane-id', displayName: 'Jane Doe' };
 export const sam = { documentId: 'sam-id', displayName: 'Sam Reyes' };
 export const bob = { documentId: 'bob-id', displayName: 'Bob Doe' };
 
-export const moderateAuthority = { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false } as const;
-export const highAuthority = { kind: 'risk-owner-with-executive-approval', reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true } as const;
-export const criticalAuthority = { kind: 'executive-exception', reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true } as const;
+export const moderateAuthority = { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false } as const;
+export const highAuthority = { kind: 'risk-owner-with-executive-approval', reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: true } as const;
+export const criticalAuthority = { kind: 'executive-exception', reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true } as const;
 
 /** One act the viewer may take, allowed and pending unless the case says otherwise. */
 export function viewerAct(overrides: Partial<ViewerDecisionAct> = {}): ViewerDecisionAct {

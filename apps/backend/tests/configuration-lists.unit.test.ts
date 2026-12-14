@@ -115,6 +115,20 @@ test("null or empty clears a value", () => {
   assert.deepEqual(checkRequestListValues({ stored: { division: null, businessUnit: null }, next: { division: null }, divisions: [] }), { ok: true, values: { division: null, businessUnit: null } });
 });
 
+/*
+ * 22 review LW-06 (ruling "Name businessUnit"): clearing the division while the body leaves the unit out would keep a unit
+ * with no division, so the refusal names the field whose value is off every list, `businessUnit`, and the web's AA2 row
+ * words it at that field as "Choose a division first." (refusal-copy.ts requestListFieldRefusal).
+ */
+test("clearing the division while keeping the unit is refused at businessUnit, the field whose value no list holds (22 review LW-06)", () => {
+  const divisions = lists();
+  const recorded = { division: "Technology", businessUnit: "Security Operations" };
+  const refused = { ok: false, reason: "BUSINESS_UNIT_NOT_ON_LIST", field: "businessUnit" };
+  assert.deepEqual(checkRequestListValues({ stored: recorded, next: { division: null }, divisions }), refused, "THE_UNIT_LEFT_OUT");
+  assert.deepEqual(checkRequestListValues({ stored: recorded, next: { division: "" }, divisions }), refused, "A_BLANK_DIVISION");
+  assert.deepEqual(checkRequestListValues({ stored: recorded, next: { division: null, businessUnit: "Security Operations" }, divisions }), refused, "THE_UNIT_SENT_AGAIN");
+});
+
 test("retiring a division retires only its active units, and reinstating it restores only those", () => {
   const units = [
     unit("A", "Enterprise DevSecOps Services", 0),

@@ -1,4 +1,10 @@
 import 'server-only';
+import { readAllTests } from '@/features/tests/test-service';
+import { testStateView } from '@/features/tests/test-state';
+import type { ListedTest } from '@/features/tests/test-schema';
+import { calendarDateText } from '@/lib/format';
+import { isPastTerm, type ClassDates } from './class-schedule';
+import type { z } from 'zod';
 import { insightsOperations } from '@/features/tutor-tests/tutor-test-schema';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
@@ -6,11 +12,12 @@ import { getShellAccess } from '@/features/access/access-service';
 import { hasStudentNavigation } from '@/features/access/membership-schema';
 import { hasCapability, isTutorWithoutEnrolment, previewCapability, routeRegistry, markingCapability } from '@/features/access/route-registry';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
-import type { WorkKind } from '@/components/page/work-list';
+import type { WorkKind, WorkStatus } from '@/components/page/work-list';
 import { responseFailure, suppliedText, type Result } from '@/features/shell/result';
-import { classesQuerySchema, classesResponseSchema, classResponseSchema, documentIdSchema, modulesQuerySchema, modulesResponseSchema, routeQuerySchema, type ClassSummary } from './classes-schema';
+import { classesQuerySchema, classesResponseSchema, classResponseSchema, documentIdSchema, modulesQuerySchema, modulesResponseSchema, moduleSummarySchema, routeQuerySchema, type ClassSummary } from './classes-schema';
 
-export type ClassCardModel = { title: string; href?: string; subjectLevel: string; period: string; schedule: string };
+/** past and dates feed Home's Next class and the Past term label (P18-12, P18-13); they never change who can open a class. */
+export type ClassCardModel = { title: string; href?: string; subjectLevel: string; period: string; schedule: string; past?: boolean; dates?: ClassDates };
 export type ClassesModel = {
   classes: ClassCardModel[];
   pagination?: { page: number; pageSize: number; pageCount: number; total: number };
@@ -25,7 +32,13 @@ function classCard(row: ClassSummary): ClassCardModel {
     ...(row.documentId ? { href: `/classes/${row.documentId}` } : {}),
     subjectLevel: suppliedText(subjectLevel), period: suppliedText(row.academicPeriod?.name),
     schedule: suppliedText(row.classDayTime),
+    ...classTerm(row),
   };
+}
+function classTerm(row: ClassSummary): Pick<ClassCardModel, 'past' | 'dates'> {
+  const dates: ClassDates = { ...(row.startDate ? { startDate: row.startDate } : {}), ...(row.endDate ? { endDate: row.endDate } : {}),
+    ...(row.academicPeriod?.endDate ? { periodEndDate: row.academicPeriod.endDate } : {}) };
+  return { past: isPastTerm(dates, new Date()), dates };
 }
 
 /** Instantiate per request: identical queries share a promise, never another caller's data. */
@@ -82,15 +95,13 @@ export function paginationModel(pagination: ClassesModel['pagination'], href: st
   return { label: `Page ${page} of ${pageCount}`, ...(page > 1 ? { previous: link(page - 1) } : {}), ...(page < pageCount ? { next: link(page + 1) } : {}) };
 }
 
-function validPage(pagination: ClassesModel['pagination'], page: number, pageSize: number) {
-  return !pagination || (pagination.page === page && pagination.pageSize === pageSize);
-}
 /** studentContent false: a Tutor without Student enrolment, who cannot open the Student material, announcement and homework pages. */
 export type ModuleResourceAccess = { studentTests: boolean; preview: boolean; insights?: boolean; studentContent?: boolean };
 const defaultResourceAccess: ModuleResourceAccess = { studentTests: true, preview: false, studentContent: true };
 
 /** P10-01/02: an item the viewer cannot open is labelled text with a next step, never a dead-end link. */
-export type ModuleResource = { key: string; title: string; type: WorkKind } & ({ kind: 'link'; href: string } | { kind: 'note'; note: string });
+export type ModuleResource = { key: string; title: string; type: WorkKind; statuses?: WorkStatus[]; actionLabel?: string; actionable?: boolean }
+  & ({ kind: 'link'; href: string } | { kind: 'note'; note: string });
 export const studentOnlyMaterialNote = 'Students open this from the class page.';
 export const studentOnlyHomeworkNote = 'Student homework. Review submissions from Marking.';
 
@@ -104,48 +115,79 @@ function moduleResources(row: { documentId?: string; materials?: ResourceRow[]; 
   return [
     ...each(row.onlineTests, (id, title) => [
       ...(access.studentTests ? [{ kind: 'link' as const, type: 'test' as const, key: `test:${id}`, title: title ?? 'Open online test', href: `/tests/${id}` }] : []),
-      ...(access.insights ? [{ kind: 'link' as const, type: 'insights' as const, key: `insights:${id}`, title: `Insights: ${title ?? 'Module test'}`, href: `/tests/${id}/insights` }] : []),
-      ...(access.preview ? [{ kind: 'link' as const, type: 'preview' as const, key: `preview:${id}`, title: `Preview: ${title ?? 'Module test'}`, href: `/tests/${id}/preview` }] : []),
+      // A Tutor's test links are their work in the module, so on phones the module with them starts open (R2).
+      ...(access.insights ? [{ kind: 'link' as const, type: 'insights' as const, key: `insights:${id}`, title: `Insights: ${title ?? 'Module test'}`, href: `/tests/${id}/insights`, actionable: true }] : []),
+      ...(access.preview ? [{ kind: 'link' as const, type: 'preview' as const, key: `preview:${id}`, title: `Preview: ${title ?? 'Module test'}`, href: `/tests/${id}/preview`, actionable: true }] : []),
     ]),
-    ...each(row.materials, (id, title) => [studentContent
-      ? { kind: 'link' as const, type: 'material' as const, key: `material:${id}`, title: title ?? 'Open material', href: `/materials/${id}?${context}` }
-      : { kind: 'note' as const, type: 'material' as const, key: `material:${id}`, title: title ?? 'Class material', note: studentOnlyMaterialNote }]),
+    // TUT-14 (P17-19, UI17-03): Tutors open their classes' materials too; Strapi admits or refuses the read.
+    ...each(row.materials, (id, title) => [{ kind: 'link' as const, type: 'material' as const, key: `material:${id}`, title: title ?? 'Open material', href: `/materials/${id}?${context}` }]),
     ...each(row.classRecordings, (id, title) => [{ kind: 'link' as const, type: 'recording' as const, key: `recording:${id}`, title: title ?? 'Open class recording', href: `/recordings/${id}?${context}` }]),
     ...each(row.homeworkVideos, (id, title) => [{ kind: 'link' as const, type: 'homework-video' as const, key: `homework-video:${id}`, title: title ?? 'Open homework video', href: `/homework-videos/${id}?${context}` }]),
+    // TUT-14 (P17-20): a Tutor's homework link opens the Tutor homework page, never the Student one.
     ...each(row.writingHomeworks, (id, title) => [studentContent
       ? { kind: 'link' as const, type: 'homework' as const, key: `homework:${id}`, title: title ?? 'Open writing homework', href: `/homework/${id}` }
-      : { kind: 'note' as const, type: 'homework' as const, key: `homework:${id}`, title: title ?? 'Writing homework', note: studentOnlyHomeworkNote }]),
+      : { kind: 'link' as const, type: 'homework' as const, key: `homework:${id}`, title: title ?? 'Writing homework', href: `/classes/${classId}/homework/${id}`, actionable: true }]),
   ];
 }
-/** The supplied instant, unformatted: the view shows it in the viewer's local time (P14-04). */
-function moduleDate(value: string | undefined) {
-  return value && !Number.isNaN(Date.parse(value)) ? value : '';
-}
+type ModuleRow = z.infer<typeof moduleSummarySchema>;
+const collectionPageSize = 100;
+const moduleLimit = 1000;
 
-/** Same typed transport, scoped filter, bounded page; nested content never enters presentation. */
-export function createModulesService(options: LmsServerClientOptions, resourceAccess: ModuleResourceAccess = defaultResourceAccess) {
-  const pending = new Map<string, Promise<Result<ModulesModel>>>();
-  return (query: { classId?: string; page?: number; pageSize?: number }): Promise<Result<ModulesModel>> => {
-    const parsed = modulesQuerySchema.safeParse(query);
-    if (!parsed.success) return Promise.resolve({ status: 'unavailable', reason: 'malformed' });
-    const params = parsed.data;
-    const key = JSON.stringify(params);
-    const read = async (): Promise<Result<ModulesModel>> => {
+/** Complete, scoped collection shared only by callers of this request-local service. */
+export function createModuleCollection(options: LmsServerClientOptions) {
+  const pending = new Map<string, Promise<Result<ModuleRow[]>>>();
+  return (classId: string): Promise<Result<ModuleRow[]>> => {
+    if (!documentIdSchema.safeParse(classId).success) return Promise.resolve({ status: 'unavailable', reason: 'malformed' });
+    const read = async (): Promise<Result<ModuleRow[]>> => {
+      const rows: ModuleRow[] = [], ids = new Set<string>();
+      let total: number | undefined;
       try {
-        const { data, response } = await createLmsServerClient(options).GET('/v1/lms/modules', { params: { query: params } });
-        const failure = responseFailure(response);
-        if (failure) return failure;
-        const body = modulesResponseSchema.safeParse(data);
-        if (!body.success || body.data.data.length > params.pageSize || !validPage(body.data.meta?.pagination, params.page, params.pageSize)) return { status: 'unavailable', reason: 'malformed' };
-        return { status: 'available', data: {
-          modules: body.data.data.map(row => ({ ...(row.documentId ? { id: row.documentId } : {}), ...(params.classId ? { classId: params.classId } : {}), title: suppliedText(row.title), description: row.description?.trim() || 'No module description has been provided.', type: row.moduleType === 'LESSON' ? 'Lesson' : row.moduleType === 'TEST' ? 'Test' : '', start: moduleDate(row.startDate), end: moduleDate(row.endDate), resources: moduleResources(row, params.classId, resourceAccess) })),
-          pagination: body.data.meta?.pagination, stale: params.page > 1 && body.data.data.length === 0,
-        } };
+        for (let page = 1; page <= moduleLimit / collectionPageSize; page++) {
+          const result = await createLmsServerClient(options).GET('/v1/lms/modules', { params: { query: { classId, page, pageSize: collectionPageSize } } });
+          const failure = responseFailure(result.response);
+          if (failure) return failure;
+          const parsed = modulesResponseSchema.safeParse(result.data);
+          if (!parsed.success) return { status: 'unavailable', reason: 'malformed' };
+          const { data, meta } = parsed.data, p = meta?.pagination;
+          if (!p || p.page !== page || p.pageSize !== collectionPageSize || p.total > moduleLimit
+            || p.pageCount !== Math.ceil(p.total / collectionPageSize)
+            || (total !== undefined && p.total !== total)
+            || data.length !== Math.min(collectionPageSize, Math.max(0, p.total - (page - 1) * collectionPageSize))) return { status: 'unavailable', reason: 'malformed' };
+          total = p.total;
+          for (const row of data) {
+            if (!row.documentId || ids.has(row.documentId)) return { status: 'unavailable', reason: 'malformed' };
+            ids.add(row.documentId); rows.push(row);
+          }
+          if (page >= p.pageCount) return rows.length === total ? { status: 'available', data: rows } : { status: 'unavailable', reason: 'malformed' };
+        }
+        return { status: 'unavailable', reason: 'malformed' };
       } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
     };
-    let result = pending.get(key);
-    if (!result) { result = read(); pending.set(key, result); }
+    let result = pending.get(classId);
+    if (!result) { result = read(); pending.set(classId, result); }
     return result;
+  };
+}
+
+/** Sort the complete authored order before applying presentation pagination. */
+export function createModulesService(options: LmsServerClientOptions, resourceAccess: ModuleResourceAccess = defaultResourceAccess) {
+  const collect = createModuleCollection(options);
+  return async (query: { classId?: string; page?: number; pageSize?: number }): Promise<Result<ModulesModel>> => {
+    const parsed = modulesQuerySchema.safeParse(query);
+    if (!parsed.success || !parsed.data.classId) return { status: 'unavailable', reason: 'malformed' };
+    const { classId, page, pageSize } = parsed.data;
+    const result = await collect(classId);
+    if (result.status !== 'available') return result;
+    const ordered = [...result.data].sort((a, b) => {
+      const order = (a.orderIndex ?? Infinity) - (b.orderIndex ?? Infinity);
+      return (Number.isNaN(order) ? 0 : order) || (a.documentId! < b.documentId! ? -1 : a.documentId! > b.documentId! ? 1 : 0);
+    });
+    const rows = ordered.slice((page - 1) * pageSize, page * pageSize);
+    return { status: 'available', data: {
+      modules: rows.map(row => ({ id: row.documentId, classId, title: suppliedText(row.title), description: row.description?.trim() || '', type: row.moduleType === 'LESSON' ? 'Lesson' : row.moduleType === 'TEST' ? 'Test' : '', start: calendarDateText(row.startDate) ? row.startDate! : '', end: calendarDateText(row.endDate) ? row.endDate! : '', resources: moduleResources(row, classId, resourceAccess) })),
+      pagination: { page, pageSize, pageCount: Math.ceil(ordered.length / pageSize), total: ordered.length },
+      stale: page > 1 && rows.length === 0,
+    } };
   };
 }
 
@@ -167,7 +209,7 @@ export function createClassDetailService(options: LmsServerClientOptions, resour
         const row = body.data.data;
         const moduleResult = modulesAllowed ? await modules({ classId, ...parsed.data }) : { status: 'refused' as const };
         if (moduleResult.status === 'expired') return moduleResult;
-        return { status: 'available', data: { classId, summary: classCard(row), description: row.description?.trim() || 'No class description has been provided.', meeting: safeMeetingUrl(row.zoomLink), modules: moduleResult, studentContent: resourceAccess.studentContent !== false } };
+        return { status: 'available', data: { classId, summary: classCard(row), description: row.description?.trim() || '', meeting: safeMeetingUrl(row.zoomLink), modules: moduleResult, studentContent: resourceAccess.studentContent !== false } };
       } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
     };
     let result = pending.get(key);
@@ -211,8 +253,28 @@ export const getClassPage = cache(async (classId: string, query: RouteQuery = {}
   if (access.status !== 'available') return access;
   const parsed = routeQuerySchema.safeParse(query);
   if (!parsed.success) return { status: 'unavailable', reason: 'malformed' };
-  return expire(await createClassDetailService({ baseUrl: process.env.LMS_API_BASE_URL }, access.resourceAccess)(classId, parsed.data, access.modulesAllowed));
+  const result = expire(await createClassDetailService({ baseUrl: process.env.LMS_API_BASE_URL }, access.resourceAccess)(classId, parsed.data, access.modulesAllowed));
+  if (result.status !== 'available' || result.data.modules.status !== 'available' || !access.resourceAccess.studentTests) return result;
+  // R2: each test row shares the R1 own state, joined by id through the complete own-state test read, never guessed.
+  const tests = await readAllTests();
+  if (tests.status === 'expired') redirect('/sign-in?reason=session-ended');
+  const states = tests.status === 'available' ? new Map(tests.data.map(test => [test.documentId, test])) : undefined;
+  const now = new Date();
+  const modules = result.data.modules.data.modules.map(module => ({ ...module, resources: module.resources.map(resource => joinTestState(resource, states, now)) }));
+  return { ...result, data: { ...result.data, modules: { ...result.data.modules, data: { ...result.data.modules.data, modules } } } };
 });
+
+/** A module test row with the R1 state; an unresolved join is Test status unavailable with no guessed action. */
+export function joinTestState(resource: ModuleResource, states: ReadonlyMap<string, ListedTest> | undefined, now: Date): ModuleResource {
+  if (resource.type !== 'test' || !resource.key.startsWith('test:')) return resource;
+  const test = states?.get(resource.key.slice('test:'.length));
+  if (!test) return { key: resource.key, title: resource.title, type: 'test', kind: 'note', note: 'We couldn’t confirm your progress on this test.',
+    statuses: [{ label: 'Test status unavailable', tone: 'warning' }], actionable: false };
+  const view = testStateView(test, now);
+  const statuses = [view.personal, ...(view.availability ? [view.availability] : [])];
+  return view.href ? { key: resource.key, title: resource.title, type: 'test', kind: 'link', href: view.href, actionLabel: view.actionLabel, statuses, actionable: view.actionable }
+    : { key: resource.key, title: resource.title, type: 'test', kind: 'note', note: view.note ?? 'This test is closed.', statuses, actionable: view.actionable };
+}
 
 export const classesDashboardAllowed = cache(async () => {
   const shell = await getShellAccess();

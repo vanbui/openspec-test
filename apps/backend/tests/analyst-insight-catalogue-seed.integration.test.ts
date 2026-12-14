@@ -149,6 +149,11 @@ test("neither the Security Analyst Agent nor the Requestor role holds an analyst
   }
 });
 
+test("the seeded Security Analyst Agent role holds no Function at all after re-seeding (Phase 22 D-09)", async () => {
+  // 22-16: the role review withdrew every explicit grant; the seed reconciles the role to the catalogue's empty set.
+  assert.deepEqual(functionNames(await singleRoleNamed("Security Analyst Agent")), []);
+});
+
 test("the Dashboard, Reports and Alerts menu Functions keep only their unserved FunctionAPIs", async () => {
   for (const [name, menuPath, urls] of [
     ["Dashboard", "Dashboard:Dashboard", ["GET:/api/v1/dashboard/alerts", "GET:/api/v1/dashboard/reports"]],

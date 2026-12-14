@@ -257,7 +257,11 @@ test("a normal boot of this release upgrades a previous-release database in the 
       // Roles this release's seed adds (csrm's Admin, CSRM Phase 22) are not the previous release's to compare.
       const previousRoles = (await roleSnapshot(strapi)).filter((role) => before.some((kept) => kept.documentId === role.documentId));
       const previousGrants = withoutNewFunctions(previousRoles, previousFunctions);
-      assert.deepEqual(previousGrants, before, "IDS_MEMBERS_OR_FUNCTIONS_CHANGED");
+      // CSRM Phase 22 (22-16; D-03): this release's catalogue seed withdraws every explicit grant from the Security Analyst
+      // Agent, a role no workflow uses, so it keeps its id and members and holds no Function.
+      const expectedPrevious = before.map((role) => (role.name === "Security Analyst Agent" ? { ...role, functions: [] } : role));
+      assert.ok(before.some((role) => role.name === "Security Analyst Agent" && role.functions.length > 0), "THE_PREVIOUS_AGENT_HELD_NO_GRANT");
+      assert.deepEqual(previousGrants, expectedPrevious, "IDS_MEMBERS_OR_FUNCTIONS_CHANGED");
       const seeded = await roleSnapshot(strapi);
       assert.deepEqual(await jobRows(strapi), [], "LEGACY_WORK_TRANSFERRED");
       assert.equal(await strapi.db.query(USER).count({ where: { grantsGeneration: { $null: true } } }), 0, "GENERATION_NULL_REMAINS");

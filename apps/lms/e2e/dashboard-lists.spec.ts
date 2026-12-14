@@ -15,18 +15,19 @@ async function axeClean(page: Page) {
   expect(results.violations.map(violation => `${violation.id}: ${violation.nodes.map(node => node.target.join(' ')).join(', ')}`)).toEqual([]);
 }
 
-test('SC1: the Student dashboard shows Next up with at least one actionable item, above the classes', async ({ page }) => {
+// Phase 18 (NAV-03, LUAT-031) replaced the one shared Next up list with sections that never crowd each other out.
+test('SC1: the Student dashboard leads with this week’s work and results, above the classes', async ({ page }) => {
   await signIn(page, 'student-one', '/dashboard');
-  const nextUp = page.getByRole('list', { name: 'Next up' });
-  await expect(nextUp).toBeVisible();
-  const items = nextUp.getByRole('listitem');
-  expect(await items.count()).toBeGreaterThanOrEqual(1);
-  for (const item of await items.all()) {
-    await expect(item.getByRole('link')).toHaveCount(1);
-    await expect(item.locator('[data-slot="badge"]').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Due this week' })).toBeVisible();
+  for (const list of await page.getByRole('main').getByRole('list', { name: /^(Due this week|Came back|News)$/ }).all()) {
+    for (const item of await list.getByRole('listitem').all()) {
+      await expect(item.getByRole('link')).toHaveCount(1);
+      await expect(item.locator('[data-slot="badge"]').first()).toBeVisible();
+    }
   }
   const headings = await page.getByRole('heading', { level: 2 }).allTextContents();
-  expect(headings.indexOf('Next up')).toBeLessThan(headings.indexOf('Your classes'));
+  expect(headings.indexOf('Due this week')).toBeLessThan(headings.indexOf('Your classes'));
+  expect(headings.indexOf('Came back')).toBeLessThan(headings.indexOf('Your classes'));
   await noOverflow(page);
   await axeClean(page);
 });

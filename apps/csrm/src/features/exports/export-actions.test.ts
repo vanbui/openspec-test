@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   exportRiskAssessments: vi.fn(),
   exportRiskRegister: vi.fn(),
   exportReferenceList: vi.fn(),
+  exportRoleHolders: vi.fn(),
+  exportConfigurationChanges: vi.fn(),
   readViewerTimeZone: vi.fn(),
 }));
 
@@ -36,6 +38,7 @@ vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal
 vi.mock('@/features/my-risks/my-risks-service', () => ({ exportMyRisks: mocks.exportMyRisks }));
 vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: mocks.readViewerTimeZone }));
 vi.mock('@/features/administration/administration-service', () => ({ exportReferenceList: mocks.exportReferenceList }));
+vi.mock('@/features/access-review/access-review-service', () => ({ exportRoleHolders: mocks.exportRoleHolders, exportConfigurationChanges: mocks.exportConfigurationChanges }));
 
 import * as actions from './export-actions';
 import { exportReportAction, exportRiskRegisterAction } from './export-actions';
@@ -55,7 +58,7 @@ beforeEach(() => {
   mocks.readViewerTimeZone.mockResolvedValue(null);
   mocks.exportRiskRegister.mockResolvedValue({ data: { fileName: 'risk-register-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 1 }, error: null });
   mocks.exportReport.mockResolvedValue({ data: { fileName: 'risk-exposure-report-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 4 }, error: null });
-  for (const service of [mocks.exportReferenceList, mocks.exportMyRisks, mocks.exportAlerts, mocks.exportMyQuestionnaires, mocks.exportMyRequests, mocks.exportMyRiskAssessments, mocks.exportQuestionnaires, mocks.exportReleasedAssessment, mocks.exportReviewRequests, mocks.exportRiskAssessments]) {
+  for (const service of [mocks.exportRoleHolders, mocks.exportConfigurationChanges, mocks.exportReferenceList, mocks.exportMyRisks, mocks.exportAlerts, mocks.exportMyQuestionnaires, mocks.exportMyRequests, mocks.exportMyRiskAssessments, mocks.exportQuestionnaires, mocks.exportReleasedAssessment, mocks.exportReviewRequests, mocks.exportRiskAssessments]) {
     service.mockResolvedValue({ data: { fileName: 'list-2026-10-01.xlsx', contentType: XLSX, bytes, rowCount: 2 }, error: null });
   }
 });
@@ -518,6 +521,7 @@ describe('the export actions module', () => {
     expect(source).not.toContain('lib/api/refusal-copy');
     expect(Object.keys(actions).sort()).toEqual([
       'exportAlertsAction',
+      'exportChangeLogAction',
       'exportMyQuestionnairesAction',
       'exportMyRequestsAction',
       'exportMyRiskAssessmentsAction',
@@ -529,6 +533,7 @@ describe('the export actions module', () => {
       'exportReviewRequestsAction',
       'exportRiskAssessmentsAction',
       'exportRiskRegisterAction',
+      'exportRoleHoldersAction',
     ]);
   });
 });
@@ -556,8 +561,16 @@ describe('exportReferenceListAction', () => {
     expect(mocks.exportReferenceList.mock.calls[0]?.[1]?.query).not.toHaveProperty('page');
   });
 
+  it('exports the Risk Types list with the Show filter the page names, so the file holds what the list shows (22 review R MD-01)', async () => {
+    const result = await actions.exportReferenceListAction('risk-types', { query: { q: 'cloud', sort: 'name:asc', status: 'retired' }, format: 'csv' });
+    expect(result).toMatchObject({ ok: true });
+    expect(mocks.exportReferenceList).toHaveBeenCalledWith('risk-types', expect.objectContaining({ query: { q: 'cloud', sort: 'name:asc', status: 'retired' } }));
+  });
+
   it.each([
     ['an unknown collection', 'risks', { query: {}, format: 'csv' }],
+    ['a status off the Show filter', 'risk-types', { query: { status: 'archived' }, format: 'csv' }],
+    ['a status on a list without one', 'controls', { query: { status: 'retired' }, format: 'csv' }],
     ['a page', 'controls', { query: { page: '2' }, format: 'csv' }],
     ['a key the list does not read', 'risk-types', { query: { framework: 'NIST' }, format: 'csv' }],
     ['a filter of another collection', 'information-assets', { query: { environment: 'Production' }, format: 'csv' }],
@@ -566,5 +579,41 @@ describe('exportReferenceListAction', () => {
   ] as const)('refuses %s before any call', async (_case, kind, input) => {
     await expect(actions.exportReferenceListAction(kind, input)).resolves.toEqual({ ok: false, refusal: invalidCopy });
     expect(mocks.exportReferenceList).not.toHaveBeenCalled();
+  });
+});
+
+/* Phase 22 (22-19; D-07, D-12; decision 12): the access review's two exports, with the page's current filters. */
+describe('the access review export actions', () => {
+  it('exportRoleHoldersAction sends the role, status and notes filters and the chosen columns', async () => {
+    const result = await actions.exportRoleHoldersAction({ query: { role: 'admin', status: 'inactive', notes: 'any' }, format: 'csv', columns: ['name', 'roles'] });
+
+    expect(result).toMatchObject({ ok: true, rowCount: 2 });
+    expect(mocks.exportRoleHolders).toHaveBeenCalledWith({ query: { role: 'admin', status: 'inactive', notes: 'any' }, format: 'csv', columns: ['name', 'roles'] });
+  });
+
+  it('exportChangeLogAction sends the change log’s filters', async () => {
+    mocks.readViewerTimeZone.mockResolvedValueOnce('Australia/Sydney');
+    await actions.exportChangeLogAction({ query: { area: 'configuration', subject: 'appetite', changedBy: 'identity-platform', from: '2026-12-01', to: '2026-12-31' }, format: 'xlsx' });
+
+    expect(mocks.exportConfigurationChanges).toHaveBeenCalledWith({
+      query: { area: 'configuration', subject: 'appetite', changedBy: 'identity-platform', from: '2026-12-01', to: '2026-12-31' },
+      format: 'xlsx',
+      timeZone: 'Australia/Sydney',
+    });
+  });
+
+  it('refuses a filter either list does not take, a page, and a column outside the view', async () => {
+    for (const input of [
+      { query: { role: 'owner' }, format: 'csv' },
+      { query: { role: 'admin', page: '2' }, format: 'csv' },
+      { query: {}, format: 'csv', columns: ['riskNumber'] },
+    ]) expect(await actions.exportRoleHoldersAction(input)).toEqual({ ok: false, refusal: invalidCopy });
+    for (const input of [
+      { query: { area: 'risks' }, format: 'csv' },
+      { query: { from: '1 December' }, format: 'csv' },
+      { query: { subjectType: 'setting' }, format: 'csv' },
+    ]) expect(await actions.exportChangeLogAction(input)).toEqual({ ok: false, refusal: invalidCopy });
+    expect(mocks.exportRoleHolders).not.toHaveBeenCalled();
+    expect(mocks.exportConfigurationChanges).not.toHaveBeenCalled();
   });
 });

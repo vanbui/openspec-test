@@ -1,4 +1,6 @@
 'use client';
+
+import { centreDateText } from '@/lib/format';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -14,7 +16,8 @@ import type { SaveInput } from './test-service';
 import type { PlayerAdmission } from './test-schema';
 import { selectOption } from './answer-snapshot';
 import { createAutosaveQueue, type AutosaveQueue, type QueueState, type SaveOutcome } from './autosave-queue';
-import { effectiveRemainingSeconds, formatRemaining, LINK_SUBMIT_MARGIN_SECONDS } from './timer';
+import { crossesWarning, effectiveRemainingSeconds, formatRemaining, LINK_SUBMIT_MARGIN_SECONDS, warningText, warningThreshold } from './timer';
+import type { SubmissionOrigin } from './test-schema';
 import { QuestionNavigation } from './question-navigation';
 import { testFailureMessage } from './test-messages';
 import type { Failure } from '@/features/shell/result';
@@ -22,11 +25,11 @@ import { PageHeader } from '@/components/page/page-header';
 import { LiveMessage } from '@/features/shell/states';
 const subscribe = () => () => {};
 export type PlayerControls = { queue: AutosaveQueue; expired: boolean; remaining: number };
-export function TestPlayer(props: { scope: string; admission: PlayerAdmission; content: ReactNode[]; optionContent: ReactNode[][]; saveAction: (input: SaveInput) => Promise<SaveOutcome>; submitAction?: (input: ResultInput) => Promise<Outcome<{ documentId: string }>>; onControls?: (controls: PlayerControls) => void }) {
+export function TestPlayer(props: { scope: string; admission: PlayerAdmission; content: ReactNode[]; optionContent: ReactNode[][]; saveAction: (input: SaveInput) => Promise<SaveOutcome>; submitAction?: (input: ResultInput, origin: SubmissionOrigin) => Promise<Outcome<{ documentId: string }>>; onControls?: (controls: PlayerControls) => void }) {
   const router = useRouter();
   const id = props.admission.definition.documentId;
   const transport: PlayerTransport = {
-    save: props.saveAction, submit: props.submitAction,
+    save: props.saveAction, submit: props.submitAction, warning: 'single',
     onSubmitted: unsaved => { if (!unsaved) router.push(`/tests/${id}/result`); },
     confirmation: unsaved => <LiveMessage>Test submitted. {unsaved ? 'Open your result when you are ready. Some local selections were not confirmed saved; only server-accepted answers were submitted.' : 'Opening your result…'} <Link className="lms-inline-link" href={`/tests/${id}/result`} prefetch={false}>View your result</Link></LiveMessage>,
     expired: <Link className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/tests/${id}/result`)}`} prefetch={false}>Sign in to check your result</Link>,
@@ -38,7 +41,10 @@ export function TestPlayer(props: { scope: string; admission: PlayerAdmission; c
 }
 export type PlayerTransport = {
   save: (input: SaveInput) => Promise<SaveOutcome>;
-  submit?: (input: ResultInput) => Promise<Outcome<{ documentId: string }>>;
+  /** The second argument is the submit origin; a transport whose endpoint has none ignores it. */
+  submit?: (input: ResultInput, origin: SubmissionOrigin) => Promise<Outcome<{ documentId: string }>>;
+  /** 'single' (the Student test): one warning on crossing min(5 min, duration/4). Absent: the five- and one-minute warnings. */
+  warning?: 'single';
   onSubmitted?: (unsaved: boolean) => void;
   confirmation: (unsaved: boolean) => ReactNode;
   expired?: ReactNode;
@@ -72,7 +78,7 @@ export function SharedTestPlayer({ scope, admission, content, optionContent, onC
   const [submitting, setSubmitting] = useState(false);
   const [submitOutcome, setSubmitOutcome] = useState<SubmitOutcome>();
   const expiryRef = useRef(false);
-  const submitRef = useRef<(() => Promise<SubmitOutcome>) | null>(null);
+  const submitRef = useRef<((origin: SubmissionOrigin) => Promise<SubmitOutcome>) | null>(null);
   const expirySent = useRef(false);
   const submissionBusy = useRef(false);
   const unsavedAtExpiry = useRef(false);
@@ -86,12 +92,14 @@ export function SharedTestPlayer({ scope, admission, content, optionContent, onC
     let active = true;
     const queue = createAutosaveQueue(admission.answers, (answers, revision) => saveAction({ testId: definition.documentId, scope, attemptId, answers, revision }), value => { if (active) setState(value); });
     queueRef.current = queue;
-    submitRef.current = submitAction ? createSubmitState(queue, () => submitAction({ testId: definition.documentId, scope, attemptId }), () => expiryRef.current) : null;
+    submitRef.current = submitAction ? createSubmitState(queue, origin => submitAction({ testId: definition.documentId, scope, attemptId }, origin), () => expiryRef.current) : null;
     return () => { active = false; queue.cancel(); queueRef.current = null; };
   }, [admission, attemptId, definition.documentId, scope, saveAction, submitAction]);
   useEffect(() => {
     let highWater = admission.receivedAt;
     let previous = Infinity;
+    let reading: number | undefined;
+    const single = transport.warning === 'single', threshold = warningThreshold(definition.durationSeconds);
     let lastMonotonic = performance.now();
     // Admission time is the server's; measure passage on this device so a wrong device clock neither removes nor adds time.
     const offset = admission.receivedAt - Date.now();
@@ -104,26 +112,27 @@ export function SharedTestPlayer({ scope, admission, content, optionContent, onC
       const next = effectiveRemainingSeconds({ ...admission, durationSeconds: definition.durationSeconds }, highWater);
       setRemaining(value => Math.min(value, next));
       if (next === 0) { expiryRef.current = true; const current = queueRef.current?.getState(); if (current && current.revision !== current.acceptedRevision) unsavedAtExpiry.current = true; queueRef.current?.cancel(); }
+      else if (single) { if (crossesWarning(reading, next, threshold)) setWarning(warningText(threshold)); }
       else if (previous > 60 && next <= 60) setWarning('One minute or less remaining.');
       else if (previous > 300 && next <= 300 && next > 60) setWarning('Five minutes or less remaining.');
-      previous = next;
+      previous = next; reading = next;
     };
     update(); const interval = window.setInterval(update, 250);
     document.addEventListener('visibilitychange', update); window.addEventListener('pageshow', update); window.addEventListener('focus', update);
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', update); window.removeEventListener('pageshow', update); window.removeEventListener('focus', update); };
-  }, [admission, definition.durationSeconds, timed]);
+  }, [admission, definition.durationSeconds, timed, transport.warning]);
   useEffect(() => { if (queueRef.current) onControls?.({ queue: queueRef.current, expired, remaining }); }, [onControls, expired, remaining]);
-  async function send() {
+  async function send(origin: SubmissionOrigin) {
     const sending = submitRef.current; if (!sending || submissionBusy.current) return;
     submissionBusy.current = true;
     setConfirming(false); setSubmitting(true); setSubmitOutcome(undefined);
-    const outcome = await sending();
+    const outcome = await sending(origin);
     if (outcome.status !== 'busy') setSubmitOutcome(outcome);
     submissionBusy.current = false; setSubmitting(false);
     if (outcome.status === 'available') { queueRef.current?.cancel(); transport.onSubmitted?.(unsavedAtExpiry.current); }
   }
   useEffect(() => {
-    if (expired && submitRef.current && !expirySent.current) { expirySent.current = true; void send(); }
+    if (expired && submitRef.current && !expirySent.current) { expirySent.current = true; void send('TIMER_EXPIRED'); }
   });
   useEffect(() => { heading.current?.focus(); }, [index]);
   useEffect(() => {
@@ -159,20 +168,22 @@ export function SharedTestPlayer({ scope, admission, content, optionContent, onC
     const interval = window.setInterval(() => { if (Date.now() >= retryAt) { setRetryAllowed(true); clearInterval(interval); } }, 250);
     return () => clearInterval(interval);
   }, [retryAt]);
+  // An unconfirmed submit (lost response, outage, conflict) retries the same attempt; it never starts another or claims success.
+  const uncertain = !!submitOutcome && ['unavailable', 'conflict', 'rate-limited'].includes(submitOutcome.status);
   const canEdit = () => !locked && (!timed || effectiveRemainingSeconds(timing, serverNow.current()) > 0);
   if (submitOutcome?.status === 'available' && !transport.exit) return transport.confirmation(unsavedAtExpiry.current);
   return transport.boundary(<><QueueLifetime cancel={() => queueRef.current?.cancel()} /><section aria-label="Online test player" className="min-w-0 space-y-6 wrap-anywhere">
     {/* No breadcrumb while an attempt is open (P14-02, review F-4): leaving goes through the exit control, which saves first. */}
     <PageHeader title={terminal ? 'Test unavailable' : definition.title?.trim() || 'Assigned test'} />
-    <div className="flex flex-wrap items-center gap-4">{linkEnd !== undefined && definition.durationSeconds === undefined && ready && <p>Complete this test by {new Intl.DateTimeFormat('en-AU', { timeStyle: 'short' }).format(Date.parse(linkEnd) - LINK_SUBMIT_MARGIN_SECONDS * 1000)}</p>}{timed ? <p role="timer" aria-live="off" className="font-mono tabular-nums">Time remaining: {formatRemaining(remaining)}</p> : <p>No time limit</p>}<LiveMessage>{state.saving ? 'Saving answers…' : state.failure || dirty ? 'Unsaved changes' : 'Saved'}</LiveMessage></div>
+    <div className="flex flex-wrap items-center gap-4">{linkEnd !== undefined && definition.durationSeconds === undefined && ready && <p>Complete this test by {centreDateText(new Date(Date.parse(linkEnd) - LINK_SUBMIT_MARGIN_SECONDS * 1000).toISOString())}</p>}{timed ? <p role="timer" aria-live="off" className="font-mono tabular-nums">Time left: {formatRemaining(remaining)}</p> : <p>No time limit</p>}<LiveMessage>{state.saving ? 'Saving answers…' : state.failure || dirty ? 'Unsaved changes' : 'Saved'}</LiveMessage></div>
     {!expired && <LiveMessage>{warning}</LiveMessage>}
-    {expired && <LiveMessage urgent>Time has ended. Editing is frozen. {submitAction ? 'Submission is being checked with the server.' : 'Your test has not been submitted.'}{(dirty || unsavedAtExpiry.current) ? ' Some local selections have not been confirmed saved.' : ''}</LiveMessage>}
-    {submitOutcome && submitOutcome.status !== 'available' && submitOutcome.status !== 'busy' && <LiveMessage urgent>{submitOutcome.status === 'save-failed' ? 'Could not save your latest answers. Your selections remain here. Retry saving before submitting.' : submitOutcome.status === 'conflict' ? transport.messages?.submitConflict ?? 'Submission could not be confirmed. Reload to check your own attempt.' : (transport.messages?.failure ?? testFailureMessage)(submitOutcome)} Submission is not confirmed. Reload or retry to check with the server.</LiveMessage>}
+    {expired && <LiveMessage urgent>Time is up. You can’t change your answers now. {submitAction ? 'We are checking your test.' : 'Your test has not been sent yet.'}{(dirty || unsavedAtExpiry.current) ? ' Some answers may not be saved.' : ''}</LiveMessage>}
+    {submitOutcome && submitOutcome.status !== 'available' && submitOutcome.status !== 'busy' && <LiveMessage urgent>{submitOutcome.status === 'save-failed' ? 'We couldn’t save your latest answers. They are still here. Save again before you submit.' : submitOutcome.status === 'conflict' ? transport.messages?.submitConflict ?? 'Submission could not be confirmed. Reload to check your own attempt.' : (transport.messages?.failure ?? testFailureMessage)(submitOutcome)} We couldn't confirm your submission. Try again to check it.</LiveMessage>}
     {submitOutcome?.status === 'available' && transport.confirmation(unsavedAtExpiry.current)}
     {submitOutcome?.status === 'expired' && transport.expired}
-    {submitting && <LiveMessage>Checking submission…</LiveMessage>}
-    {state.failure && <LiveMessage urgent>{state.failure.status === 'conflict' ? transport.messages?.saveConflict ?? 'The server refused this save because the attempt is no longer editable. Reload to check its state.' : (transport.messages?.failure ?? testFailureMessage)(state.failure)} Your local selections have been kept. Unsaved edits may be lost if you reload or leave.</LiveMessage>}
-    <p>{timed ? 'Time continues if you leave. ' : ''}Save changes before leaving. Another tab can replace saved answers; only the last accepted snapshot is stored.</p>
+    {submitting && <LiveMessage>Checking your test…</LiveMessage>}
+    {state.failure && <LiveMessage urgent>{state.failure.status === 'conflict' ? transport.messages?.saveConflict ?? 'The server refused this save because the attempt is no longer editable. Reload to check its state.' : (transport.messages?.failure ?? testFailureMessage)(state.failure)} Your answers are still here. Answers that are not saved may be lost if you reload or leave.</LiveMessage>}
+    <p>{timed ? 'Time continues if you leave. ' : ''}Your answers save as you go. Use this test in one tab only: answers saved in another tab replace these.</p>
     {!terminal && <><QuestionNavigation definition={definition} answers={state.desired} current={index} navigate={setIndex} />
     <div className="min-w-0 space-y-4 rounded-lg border border-border bg-card p-4 md:p-6">
       <h2 id="test-question-heading" ref={heading} tabIndex={-1} className="lms-section-title">Question {index + 1} of {definition.questions.length}</h2>
@@ -185,9 +196,9 @@ export function SharedTestPlayer({ scope, admission, content, optionContent, onC
       <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={locked || !state.desired[index].selectedOptionIndices.length} onClick={() => { if (canEdit()) queueRef.current?.edit((queueRef.current?.getState().desired ?? state.desired).map((answer, answerIndex) => answerIndex === index ? { ...answer, selectedOptionIndices: [] } : answer)); }}>Clear answer</Button><Button variant="outline" disabled={!ready || expired || terminal || !dirty || state.saving || submitting || confirming || retryBlocked} onClick={() => { void queueRef.current?.flush(); }}>{state.failure ? 'Retry save' : 'Save answers now'}</Button></div>
       <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={index === 0} onClick={() => setIndex(value => value - 1)}>Previous question</Button><Button variant="outline" disabled={index === definition.questions.length - 1} onClick={() => setIndex(value => value + 1)}>Next question</Button></div>
     </div>
-    </>}{leaveFailed && <LiveMessage urgent>Could not save before leaving. Your selections remain here. Retry saving before leaving, or choose Leave with unsaved changes.</LiveMessage>}
-    {submitAction && !terminal && <div className="space-y-3"><Button disabled={!ready || submitting || confirming || submitOutcome?.status === 'available' || retryBlocked} onClick={() => { if (expired) void send(); else setConfirming(true); }}>{expired ? 'Retry submission' : 'Submit test'}</Button>
-    <AlertDialog open={confirming} onOpenChange={setConfirming}><AlertDialogContent><AlertDialogTitle>Submit this test?</AlertDialogTitle><AlertDialogDescription>{review.answered} answered; {review.unanswered.length} unanswered. {review.total} questions in total. Submission ends editing. Your latest answers must be saved and acknowledged first.</AlertDialogDescription>{review.unanswered.length > 0 && <ul className="flex max-h-48 flex-wrap gap-3 overflow-y-auto">{review.unanswered.map(index => <li key={index}><Button variant="outline" onClick={() => { setConfirming(false); setIndex(index); }}>Review unanswered question {index + 1}</Button></li>)}</ul>}<div className="flex flex-wrap gap-3"><AlertDialogCancel asChild><Button variant="outline">Keep answering</Button></AlertDialogCancel><Button disabled={submitting} onClick={() => { void send(); }}>Confirm submit</Button></div></AlertDialogContent></AlertDialog></div>}
+    </>}{leaveFailed && <LiveMessage urgent>We couldn’t save before you left. Your answers are still here. Save again, or choose Leave with unsaved changes.</LiveMessage>}
+    {submitAction && !terminal && <div className="space-y-3"><Button disabled={!ready || submitting || confirming || submitOutcome?.status === 'available' || retryBlocked} onClick={() => { if (expired) void send('TIMER_EXPIRED'); else if (uncertain) void send('EXPLICIT'); else setConfirming(true); }}>{expired || uncertain ? 'Retry submission' : 'Submit test'}</Button>
+    <AlertDialog open={confirming} onOpenChange={setConfirming}><AlertDialogContent><AlertDialogTitle>Submit this test?</AlertDialogTitle><AlertDialogDescription>{review.answered} answered; {review.unanswered.length} unanswered. {review.total} questions in total. We will save your answers, then send them. You can’t change them after this.</AlertDialogDescription>{review.unanswered.length > 0 && <ul className="flex max-h-48 flex-wrap gap-3 overflow-y-auto">{review.unanswered.map(index => <li key={index}><Button variant="outline" onClick={() => { setConfirming(false); setIndex(index); }}>Review unanswered question {index + 1}</Button></li>)}</ul>}<div className="flex flex-wrap gap-3"><AlertDialogCancel asChild><Button variant="outline">Keep answering</Button></AlertDialogCancel><Button disabled={submitting} onClick={() => { void send('EXPLICIT'); }}>Confirm submit</Button></div></AlertDialogContent></AlertDialog></div>}
     {transport.exit && <div className="flex flex-wrap gap-4"><Button variant="outline" disabled={leaving || submitting} onClick={() => { void leave(transport.exit!.href); }}>{transport.exit.label}</Button>{(leaveFailed || (expired && dirty) || terminal) && <Button variant="outline" disabled={submitting} onClick={() => { queueRef.current?.cancel(); router.push(transport.exit!.href); }}>Leave with unsaved changes</Button>}</div>}
   </section></>);
 }

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { LocalInstant } from '@/components/csrm/local-time';
+import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,6 +26,7 @@ import {
   decisionOutlookLines,
   earlierRounds,
   earlierRoundsToggle,
+  landsClosedRound,
   otherAnalystLine,
   RECALL_REASON_DRAFT,
   RECALL_REASON_LABEL,
@@ -151,6 +153,12 @@ export function AcceptanceRoundPanel(props: AcceptanceRoundPanelProps) {
           <p className="text-xs text-muted-foreground">
             Submitted <LocalInstant style="date-time" value={current.openedAt} />{current.openedBy ? ` by ${current.openedBy.displayName}` : null}
           </p>
+          {round.criteriaDifferFromCurrent === true ? (
+            /* 22-UI-SPEC §6.7 (D-11): the open round keeps the criteria it opened with; the next submission takes the current ones. */
+            <p className="text-xs text-foreground-secondary">
+              This round follows the risk criteria as they stood when it opened on <LocalInstant style="date" value={current.openedAt} />. The next submission uses the current criteria.
+            </p>
+          ) : null}
           {current.message ? (
             <div className="grid gap-1">
               <p className="micro-label text-muted-foreground">Message to the people deciding</p>
@@ -449,6 +457,11 @@ export function ParticipantAcceptanceRoundPanel({ contest = null, latestOutcome 
   const view = participantRoundPanel(round, risks, stage, latestOutcome);
   const [sending, setSending] = useState(false);
   const [sendOpened, setSendOpened] = useState(false);
+  /* The participant page has no analyst panel, so a return's `#acceptance-round` lands on this one. */
+  useHashLanding((id) => {
+    const section = landsClosedRound(id) ? document.getElementById(YOUR_DECISIONS_ID) : null;
+    if (section) landOn(section);
+  });
   if (!view || !round) return null;
   const sendBack = view.state === 'open' && contest ? sendBackLine(contest.sendBack) : null;
   const outlookProgress = view.state === 'open' && round.number > 1

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState, type ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AnalystAssessmentDetail, AnalystRiskDetail, RiskUpdateInput } from './assessment-schema';
@@ -63,9 +64,10 @@ class TestResizeObserver {
 vi.stubGlobal('ResizeObserver', TestResizeObserver);
 
 import { RiskDetailSheet, type RiskSheetContext } from '@/features/risk-table/risk-detail-sheet';
-import { RiskEditor } from './risk-editor';
+import { RiskAddSheetPanel } from '@/features/risk-table/risk-phone-surfaces';
+import { RiskEditor, type NewRiskDraft } from './risk-editor';
 import { publishedRiskScaleFixture } from '@/test/analyst-acceptance-fixtures';
-import { NavigationGuardProvider } from '@/components/csrm/navigation-guard';
+import { NavigationGuardProvider, useNavigationGuard } from '@/components/csrm/navigation-guard';
 import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
 const analyst = { documentId: 'bob-id', displayName: 'Bob Doe' };
@@ -486,6 +488,126 @@ describe('the Risk form on the served scale (18-15)', () => {
     await waitFor(() => expect(onHoldsInput).toHaveBeenLastCalledWith(false));
   });
 
+  /*
+   * D-17 (Phase 16 validation audit, 2026-12-14): the phone's Add risk sheet still holds the create form, whose typed values
+   * live in client state only, so a reload warns and an in-app link asks first in 16-UI-SPEC §7's words. 18-17 retired the
+   * Overview form's case; the desktop's new rows are proven by risk-table.spec.ts.
+   */
+  it('warns on leaving the page while the create form holds input, and not while it is empty (D-17)', async () => {
+    const reload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    // jsdom runs no router, so the case leaves as a guarded link does, through the guard's own navigate.
+    function LeaveButton() {
+      const guard = useNavigationGuard();
+      return <button onClick={() => guard.navigate('/app/review/assessments')} type="button">Assessments</button>;
+    }
+    render(
+      <NavigationGuardProvider>
+        <LeaveButton />
+        <RiskEditor assessmentId="assessment-1" mode="create" options={options} searchOwners={vi.fn()} />
+      </NavigationGuardProvider>,
+    );
+    const statement = screen.getByRole('textbox', { name: 'Risk statement' });
+    expect(reload(), 'LEAVE_WARNING_WHILE_UNTOUCHED').toBe(false);
+    await userEvent.type(statement, 'Unsigned payment files');
+    expect(reload(), 'NO_LEAVE_WARNING_WITH_INPUT').toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Assessments' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave with a new risk not added?' });
+    expect(dialog).toHaveAccessibleDescription('Your new risk hasn’t been added to this assessment. If you leave now, what you typed will be lost.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('textbox', { name: 'Risk statement' })).toHaveValue('Unsigned payment files');
+
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Risk statement' }));
+    expect(reload(), 'LEAVE_WARNING_AFTER_CLEARING').toBe(false);
+  });
+
+  /*
+   * 16-UI-SPEC §7 (D-17, UI-D28; Phase 16 validation audit, 2026-12-14) on the phone's Add risk sheet: a typed new risk
+   * closes at once with a toast whose Undo reopens the sheet with what was typed; an untouched one closes silently; and a
+   * newly opened sheet withdraws the toast, whose Undo could no longer reopen what was discarded (FE3-16).
+   */
+  describe('Discard new risk in the phone’s Add risk sheet (D-17, UI-D28)', () => {
+    const context = {
+      assessment: { documentId: 'assessment-1', assessmentRequest: { documentId: 'request-1' }, ownerLabels: [], releaseForResponse: { assignedAnalyst: null }, riskScale: null },
+      riskTypes: [], requestSystems: [], requestAssets: [], relationLabels: {}, searchOwners: vi.fn(),
+    } as unknown as RiskSheetContext;
+
+    /* The Risks route's part: it holds whether the sheet is open and the draft it opens from. */
+    function Host() {
+      const [sheet, setSheet] = useState<{ draft: NewRiskDraft | null } | null>(null);
+      return (
+        <NavigationGuardProvider>
+          <button data-risk-phone-more="" onClick={() => setSheet({ draft: null })} type="button">More</button>
+          {sheet ? <RiskAddSheetPanel context={context} draft={sheet.draft} onClose={() => setSheet(null)} onCreated={vi.fn()} onReopen={(draft) => setSheet({ draft })} /> : null}
+        </NavigationGuardProvider>
+      );
+    }
+    const statement = () => screen.findByRole('textbox', { name: 'Risk statement' });
+
+    it('closes a typed new risk at once, and Undo reopens it with what was typed', async () => {
+      const success = vi.spyOn(toast, 'success').mockImplementation(() => 'discarded');
+      try {
+        render(<Host />);
+        await userEvent.click(screen.getByRole('button', { name: 'More' }));
+        await userEvent.type(await statement(), 'Unsigned payment files');
+        await userEvent.click(screen.getByRole('button', { name: 'Discard new risk' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add risk' })).toBeNull());
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
+        expect(success, 'DISCARD_DROPS_THE_TYPED_RISK').toHaveBeenCalledWith('New risk discarded.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
+
+        const undo = success.mock.calls[0]![1]!.action as unknown as { onClick: (event: unknown) => void };
+        act(() => undo.onClick({}));
+        expect(await statement()).toHaveValue('Unsigned payment files');
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Issue statement' })).toHaveFocus());
+        // Nothing is sent, so nothing is recorded.
+        expect(actionMocks.createRiskAction).not.toHaveBeenCalled();
+      } finally {
+        success.mockRestore();
+      }
+    });
+
+    it('closes an untouched form with no toast', async () => {
+      const success = vi.spyOn(toast, 'success').mockImplementation(() => 'discarded');
+      try {
+        render(<Host />);
+        await userEvent.click(screen.getByRole('button', { name: 'More' }));
+        await statement();
+        await userEvent.click(screen.getByRole('button', { name: 'Discard new risk' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add risk' })).toBeNull());
+        expect(success).not.toHaveBeenCalled();
+      } finally {
+        success.mockRestore();
+      }
+    });
+
+    it('withdraws the discard’s toast once a new sheet opens, empty (FE3-16)', async () => {
+      const success = vi.spyOn(toast, 'success').mockImplementation(() => 'discarded');
+      const dismiss = vi.spyOn(toast, 'dismiss');
+      try {
+        render(<Host />);
+        await userEvent.click(screen.getByRole('button', { name: 'More' }));
+        await userEvent.type(await statement(), 'Unsigned payment files');
+        await userEvent.click(screen.getByRole('button', { name: 'Discard new risk' }));
+        await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+        const toastId = (success.mock.calls[0]![1] as { id: string }).id;
+        expect(dismiss).not.toHaveBeenCalledWith(toastId);
+
+        await userEvent.click(screen.getByRole('button', { name: 'More' }));
+        expect(await statement()).toHaveValue('');
+        expect(dismiss).toHaveBeenCalledWith(toastId);
+      } finally {
+        success.mockRestore();
+        dismiss.mockRestore();
+      }
+    });
+  });
+
   it('is read-only under the table’s unsaved changes, with Save changes and Discard changes to the risk', async () => {
     const save = vi.fn();
     const discard = vi.fn();
@@ -510,5 +632,55 @@ describe('the Risk form on the served scale (18-15)', () => {
     );
     expect(screen.queryByText(/unsaved table change/)).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Risk statement' })).toBeEnabled();
+  });
+});
+
+/*
+ * Phase 22 (22-22; D-18; 22-UI-SPEC §4.2, §12 AA3; X-77): the Risk Type choice offers the active types only; a risk that
+ * holds a retired one keeps it selected, read `{name} (retired)`, and a type retired while the form was open is refused
+ * at the field with the input kept.
+ */
+describe('a retired Risk Type in the Risk form (22-22)', () => {
+  const unavailable = async () => ({ ok: false as const, formError: 'unavailable' });
+  const riskTypes = [
+    { documentId: 'type-1', name: 'Access', description: null, applicableControls: [] },
+    { documentId: 'type-2', name: 'Resilience', description: null, applicableControls: [] },
+  ];
+  const options = { riskTypes, heldRiskTypes: [{ documentId: 'type-legacy', name: 'Legacy' }], users: [], requestSystems: [], requestAssets: [], relationLabels: {}, searchSystems: unavailable, searchAssets: unavailable };
+  const showForm = (held: AnalystRiskDetail) => render(
+    <NavigationGuardProvider>
+      <RiskEditor assessmentId="assessment-1" mode="edit" options={options} risk={held} searchOwners={vi.fn()} />
+    </NavigationGuardProvider>,
+  );
+
+  beforeEach(() => {
+    actionMocks.updateRiskAction.mockReset();
+  });
+
+  it('offers the active types and keeps a held retired one selected as `{name} (retired)`', () => {
+    showForm({ ...risk, riskType: 'type-legacy' } as AnalystRiskDetail);
+    const select = screen.getByRole('combobox', { name: 'Risk type' }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['Not specified', 'Legacy (retired)', 'Access', 'Resilience']);
+    expect(select.value).toBe('type-legacy');
+    expect(select.selectedOptions[0]).toHaveTextContent('Legacy (retired)');
+  });
+
+  it('offers no held option when the risk holds an active type', () => {
+    showForm({ ...risk, riskType: 'type-2' } as AnalystRiskDetail);
+    const select = screen.getByRole('combobox', { name: 'Risk type' }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['Not specified', 'Access', 'Resilience']);
+    expect(select.value).toBe('type-2');
+  });
+
+  it('words RISK_TYPE_RETIRED at the field, naming the chosen type, and keeps the choice', async () => {
+    actionMocks.updateRiskAction.mockResolvedValue({ ok: false, formError: 'Choose an active Risk Type.', reason: 'RISK_TYPE_RETIRED', values: { riskType: 'type-1' } });
+    showForm({ ...risk, riskType: null } as AnalystRiskDetail);
+    const select = screen.getByRole('combobox', { name: 'Risk type' }) as HTMLSelectElement;
+    await userEvent.selectOptions(select, 'type-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save risk' }));
+    await waitFor(() => expect(actionMocks.updateRiskAction).toHaveBeenCalledTimes(1));
+    expect(await screen.findAllByText('“Access” is retired. Choose an active Risk Type.')).not.toHaveLength(0);
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select.value).toBe('type-1');
   });
 });

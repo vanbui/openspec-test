@@ -4,9 +4,10 @@ import { expect, type Page } from '@playwright/test';
  * The development personas that are not one of `navigation.ts`'s sign-in roles. Phase 17 (D-67): `Payroll Manager` is
  * Riley Chen, a first-line risk owner who is not the Requestor, holding the Requestor's capabilities only. Phase 17.1
  * (D-61): `Chief Operating Officer` is Morgan Lee, an executive approver to name on High and Critical risks, also
- * holding the Requestor's capabilities only.
+ * holding the Requestor's capabilities only. Phase 22 (D-26): `Admin` is Avery Quinn, who holds the Admin role and the
+ * Requestor birthright.
  */
-export type SignInPersona = 'Payroll Manager' | 'Chief Operating Officer';
+export type SignInPersona = 'Payroll Manager' | 'Chief Operating Officer' | 'Admin';
 
 /*
  * Signs in as a development persona exactly as `signInAs` (`navigation.ts`, lms's fixed input, left unchanged) signs

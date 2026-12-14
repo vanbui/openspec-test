@@ -13,9 +13,15 @@ import { applicableControlOptions } from './applicable-controls';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }));
 const get = vi.hoisted(() => vi.fn());
-const importMocks = vi.hoisted(() => ({ saveFile: vi.fn(), toastSuccess: vi.fn(), toastDismiss: vi.fn() }));
+const importMocks = vi.hoisted(() => ({ saveFile: vi.fn(), toastSuccess: vi.fn(), toastDismiss: vi.fn(), toastError: vi.fn() }));
+/* 22-22 (D-18; X-77): the Risk Type retirement acts the list calls; every other action stays the module's own. */
+const retirement = vi.hoisted(() => ({ retireRiskTypeAction: vi.fn(), reinstateRiskTypeAction: vi.fn() }));
+vi.mock('./administration-actions', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), ...retirement }));
+/* 22-30 (D-12; X-29): the record's history, read when the Admin opens it. */
+const history = vi.hoisted(() => ({ readChangeHistoryAction: vi.fn() }));
+vi.mock('@/features/access-review/access-review-actions', () => history);
 vi.mock('@/lib/files/save-file', () => ({ saveFile: importMocks.saveFile }));
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: importMocks.toastSuccess, dismiss: importMocks.toastDismiss, error: vi.fn() }) }));
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: importMocks.toastSuccess, dismiss: importMocks.toastDismiss, error: importMocks.toastError }) }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/app/admin/risk-types', useRouter: () => router }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -46,6 +52,7 @@ type AdministrationItem = {
   containsLegalData?: boolean;
   containsCreditCardData?: boolean;
   usage?: { requests?: number; openRisks: number } | null;
+  isActive?: boolean;
 };
 type AdministrationWorkspaceProps = {
   kind: 'risk-types' | 'controls' | 'information-systems' | 'information-assets';
@@ -55,6 +62,9 @@ type AdministrationWorkspaceProps = {
   pagination: { page: number; pageSize: number; pageCount: number; total: number };
   onSearch: (value: string) => void;
   exportButton?: ReactNode;
+  canManage?: boolean;
+  statusCounts?: { active: number; retired: number };
+  show?: 'active' | 'retired';
 };
 type AdministrationFormProps = {
   kind: 'risk-types' | 'controls' | 'information-systems' | 'information-assets';
@@ -64,6 +74,7 @@ type AdministrationFormProps = {
   initialControlOptions?: readonly { documentId: string; label: string }[];
   createAction?: (input: unknown) => Promise<unknown>;
   updateAction?: (input: unknown) => Promise<unknown>;
+  readOnly?: boolean;
 };
 type CsvPreviewRow = { rowNumber: number; naturalKey: string; state: 'create' | 'update' | 'unchanged' | 'rejected' | 'ambiguous' | 'similar'; issues: readonly string[] };
 type CsvImportFlowProps = {
@@ -74,7 +85,7 @@ type CsvImportFlowProps = {
   errorReportAction?: (formData: FormData) => Promise<unknown>;
 };
 type WorkspaceModule = {
-  AdministrationAccessDenied: ComponentType<{ kind?: AdministrationWorkspaceProps['kind'] }>;
+  AdministrationAccessDenied: ComponentType<{ kind?: AdministrationWorkspaceProps['kind']; reason?: 'view' | 'change' }>;
   AdministrationForm: ComponentType<AdministrationFormProps>;
   AdministrationWorkspace: ComponentType<AdministrationWorkspaceProps>;
 };
@@ -92,12 +103,14 @@ async function loadImportFlow(): Promise<ImportModule> {
   return import(modulePath) as Promise<ImportModule>;
 }
 
-const item = { documentId: 'risk-type-1', name: 'Credential misuse', description: 'Reusable definition' };
+const item: AdministrationItem = { documentId: 'risk-type-1', name: 'Credential misuse', description: 'Reusable definition' };
 const baseWorkspaceProps: AdministrationWorkspaceProps = {
   kind: 'risk-types', state: 'ready', items: [item],
   query: { q: '', sort: 'name:asc', page: 1, pageSize: 25 },
   pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 },
   onSearch: vi.fn(),
+  // The Admin (22-18; D-24): reference-data:manage draws the write controls.
+  canManage: true,
 };
 
 function previewData(rows: readonly CsvPreviewRow[]) {
@@ -486,7 +499,7 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 administration workspace', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t load Risk Types');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     view.rerender(<AdministrationWorkspace {...baseWorkspaceProps} state="permission" items={[]} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to Administration records');
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have permission to view reference data');
     // The denial keeps the page's one level-one heading, naming the collection that refused (STATE follow-up 2026-09-25).
     const headings = screen.getAllByRole('heading', { level: 1 });
     expect(headings).toHaveLength(1);
@@ -494,6 +507,63 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 administration workspace', () => {
     expect(screen.queryByRole('search')).not.toBeInTheDocument();
     expect(screen.queryByText(/result/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /create|import/i })).not.toBeInTheDocument();
+  });
+
+  /*
+   * Phase 22 (22-18; D-06; 22-UI-SPEC §4.1): a Security Analyst reads and exports reference data. Controls the viewer may
+   * not use are not drawn: no Create, Import or Edit, and the description says who maintains the list.
+   */
+  it('shows a reader Export and the read-only description, and no Create or Import', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace {...baseWorkspaceProps} canManage={false} kind="controls" exportButton={<button type="button">Export Controls</button>} />);
+
+    expect(screen.getByRole('button', { name: 'Export Controls' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create Control' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument();
+    expect(screen.getByText(/ Maintained by the Admin\. You can read and export it\.$/)).toBeInTheDocument();
+  });
+
+  it('shows the Admin Create, Import and Export, and the description unchanged', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace {...baseWorkspaceProps} kind="controls" exportButton={<button type="button">Export Controls</button>} />);
+
+    expect(screen.getByRole('link', { name: 'Create Control' })).toHaveAttribute('href', '/app/admin/controls/new');
+    expect(screen.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/app/admin/controls/import');
+    expect(screen.getByRole('button', { name: 'Export Controls' })).toBeInTheDocument();
+    expect(screen.queryByText(/Maintained by the Admin/)).not.toBeInTheDocument();
+  });
+
+  it('offers a reader no Create in the empty state', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace {...baseWorkspaceProps} canManage={false} state="empty" items={[]} pagination={{ page: 1, pageSize: 25, pageCount: 0, total: 0 }} />);
+
+    expect(screen.getByRole('heading', { name: 'No Risk Types yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create Risk Type' })).not.toBeInTheDocument();
+  });
+
+  it('names the change permission state for a reader at a write route (22-UI-SPEC §2)', async () => {
+    const { AdministrationAccessDenied } = await loadWorkspace();
+    render(<AdministrationAccessDenied kind="information-assets" reason="change" />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('You don’t have permission to change Information Assets');
+    expect(alert).toHaveTextContent('Information Assets are maintained by the Admin. You can read and export them.');
+    expect(screen.getByRole('link', { name: 'Back to Information Assets' })).toHaveAttribute('href', '/app/admin/information-assets');
+  });
+
+  /* 22 review R LW-05: no "Manage…" description above a refusal to change, and no Security Analyst ownership of reference data. */
+  it('draws the change refusal’s header without the collection’s Manage description', async () => {
+    const { AdministrationAccessDenied } = await loadWorkspace();
+    render(<AdministrationAccessDenied kind="controls" reason="change" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Controls' })).toBeInTheDocument();
+    expect(screen.queryByText('Manage the control library used for mitigation controls on Risks.')).not.toBeInTheDocument();
+  });
+
+  it('describes an unknown collection’s page by AA3’s Admin sentence, never as the Security Analysts’', async () => {
+    const { AdministrationAccessDenied } = await loadWorkspace();
+    render(<AdministrationAccessDenied />);
+    expect(screen.queryByText(/managed by Security Analysts/)).not.toBeInTheDocument();
+    expect(screen.getByText('Reference data is maintained by the Admin.')).toBeInTheDocument();
   });
 
   it.each([
@@ -510,7 +580,9 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 administration workspace', () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveTextContent(heading);
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('You don’t have access to Administration records');
+    // Phase 22 (22-UI-SPEC §2): a first-line person at a reference list or detail.
+    expect(alert).toHaveTextContent('You don’t have permission to view reference data');
+    expect(alert).toHaveTextContent('Reference data is for Security Analysts and the Admin. Your workspace shows the work you can open.');
     expect(alert).toHaveAttribute('data-state-kind', 'permission');
     // The heading comes first, so the permission state reads as the page's content, not its title.
     expect(headings[0]!.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -723,6 +795,26 @@ describe('ADMIN-01 ADMIN-02 ADMIN-03 administration workspace', () => {
     render(<AdministrationForm kind="information-systems" mode="edit" documentId="system-1" initialValues={{ name: 'Customer portal', description: null }} updateAction={vi.fn()} />);
     expect(screen.getByText('Assessments and Risks keep their own history.')).toBeInTheDocument();
     expect(screen.getByText('This Information System may be used in assessments. Nothing is deleted or changed automatically.')).toBeInTheDocument();
+  });
+
+  /*
+   * P22-E7 (22-18; D-06): a reader's detail page is not told to edit or manage the record. With `readOnly` the form
+   * omits its edit description for every reference type, rather than inventing wording no UI-SPEC approved.
+   */
+  it.each<[AdministrationFormProps['kind'], AdministrationFormProps['initialValues'], string]>([
+    ['controls', { name: 'Access control', description: null, controlNumber: 'AC-1', framework: 'NIST SP 800-53' }, 'Edit this control. Mitigation controls on Risks keep their own status and evidence.'],
+    ['risk-types', { name: 'Credential misuse', description: null, applicableControls: [] }, 'Edit this Risk Type. Risks already identified keep their own details.'],
+    ['information-systems', { name: 'Customer portal', description: null }, 'Manage this organisational Information System for assessment workflows.'],
+    ['information-assets', { name: 'Customer records', description: null }, 'Manage this organisational Information Asset for assessment workflows.'],
+  ])('omits the %s edit description for a reader', async (kind, initialValues, editDescription) => {
+    const { AdministrationForm } = await loadWorkspace();
+    const reader = render(<AdministrationForm kind={kind} mode="edit" documentId="record-1" initialValues={initialValues} readOnly updateAction={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(editDescription)).not.toBeInTheDocument();
+    reader.unmount();
+
+    render(<AdministrationForm kind={kind} mode="edit" documentId="record-1" initialValues={initialValues} updateAction={vi.fn()} />);
+    expect(screen.getByText(editDescription)).toBeInTheDocument();
   });
 
   it('renders detail context and saves edited Risk Type values', async () => {
@@ -1654,8 +1746,9 @@ describe('ADMIN-01 capability-gated Administration discovery', () => {
     const bob = await new DevelopmentCapabilityAdapter('Security Analyst').granted();
     const jane = await new DevelopmentCapabilityAdapter('Requestor').granted();
 
-    expect(bob.has('administration:manage' as never)).toBe(true);
-    expect(jane.has('administration:manage' as never)).toBe(false);
+    expect(bob.has('reference-data:read')).toBe(true);
+    expect(bob.has('reference-data:manage')).toBe(false);
+    expect(jane.has('reference-data:read')).toBe(false);
     const view = render(<CapabilityNavigation granted={bob} />);
     expect(screen.getByRole('group', { name: 'Reference data' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Risk Types' })).toHaveAttribute('href', '/app/admin/risk-types');
@@ -1673,12 +1766,14 @@ describe('ADMIN-01 capability-gated Administration discovery', () => {
 /*
  * 20-21 Task 3 (D-24; 20-UI-SPEC §11.1; X-65): the reference lists' usage counts. Systems and assets show Requests and
  * Open risks, controls and Risk Types Open risks (released and open); each non-zero figure opens the list it counts.
+ * Since Phase 22 (review UI 1) that is the Security Analyst's view (a reader); the Admin's counts are plain.
  */
 describe('the reference lists’ usage counts (20-21)', () => {
   it('shows a system’s Requests and Open risks, linking the non-zero figures to equal lists', async () => {
     const { AdministrationWorkspace } = await loadWorkspace();
     render(<AdministrationWorkspace
       {...baseWorkspaceProps}
+      canManage={false}
       kind="information-systems"
       items={[
         { documentId: 'system-1', name: 'Customer portal', description: null, usage: { requests: 3, openRisks: 1 } },
@@ -1699,6 +1794,7 @@ describe('the reference lists’ usage counts (20-21)', () => {
     const { AdministrationWorkspace } = await loadWorkspace();
     const controls = render(<AdministrationWorkspace
       {...baseWorkspaceProps}
+      canManage={false}
       kind="controls"
       items={[{ documentId: 'control-1', controlNumber: 'AC-1', name: 'Access control policy', description: null, framework: 'Internal', usage: { openRisks: 2 } }]}
       query={{ q: '', framework: '', controlType: '', sort: 'controlNumber:asc', page: 1, pageSize: 25 }}
@@ -1709,8 +1805,277 @@ describe('the reference lists’ usage counts (20-21)', () => {
     expect(within(controlTable).getByRole('link', { name: '2 Risks: AC-1 · Access control policy, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&control=control-1');
     controls.unmount();
 
-    render(<AdministrationWorkspace {...baseWorkspaceProps} items={[{ ...item, usage: { openRisks: 5 } }]} />);
+    render(<AdministrationWorkspace {...baseWorkspaceProps} canManage={false} items={[{ ...item, usage: { openRisks: 5 } }]} />);
     const typeTable = screen.getByRole('table', { name: 'Risk Types results' });
     expect(within(typeTable).getByRole('link', { name: '5 Risks: Credential misuse, released and open' })).toHaveAttribute('href', '/app/risks?state=open&stage=released&riskType=risk-type-1');
+  });
+
+  /* Phase 22 review (UI 1 / F MD-03; 22-UI-SPEC §4.1, X-65, UI-D12): the lists these figures open are the analysts', so the Admin's counts are plain. */
+  it('shows the Admin plain usage counts, with no link to an analyst list', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace
+      {...baseWorkspaceProps}
+      canManage
+      kind="information-systems"
+      items={[{ documentId: 'system-1', name: 'Customer portal', description: null, usage: { requests: 3, openRisks: 1 } }]}
+      pagination={{ page: 1, pageSize: 25, pageCount: 1, total: 1 }}
+    />);
+    const table = screen.getByRole('table', { name: 'Information Systems results' });
+    const row = within(table).getAllByRole('row').find((candidate) => candidate.textContent?.includes('Customer portal'))!;
+    expect(within(row).getAllByRole('cell').slice(-2).map((cell) => cell.textContent)).toEqual(['3', '1']);
+    expect(within(row).queryAllByRole('link').map((link) => link.textContent)).toEqual(['Customer portal']);
+    expect(within(table).queryByRole('link', { name: /released and open|requests:/ })).toBeNull();
+  });
+});
+
+describe('Risk Type retirement in the list (22-22; D-18; 22-UI-SPEC §4.2; X-77)', () => {
+  const types: AdministrationItem[] = [
+    { documentId: 'type-a', name: 'Access', description: null, isActive: true },
+    { documentId: 'type-b', name: 'Legacy', description: null, isActive: true },
+    { documentId: 'type-c', name: 'Resilience', description: null, isActive: true },
+  ];
+  const listProps: AdministrationWorkspaceProps = {
+    ...baseWorkspaceProps,
+    items: types,
+    pagination: { page: 1, pageSize: 25, pageCount: 1, total: 3 },
+    statusCounts: { active: 12, retired: 0 },
+    show: 'active',
+  };
+  // The phone cards carry the same acts; these tests press the table's.
+  const typeTable = () => within(screen.getByRole('table', { name: 'Risk Types results' }));
+  const rowOf = (name: string) => within(screen.getByRole('table', { name: 'Risk Types results' })).getAllByRole('row').find((row) => row.textContent?.includes(name));
+  const lastToast = () => importMocks.toastSuccess.mock.calls.at(-1) as [string, { action?: { label: string; onClick: (event: unknown) => void } }];
+
+  beforeEach(() => {
+    retirement.retireRiskTypeAction.mockReset();
+    retirement.reinstateRiskTypeAction.mockReset();
+    importMocks.toastSuccess.mockReset();
+    importMocks.toastError.mockReset();
+    router.replace.mockReset();
+  });
+
+  it('shows Active and Retired with the served counts, kept in the address, for the Admin and analysts alike', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const user = userEvent.setup();
+    const view = render(<AdministrationWorkspace {...listProps} />);
+    const show = screen.getByRole('radiogroup', { name: 'Show' });
+    expect(within(show).getByRole('radio', { name: 'Active (12)' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(show).getByRole('radio', { name: 'Retired (0)' })).toHaveAttribute('aria-checked', 'false');
+    await user.click(within(show).getByRole('radio', { name: 'Retired (0)' }));
+    expect(router.replace).toHaveBeenCalledWith(expect.stringContaining('show=retired'), { scroll: false });
+    view.unmount();
+
+    render(<AdministrationWorkspace {...listProps} canManage={false} />);
+    expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Retire / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reinstate / })).toBeNull();
+  });
+
+  it('draws no Show control on the other reference lists', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    render(<AdministrationWorkspace {...baseWorkspaceProps} kind="information-assets" items={[{ documentId: 'asset-1', name: 'Bank file', description: null }]} />);
+    expect(screen.queryByRole('radiogroup', { name: 'Show' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Retire / })).toBeNull();
+  });
+
+  it('retires at once: the row leaves Active, focus moves to the next row, and Undo reinstates it', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const user = userEvent.setup();
+    let settle: (value: unknown) => void = () => {};
+    retirement.retireRiskTypeAction.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+    retirement.reinstateRiskTypeAction.mockResolvedValue({ ok: true, data: { ...types[1], isActive: true } });
+    render(<AdministrationWorkspace {...listProps} />);
+
+    await user.click(typeTable().getByRole('button', { name: 'Retire Legacy' }));
+    expect(retirement.retireRiskTypeAction).toHaveBeenCalledWith({ documentId: 'type-b' });
+    // Applied before the server answers (direction §5 Optimistic UI).
+    expect(rowOf('Legacy')).toBeUndefined();
+    expect(screen.getByRole('radio', { name: 'Active (11)' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Retired (1)' })).toBeInTheDocument();
+    await waitFor(() => expect(typeTable().getByRole('button', { name: 'Retire Resilience' })).toHaveFocus());
+    await act(async () => { settle({ ok: true, data: { ...types[1], isActive: false } }); });
+
+    const [message, options] = lastToast();
+    expect(message).toBe('Retired “Legacy”. It’s no longer offered for new risks.');
+    expect(options.action?.label).toBe('Undo');
+    await act(async () => { options.action!.onClick({}); });
+    expect(retirement.reinstateRiskTypeAction).toHaveBeenCalledWith({ documentId: 'type-b' });
+    await waitFor(() => expect(rowOf('Legacy')).toBeDefined());
+    expect(screen.getByRole('radio', { name: 'Active (12)' })).toBeInTheDocument();
+    await waitFor(() => expect(lastToast()[0]).toBe('Reinstated “Legacy”.'));
+    expect(lastToast()[1].action).toBeUndefined();
+  });
+
+  /* 22 review F LW-06: the Undo reads the view shown when it is pressed, not the one the toast was raised in. */
+  it('undoes a retirement in the view shown now: from the Retired view the reinstated row leaves it', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const user = userEvent.setup();
+    retirement.retireRiskTypeAction.mockResolvedValue({ ok: true, data: { ...types[1], isActive: false } });
+    retirement.reinstateRiskTypeAction.mockResolvedValue({ ok: true, data: { ...types[1], isActive: true } });
+    const view = render(<AdministrationWorkspace {...listProps} />);
+    await user.click(typeTable().getByRole('button', { name: 'Retire Legacy' }));
+    await waitFor(() => expect(lastToast()[1].action?.label).toBe('Undo'));
+    const undo = lastToast()[1].action!;
+
+    view.rerender(<AdministrationWorkspace {...listProps} items={[{ ...types[1]!, isActive: false }]} pagination={{ page: 1, pageSize: 25, pageCount: 1, total: 1 }} show="retired" statusCounts={{ active: 11, retired: 1 }} />);
+    expect(rowOf('Legacy')).toBeDefined();
+    await act(async () => { undo.onClick({}); });
+    expect(retirement.reinstateRiskTypeAction).toHaveBeenCalledWith({ documentId: 'type-b' });
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Reinstate Legacy' })).toEqual([]));
+    expect(screen.getByRole('radio', { name: 'Retired (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Active (12)' })).toBeInTheDocument();
+  });
+
+  it('reinstates from the Retired view, where each row carries the Retired badge', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const user = userEvent.setup();
+    retirement.reinstateRiskTypeAction.mockResolvedValue({ ok: true, data: { ...types[1], isActive: true } });
+    render(<AdministrationWorkspace {...listProps} items={[{ ...types[1]!, isActive: false }]} pagination={{ page: 1, pageSize: 25, pageCount: 1, total: 1 }} show="retired" statusCounts={{ active: 11, retired: 1 }} />);
+    expect(within(rowOf('Legacy')!).getByText('Retired')).toBeInTheDocument();
+    expect(typeTable().queryByRole('button', { name: 'Retire Legacy' })).toBeNull();
+    await user.click(typeTable().getByRole('button', { name: 'Reinstate Legacy' }));
+    expect(retirement.reinstateRiskTypeAction).toHaveBeenCalledWith({ documentId: 'type-b' });
+    await waitFor(() => expect(lastToast()[0]).toBe('Reinstated “Legacy”. It’s offered for new risks again.'));
+    expect(lastToast()[1].action?.label).toBe('Undo');
+    expect(screen.getByRole('radio', { name: 'Retired (0)' })).toBeInTheDocument();
+  });
+
+  it('rolls a refused retirement back with family AA3’s reason, and a failed one with Try again', async () => {
+    const { AdministrationWorkspace } = await loadWorkspace();
+    const user = userEvent.setup();
+    retirement.retireRiskTypeAction.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce({ ok: false, status: 503 });
+    render(<AdministrationWorkspace {...listProps} />);
+
+    await user.click(typeTable().getByRole('button', { name: 'Retire Legacy' }));
+    await waitFor(() => expect(importMocks.toastError).toHaveBeenCalledWith('Reference data is maintained by the Admin. You can read and export it.', expect.anything()));
+    expect(rowOf('Legacy')).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'Active (12)' })).toBeInTheDocument();
+
+    await user.click(typeTable().getByRole('button', { name: 'Retire Legacy' }));
+    await waitFor(() => expect(importMocks.toastError).toHaveBeenLastCalledWith('We couldn’t retire “Legacy”. It’s back where it was.', expect.objectContaining({ action: expect.objectContaining({ label: 'Try again' }) })));
+    expect(rowOf('Legacy')).toBeDefined();
+    expect(importMocks.toastSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Risk Type detail’s Retire and Reinstate (22-22; 22-UI-SPEC §4.1)', () => {
+  beforeEach(() => {
+    retirement.retireRiskTypeAction.mockReset();
+    retirement.reinstateRiskTypeAction.mockReset();
+    importMocks.toastSuccess.mockReset();
+    router.refresh.mockReset();
+  });
+
+  it('offers the Admin Retire Risk Type on an active type and Reinstate Risk Type on a retired one', async () => {
+    const { RiskTypeStatusAction } = await import('./administration-workspace') as unknown as { RiskTypeStatusAction: ComponentType<{ documentId: string; name: string; isActive: boolean }> };
+    const user = userEvent.setup();
+    retirement.retireRiskTypeAction.mockResolvedValue({ ok: true, data: { documentId: 'type-b', name: 'Legacy', description: null, isActive: false } });
+    const view = render(<RiskTypeStatusAction documentId="type-b" isActive name="Legacy" />);
+    await user.click(screen.getByRole('button', { name: 'Retire Risk Type' }));
+    expect(retirement.retireRiskTypeAction).toHaveBeenCalledWith({ documentId: 'type-b' });
+    await waitFor(() => expect(importMocks.toastSuccess).toHaveBeenCalledWith('Retired “Legacy”. It’s no longer offered for new risks.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) })));
+    expect(router.refresh).toHaveBeenCalled();
+    view.unmount();
+
+    render(<RiskTypeStatusAction documentId="type-b" isActive={false} name="Legacy" />);
+    expect(screen.getByText('Retired')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reinstate Risk Type' })).toBeInTheDocument();
+  });
+});
+
+describe('the Information Asset owner and the reference history (22-30; D-06, D-21; 22-UI-SPEC §4.1, §4.3)', () => {
+  type AssetOwner = { documentId: string; displayName: string | null; accountStatus: 'active' | 'inactive' };
+  type AssetFormProps = Omit<AdministrationFormProps, 'initialValues'> & {
+    initialValues?: { name: string; description: string | null; owner?: AssetOwner | null };
+    searchOwners?: (input: { search: string }) => Promise<unknown>;
+  };
+  type AssetItem = AdministrationItem & { owner?: AssetOwner | null } | Omit<AdministrationItem, 'owner'> & { owner?: AssetOwner | null };
+  const assetForm = async () => (await loadWorkspace()).AdministrationForm as unknown as ComponentType<AssetFormProps>;
+  const assetWorkspace = async () => (await loadWorkspace()).AdministrationWorkspace as unknown as ComponentType<Omit<AdministrationWorkspaceProps, 'items'> & { items: readonly AssetItem[] }>;
+
+  beforeEach(() => {
+    history.readChangeHistoryAction.mockReset();
+  });
+
+  it('offers the Admin an optional Owner with the person picker and its hint, and saves the person’s documentId', async () => {
+    const AdministrationForm = await assetForm();
+    const user = userEvent.setup();
+    const searchOwners = vi.fn().mockResolvedValue({ ok: true, data: [{ documentId: 'user-jane', displayName: 'Jane Doe' }] });
+    const createAction = vi.fn().mockResolvedValue({ ok: true, data: { documentId: 'asset-9', name: 'Bank file', description: null } });
+    render(<AdministrationForm createAction={createAction} kind="information-assets" mode="create" searchOwners={searchOwners} />);
+
+    const owner = screen.getByRole('combobox', { name: 'Owner' });
+    expect(owner).toHaveAccessibleDescription('The person accountable for this asset.');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Bank file');
+    await user.type(owner, 'Ja');
+    await user.click(await screen.findByRole('option', { name: 'Jane Doe' }));
+    expect(screen.getByText('Selected owner: Jane Doe')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create Information Asset' }));
+    await waitFor(() => expect(createAction).toHaveBeenCalledWith({ values: expect.objectContaining({ name: 'Bank file', owner: 'user-jane' }) }));
+  });
+
+  it('seeds the served owner by name, inactive owners marked, and never shows the id', async () => {
+    const AdministrationForm = await assetForm();
+    const view = render(<AdministrationForm documentId="asset-1" initialValues={{ name: 'Bank file', description: null, owner: { documentId: 'owner-document-id-1', displayName: 'Jane Doe', accountStatus: 'inactive' } }} kind="information-assets" mode="edit" updateAction={vi.fn()} />);
+    expect(screen.getByText('Selected owner: Jane Doe (inactive)')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('owner-document-id-1');
+    view.unmount();
+
+    render(<AdministrationForm documentId="asset-1" initialValues={{ name: 'Bank file', description: null, owner: { documentId: 'owner-document-id-1', displayName: null, accountStatus: 'active' } }} kind="information-assets" mode="edit" updateAction={vi.fn()} />);
+    expect(screen.getByText('Selected owner: Name not available')).toBeInTheDocument();
+  });
+
+  it('lists Name, Owner and Classification first, with the owner fallbacks on rows and phone cards', async () => {
+    const AdministrationWorkspace = await assetWorkspace();
+    const base = { description: null, type: 'Dataset', location: null, containsPersonalData: false, containsLegalData: false, containsCreditCardData: false };
+    render(<AdministrationWorkspace
+      {...baseWorkspaceProps}
+      items={[
+        { ...base, documentId: 'asset-1', name: 'Bank file', dataClassification: 'Restricted', owner: { documentId: 'owner-document-id-1', displayName: 'Jane Doe', accountStatus: 'active' } },
+        { ...base, documentId: 'asset-2', name: 'Old ledger', dataClassification: null, owner: { documentId: 'owner-document-id-2', displayName: 'Jane Doe', accountStatus: 'inactive' } },
+        { ...base, documentId: 'asset-3', name: 'Scratch data', dataClassification: 'Internal', owner: null },
+      ]}
+      kind="information-assets"
+      pagination={{ page: 1, pageSize: 25, pageCount: 1, total: 3 }}
+    />);
+    const table = screen.getByRole('table', { name: 'Information Assets results' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent).slice(0, 4)).toEqual(['Name', 'Owner', 'Classification', 'Type']);
+    const cellsOf = (name: string) => within(within(table).getByRole('row', { name: new RegExp(name) })).getAllByRole('cell').map((cell) => cell.textContent);
+    expect(cellsOf('Bank file').slice(0, 3)).toEqual(['Bank file', 'Jane Doe', 'Restricted']);
+    expect(cellsOf('Old ledger').slice(0, 3)).toEqual(['Old ledger', 'Jane Doe (inactive)', 'Not provided']);
+    expect(cellsOf('Scratch data').slice(0, 3)).toEqual(['Scratch data', 'Not provided', 'Internal']);
+
+    const cards = screen.getByRole('list', { name: 'Information Assets results' });
+    expect(within(cards).getByText('Owner: Jane Doe · Classification: Restricted')).toBeInTheDocument();
+    expect(within(cards).getByText('Owner: Jane Doe (inactive) · Classification: Not provided')).toBeInTheDocument();
+    expect(within(cards).getByText('Owner: Not provided · Classification: Internal')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/owner-document-id/);
+  });
+
+  it('shows a reader the owner read-only and no History', async () => {
+    const AdministrationForm = await assetForm();
+    render(<AdministrationForm documentId="asset-1" initialValues={{ name: 'Bank file', description: null, owner: { documentId: 'owner-document-id-1', displayName: 'Jane Doe', accountStatus: 'active' } }} kind="information-assets" mode="edit" readOnly updateAction={vi.fn()} />);
+    expect(screen.getByText('Selected owner: Jane Doe')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Owner' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
+  });
+
+  it('gives the Admin History on the record, opening the record’s own changes', async () => {
+    const AdministrationForm = await assetForm();
+    const user = userEvent.setup();
+    history.readChangeHistoryAction.mockResolvedValue({ ok: true, data: { data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, unreadable: 0 } } });
+    render(<AdministrationForm documentId="asset-1" initialValues={{ name: 'Bank file', description: null, owner: null }} kind="information-assets" mode="edit" updateAction={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(history.readChangeHistoryAction).toHaveBeenCalledWith({ subjectType: 'information-asset', subjectRef: 'asset-1' });
+    expect(await screen.findByRole('heading', { name: 'No changes yet' })).toBeInTheDocument();
+  });
+
+  it('names each kind’s change subject in its history', async () => {
+    const AdministrationForm = await assetForm();
+    const user = userEvent.setup();
+    history.readChangeHistoryAction.mockResolvedValue({ ok: false, status: 500 });
+    render(<AdministrationForm documentId="risk-type-1" initialValues={{ name: 'Credential misuse', description: null }} kind="risk-types" mode="edit" updateAction={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(history.readChangeHistoryAction).toHaveBeenCalledWith({ subjectType: 'risk-type', subjectRef: 'risk-type-1' });
   });
 });

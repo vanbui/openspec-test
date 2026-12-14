@@ -11,6 +11,8 @@ import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
 import { FormSection } from '@/components/csrm/form-section';
 import { DetailSection } from '@/components/csrm/detail-section';
 import { LocalInstant } from '@/components/csrm/local-time';
+import { nativeSelectClassName } from '@/components/csrm/native-select';
+import { cn } from '@/lib/utils';
 import { GuardedLink, useLeaveGuard } from '@/components/csrm/navigation-guard';
 import { RecordLink } from '@/components/csrm/record-link';
 import { StatusBadge } from '@/components/csrm/status-badge';
@@ -25,14 +27,16 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage, useFormField,
+  Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { SuggestionField } from '@/components/csrm/suggestion-field';
-import { createRequestAction, searchInformationAssetsAction, searchInformationSystemsAction, submitRequestAction, suggestRequestFieldValuesAction, updateRequestAction, type RequestActionResult } from './request-actions';
+import { createRequestAction, searchInformationAssetsAction, searchInformationSystemsAction, submitRequestAction, updateRequestAction, type RequestActionResult } from './request-actions';
 import { RelationMultiSelect, type RelationSearchInput, type RelationSearchResult, type RelationSelection } from '../assessments/owner-combobox';
 import { type RequestAssessmentRelation, type RequestQuestionnaireRelation, type RequestRelationSummary } from './request-domain';
+import {
+  businessUnitChoices, businessUnitWaits, divisionChoices, noDivisionsListed, type ListChoice, type ListChoices, type RequestFormDivision,
+} from './request-list-choices';
 import { requestDraftSchema, type RequestDraftInput, type RequestMutationResult } from './request-schema';
 import { SubmitDescription, useSubmitFiles } from './request-workflow-actions';
 
@@ -42,6 +46,8 @@ export type RequestFormProps = {
   documentId?: string;
   /** The signed-in person's opaque key (server-only `draftOwnerKey`): keys the tab's file store. No key, no files. */
   draftOwnerKey?: string | null;
+  /** The Admin's division and business unit lists, from the form metadata read (22-29; D-19). */
+  divisions?: readonly RequestFormDivision[];
   /** The draft's Files section, as its request page reads it (edit only; `filesSectionFor`, D-18). */
   files?: FilesSectionProps | null;
   mode: 'create' | 'edit';
@@ -93,35 +99,103 @@ function TextField({ name, label, description, multiline = false }: {
 }
 
 /*
- * Phase 20 (20-20; D-22; X-67; 20-UI-SPEC §11.2): Division and Business unit offer the values in use, read through the
- * scoped suggestions action; whatever is typed is saved as before.
+ * Phase 22 (22-29; D-19, D-04; 22-UI-SPEC §7.3; UI-D11): Division and Business unit choose from the Admin's lists in the
+ * form's native select, as ChoiceField does. `Not set` saves an empty value; a recorded value no longer offered stays
+ * selected with §7.3's hint after the field's description.
  */
-function SuggestionInput({ field, label, value, onChange, onBlur }: { field: 'division' | 'businessUnit'; label: string; value: string; onChange: (value: string) => void; onBlur: () => void }) {
-  const { error, formItemId, formDescriptionId, formMessageId } = useFormField();
-  return (
-    <SuggestionField
-      describedBy={error ? `${formDescriptionId} ${formMessageId}` : formDescriptionId}
-      field={field}
-      id={formItemId}
-      invalid={Boolean(error)}
-      label={label}
-      onBlur={onBlur}
-      onChange={onChange}
-      suggest={suggestRequestFieldValuesAction}
-      value={value}
-    />
-  );
+/* 22-UI-SPEC §7.3's words for the two selects. */
+const listCopy = {
+  notSet: 'Not set',
+  chooseDivisionFirst: 'Choose a division first.',
+  noLongerOffered: 'No longer offered. It stays unless you choose another.',
+  noDivisions: 'No divisions are listed yet. Leave this as Not set.',
+  businessUnitCleared: 'Business unit cleared.',
+} as const;
+
+function choiceLabel(choice: ListChoice): string {
+  if (choice.recorded === 'retired') return `${choice.value} (retired)`;
+  if (choice.recorded === 'not-on-list') return `${choice.value} (not on the list)`;
+  return choice.value;
 }
 
-function SuggestedTextField({ name, label, description }: { name: 'division' | 'businessUnit'; label: string; description: string }) {
+function ListSelectField({ name, label, description, choices, disabled = false, hint, onChosen }: {
+  name: 'division' | 'businessUnit';
+  label: string;
+  description: string;
+  choices: ListChoices;
+  disabled?: boolean;
+  hint: string | null;
+  onChosen?: (value: string) => void;
+}) {
   return (
     <FormField name={name} render={({ field }) => (
       <FormItem>
-        <SuggestionInput field={name} label={label} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? '')} />
-        <FormDescription>{description}</FormDescription>
+        <FormLabel>{label}</FormLabel>
+        <FormControl>
+          <select
+            className={cn(nativeSelectClassName, 'w-full disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11')}
+            disabled={disabled}
+            name={field.name}
+            onBlur={field.onBlur}
+            onChange={(event) => {
+              field.onChange(event.target.value);
+              onChosen?.(event.target.value);
+            }}
+            ref={field.ref}
+            value={String(field.value ?? '')}
+          >
+            <option value="">{listCopy.notSet}</option>
+            {choices.options.map((choice) => <option key={choice.value} value={choice.value}>{choiceLabel(choice)}</option>)}
+          </select>
+        </FormControl>
+        <FormDescription>{description}{hint ? <> <span>{hint}</span></> : null}</FormDescription>
         <FormMessage />
       </FormItem>
     )} />
+  );
+}
+
+/** The two list selects: a division's units follow it, and choosing another division clears the unit (§7.3). */
+function DivisionAndBusinessUnit({ divisions, recorded, form }: {
+  divisions: readonly RequestFormDivision[];
+  recorded: { division: string; businessUnit: string };
+  form: ReturnType<typeof useForm<RequestDraftInput>>;
+}) {
+  const [announcement, setAnnouncement] = useState('');
+  const current = { division: form.watch('division') ?? '', businessUnit: form.watch('businessUnit') ?? '' };
+  const division = divisionChoices(divisions, current.division, recorded.division);
+  const unit = businessUnitChoices(divisions, current, recorded);
+  const unitWaits = businessUnitWaits(current);
+  const divisionHint = division.held
+    ? listCopy.noLongerOffered
+    : noDivisionsListed(divisions) ? listCopy.noDivisions : null;
+  const unitHint = unitWaits ? listCopy.chooseDivisionFirst : unit.held ? listCopy.noLongerOffered : null;
+
+  return (
+    <>
+      <ListSelectField
+        choices={division}
+        description="Organisation division responsible for this request."
+        hint={divisionHint}
+        label="Division"
+        name="division"
+        onChosen={() => {
+          if (!form.getValues('businessUnit')) return;
+          form.setValue('businessUnit', '', { shouldDirty: true });
+          /* A trailing no-break space makes a second clear a new announcement. */
+          setAnnouncement((said) => (said === listCopy.businessUnitCleared ? `${listCopy.businessUnitCleared}\u00a0` : listCopy.businessUnitCleared));
+        }}
+      />
+      <ListSelectField
+        choices={unit}
+        description="Business unit responsible for this request."
+        disabled={unitWaits}
+        hint={unitHint}
+        label="Business unit"
+        name="businessUnit"
+      />
+      <p aria-live="polite" className="sr-only" role="status">{announcement}</p>
+    </>
   );
 }
 
@@ -137,7 +211,7 @@ function ChoiceField({ name, label, description, options }: {
         <FormLabel>{label}</FormLabel>
         <FormControl>
           <select
-            className="h-9 w-full rounded-md border border-input bg-surface px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(nativeSelectClassName, 'w-full')}
             name={field.name}
             onBlur={field.onBlur}
             onChange={(event) => field.onChange(event.target.value || undefined)}
@@ -195,7 +269,7 @@ function RelationField({ name, label, description, options, searchRelations }: {
   );
 }
 
-export function RequestForm({ assets, defaultValues, documentId, draftOwnerKey = null, files = null, mode, systems }: RequestFormProps) {
+export function RequestForm({ assets, defaultValues, divisions = [], documentId, draftOwnerKey = null, files = null, mode, systems }: RequestFormProps) {
   const formRouter = useRouter();
   const [formError, setFormError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<RequestMutationResult | null>(null);
@@ -215,6 +289,8 @@ export function RequestForm({ assets, defaultValues, documentId, draftOwnerKey =
     mode: 'onBlur',
     resolver: zodResolver(requestDraftSchema),
   });
+  /* The values the request records, kept selectable while they are chosen even when no longer offered (§7.3). */
+  const [recordedLists] = useState(() => ({ division: defaultValues?.division ?? '', businessUnit: defaultValues?.businessUnit ?? '' }));
   const ownerKey = draftOwnerKey ?? '';
   /* The draft's files not added, kept for the tab (§1.5), and its files on their way, from the tab's file store. */
   const kept = useKeptFiles(ownerKey, draftId ?? '', 'draft');
@@ -344,8 +420,7 @@ export function RequestForm({ assets, defaultValues, documentId, draftOwnerKey =
           <TextField description="Use a concise name that others can recognise." label="Request title" name="title" />
           <TextField description="Summarise the proposed change or service." label="Description" multiline name="description" />
           <ChoiceField description="Choose the closest assessment category." label="Assessment type" name="assessmentType" options={['BAU', 'Project', 'Other']} />
-          <SuggestedTextField description="Organisation division responsible for this request." label="Division" name="division" />
-          <SuggestedTextField description="Business unit responsible for this request." label="Business unit" name="businessUnit" />
+          <DivisionAndBusinessUnit divisions={divisions} form={form} recorded={recordedLists} />
         </FormSection>
         <FormSection description="Describe business importance and external obligations." title="Business context">
           <TextField description="Explain the intended business outcome." label="Business purpose" multiline name="businessPurpose" />

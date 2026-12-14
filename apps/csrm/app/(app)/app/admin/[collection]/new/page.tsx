@@ -6,8 +6,7 @@ import { AdministrationForm } from '@/features/administration/administration-for
 import { AdministrationAccessDenied, AdministrationBreadcrumbs } from '@/features/administration/administration-workspace';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
-import { listControls } from '@/features/assessments/assessment-service';
-import { applicableControlOptions } from '@/features/administration/applicable-controls';
+import { listApplicableControlOptions } from '@/features/administration/administration-service';
 import { searchActiveUsersAction } from '@/features/assessments/assessment-actions';
 
 type Props = { params: Promise<{ collection: string }> };
@@ -25,18 +24,21 @@ export default async function NewAdministrationRecordPage({ params }: Props) {
   const sessionAdapter = getSessionAdapter();
   const session = await sessionAdapter.current();
   const granted = session ? await sessionAdapter.capabilitiesFor(session).granted() : new Set<Capability>();
-  if (!can('administration:manage', granted)) return <AdministrationAccessDenied kind={knownKind} />;
+  // Phase 22 (22-18; D-24; 22-UI-SPEC §2): a reader is told who changes reference data; anyone else, that it is not theirs.
+  if (!can('reference-data:read', granted)) return <AdministrationAccessDenied kind={knownKind} />;
 
   if (!knownKind) notFound();
   const kind = knownKind;
+  if (!can('reference-data:manage', granted)) return <AdministrationAccessDenied kind={kind} reason="change" />;
   getAdministrationConfig(kind);
   if (kind === 'controls') {
     return <><AdministrationBreadcrumbs kind={kind} current="New" /><AdministrationForm createAction={createControlAction} kind="controls" mode="create" /></>;
   }
   if (kind === 'information-systems') return <><AdministrationBreadcrumbs kind={kind} current="New" /><AdministrationForm createAction={createInformationSystemAction} kind={kind} mode="create" searchOwners={searchActiveUsersAction} /></>;
-  if (kind === 'information-assets') return <><AdministrationBreadcrumbs kind={kind} current="New" /><AdministrationForm createAction={createInformationAssetAction} kind={kind} mode="create" /></>;
-  // The first options name each control by its label; searching reaches the rest of the library (D-29, D-36).
-  const controls = await listControls();
-  const initialControlOptions = applicableControlOptions(controls.data ?? []);
+  if (kind === 'information-assets') return <><AdministrationBreadcrumbs kind={kind} current="New" /><AdministrationForm createAction={createInformationAssetAction} kind={kind} mode="create" searchOwners={searchActiveUsersAction} /></>;
+  // The first options name each control by its label; searching reaches the rest of the library (D-29, D-36). They come
+  // through the Administration list read the Admin holds (22-18), not the analysts' picker read.
+  const controls = await listApplicableControlOptions();
+  const initialControlOptions = controls.data ?? [];
   return <><AdministrationBreadcrumbs kind={kind} current="New" /><AdministrationForm createAction={createRiskTypeAction} initialControlOptions={initialControlOptions} kind={kind} mode="create" searchControls={searchApplicableControlsAction} /></>;
 }

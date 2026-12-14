@@ -273,6 +273,8 @@ const ageingBandsSchema = z.object(Object.fromEntries(ageBands.map((band) => [ba
 export const ageingTableSchema = z.object({
   rows: z.array(z.object({ stage: z.enum(openRequestStages), bands: ageingBandsSchema, total: countSchema }).strict()).max(6),
   total: countSchema,
+  // 22-23 Task 4 (LW-06): the served Not recorded count, the queue's `ageBand=not-recorded` list.
+  notRecorded: countSchema,
 }).strict();
 
 export const cycleTimesReportSchema = z.object({

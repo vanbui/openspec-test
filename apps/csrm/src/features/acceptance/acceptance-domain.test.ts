@@ -20,6 +20,8 @@ import {
   voidedDecisionLine,
   prefilledDecision,
   preparedCountLine,
+  rationaleLabel,
+  rationaleRequired,
   readyLine,
   recommendationLine,
   recordConfirmationFacts,
@@ -63,7 +65,7 @@ function decide(id: string, riskId: string, choice: 'Accept' | 'Treat', reviewDa
     voidRoundNumber: null, recordedAt: '2026-11-11T01:00:00.000Z', ...overrides,
   };
 }
-const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false };
+const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false };
 
 describe('the analyst form of the round panel (§5.1)', () => {
   it('names the section the submit confirmation focuses', () => {
@@ -134,7 +136,7 @@ describe('the release and close confirmation (§5.3)', () => {
 
   it('names the analyst’s date when it comes first, and counts time-limited exceptions', () => {
     const exception = {
-      authority: { kind: 'executive-exception' as const, reviewIntervalMonths: 6, exception: true, executiveApproverRequired: true },
+      authority: { kind: 'executive-exception' as const, reviewIntervalMonths: 6, exception: true, executiveApproverRequired: true, treatmentExpected: true },
       decisions: [decide('d-4', 'r-4', 'Accept', '2027-03-01', { part: 'executive-approver', authority: 'executive-exception' })],
     };
     const facts = releaseConfirmationFacts({ assessmentNumber: 'ASM-0042', requestNumber: 'RAR-2026-0042', blocks: [...blocks, exception], nextReviewDate: '2027-01-15' });
@@ -207,6 +209,23 @@ describe('the decision area (§7.1) and the record confirmation (§7.2)', () => 
     expect(recommendationLine(moderate.recommendation)).toBe('The Security Analyst recommends accepting this risk.');
     expect(recommendationLine({ treatmentAction: 'Treat', advice: null, suggestedTreatmentOwner: null, suggestedResolveDate: null })).toBe('The Security Analyst recommends treating this risk.');
     expect(recommendationLine(null)).toBeNull();
+  });
+
+  /*
+   * 22 verification gap 2 (D-14; 17.1 D-27; decision 8's "Treatment is required"): the Accept rationale's label follows the
+   * served treatment expectation, never who decides. The Admin may expect treatment at a rating the risk owner decides
+   * alone, and may let a rating that needs an approval expect none.
+   */
+  it('labels the Accept rationale by the served treatment expectation, not by who decides', () => {
+    const accept = { ...prefilledDecision(moderate, moderate.viewerActs[0]!), choice: 'Accept' as const };
+    const ownerExpected = participantRisk({ authority: { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: true } });
+    expect(rationaleLabel(accept, ownerExpected, ownerExpected.viewerActs[0]!)).toBe('Why treatment isn’t practicable');
+    const approvalNotExpected = participantRisk({ residualRating: 'High', authority: { kind: 'risk-owner-with-executive-approval', reviewIntervalMonths: 6, exception: false, executiveApproverRequired: true, treatmentExpected: false } });
+    expect(rationaleLabel(accept, approvalNotExpected, approvalNotExpected.viewerActs[0]!)).toBe('Why you accept this risk');
+    expect(rationaleLabel(accept, moderate, moderate.viewerActs[0]!)).toBe('Why you accept this risk');
+    const high = participantRisk({ residualRating: 'High', authority: highAuthority });
+    expect(rationaleLabel(accept, high, high.viewerActs[0]!)).toBe('Why treatment isn’t practicable');
+    expect(rationaleRequired(accept, ownerExpected, ownerExpected.viewerActs[0]!)).toBe(true);
   });
 
   it('pre-fills the form from the recommendation', () => {

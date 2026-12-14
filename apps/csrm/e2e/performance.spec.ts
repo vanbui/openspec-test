@@ -12,6 +12,7 @@ import {
 } from '../src/lib/testing/performance-metrics';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { signInAs, type SignInRole } from './helpers/navigation';
+import { signInAsPersona } from './helpers/persona-sign-in';
 import { expectSettled } from './helpers/settle';
 
 /*
@@ -74,6 +75,16 @@ type KeyRoute =
   | '/app/reports/ai-assistance'
   | '/app/reports/{reportKey}/records'
   | '/app/admin/controls'
+  | '/app/admin/change-log'
+  | '/app/admin/role-holders'
+  | '/app/admin/configuration'
+  | '/app/admin/configuration/review-policy'
+  | '/app/admin/configuration/ai-data-policy'
+  | '/app/admin/configuration/record-retention'
+  | '/app/admin/configuration/risk-scale'
+  | '/app/admin/configuration/risk-appetite'
+  | '/app/admin/divisions'
+  | '/app/admin/shared-views'
   | '/app/notifications'
   | '/app/my-risks'
   | '/app/my-risks/{documentId}';
@@ -94,7 +105,8 @@ const ROUTE_BUDGET_OVERRIDES: Partial<Record<KeyRoute, Partial<Budget>>> = {
 
 type KeyRouteEntry = {
   route: KeyRoute;
-  actor: SignInRole;
+  /* Phase 22 (22-19; ruling 25): the Admin signs in through signInAsPersona; every other actor through signInAs. */
+  actor: SignInRole | 'Admin';
   title: string;
   heading: string;
   /** A record route's URL, read from the seeded link on its list, with `suffix` appended for a route beneath the record's. */
@@ -104,6 +116,12 @@ type KeyRouteEntry = {
 };
 
 const main = (page: Page) => page.getByRole('main');
+
+/** Signs in as the entry's actor: the Admin through the persona helper (22-17), any other role as before. */
+async function signInAsActor(page: Page, actor: KeyRouteEntry['actor']): Promise<void> {
+  if (actor === 'Admin') await signInAsPersona(page, 'Admin');
+  else await signInAs(page, actor);
+}
 
 // Seeded fixtures (apps/backend/src/bootstrap): Jane's navigation lifecycle and questionnaire records, the Risk Register.
 const KEY_ROUTES: readonly KeyRouteEntry[] = [
@@ -248,6 +266,69 @@ const KEY_ROUTES: readonly KeyRouteEntry[] = [
     populated: (page) => page.getByRole('table', { name: 'Controls results', exact: true }).locator('a.record-link'),
   },
   {
+    /* Phase 22 (22-19; ruling 25; form 14): the Admin's change log at the default budget, with no override; 22-11 seeds its role changes. */
+    route: '/app/admin/change-log', actor: 'Admin', title: 'Change log | IdamBox CSRM', heading: 'Change log',
+    populated: (page) => page.getByRole('table', { name: 'Change log', exact: true }).getByRole('row').nth(1),
+  },
+  {
+    /* Phase 22 (22-19; ruling 25; form 14): the Admin's role holders at the default budget, with no override. */
+    route: '/app/admin/role-holders', actor: 'Admin', title: 'Role holders | IdamBox CSRM', heading: 'Role holders',
+    populated: (page) => page.getByRole('table', { name: 'Roles', exact: true }).getByRole('link').first(),
+  },
+  {
+    /* Phase 22 (22-19; ruling 25; E-1): the Admin's Home, the Requestor Home with the Administration section, at the default budget. */
+    route: '/app', actor: 'Admin', title: 'Home | IdamBox CSRM', heading: 'Home',
+    populated: (page) => page.getByRole('region', { name: 'Administration', exact: true }).getByRole('list'),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the Admin's configuration index at the default budget, with no override. */
+    route: '/app/admin/configuration', actor: 'Admin', title: 'Configuration | IdamBox CSRM', heading: 'Configuration',
+    populated: (page) => main(page).getByRole('link', { name: /Peer review/ }),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the peer review page, read mode, at the default budget, with no override. */
+    route: '/app/admin/configuration/review-policy', actor: 'Admin', title: 'Peer review | IdamBox CSRM', heading: 'Peer review',
+    populated: (page) => main(page).getByText('Peer approval is needed for', { exact: true }),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the AI data policy page, read mode with its source line, at the default budget, with no override. */
+    route: '/app/admin/configuration/ai-data-policy', actor: 'Admin', title: 'AI data policy | IdamBox CSRM', heading: 'AI data policy',
+    populated: (page) => main(page).getByText('Unclassified requests are treated as', { exact: true }),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the records retention page, read mode, at the default budget, with no override. */
+    route: '/app/admin/configuration/record-retention', actor: 'Admin', title: 'Records retention | IdamBox CSRM', heading: 'Records retention',
+    populated: (page) => main(page).getByText(/^Keep records for \d+ years? after the request closes\.$/),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the scale page, read mode with the band preview matrix, at the default budget, with no override. */
+    route: '/app/admin/configuration/risk-scale', actor: 'Admin', title: 'Scale and rating bands | IdamBox CSRM', heading: 'Scale and rating bands',
+    populated: (page) => main(page).getByRole('table', { name: 'Rating bands on the 5 × 5 matrix' }),
+  },
+  {
+    /* Phase 22 (22-20; ruling 25; form 14): the risk appetite page, read mode, at the default budget, with no override. */
+    route: '/app/admin/configuration/risk-appetite', actor: 'Admin', title: 'Risk appetite | IdamBox CSRM', heading: 'Risk appetite',
+    populated: (page) => main(page).getByText('The AI may propose Accept only for Low or Moderate residual risk, and only where the risk owner decides alone with no treatment expected.', { exact: true }),
+  },
+  {
+    /*
+     * Phase 22 (22-21; ruling 25; form 14): the Admin's divisions and business units at the default budget, with no
+     * override: the first division card's heading, or the first-use state when no division is listed.
+     */
+    route: '/app/admin/divisions', actor: 'Admin', title: 'Divisions and business units | IdamBox CSRM', heading: 'Divisions and business units',
+    populated: (page) => main(page).getByRole('list', { name: 'Divisions', exact: true }).getByRole('heading').first()
+      .or(main(page).getByRole('heading', { name: 'No divisions yet', exact: true })),
+  },
+  {
+    /*
+     * Phase 22 (22-23; ruling 25; form 14): the Admin's shared views at the default budget, with no override: the
+     * table's first view row, or the first-use state when no view is shared.
+     */
+    route: '/app/admin/shared-views', actor: 'Admin', title: 'Shared views | IdamBox CSRM', heading: 'Shared views',
+    populated: (page) => main(page).getByRole('table', { name: 'Shared views', exact: true }).getByRole('row').nth(1)
+      .or(main(page).getByRole('heading', { name: 'No shared views yet', exact: true })),
+  },
+  {
     /*
      * Phase 19.1 (D-27, D-32): the Notifications page under the default budget, with no override. Jane's list, or, when
      * this file runs alone before any journey has told her anything, its first-use state: the same page modules render both.
@@ -318,7 +399,7 @@ async function resolveRouteUrl(browser: Browser, entry: KeyRouteEntry): Promise<
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await context.newPage();
-    await signInAs(page, entry.actor);
+    await signInAsActor(page, entry.actor);
     await page.goto(entry.resolve.list);
     const link = entry.resolve.link(page).filter({ visible: true }).first();
     await expect(link, `PERFORMANCE_ROUTE_UNRESOLVED:${entry.route}`).toBeVisible();
@@ -358,7 +439,7 @@ async function measureSample(browser: Browser, entry: KeyRouteEntry, path: strin
     await cdp.send('Network.enable');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
 
-    await signInAs(page, entry.actor);
+    await signInAsActor(page, entry.actor);
     await page.goto('about:blank');
     const responses: Response[] = [];
     const keep = (response: Response) => {

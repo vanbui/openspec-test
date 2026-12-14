@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   exportReportAction: vi.fn(),
   getReport: vi.fn(),
   granted: vi.fn(),
+  loadRequestListsAction: vi.fn(),
   notFound: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
@@ -30,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 // Phase 21 (21-17; X-73): the report page's print note reads the viewer's zone from the zone cookie.
 vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: async () => 'Australia/Sydney' }));
-vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []) }));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []), loadRequestListsAction: mocks.loadRequestListsAction }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
   usePathname: () => '/app/reports/risk-trend',
@@ -115,6 +117,19 @@ describe('the Risk trend report page', () => {
     expect(trendSection().getByText('Released open Risks at each month end, last 6 months.')).toBeInTheDocument();
   });
 
+  /* 22-30 (D-19; 22-UI-SPEC §7.4; rulings 26 and 33): the report's Business unit offers the Admin's lists, grouped by division. */
+  it('offers the Admin’s lists in the scope filters, the chosen division’s units only (22-30)', async () => {
+    const user = userEvent.setup();
+    mocks.loadRequestListsAction.mockResolvedValue([
+      { id: 'div-retail', label: 'Retail Banking', isActive: true, businessUnits: [{ id: 'bu-cards', label: 'Cards', isActive: true }, { id: 'bu-old', label: 'Branches', isActive: false }] },
+      { id: 'div-corp', label: 'Corporate', isActive: true, businessUnits: [{ id: 'bu-people', label: 'People', isActive: true }] },
+    ]);
+    await renderRiskTrend({ division: 'Retail Banking' });
+    await user.click(screen.getByRole('textbox', { name: 'Business unit' }));
+    const units = await screen.findByRole('listbox', { name: 'Business unit' });
+    expect(within(units).getAllByRole('option').map((option) => option.textContent)).toEqual(['Cards', 'Branches (retired)']);
+  });
+
   it('shows the three tiles with their deltas since the first month, each opening the register’s live list', async () => {
     await renderRiskTrend({ division: 'Retail Banking' });
 
@@ -173,6 +188,8 @@ describe('the Risk trend report page', () => {
     const section = trendSection();
     expect(section.getByText('Released open Risks at each month end, last 12 months.')).toBeInTheDocument();
     expect(section.getByText('Not available')).toBeInTheDocument();
+    // 22-23 (pilot amendment 6): Not available says why.
+    expect(section.getByText('The trend is over its counting limits, so no partial figure is shown.')).toBeInTheDocument();
     expect(section.queryByRole('table')).not.toBeInTheDocument();
     expect(section.queryByRole('link')).not.toBeInTheDocument();
     for (const item of summary().getAllByRole('listitem')) {
@@ -193,6 +210,7 @@ describe('the Risk trend report page', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(13);
     expect(within(table).queryByRole('link')).not.toBeInTheDocument();
     expect(section.queryByText('Not available')).not.toBeInTheDocument();
+    expect(section.queryByText('The trend is over its counting limits, so no partial figure is shown.')).not.toBeInTheDocument();
   });
 
   it('is a server module the copy guard reads', () => {

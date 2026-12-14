@@ -45,6 +45,7 @@ function harness() {
   registerLmsModel({
     hook: () => ({ register: () => undefined }),
     documents: { use: (fn: Middleware) => { middleware = fn; } },
+    contentTypes: {},
     db: {
       query: (uid: string) => ({
         findOne: async ({ where }: { where: Record<string, unknown> }) => match(uid, where)[0] ?? null,

@@ -47,7 +47,7 @@ describe('AI suggestions section', () => {
   it('shows three separate adopt actions; an empty target adopts directly', () => {
     const props = show(ready);
     expect(screen.getByRole('status')).toHaveTextContent('AI suggestions ready — review before adopting.');
-    expect(screen.getByText('Ideas: 2 points (Clear)')).toBeVisible();
+    expect(screen.getByText('Ideas: 2 out of 2 (Clear)')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Adopt correction into editor' }));
     expect(props.onAdopt).toHaveBeenCalledWith('correction');
     expect(screen.getByRole('button', { name: 'Adopt feedback into editor' })).toBeVisible();

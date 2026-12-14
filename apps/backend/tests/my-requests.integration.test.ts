@@ -1087,3 +1087,36 @@ test("Jane's own request in intake for 3 calendar days carries inStage with 3 ca
   assert.equal(refused.status, 403, "MAYA_READ_OF_JANES_REQUEST_NOT_REFUSED");
   assert.equal((await refused.text()).includes(enteredAt.toISOString()), false, "JANES_STAGE_TIME_IN_THE_REFUSAL");
 });
+
+/*
+ * The v2.0 milestone audit (W6): before release the participant page reads as missing to a human Security Analyst, so
+ * the awaited act on a request they raised links to the analyst page. Everything else stays the Requestor's side
+ * (T-11-27). Last in the file: the analyst's own list above holds one request.
+ */
+test("an analyst's own request links an awaited decision to the analyst page (W6)", async () => {
+  const harness = await harnessPromise;
+  const { analyst, secondAnalyst } = harness.users;
+  const documentId = await harness.createFixtureDocument("api::csrm-assessment-request.csrm-assessment-request", {
+    requestNumber: "MYR-SAM-001", title: "Second analyst raised this", requestStatus: "under-review", requestor: secondAnalyst, assignedAnalyst: analyst,
+    submittedDate: "2026-06-02T00:00:00.000Z",
+  });
+  await harness.createQuestionnaireLifecycleFixture({ requestDocumentId: documentId, released: true, answerState: "submitted" });
+  const assessment = await harness.createFixtureDocument("api::csrm-assessment.csrm-assessment", {
+    assessmentNumber: "ASM-MYR-SAM-1", summary: "Second analyst's assessment", assessmentRequest: documentId, assessmentStatus: "in-review",
+    reviewedBy: analyst, sharedWithParticipantsAt: "2026-11-08T05:01:00.000Z", sharedWithParticipantsBy: analyst,
+  });
+  await harness.createFixtureDocument("api::csrm-assessment-round.csrm-assessment-round", {
+    assessment, kind: "acceptance", number: 1, openedAt: "2026-11-08T05:01:00.000Z", openedBy: analyst,
+  });
+  await harness.createFixtureDocument("api::csrm-risk.csrm-risk", {
+    riskNumber: "RSK-MYR-SAM-1", riskStatement: "Second analyst's risk", assessment, inherentRating: "Moderate", residualRating: "Moderate",
+    riskOwner: secondAnalyst, acceptanceState: "awaiting-owner",
+  });
+  const sam = await readMyRequests(harness.identities.secondAnalyst, [["q", "MYR-SAM"]]);
+  assert.deepEqual(idsOf(sam), [documentId], "SAMS_REQUEST_NOT_LISTED");
+  assert.equal(sam.rows[0].holder, "requestor", "SAM_DOES_NOT_HOLD_IT");
+  assert.deepEqual(sam.rows[0].nextAction, { summary: "Decide 1 risk.", href: `/app/review/assessments/${assessment}#your-decisions` }, "SAMS_DECISION_LINK");
+  // The linked page's own read admits Sam before release.
+  const read = await harness.request({ path: `/api/v1/risk_assessments/${assessment}`, identity: harness.identities.secondAnalyst });
+  assert.equal(read.status, 200, "THE_ANALYST_PAGE_READ_REFUSED_SAM");
+});

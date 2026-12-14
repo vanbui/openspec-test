@@ -737,8 +737,10 @@ test('analyst dashboard shows what needs attention and every tile equals the lis
   await expect(topAlerts.locator('[data-slot="alert-row"]').first()).toBeVisible();
   await expect(topAlerts.getByRole('link', { name: /^RSK-E2E-P7-/ }).first(), 'a Phase 7 fixture Risk is among the top alerts').toBeVisible();
   const activity = page.getByRole('region', { name: 'Recent activity', exact: true });
-  const released = activity.getByRole('listitem').filter({ has: page.getByRole('link', { name: fixture.assessments.released, exact: true }) }).filter({ hasText: /released by / });
-  await expect(released.first(), 'the fixture release names who released it').toBeVisible();
+  // 22-25: any Risk Assessment release, not the seeded one: Recent activity keeps the newest eight, and the specs that run
+  // before this one (Phase 22's among them) release newer work, which pushes the seeded release out.
+  const released = activity.getByRole('listitem').filter({ hasText: /released by / }).filter({ hasText: /Risk Assessment · / });
+  await expect(released.first(), 'a Risk Assessment release names who released it').toBeVisible();
   await expect(released.first().locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
   // A generated draft is advisory: its event phrase names no one and never says released or approved.
   // Scoped to the phrase, because a row's secondary line carries the record's own title.

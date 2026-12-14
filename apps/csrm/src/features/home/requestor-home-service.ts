@@ -1,6 +1,9 @@
 import 'server-only';
 
 import type { TransportResult } from '../../lib/api/transport/server-client';
+import { can, type Capability } from '../../lib/capabilities/capability-adapter';
+import { listConfigurationChanges, listRoleHolders } from '../access-review/access-review-service';
+import type { AdministrationHomeSectionState } from '../access-review/administration-home-section';
 import { countMyRiskAssessments, getMyAssessmentRatingSummary, listMyReleasedAssessments, listMyRiskAssessments } from '../assessments/assessment-service';
 import type { MyRiskAssessmentSummary } from '../assessments/assessment-server-schema';
 import type { MyRequestListQuery } from '../requests/request-domain';
@@ -72,7 +75,9 @@ function refused(results: readonly TransportResult<unknown>[]): boolean {
  * or rejection (caught on its own, so it never rejects the batch) leaves the new-notes row absent and changes
  * nothing else (13-UI-SPEC §12.3).
  */
-export async function getRequestorHome(): Promise<RequestorHomeState> {
+export async function getRequestorHome(granted: ReadonlySet<Capability> = new Set()): Promise<RequestorHomeState> {
+  // Phase 22 (22-19; D-24): the Administration section's two reads, made only for a viewer holding access-review:read.
+  const administrationRead = can('access-review:read', granted) ? readAdministration() : Promise.resolve(undefined);
   try {
     const [needsAction, awaited, withParticipants, withAnalyst, released, ratings, summary, participations, myRisks] = await Promise.all([
       listMyRequests({ ...firstPage, holder: 'requestor' }),
@@ -89,6 +94,7 @@ export async function getRequestorHome(): Promise<RequestorHomeState> {
     ]);
 
     if (refused([needsAction, awaited, withParticipants, withAnalyst, released, ratings])) return { kind: 'permission-denied' };
+    const administration = await administrationRead;
 
     const releasedSection: RequestorHomeSection<RequestorHomeReleased> = released.error || !released.data || ratings.error || !ratings.data
       ? { status: 'unavailable' }
@@ -136,8 +142,22 @@ export async function getRequestorHome(): Promise<RequestorHomeState> {
     const failedSections = [sections.needsAction.status === 'unavailable' || awaitedResponses.status === 'unavailable', withOthers.status === 'unavailable', releasedSection.status === 'unavailable'];
     return failedSections.every(Boolean)
       ? { kind: 'error' }
-      : { kind: 'ready', home: { ...sections, awaitedResponses, participations: participationTotal, withUnreadNotes, treatments } };
+      : { kind: 'ready', home: { ...sections, awaitedResponses, participations: participationTotal, withUnreadNotes, treatments, ...(administration ? { administration } : {}) } };
   } catch {
     return { kind: 'error' };
   }
+}
+
+/*
+ * Phase 22 (22-19; D-24; 22-UI-SPEC §3): the Admin's Administration section. The review notes' total is the role
+ * holders read with notes=any, the figure its link's list shows (X-10); the newest change is the change log's first
+ * row. Each read settles on its own; either failing fails this section alone, never Home (11 §5.4).
+ */
+async function readAdministration(): Promise<AdministrationHomeSectionState> {
+  const [notes, changes] = await Promise.all([
+    listRoleHolders({ role: 'any-explicit', status: 'any', notes: 'any', page: 1, pageSize: 10 }).catch(() => null),
+    listConfigurationChanges({ page: 1, pageSize: 10 }).catch(() => null),
+  ]);
+  if (!notes || notes.error || !changes || changes.error) return { status: 'unavailable' };
+  return { status: 'ready', data: { reviewNotes: notes.data.meta.pagination.total, lastChange: changes.data.data[0] ?? null } };
 }

@@ -49,7 +49,7 @@ for (const resource of [
     await signIn(page, 'student-one'); await page.goto(path);
     await expect(page.getByRole('heading', { name: resource.title, exact: true })).toBeVisible();
     playbackState.scenario = failure; await page.getByRole('button', { name: 'Refresh playback access' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Reload to check your session' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: "This page isn't available." })).toBeVisible();
     await expect(page.locator('video')).toHaveCount(0); await expect(page.getByText('Private video description', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: resource.title, exact: true })).toHaveCount(0);
   });
@@ -64,13 +64,13 @@ for (const resource of [
   test(`${resource.name} retries transport failures with fresh controls and handles pending uploads`, async ({ page }) => {
     await signIn(page, 'student-one'); await page.goto(path); await expect(page.locator('video')).toBeVisible();
     playbackState.scenario = 'failure'; await page.getByRole('button', { name: 'Refresh playback access' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Playback could not start.' })).toBeVisible(); await expect(page.locator('video')).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: `We couldn't play this ${resource.name}. Try again later.` })).toBeVisible(); await expect(page.locator('video')).toHaveCount(0);
     playbackState.scenario = 'normal'; await page.getByRole('button', { name: 'Retry playback' }).click(); await expect(page.locator('video')).toBeVisible();
     playbackState.scenario = 'pending'; await page.getByRole('button', { name: 'Refresh playback access' }).click();
-    await expect(page.getByRole('article')).toContainText(`This ${resource.name} is not available yet.`); await expect(page.locator('video')).toHaveCount(0);
+    await expect(page.getByRole('article')).toContainText(`This ${resource.name} isn't ready yet.`); await expect(page.locator('video')).toHaveCount(0);
   });
   test(`${resource.name} is isolated between two Students, Tutor-only, unenrolled and wrong application actors`, async ({ page, context }) => {
-    await signIn(page, 'student-two'); await page.goto(path); await expect(page.getByRole('heading', { name: 'Video unavailable' })).toBeVisible(); await expect(page.locator('video')).toHaveCount(0);
+    await signIn(page, 'student-two'); expect((await page.goto(path))?.status()).toBe(404); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible(); await expect(page.locator('video')).toHaveCount(0);
     await page.goto(`/${resource.route}/${resource.foreign}?classId=${seed.classB}`); await expect(page.locator('video')).toBeVisible();
     for (const actor of ['tutor', 'no-enrolment'] as const) { await signIn(page, actor); await page.goto(path); await expect(page.locator('video')).toHaveCount(0); await expect(page.getByText('Private video description', { exact: true })).toHaveCount(0); }
     await signIn(page, 'student-one'); const session = await privateSession(context); await replaceSession(context, { ...session, accessToken: 'wrong-application-token', refreshToken: undefined });
@@ -79,7 +79,7 @@ for (const resource of [
   test(`${resource.name} long titles reflow, zoom, return context and structural accessibility`, async ({ page }) => {
     playbackState.scenario = 'long'; await signIn(page, 'student-one'); await page.goto(path);
     await expect(page.locator('video')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Class', exact: true })).toHaveAttribute('href', `/classes/${seed.classA}`);
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: seed.names[seed.classA], exact: true })).toHaveAttribute('href', `/classes/${seed.classA}`);
     await page.setViewportSize({ width: 320, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
@@ -95,5 +95,5 @@ test('class discovery keeps media identities and links the admitted module test'
   const modules = page.getByRole('region', { name: 'Modules', exact: true });
   await expect(modules.getByRole('link', { name: 'Open class recording', exact: true })).toHaveAttribute('href', `/recordings/${recordingA}?classId=${seed.classA}&moduleId=${'m'.repeat(24)}`);
   await expect(modules.getByRole('link', { name: 'Open homework video', exact: true })).toHaveAttribute('href', `/homework-videos/${videoA}?classId=${seed.classA}&moduleId=${'m'.repeat(24)}`);
-  await expect(modules.getByRole('link', { name: 'Open online test', exact: true })).toHaveAttribute('href', `/tests/${'t'.repeat(24)}`);
+  await expect(modules.getByRole('link', { name: 'Start test: Open online test', exact: true })).toHaveAttribute('href', `/tests/${'t'.repeat(24)}`);
 });

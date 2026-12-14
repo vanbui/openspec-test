@@ -14,6 +14,7 @@ import {
   assessmentRisksHref,
   contestCountsByRisk,
   readAnalystAssessmentRecord,
+  readHeldRiskTypes,
   riskTableLookups,
   undecidedResponsesByRisk,
 } from '@/features/risk-table/assessment-record';
@@ -105,10 +106,15 @@ export default async function AssessmentRisksPage({ params, searchParams }: Asse
   const lookupResults = [riskTypesResult, riskListResult];
   if (lookupResults.some((result) => result.error?.status === 403)) return <RisksPermissionState framed refusal="record" />;
   if (lookupResults.some((result) => result.error)) return <RisksErrorState documentId={documentId} framed />;
+  // 22-22 (X-77): the retired Risk Types the risks hold, named so each reads `{name} (retired)`; read only when one is held.
+  const heldResult = await readHeldRiskTypes(assessment, riskTypesResult.data ?? []);
+  if (heldResult.error?.status === 403) return <RisksPermissionState framed refusal="record" />;
+  if (heldResult.error) return <RisksErrorState documentId={documentId} framed />;
+  const heldRiskTypes = heldResult.data ?? [];
 
   // The Active list; the withdrawn rows join with the `Show` filter (§7.3).
   const activeRisks = assessment.risks.filter((risk) => risk.withdrawal === null);
-  const lookups = riskTableLookups({ assessment, riskTypes: riskTypesResult.data ?? [], riskList: riskListResult.data ?? [] });
+  const lookups = riskTableLookups({ assessment, riskTypes: riskTypesResult.data ?? [], heldRiskTypes, riskList: riskListResult.data ?? [] });
   /*
    * The bar's AI facts (18-12; G-1; 16-UI-SPEC §12.3): a 403 OWN_REQUEST says the viewer raised the originating request, so
    * Confirm AI values is not offered and the open AI changes are not counted; a failed read offers no Confirm and counts
@@ -165,6 +171,7 @@ export default async function AssessmentRisksPage({ params, searchParams }: Asse
   const sheet = {
     assessment,
     riskTypes: riskTypesResult.data ?? [],
+    heldRiskTypes,
     riskListItems,
     relationLabels: relationLabelsFromRiskList(riskListItems),
     requestSystems: requestSelections?.informationSystems ?? [],
@@ -219,10 +226,13 @@ export default async function AssessmentRisksPage({ params, searchParams }: Asse
         searchPeople={searchActiveUsersAction}
         // The record pickers' searches (X-2), as the Overview's editor uses them, and the Risk Types the route reads.
         riskTypes={riskTypesResult.data ?? []}
+        heldRiskTypes={heldRiskTypes}
         searchAssets={searchInformationAssetsAction}
         searchControls={searchControlsAction}
         searchSystems={searchInformationSystemsAction}
         sheet={sheet}
+        // 22-24 (§11.2; D-23): a draft started without AI reads its own first-use description.
+        startedWithoutAi={assessment.generation?.manualStart != null}
         // 18-17 (§1.2; UI-D15): `{n} open AI {proposal|proposals}` while any are open, rendered here on the server.
         toolbarFigure={<OpenProposalsFigure assessmentId={documentId} proposals={proposals} />}
       />

@@ -8,7 +8,7 @@ import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-
 import { isAssessmentEditable } from "../../../api/csrm-assessment/services/assessment-workflow";
 import { loadOpenResponseRound } from "../../../api/csrm-assessment/services/response-rounds";
 import { loadOpenAcceptanceRound } from "../../../api/csrm-assessment/services/acceptance-round-fact";
-import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
+import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, withRatingsInForce, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
 import { isResidualUnitStale } from "../residual-reassessment/residual-reassessment";
 import { unitKeyOf, type RiskChangeUnitItem, type RiskDecisionEvent, type RiskProposalItem, type RiskProposalOperation, type RiskSimilarity, type RiskSuggestionItem } from "./risk-proposal-envelope";
 import {
@@ -220,7 +220,8 @@ function riskValues(risk: Row, fields: readonly string[], lookups: Lookups): Dis
 
 /* A suggestion's proposed Risk as the twenty AI-writable fields, its Risk Type by name and its system and asset by name. */
 function suggestionValues(item: RiskSuggestionItem, lookups: Lookups): DisplayValues {
-  const proposed = item.proposed;
+  // 22-REVIEW-BACKEND HI-01: the ratings the bands in force derive, as "Add to assessment" writes them.
+  const proposed = withRatingsInForce(item.proposed);
   return {
     riskType: proposed.riskTypeName,
     issueStatement: proposed.issueStatement,
@@ -295,7 +296,7 @@ function projectItem(item: RiskProposalItem, context: ItemContext): Row {
   const canUndo = state === "rejected" && editable;
   if (item.kind === "risk") {
     const added = state === "accepted" && accepted?.applied ? lookups.risks.get(accepted.applied.riskDocumentId) : undefined;
-    const proposed = item.proposed;
+    const proposed = withRatingsInForce(item.proposed);
     const aiAccept = proposed.treatmentAction === "Accept";
     const acceptBlocked: AiAcceptRefusal | null = aiAccept ? aiAcceptCheck({ residualRating: proposed.residualRating, plan: proposed.treatmentPlan, hasPlannedControl: false }) : null;
     return {
@@ -326,6 +327,8 @@ function projectItem(item: RiskProposalItem, context: ItemContext): Row {
   }
   const unit = item as RiskChangeUnitItem;
   const change = unit as unknown as ChangeUnit;
+  // 22-REVIEW-BACKEND HI-01: the ratings the bands in force derive, as Confirm writes them.
+  const proposedInForce = withRatingsInForce(unit.proposed);
   const risk = lookups.risks.get(unit.riskDocumentId);
   // A change reads against the Risk as it is now, and only an active Risk is a live target (D-13, D-37).
   const live = risk !== undefined && risk.active === true;
@@ -349,7 +352,7 @@ function projectItem(item: RiskProposalItem, context: ItemContext): Row {
     unitKey: unitKeyOf(unit.key) ?? unit.key,
     fields: [...unit.fields],
     current: risk ? riskValues(risk, unit.fields, lookups) : null,
-    proposed: Object.fromEntries(unit.fields.map((field) => [field, display(field, unit.proposed[field], lookups)])),
+    proposed: Object.fromEntries(unit.fields.map((field) => [field, display(field, proposedInForce[field], lookups)])),
     similarTo: null,
     aiAccept: unit.aiAccept === true,
     acceptBlocked,

@@ -148,7 +148,7 @@ export function TreatmentChangeSheet({ kind, onChanged, onClose, onStale, riskId
 
           <dl className="grid gap-1">
             <dt className="text-sm font-medium text-foreground">{kind === 'resolve-date' ? 'Current resolve date' : kind === 'plan' ? 'Current plan' : 'Current treatment owner'}</dt>
-            <dd className="whitespace-pre-wrap break-words text-body text-foreground-secondary">
+            <dd className="whitespace-pre-wrap break-words text-sm text-foreground-secondary">
               {kind === 'resolve-date' ? (current.resolveDate ? formatTreatmentDate(current.resolveDate) : 'No resolve date') : kind === 'plan' ? (current.plan?.trim() || 'Not recorded') : (current.treatmentOwner?.displayName?.trim() || 'Not recorded')}
             </dd>
           </dl>
@@ -156,11 +156,11 @@ export function TreatmentChangeSheet({ kind, onChanged, onClose, onStale, riskId
           {kind === 'resolve-date' ? (
             <div className="grid gap-1.5">
               <Label htmlFor={ids.value}>New resolve date</Label>
-              <p className="text-caption text-foreground-secondary" id={ids.valueHint}>A date after today, within five years.</p>
+              <p className="text-xs text-foreground-secondary" id={ids.valueHint}>A date after today, within five years.</p>
               <Input aria-describedby={errors.value ? `${ids.valueHint} ${ids.valueError}` : ids.valueHint} aria-invalid={errors.value ? true : undefined} id={ids.value} onChange={(event) => setDate(event.target.value)} type="date" value={date} />
               {errors.value ? <p className="text-sm text-destructive" id={ids.valueError}>{errors.value}</p> : null}
-              {overdue ? <p className="text-caption text-foreground-secondary">{`Moving the date clears Overdue, and the treatment shows ${progressLabel} again.`}</p> : null}
-              {insideSevenDays ? <p className="text-caption text-foreground-secondary">The treatment owner is reminded today.</p> : null}
+              {overdue ? <p className="text-xs text-foreground-secondary">{`Moving the date clears Overdue, and the treatment shows ${progressLabel} again.`}</p> : null}
+              {insideSevenDays ? <p className="text-xs text-foreground-secondary">The treatment owner is reminded today.</p> : null}
             </div>
           ) : null}
 
@@ -185,13 +185,13 @@ export function TreatmentChangeSheet({ kind, onChanged, onClose, onStale, riskId
                 value={owner}
               />
               {errors.value ? <p className="text-sm text-destructive" id={ids.valueError}>{errors.value}</p> : null}
-              {owner ? <p className="text-caption text-foreground-secondary">{`${owner.displayName} is told in CSRM.`}</p> : null}
+              {owner ? <p className="text-xs text-foreground-secondary">{`${owner.displayName} is told in CSRM.`}</p> : null}
             </div>
           ) : null}
 
           <div className="grid gap-1.5">
             <Label htmlFor={ids.reason}>Reason for the change</Label>
-            <p className="text-caption text-foreground-secondary" id={ids.reasonHint}>{REASON_HINT}</p>
+            <p className="text-xs text-foreground-secondary" id={ids.reasonHint}>{REASON_HINT}</p>
             <Textarea aria-describedby={errors.reason ? `${ids.reasonHint} ${ids.reasonError}` : ids.reasonHint} aria-invalid={errors.reason ? true : undefined} id={ids.reason} onChange={(event) => setReason(event.target.value)} rows={3} value={reason} />
             {errors.reason ? <p className="text-sm text-destructive" id={ids.reasonError}>{errors.reason}</p> : null}
           </div>

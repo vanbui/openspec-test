@@ -61,7 +61,7 @@ const beforeRelease = item('3', { parts: ['executive-approver'], stage: 'under-a
 
 const exportAction = vi.fn();
 
-function renderList(items: MyRiskItem[], { params = {}, state, total = items.length }: { params?: Record<string, string>; state?: 'error'; total?: number } = {}) {
+function renderList(items: MyRiskItem[], { opensAnalystPage, params = {}, state, total = items.length }: { opensAnalystPage?: boolean; params?: Record<string, string>; state?: 'error'; total?: number } = {}) {
   const query = buildMyRisksQuery(params);
   return render(
     <MyRisksList
@@ -70,6 +70,7 @@ function renderList(items: MyRiskItem[], { params = {}, state, total = items.len
       pagination={{ page: query.page, pageSize: query.pageSize, pageCount: Math.ceil(total / query.pageSize), total }}
       query={query}
       today={TODAY}
+      {...(opensAnalystPage === undefined ? {} : { opensAnalystPage })}
       {...(state ? { state } : {})}
     />,
   );
@@ -123,6 +124,15 @@ describe('My risks and treatments (§2.2, §2.3)', () => {
     expect(rows[2]).toHaveTextContent('Not tracked yet');
     expect(rows[2]).toHaveTextContent('Under assessment');
     expect(within(rows[2]!).getByRole('link', { name: 'ASM-3' })).toHaveAttribute('href', '/app/assessments/asm-3');
+  });
+
+  it('opens the analyst page for an analyst who holds a part: the participant page reads as missing to them before release', () => {
+    const { container } = renderList([overdue, beforeRelease], { opensAnalystPage: true });
+    const rows = within(table()).getAllByRole('row').slice(1);
+    expect(within(rows[0]!).getByRole('link', { name: 'RSK-1' })).toHaveAttribute('href', '/app/my-risks/1');
+    expect(within(rows[1]!).getByRole('link', { name: 'RSK-3' })).toHaveAttribute('href', '/app/review/assessments/asm-3#your-decisions');
+    expect(within(rows[1]!).getByRole('link', { name: 'ASM-3' })).toHaveAttribute('href', '/app/review/assessments/asm-3');
+    expect(container.querySelectorAll('a[href^="/app/assessments/"]')).toHaveLength(0);
   });
 
   it('sets the status and urgency badges 8px apart, as the owner page’s status line does (U20-08; §Spacing sm)', () => {

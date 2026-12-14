@@ -32,7 +32,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     <>
       <HomePageHeader variant={analyst ? 'analyst' : 'requestor'} withAction={canCreate} />
       <Suspense fallback={analyst ? <AnalystDashboardSkeleton /> : <RequestorHomeSkeleton />}>
-        {analyst ? <AnalystHomeContent searchParams={searchParams} /> : <RequestorHomeContent canCreate={canCreate} searchParams={searchParams} />}
+        {analyst ? <AnalystHomeContent searchParams={searchParams} /> : <RequestorHomeContent canCreate={canCreate} granted={granted} searchParams={searchParams} />}
       </Suspense>
     </>
   );

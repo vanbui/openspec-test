@@ -1,3 +1,4 @@
+import { outOf, rubricLines as presentRubricLines, rubricMaximum } from '@/features/writing/rubric-presentation';
 import type { Result } from '@/features/shell/result';
 import { markingSaveInputSchema } from './marking-schema';
 import type { MarkingCriterion, MarkingSaveInput, TutorMarking } from './marking-schema';
@@ -8,7 +9,7 @@ export function reviewedDraft(row: TutorMarking): ReviewedDraft {
   return { tutorFeedback: row.tutorFeedback ?? '', tutorCorrection: row.tutorCorrection ?? '', tutorRubric: row.tutorRubric ?? [] };
 }
 export function rubricScore(criteria: MarkingCriterion[] | undefined, rubric: ReviewedDraft['tutorRubric']) {
-  const invalid = { valid: false, complete: false, total: 0 };
+  const invalid: { valid: boolean; complete: boolean; total: number; maximum?: number } = { valid: false, complete: false, total: 0 };
   if (!criteria?.length || criteria.some(c => !c.documentId || !c.tiers?.length
     || c.tiers.some(t => t.points === undefined || !Number.isSafeInteger(t.points) || t.points < 0)
     || new Set(c.tiers.map(t => t.points)).size !== c.tiers.length)
@@ -20,7 +21,8 @@ export function rubricScore(criteria: MarkingCriterion[] | undefined, rubric: Re
       || !Number.isSafeInteger(item.points) || item.points < 0) return invalid;
     ids.add(item.criterionId); total += item.points;
   }
-  return Number.isSafeInteger(total) ? { valid: true, complete: rubric.length === criteria.length, total } : invalid;
+  const maximum = rubricMaximum(criteria);
+  return Number.isSafeInteger(total) ? { valid: true, complete: rubric.length === criteria.length, total, ...(maximum === undefined ? {} : { maximum }) } : invalid;
 }
 export function selectTier(draft: ReviewedDraft, criterionId: string, points: number): ReviewedDraft {
   return { ...draft, tutorRubric: [...draft.tutorRubric.filter(r => r.criterionId !== criterionId), { criterionId, points }] };
@@ -72,11 +74,12 @@ export function markingPersistence(state: MarkingEditorState, busy: boolean, fai
 }
 /** Readable rubric selections for comparison and recovery; never exposes record identifiers. */
 export function rubricLines(criteria: MarkingCriterion[] | undefined, rubric: ReviewedDraft['tutorRubric'] | null | undefined): string[] {
-  return (rubric ?? []).map(item => {
-    const index = criteria?.findIndex(c => c.documentId === item.criterionId) ?? -1;
-    const criterion = index >= 0 ? criteria![index] : undefined;
-    const tier = criterion?.tiers?.find(t => t.points === item.points);
-    return `${criterion?.name || (index >= 0 ? `Criterion ${index + 1}` : 'Unknown criterion')}: ${item.points} points${tier?.description ? ` (${tier.description})` : ''}`;
+  // Without the rubric (recovery copies), the saved points are shown as they are; with it, "n out of m" and the tier's text.
+  return presentRubricLines(criteria, rubric).map((line, index) => {
+    const known = criteria?.some(c => c.documentId === line.criterionId);
+    const label = known ? line.label : 'Unknown criterion';
+    const score = outOf(line.points, line.maximum) ?? `${line.points} points`;
+    return `${label}: ${score}${line.description ? ` (${line.description})` : ''}`;
   });
 }
 

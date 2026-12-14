@@ -1,10 +1,11 @@
-import { CheckCircle2, Sparkles } from 'lucide-react';
+import { CheckCircle2, PenLine, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { LocalInstant } from '@/components/csrm/local-time';
 import { cn } from '@/lib/utils';
 import {
   generationRequesterLine,
+  manualStartReasonSentence,
   openProposalsLine,
   outstandingProposalsLabel,
   questionnaireOriginLine,
@@ -27,6 +28,24 @@ export function AiProvenanceHeader({ aiInputsChanged, className, kind, generatio
   /** Spacing set by the page that places it: the editor's grid gives a gap, the questionnaire review a margin (walk D6). */
   className?: string;
 }) {
+  /* 22-24 (D-23; X-80; 22-UI-SPEC §11.3): a record started without AI that no AI has generated since. */
+  const manualStart = generation.manualStart && generation.generatedAt === null ? generation.manualStart : null;
+  if (manualStart) {
+    const starter = manualStart.by?.displayName.trim();
+    const reviewLine = released || review.kind === 'none' ? null : <ReviewLine kind={kind} review={review} />;
+    return (
+      <section aria-label="How this record started" className={cn('rounded-lg border border-border bg-surface p-4', className)}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+          <PenLine aria-hidden="true" className="mt-0.5 size-3.5 text-foreground-secondary" />
+          <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{starter ? `Started without AI by ${starter} · ` : 'Started without AI · '}<LocalInstant style="date-time" value={manualStart.at} /></p>
+          <p className="col-start-2 text-xs text-foreground-secondary">Reason: {manualStartReasonSentence(manualStart.reason)}</p>
+          {reviewLine ? <div className="col-start-2 mt-1">{reviewLine}</div> : null}
+          {openProposals && review.kind !== 'none' ? <a className="record-link col-start-2 w-fit text-sm tabular-nums" href="#ai-proposals">{openProposalsLine(openProposals)}</a> : null}
+        </div>
+        {aiInputsChanged ? <div className="mt-4 border-t border-border pt-4">{aiInputsChanged}</div> : null}
+      </section>
+    );
+  }
   const details = [
     generation.providerName ? `Provider: ${generation.providerName}` : null,
     generation.providerVersion ? `Model: ${generation.providerVersion}` : null,

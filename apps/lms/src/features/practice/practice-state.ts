@@ -1,7 +1,8 @@
 import type { DueItem, PracticeAnswer } from './practice-schema';
+import type { SafeMathHtml } from '@idambox/math-markdown/render-math-markdown';
 import { hasRequiredMedia } from './practice-schema';
 import type { PracticeOutcome } from './practice-service';
-export type PracticeState = { index: number; recorded: number; selected: number[]; pending?: PracticeAnswer; phase: 'choosing' | 'recording' | 'retry' | 'acknowledged' | 'refused'; correct?: boolean; retryAt?: number };
+export type PracticeState = { index: number; recorded: number; selected: number[]; pending?: PracticeAnswer; phase: 'choosing' | 'recording' | 'retry' | 'acknowledged' | 'refused'; correct?: boolean; explanationHtml?: SafeMathHtml | null; retryAt?: number };
 export const initialPracticeState: PracticeState = { index: 0, recorded: 0, selected: [], phase: 'choosing' };
 export function choose(state: PracticeState, index: number, multiple: boolean): PracticeState {
   if (state.phase !== 'choosing') return state;
@@ -16,7 +17,7 @@ export function settleAnswer(state: PracticeState, outcome: PracticeOutcome): Pr
   if (state.phase !== 'recording') return state;
   if (['refused', 'expired', 'not-found'].includes(outcome.status)) return { ...initialPracticeState, phase: 'refused' };
   if (outcome.status !== 'available') return { ...state, phase: 'retry', retryAt: outcome.status === 'rate-limited' ? outcome.retryAt : undefined };
-  return { ...state, phase: 'acknowledged', correct: outcome.data.isCorrect, recorded: state.recorded + 1 };
+  return { ...state, phase: 'acknowledged', correct: outcome.data.isCorrect, explanationHtml: outcome.data.explanationHtml, recorded: state.recorded + 1 };
 }
 export function nextQuestion(state: PracticeState): PracticeState {
   return state.phase === 'acknowledged' ? { ...initialPracticeState, index: state.index + 1, recorded: state.recorded } : state;

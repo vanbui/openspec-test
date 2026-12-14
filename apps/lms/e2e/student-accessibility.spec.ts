@@ -14,14 +14,22 @@ function configure(view: StudentView, state: AccessibilityState) {
     closureState.prefix = `/api/v1/lms/${view.family === 'profile' ? 'me/profile' : view.family}`;
     closureState.mode = state === 'populated' ? 'normal' : state as 'empty' | 'refused' | 'error';
   } else if (view.family === 'writing') writingState.scenario = mode as typeof writingState.scenario;
-  else if (view.family === 'tests') onlineTestState.scenario = ['result', 'analysis'].includes(view.id) && state === 'populated' ? 'submitted' : state === 'partial' ? 'partial-result' : mode as typeof onlineTestState.scenario;
-  else if (view.family === 'practice') practiceState.scenario = state === 'empty' && view.id === 'practice' ? 'no-subjects' : mode as typeof practiceState.scenario;
+  else if (view.family === 'tests') onlineTestState.scenario = view.id === 'result' && state === 'populated' ? 'submitted' : state === 'partial' ? 'partial-result' : mode as typeof onlineTestState.scenario;
+  // R8 (16-11): /practice reads the enrolled classes, so its empty, error and refused states come from the classes read.
+  else if (view.id === 'practice' && state !== 'populated') { closureState.prefix = '/api/v1/lms/classes'; closureState.mode = state as 'empty' | 'refused' | 'error'; }
+  else if (view.family === 'practice') practiceState.scenario = mode as typeof practiceState.scenario;
   else if (view.family === 'progress') {
     if (state === 'error') { closureState.prefix = '/api/v1/lms/progress/'; closureState.mode = 'error'; }
     else progressState.scenario = mode as typeof progressState.scenario;
   } else if (view.family === 'announcement') announcementState.scenario = mode as typeof announcementState.scenario;
   else if (view.family === 'material') mediaState.scenario = state === 'scanned' ? 'scan' : mode as typeof mediaState.scenario;
   else if (view.family === 'video') playbackState.scenario = state === 'empty' ? 'pending' : mode as typeof playbackState.scenario;
+  else if (view.family === 'todo') {
+    // One incomplete source is enough for the C14 state; empty needs every source complete and empty.
+    if (view.id === 'results' && state === 'populated') onlineTestState.scenario = 'submitted';
+    else if (state === 'empty') { writingState.scenario = 'empty'; onlineTestState.scenario = 'empty'; }
+    else if (state === 'error') onlineTestState.scenario = 'failure';
+  }
 }
 
 async function settled(page: Page) {
@@ -54,22 +62,43 @@ async function visibleState(page: Page, view: StudentView, state: AccessibilityS
   if (view.player) {
     const region = page.getByRole('region', { name: 'Online test player', exact: true });
     if (state === 'populated') await expect(region.getByRole('radio', { name: 'One', exact: true })).toBeEnabled();
-    else await expect(region.getByRole('alert')).toContainText('Your local selections have been kept');
+    else await expect(region.getByRole('alert')).toContainText('Your answers are still here');
+    return;
+  }
+  if (view.id === 'results') {
+    await expect(main.getByRole('heading', { name: 'Results', exact: true, level: 1 })).toBeVisible();
+    if (state === 'populated') await expect(main.getByRole('list', { name: 'Results' })).toContainText('Result ready');
+    else if (state === 'empty') await expect(main).toContainText('No results yet');
+    else await expect(main).toContainText('Some of your results couldn’t be loaded. Please try again.');
+    return;
+  }
+  if (view.family === 'todo') {
+    await expect(main.getByRole('heading', { name: 'To do', exact: true, level: 1 })).toBeVisible();
+    if (state === 'populated') await expect(main).toContainText('First own homework');
+    else if (state === 'empty') await expect(main).toContainText("You're all caught up");
+    else await expect(main).toContainText("Some of your work couldn't be loaded. Please try again.");
+    return;
+  }
+  if (view.id === 'announcements') {
+    if (state === 'populated') await expect(main.getByRole('link', { name: 'Read announcement: First class notice', exact: true })).toBeVisible();
+    else await expect(main).toContainText(state === 'empty' ? 'No announcements yet' : "We couldn't load announcements. Please try again.");
     return;
   }
   if (state === 'refused' || state === 'error') {
     if (['classes', 'modules', 'profile'].includes(view.family)) {
       if (state === 'refused') await expect(main.getByRole('heading', { name: 'Access unavailable', exact: true })).toBeVisible();
       else await expect(main.getByRole('button', { name: view.family === 'profile' ? 'Retry learner details' : view.family === 'modules' ? 'Retry modules' : 'Retry classes', exact: true })).toBeEnabled();
+    } else if (view.family === 'practice') {
+      await expect(main).toContainText(state === 'refused' ? "This page isn't available." : view.id === 'practice' ? "We couldn't load subjects. Please try again." : "We couldn't load your practice. Please try again.");
     } else if (view.family === 'progress' && state === 'error') {
       await expect(main.getByRole('button', { name: 'Retry knowledge point evidence', exact: true })).toBeEnabled();
     } else if (view.family === 'writing') {
-      await expect(main).toContainText(view.id === 'submission' ? 'This writing is not available to you' : state === 'refused' ? 'This homework is not available to you' : 'Learning services are unavailable');
+      await expect(main).toContainText(state === 'refused' && view.id !== 'homework' ? "This page isn't available." : state === 'refused' ? 'This homework is not available to you' : 'Learning services are unavailable');
     } else await expect(main.getByRole('heading', { name: /unavailable/i })).toBeVisible();
     return;
   }
   if (state === 'empty') {
-    const text = view.family === 'classes' ? 'No classes yet' : view.family === 'modules' ? 'No modules yet' : view.family === 'profile' ? 'No learner details' : view.family === 'writing' ? 'You have no writing homework yet' : view.family === 'tests' ? 'You have no assigned tests yet.' : view.id === 'practice' ? 'Practice is not available yet.' : view.id === 'subject-practice' ? 'No practice is due for this subject.' : view.family === 'video' ? `This ${view.id === 'recording' ? 'recording' : 'homework video'} is not available yet.` : view.id === 'progress' ? 'Your progress starts with your first recorded answer.' : 'No knowledge point evidence yet.';
+    const text = view.family === 'classes' ? 'No classes yet' : view.family === 'modules' ? 'No modules yet' : view.family === 'profile' ? 'No learner details' : view.family === 'writing' ? 'You have no writing homework yet' : view.family === 'tests' ? 'No tests yet' : view.id === 'practice' ? 'No subjects yet' : view.id === 'subject-practice' ? 'No questions due for review' : view.family === 'video' ? `This ${view.id === 'recording' ? 'recording' : 'homework video'} isn't ready yet.` : view.family === 'progress' ? 'Answer a test or a practice question to see your progress.' : 'No knowledge point evidence yet.';
     await expect(main).toContainText(text); return;
   }
   if (view.family === 'material') {
@@ -78,10 +107,10 @@ async function visibleState(page: Page, view: StudentView, state: AccessibilityS
   } else if (view.family === 'video') await expect(main.locator('video')).toBeVisible();
   else if (view.family === 'progress') {
     if (state === 'partial') await expect(main.getByRole('button', { name: 'Retry score trend', exact: true })).toBeEnabled();
-    await expect(page.getByRole('region', { name: 'Knowledge point evidence table', exact: true }).getByRole('table')).toContainText('75%');
-    if (view.id === 'progress' && state !== 'partial') await expect(page.getByRole('region', { name: 'Score trend table', exact: true }).getByRole('table')).toContainText('75%');
-  } else if (view.id === 'result' || view.id === 'analysis') await expect(page.getByRole('region', { name: 'Test result', exact: true })).toContainText(state === 'partial' ? 'Score: Not provided' : 'Score: 0');
-  else if (view.id === 'submission') await expect(page.getByRole('region', { name: 'Writing editor', exact: true }).getByLabel('Your writing', { exact: true })).toBeEnabled();
+    // Plan 16-12: the tables are behind disclosures, closed on phones, and always in the DOM.
+    await expect(page.locator('[role="region"][aria-label="Topic results table"]').locator('table')).toContainText('75%');
+    if (view.id === 'progress' && state !== 'partial') await expect(page.locator('[role="region"][aria-label$=" test scores table"]').first().locator('table')).toContainText('75%');
+  } else if (view.id === 'result') await expect(page.getByRole('region', { name: 'Test result', exact: true })).toContainText(state === 'partial' ? 'Score unavailable' : '0 out of 1 (0%)');
   else if (view.family === 'writing') await expect(main.getByRole('heading', { name: 'First own homework', exact: true })).toBeVisible();
   else if (view.family === 'tests') await expect(main.getByRole('heading', { name: 'Own assigned test', exact: true })).toBeVisible();
   else if (view.family === 'announcement') await expect(page.getByRole('region', { name: 'Announcement body' })).toContainText('Plain class instructions');
@@ -130,7 +159,7 @@ for (const view of studentViews) for (const state of view.states) {
 
 test('keyboard dialogs retain focus, close with Escape and settle before scanning', async ({ page }, info) => {
   test.setTimeout(120_000);
-  await signIn(page, 'student-one', '/submissions/' + 's'.repeat(24));
+  await signIn(page, 'student-one', '/homework/' + 'h'.repeat(24));
   const writing = page.getByRole('region', { name: 'Writing editor', exact: true });
   await writing.getByLabel('Your writing', { exact: true }).fill('Keyboard confirmation text.');
   const trigger = writing.getByRole('button', { name: 'Submit writing', exact: true });
@@ -167,7 +196,8 @@ test('keyboard dialogs retain focus, close with Escape and settle before scannin
   await settled(page); await audit(page, info, false, 'all closed');
 });
 
-for (const kind of ['homework', 'material'] as const) test(`${kind}: held loading state and long-content recovery`, async ({ page }, info) => {
+// QA-06: a homework page decides admission before it streams, so it has no held loading state; the material's PDF still loads after the page.
+for (const kind of ['material'] as ('homework' | 'material')[]) test(`${kind}: held loading state and long-content recovery`, async ({ page }, info) => {
   test.setTimeout(120_000);
   await signIn(page, 'student-one');
   let release!: () => void;

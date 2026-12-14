@@ -64,7 +64,7 @@ The Admin governs the shared set through definitions only, never rows (D-20). Sh
 - **Rename** `{ name, expectedUpdatedAt }` (names 1 to 80, 18's bound).
 - **Unshare** `{ expectedUpdatedAt }` returns the view to its owner as `personal`.
 - **Restore sharing** `{ undoOf: changeId }` reverses this Admin's own latest `unshared` row on the view, only while nothing changed since.
-- **Transfer** `{ ownerId, expectedUpdatedAt }` to an active human Security Analyst (409 `VIEW_OWNER_NOT_ELIGIBLE` otherwise), or `{ ownerId, undoOf }` back to the previous owner as the Undo.
+- **Transfer** `{ ownerId, expectedUpdatedAt }` to an active human Security Analyst (409 `VIEW_OWNER_NOT_ELIGIBLE` otherwise), or `{ ownerId, undoOf }` back to the previous owner as the Undo. The Undo re-checks the previous owner by the same rule (409 `VIEW_OWNER_NOT_ELIGIBLE`), so a view is never handed back to someone who has left or lost the role (2026-12-13, the Phase 22 review's LW-03).
 - **Stale or gone:** a stale `expectedUpdatedAt` is 409 `SHARED_VIEW_CHANGED`; a view that is gone or no longer shared is 404.
 - **The lock order** (ruling 20): each act takes the owner locks (`withOwnerLock`, `saved-views.ts`) of every owner it touches, the current owner and, for a transfer, the new owner, in a fixed order by owner id, then the view row, so a transfer checks the new owner's limits under that owner's lock.
 - **The owner's own share and unshare** through 18's update also write `shared` and `unshared` rows (area `shared-views`), which give `sharedAt` (null for a view shared before Phase 22).

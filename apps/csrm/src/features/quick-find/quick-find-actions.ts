@@ -20,10 +20,12 @@ import {
   quickFindGroupsFor,
   quickFindRequestLine,
   quickFindShowAllHref,
+  quickFindViewer,
   type QuickFindGroup,
   type QuickFindGroupKind,
   type QuickFindOption,
   type QuickFindResult,
+  type QuickFindViewer,
 } from './quick-find-domain';
 
 /*
@@ -92,7 +94,7 @@ function assessmentPage(path: string) {
  * page 1 with page size 10. Each option is the record's identifier and name, its status label (Released for an
  * approved request or assessment), and the route its group opens.
  */
-const readers: Readonly<Record<QuickFindGroupKind, (term: string) => Promise<TransportResult<GroupPage>>>> = {
+const readers: Readonly<Record<QuickFindGroupKind, (term: string, viewer: QuickFindViewer) => Promise<TransportResult<GroupPage>>>> = {
   // Every request in review scope: the All requests queue, so a request is found wherever it waits (D-30).
   'review-requests': async (term) => pageOf(
     await listAssessmentRequests({ q: term, queue: 'all', status: undefined, sort: 'submittedDate:desc', ...firstPage }),
@@ -142,7 +144,12 @@ const readers: Readonly<Record<QuickFindGroupKind, (term: string) => Promise<Tra
     questionnairePage('/app/questionnaires'),
   ),
   // Plan 17-18 (D-28; Phase 11 D-49): the full My list, so the group widens with it, every participation at every stage.
-  'my-assessments': async (term) => pageOf(await listMyRiskAssessments(assessmentQuery(term)), assessmentPage('/app/assessments')),
+  // An analyst's open on the analyst page, as the list's rows do (17 D-27): the participant page reads as missing to them
+  // before release.
+  'my-assessments': async (term, viewer) => pageOf(
+    await listMyRiskAssessments(assessmentQuery(term)),
+    assessmentPage(viewer === 'analyst' ? '/app/review/assessments' : '/app/assessments'),
+  ),
 };
 
 /*
@@ -150,11 +157,11 @@ const readers: Readonly<Record<QuickFindGroupKind, (term: string) => Promise<Tra
  * Successful empty lists remain in the outcome so a partial failure cannot become an all-list outage.
  * A failed or thrown read marks only its own group failed, with no detail of the failure, so the others still show.
  */
-async function searchGroup(kind: QuickFindGroupKind, term: string): Promise<QuickFindGroup | null> {
+async function searchGroup(kind: QuickFindGroupKind, term: string, viewer: QuickFindViewer): Promise<QuickFindGroup | null> {
   const label = quickFindGroupLabels[kind];
   const failed: QuickFindGroup = { kind, label, total: 0, status: 'failed', options: [] };
   try {
-    const result = await readers[kind](term);
+    const result = await readers[kind](term, viewer);
     if (result.error !== null) return result.error.status === 403 ? null : failed;
     const { total, options } = result.data;
     return {
@@ -184,6 +191,7 @@ export async function quickFindAction(input: unknown): Promise<QuickFindActionRe
   // Every allowed list starts at once (Server Actions run one at a time per client, so the parallelism lives here).
   // The Risk register is asked only with risk:manage, checked again where the reads start.
   const kinds = quickFindGroupsFor(granted).filter((kind) => kind !== 'risks' || can('risk:manage', granted));
-  const groups = await Promise.all(kinds.map((kind) => searchGroup(kind, term)));
+  const viewer = quickFindViewer(granted);
+  const groups = await Promise.all(kinds.map((kind) => searchGroup(kind, term, viewer)));
   return { ok: true, data: { term, groups: groups.filter((group): group is QuickFindGroup => group !== null) } };
 }

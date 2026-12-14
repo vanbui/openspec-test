@@ -204,7 +204,7 @@ describe('the phone Add risk sheet (WR-11)', () => {
   it('asks before Close drops a typed new risk: Keep editing keeps the sheet, Leave page closes it', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(<RiskAddSheet context={context} onClose={onClose} onCreated={vi.fn()} />);
+    render(<RiskAddSheet context={context} onClose={onClose} onCreated={vi.fn()} onReopen={vi.fn()} />);
     const sheet = await screen.findByRole('dialog', { name: 'Add risk' });
     await user.click(within(sheet).getByRole('button', { name: 'type a new risk' }));
     await user.click(within(sheet).getByRole('button', { name: 'Close' }));
@@ -222,7 +222,7 @@ describe('the phone Add risk sheet (WR-11)', () => {
   it('closes at once when the form holds nothing', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(<RiskAddSheet context={context} onClose={onClose} onCreated={vi.fn()} />);
+    render(<RiskAddSheet context={context} onClose={onClose} onCreated={vi.fn()} onReopen={vi.fn()} />);
     await user.click(within(await screen.findByRole('dialog', { name: 'Add risk' })).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();

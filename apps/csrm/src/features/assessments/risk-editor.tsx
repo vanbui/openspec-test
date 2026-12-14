@@ -25,6 +25,8 @@ import { fieldMarkerState, prefillNote, treatmentActionNote, withFieldStates } f
 import { useAiDecisions } from '@/features/ai-assistance/use-ai-decisions';
 import { newRiskLeaveCopy } from '@/features/risk-curation/risk-curation-domain';
 import { RATING_STAGE_FIELDS, ratingReading, type RatingStage, type ServedScale } from '@/features/risk-table/risk-scale-domain';
+import { heldRiskTypeChoice, riskTypeChoiceLabel, type RiskTypeChoice } from '@/features/lists/list-options';
+import { riskTypeRetiredMessage } from '@/lib/api/refusal-copy';
 import { conflictCellLine } from '@/lib/api/risk-table-refusal-copy';
 import type { ServedCellConflict, ServedCellValue } from '@/lib/api/transport/server-client';
 import { formatInstant } from '@/lib/time/format-instant';
@@ -67,7 +69,13 @@ export type RelationSearch = (input: RelationPickerSearchInput) => Promise<Relat
 export type NewRiskDraft = { readonly values: RiskUpdateInput; readonly owners: readonly ActiveUser[] };
 
 export type RiskEditorOptions = {
+  /** The active Risk Types (the picker read serves no retired one; 22-09). */
   riskTypes: readonly RiskType[];
+  /**
+   * Phase 22 (22-22; D-18; X-77): the retired Risk Types the page's risks hold, named through the Administration detail. A
+   * risk holding one keeps it selected, read `{name} (retired)`; it is never offered to another risk.
+   */
+  heldRiskTypes?: readonly RiskTypeChoice[];
   users: readonly ActiveUser[];
   /** The originating request's selected systems and assets, offered first in their pickers (D-30). */
   requestSystems: readonly AssessmentRelationOption[];
@@ -312,6 +320,14 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
   /* 18-15 (§4.1): an existing risk's stages are set on the served scale's matrix; the Add Risk form keeps its fields. */
   const scale = mode === 'edit' && risk ? riskScale : null;
   const [formError, setFormError] = useState<string | null>(null);
+  /*
+   * 22-22 (D-18; X-77): the active Risk Types, after the retired one this risk holds, if it holds one: kept selected and
+   * read `{name} (retired)`, so a save never clears it unseen; no other risk is offered it.
+   */
+  const heldRiskType = heldRiskTypeChoice(typeof risk?.riskType === 'string' ? risk.riskType : null, options.riskTypes, options.heldRiskTypes);
+  const riskTypeChoices: readonly RiskTypeChoice[] = heldRiskType ? [heldRiskType, ...options.riskTypes] : options.riskTypes;
+  const activeRiskTypeIds = new Set(options.riskTypes.map((type) => type.documentId));
+  const riskTypeOptions = riskTypeChoices.map((type) => ({ value: type.documentId, label: riskTypeChoiceLabel(type, activeRiskTypeIds) }));
   /* §3.5 (D-14): each stale field of the last save, and the bases `Keep mine` and `Take theirs` moved to the newer value. */
   const [conflicts, setConflicts] = useState<Readonly<Record<string, ServedCellConflict>>>({});
   const [rebased, setRebased] = useState<Readonly<Record<string, ServedCellValue>>>({});
@@ -556,6 +572,13 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
         }
       }
       setFormError(result.formError);
+      /* 22-22 (§12 AA3): the type was retired after the form loaded; the field names it and keeps the choice. */
+      if (result.reason === 'RISK_TYPE_RETIRED') {
+        const chosen = typeof submitted.riskType === 'string' ? submitted.riskType : null;
+        const message = riskTypeRetiredMessage(chosen ? riskTypeChoices.find((type) => type.documentId === chosen)?.name : null);
+        setError('riskType', { message });
+        setFormError(message);
+      }
       if (result.reason === 'RISK_WITHDRAWN') onRiskWithdrawn?.();
       /* §3.5 (X-56): every edit stays, and each stale field says whose newer value it meets. */
       if (result.reason === 'RISK_CHANGES_CONFLICT') {
@@ -601,7 +624,7 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
     const text = String(value);
     if (field === 'riskOwner' || field === 'treatmentOwner' || field === 'executiveApprover') return personName(text);
     if (field === 'informationSystemImpacted' || field === 'informationAssetImpacted') return options.relationLabels[text] ?? [...options.requestSystems, ...options.requestAssets].find((item) => item.documentId === text)?.name ?? null;
-    if (field === 'riskType') return options.riskTypes.find((type) => type.documentId === text)?.name ?? null;
+    if (field === 'riskType') return riskTypeOptions.find((type) => type.value === text)?.label ?? null;
     return text;
   };
   const zone = (() => {
@@ -699,7 +722,7 @@ export function RiskEditor({ addedAt, approver, assessmentId, contestMarker, dra
             {citations(name, label)}
           </div>
         ))}
-        <div className="grid gap-1"><SelectField idPrefix={`risk-${risk?.documentId ?? 'new'}`} describedBy={describedBy('riskType', formState.errors.riskType?.message)} error={formState.errors.riskType?.message} label="Risk type" marker={marker('riskType', 'Risk type')} name="riskType" options={options.riskTypes.map((item) => ({ value: item.documentId, label: item.name }))} register={register} /><FieldHint id={noteId('riskType')} text={notes.riskType ?? null} />{conflictFor('riskType')}</div>
+        <div className="grid gap-1"><SelectField idPrefix={`risk-${risk?.documentId ?? 'new'}`} describedBy={describedBy('riskType', formState.errors.riskType?.message)} error={formState.errors.riskType?.message} label="Risk type" marker={marker('riskType', 'Risk type')} name="riskType" options={riskTypeOptions} register={register} /><FieldHint id={noteId('riskType')} text={notes.riskType ?? null} />{conflictFor('riskType')}</div>
         {approver?.required ? (
           <div><ExecutiveApproverField labelSuffix={contestSlot('executiveApprover')} notEligible={approver.notEligibleFor([values.riskOwner ?? null])} onValueChange={setChosenApprover} searchOwners={searchOwners} value={chosenApprover} {...(approver.suggested ? { suggested: approver.suggested } : {})} />{conflictFor('executiveApprover')}</div>
         ) : null}

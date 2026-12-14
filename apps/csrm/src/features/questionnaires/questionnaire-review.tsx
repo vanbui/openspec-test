@@ -128,7 +128,10 @@ function safeReviewState({ aiInputsChanged, aiProposals, assessmentRequestHref, 
 
 export function QuestionnaireReview({ aiInputsChanged, aiProposals, assessmentRequestHref, questionAi, releaseGate, definition = [], placements = [], proposalAnchors, provenance, questionnaire, refusal, requestContext, state }: QuestionnaireReviewProps) {
   if (state === 'analyst-review' && questionnaire) {
-    if (definition.length === 0) return safeReviewState({ assessmentRequestHref, questionnaire, state: 'empty' });
+    /*
+     * 22-25 (G-20; 22-UI-SPEC §11.2): an unreleased questionnaire with no questions, such as one started without AI,
+     * opens on its editor, whose `No questions yet` asks for the first question.
+     */
     /*
      * The governance question editor is the single list of questions here (D-32): an unreleased
      * questionnaire has no answers to show, and the read-only renderer would repeat every question

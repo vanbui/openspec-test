@@ -51,7 +51,9 @@ test.beforeAll(async () => {
       if (queueScenario === 'expired') { json({ error: { status: 401 } }, 401); return true; }
       if (queueScenario === 'failure') { json({ error: { status: 503 } }, 503); return true; }
       const classId = url.searchParams.get('classId');
-      if (url.searchParams.get('queue') !== 'awaiting-marking' || [...url.searchParams.keys()].some(key => !['queue', 'page', 'pageSize', 'classId'].includes(key)) || [...url.searchParams.keys()].some(key => url.searchParams.getAll(key).length !== 1)) { json({ error: { status: 400 } }, 400); return true; }
+      // lms-phase-17-tutor-workspace item 3: the queue views, filters and sort the web may send.
+      const view = url.searchParams.get('queue');
+      if (!['to-mark', 'ready-to-publish', 'published'].includes(view ?? '') || [...url.searchParams.keys()].some(key => !['queue', 'page', 'pageSize', 'classId', 'sort', 'homeworkId', 'studentId'].includes(key)) || [...url.searchParams.keys()].some(key => url.searchParams.getAll(key).length !== 1)) { json({ error: { status: 400 } }, 400); return true; }
       if (holdQueue && classId === seed.classA) await new Promise<void>(resolve => { releaseQueue = resolve; });
       const page = Number(url.searchParams.get('page')), pageSize = Number(url.searchParams.get('pageSize'));
       const total = scenario === 'zero' || queueScenario === 'zero' || queueScenario === 'no-classes' || (classId && ![seed.classA, seed.classB].includes(classId)) ? 0 : classId === seed.classB ? 1 : 26;
@@ -59,7 +61,8 @@ test.beforeAll(async () => {
         documentId: total === 1 || index === 25 ? submissionId : `q${index.toString(36).padStart(23, '0')}`,
         student: { documentId: 'p'.repeat(24), displayName: 'Synthetic Learner with a long supplied name '.repeat(4) },
         writingHomework: { ...manualRow().writingHomework, title: classId === seed.classB ? 'Class B story review' : 'Manual story review' },
-        submittedAt: '2026-11-13T00:00:00Z', markedAt: index === 0 ? '2026-11-13T01:00:00Z' : undefined,
+        submittedAt: '2026-11-13T00:00:00Z', markedAt: view === 'ready-to-publish' ? '2026-11-13T01:00:00Z' : undefined,
+        lmsClass: { documentId: classId === seed.classB ? seed.classB : seed.classA, name: seed.names[classId === seed.classB ? seed.classB : seed.classA] },
       }));
       json(queueScenario === 'malformed' ? { data: rows } : { data: rows.slice((page - 1) * pageSize, page * pageSize), meta: { pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } } }); return true;
     }
@@ -133,7 +136,7 @@ test.beforeAll(async () => {
     if (actor !== 'tutor' || scenario === 'refused' || (url.searchParams.has('classId') && ![seed.classA, seed.classB].includes(url.searchParams.get('classId')!))) { json({ error: { status: 403 } }, 403); return true; }
     if (scenario === 'failure') { json({ error: { status: 503 } }, 503); return true; }
     if (scenario === 'malformed') { json({ data: { submitted: 0 } }); return true; }
-    const body = { data: scenario === 'zero' || queueScenario === 'zero' || queueScenario === 'no-classes' ? { submitted: 0, unreleased: 0, released: 0 } : { submitted: 1203, unreleased: 1200, released: 3 } } satisfies components['schemas']['LmsGetWritingSubmissionCountsResponse'];
+    const body = { data: scenario === 'zero' || queueScenario === 'zero' || queueScenario === 'no-classes' ? { submitted: 0, unreleased: 0, released: 0, toMark: 0, readyToPublish: 0 } : { submitted: 1203, unreleased: 1200, released: 3, toMark: 1150, readyToPublish: 50 } } satisfies components['schemas']['LmsGetWritingSubmissionCountsResponse'];
     json(body); return true;
   });
 });
@@ -147,16 +150,19 @@ test.beforeEach(async ({ request }) => {
   await request.post(`${protocolBase}/control/refresh?fail=no`);
 });
 
-test('SC1/SC2: the Tutor dashboard shows To mark per class, and the Awaiting publish tile filters the queue', async ({ page }) => {
+test('SC1/SC2: the Tutor dashboard shows To mark per class, and the counts link to the queue', async ({ page }) => {
   await signIn(page, 'tutor', '/dashboard');
-  await expect(page.getByRole('heading', { name: 'To mark', exact: true })).toBeVisible();
-  const perClass = page.getByRole('link', { name: / to mark$/ });
+  // UI18-15: Home's section is Marking, with To mark per class under By class.
+  await expect(page.getByRole('heading', { name: 'Marking', exact: true })).toBeVisible();
+  // The totals' "N to mark" figure links to the queue view; each class tile is "<class>: N to mark".
+  const perClass = page.getByRole('link', { name: /: \d+ to mark$/ });
   expect(await perClass.count()).toBeGreaterThanOrEqual(1);
   await expect(perClass.first()).toHaveAttribute('href', /^\/marking\?classId=[a-z0-9]{24}$/);
   await page.goto('/marking');
-  const tile = page.getByRole('region', { name: 'Submission counts' }).getByRole('link', { name: /Awaiting publish/ });
-  await expect(tile).toHaveAttribute('aria-current', 'true');
-  await expect(tile).toHaveAttribute('href', /^\/marking/);
+  // UI17-09: each tile is the queue view it counts.
+  const queue = page.getByRole('region', { name: 'Submission counts' }).getByRole('link', { name: /^To mark/ });
+  await expect(queue).toHaveAttribute('href', /^\/marking/);
+  await expect(queue).toHaveAttribute('aria-current', 'true');
   await expect(page.getByLabel('Class context')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText(/Saved state|Not provided/);
 });
@@ -164,11 +170,11 @@ test('counts: Tutor without enrolment reaches labelled full aggregates through t
   await signIn(page, 'tutor', '/marking');
   await expect(page.getByRole('heading', { name: 'Marking', exact: true })).toBeVisible();
   const counts = page.getByRole('region', { name: 'Submission counts' });
-  for (const [label, value] of [['Submitted', '1203'], ['Awaiting publish', '1200'], ['Published', '3']]) {
+  for (const [label, value] of [['To mark', '1150'], ['Ready to publish', '50'], ['Published', '3']]) {
     await expect(counts.locator('li').filter({ has: page.getByText(label, { exact: true }) })).toContainText(value);
   }
   await expect(page.getByLabel('Class context')).toHaveValue('');
-  await expect(page.getByText('26 submissions awaiting publish')).toBeVisible();
+  await expect(page.getByText('26 submissions: to mark')).toBeVisible();
   const navigation = await openNavigation(page);
   await expect(navigation.getByRole('link', { name: 'Marking', exact: true })).toHaveAttribute('aria-current', 'page');
   const reads = state.requests.filter(request => request.path.includes('/writing_submissions'));
@@ -176,7 +182,7 @@ test('counts: Tutor without enrolment reaches labelled full aggregates through t
   // Recorded paths carry their query; list reads must also carry the approved queue opt-in.
   expect(reads.every(request => {
     const url = new URL(request.path, 'http://fixture.invalid');
-    const allowed = url.pathname === '/api/v1/lms/writing_submissions/counts' || (url.pathname === '/api/v1/lms/writing_submissions' && url.searchParams.get('queue') === 'awaiting-marking');
+    const allowed = url.pathname === '/api/v1/lms/writing_submissions/counts' || (url.pathname === '/api/v1/lms/writing_submissions' && ['to-mark', 'ready-to-publish', 'published'].includes(url.searchParams.get('queue') ?? ''));
     return allowed && request.method === 'GET' && request.actor === 'tutor' && Boolean(request.bearer) && !request.bridge;
   })).toBe(true);
   await expect(page.locator('body')).not.toContainText('submissionText');
@@ -193,8 +199,10 @@ for (const failure of ['refused', 'malformed', 'failure'] as const) test(`counts
   await expect(counts.locator('.tabular-nums')).toHaveCount(0);
 });
 test('counts: Student birthright alone does not admit the route or transport', async ({ page }) => {
-  await signIn(page, 'student-one', '/marking');
-  await expect(page.getByText('Marking unavailable.', { exact: false })).toBeVisible();
+  await signIn(page, 'student-one', '/dashboard');
+  // QA-06: the refused page answers 404 with the uniform message.
+  expect((await page.goto('/marking'))?.status()).toBe(404);
+  await expect(page.getByText("This page isn't available.", { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Awaiting publish' })).toHaveCount(0);
   expect(state.requests.filter(request => request.path.includes('/writing_submissions'))).toHaveLength(0);
   const navigation = await openNavigation(page);
@@ -221,7 +229,7 @@ test('manual: save reviewed text and zero tier through the protected page with l
   await page.getByRole('textbox', { name: 'Feedback for Student' }).fill('Reviewed feedback.');
   await page.getByRole('textbox', { name: 'Corrected writing for Student' }).fill('Reviewed correction.');
   await page.getByRole('radio', { name: /Beginning ideas/ }).check();
-  await expect(page.getByText('Final score: 0 points')).toBeVisible();
+  await expect(page.getByText('Score: 0 out of 2', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save marking', exact: true }).click();
   await expect(page.getByText('Ready to review and publish', { exact: true })).toBeVisible();
   expect(saved.finalScore).toBe(0); expect(saved.tutorFeedback).toBe('Reviewed feedback.');
@@ -258,7 +266,7 @@ test('manual: failed save retains text and requires comparison before retry', as
 
 for (const mode of ['owner', 'malformed'] as const) test(`manual: ${mode} detail cannot enable editing`, async ({ page }) => {
   manualMode = mode; await signIn(page, 'tutor', manualPath);
-  await expect(page.getByText(mode === 'owner' ? 'Submission unavailable.' : 'Submission could not be loaded. Try again.')).toBeVisible();
+  await expect(page.getByText(mode === 'owner' ? "This page isn't available." : 'Submission could not be loaded. Try again.')).toBeVisible();
   await expect(page.getByRole('textbox')).toHaveCount(0);
   expect(state.requests.filter(r => r.method === 'PUT')).toHaveLength(0);
 });
@@ -284,7 +292,7 @@ async function publishReviewed(page: import('@playwright/test').Page) {
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByRole('button', { name: 'Keep reviewing' })).toBeFocused();
   await expect(dialog).toContainText('Reviewed release sentinel');
-  await expect(dialog).toContainText('Final score: 0 points');
+  await expect(dialog).toContainText('Saved score: 0 out of 2');
   await dialog.getByRole('button', { name: 'Publish marking' }).click();
   await expect(page.getByRole('textbox', { name: 'Feedback for Student' })).toHaveAttribute('readonly', '');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -364,7 +372,8 @@ test('publish/reset release gate: Student HTML and RSC contain no pre-release or
   const student = await browser.newContext({ baseURL });
   const studentPage = await student.newPage();
   try {
-    const path = `/submissions/${submissionId}`;
+    // Phase 16 (R5): the Student reads writing on its one homework page; /submissions/<id> only redirects there.
+    const path = `/homework/${'h'.repeat(24)}`;
     await signIn(studentPage, 'student-one', path);
     async function absent() {
       await expect(studentPage.getByRole('region', { name: 'Writing feedback', exact: true })).toContainText('Feedback is not available yet.');
@@ -385,11 +394,14 @@ test('publish/reset release gate: Student HTML and RSC contain no pre-release or
 
 test('queue: server pages keep aggregate counts and open the scoped workspace', async ({ page }) => {
   await signIn(page, 'tutor', '/marking');
-  await expect(page.getByText('26 submissions awaiting publish')).toBeVisible();
+  await expect(page.getByText('26 submissions: to mark')).toBeVisible();
   await page.getByRole('link', { name: 'Next page' }).click();
   await expect(page.getByText('Page 2 of 2')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Submission counts' }).locator('.tabular-nums')).toHaveText(['1203', '1200', '3']);
-  expect(queueQueries.every(query => new URLSearchParams(query).get('queue') === 'awaiting-marking')).toBe(true);
+  await expect(page.getByRole('region', { name: 'Submission counts' }).locator('.tabular-nums')).toHaveText(['1150', '50', '3']);
+  expect(queueQueries.every(query => new URLSearchParams(query).get('queue') === 'to-mark')).toBe(true);
+  // LUAT-054 / QA-06: at this width each row exposes exactly one link to its marking page.
+  const hrefs = await page.locator('a[href^="/marking/"]').filter({ visible: true }).evaluateAll(links => links.map(link => link.getAttribute('href')));
+  expect(hrefs.length).toBeGreaterThan(0); expect(new Set(hrefs).size).toBe(hrefs.length);
   await page.getByRole('link', { name: /^Open marking for/ }).filter({ visible: true }).click();
   await expect(page).toHaveURL(new RegExp(`${manualPath}$`));
   await expect(page.getByRole('textbox', { name: 'Feedback for Student' })).toBeVisible();
@@ -404,7 +416,7 @@ test('queue: class changes reset page and latest selection masks the older respo
   await expect(page.getByRole('link', { name: /^Open marking for/ })).toHaveCount(0);
   await page.getByLabel('Class context').selectOption(seed.classB);
   await expect(page).toHaveURL(new RegExp(`/marking\\?classId=${seed.classB}$`));
-  await expect(page.getByText('1 submission awaiting publish')).toBeVisible();
+  await expect(page.getByText('1 submission: to mark')).toBeVisible();
   releaseQueue!();
   await expect(page.getByLabel('Class context')).toHaveValue(seed.classB);
   await expect(page.getByRole('link', { name: /Open marking for.*Class B story review/ }).filter({ visible: true })).toBeVisible();
@@ -418,13 +430,13 @@ test('queue: out-of-range page clamps using the server total', async ({ page }) 
 });
 for (const mode of ['zero', 'no-classes', 'refused', 'expired', 'malformed', 'failure'] as const) test(`queue: ${mode} has truthful state and no workspace rows`, async ({ page }) => {
   queueScenario = mode; await signIn(page, 'tutor', '/marking');
-  const copy = mode === 'zero' ? 'No submissions awaiting publish.' : mode === 'no-classes' ? 'No tutored classes available.' : mode === 'refused' ? 'Marking unavailable.' : mode === 'expired' ? 'Your session has ended.' : 'The marking queue could not be loaded. Try refreshing it.';
+  const copy = mode === 'zero' ? 'Nothing to mark here.' : mode === 'no-classes' ? 'No tutored classes available.' : mode === 'refused' ? 'Marking unavailable.' : mode === 'expired' ? 'Your session has ended.' : 'The marking queue could not be loaded. Try refreshing it.';
   await expect(page.getByText(copy, { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: /^Open marking for/ })).toHaveCount(0);
 });
 test('queue: long supplied names reflow and retain accessible row labels', async ({ page }) => {
   await signIn(page, 'tutor', '/marking');
-  await expect(page.getByText('26 submissions awaiting publish')).toBeVisible();
+  await expect(page.getByText('26 submissions: to mark')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
@@ -464,7 +476,7 @@ test('suggestion: explicit request polls safe status, then adopt locally with co
   await selectWorkspaceTab(page, 'AI');
   await section.getByRole('button', { name: 'Adopt rubric selections' }).click();
   await expect(page.getByRole('radio', { name: /Clear ideas · 2 points/ })).toBeChecked();
-  await expect(page.getByText('Final score: 2 points')).toBeVisible();
+  await expect(page.getByText('Score: 2 out of 2', { exact: true })).toBeVisible();
   expect(markingWrites).toBe(0);
   await page.getByRole('button', { name: 'Save marking' }).click();
   await expect(page.getByText('Ready to review and publish', { exact: true })).toBeVisible();

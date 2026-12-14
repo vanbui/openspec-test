@@ -121,8 +121,8 @@ const summary = {
   queueAgeing: {
     recordedFrom: '2026-09-01',
     predatingOpen: 1,
-    team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
-    yours: { rows: [], total: 0 },
+    team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4, notRecorded: 1 },
+    yours: { rows: [], total: 0, notRecorded: 0 },
   },
   // Phase 21 (21-15; D-20): released open acceptances by decision review state, each the register's count.
   reviewsDue: { overdue: 1, dueSoon: 2, notConfirmed: 0, reviewerMissing: 1 },
@@ -209,7 +209,9 @@ describe('analyst dashboard service', () => {
     const refused: Array<[string, unknown]> = [
       ['no queue ageing', withoutQueueAgeing],
       ['an extra queue ageing key', { ...summary, queueAgeing: { ...summary.queueAgeing, scope: {} } }],
-      ['a released stage row', { ...summary, queueAgeing: { ...summary.queueAgeing, team: { rows: [{ ...summary.queueAgeing.team.rows[0], stage: 'released' }], total: 4 } } }],
+      ['a released stage row', { ...summary, queueAgeing: { ...summary.queueAgeing, team: { rows: [{ ...summary.queueAgeing.team.rows[0], stage: 'released' }], total: 4, notRecorded: 1 } } }],
+      // 22-23 Task 4 (LW-06): each ageing table serves its Not recorded count.
+      ['an ageing table without its Not recorded count', { ...summary, queueAgeing: { ...summary.queueAgeing, team: { rows: summary.queueAgeing.team.rows, total: 4 } } }],
       ['a negative predating count', { ...summary, queueAgeing: { ...summary.queueAgeing, predatingOpen: -1 } }],
       ['a recorded-from instant', { ...summary, queueAgeing: { ...summary.queueAgeing, recordedFrom: '2026-09-01T00:00:00.000Z' } }],
     ];

@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ACCEPTANCE_NO_LONGER_STANDS_RATIONALE_FIELD, ACCEPTANCE_STANDS_RATIONALE_FIELD, treatmentRefusal, type TreatmentRefusal } from '@/lib/api/treatment-refusal-copy';
 
 import { reviewDecisionAction } from './treatment-actions';
-import { addCalendarMonths, formatTreatmentDate, lastConfirmationOf, reviewAuthorityLine, reviewOpen, reviewPartWords, type DecisionReviewFacts, type ReviewPart } from './treatment-domain';
+import { addCalendarMonths, formatTreatmentDate, lastConfirmationOf, reviewAuthorityLine, reviewOpen, reviewPartWords, type DecisionReviewFacts, type EarlierDecisionReview, type ReviewPart } from './treatment-domain';
 import { decisionReviewPresentation, partLabel } from './treatment-status-presentation';
 
 /*
@@ -27,6 +27,46 @@ import { decisionReviewPresentation, partLabel } from './treatment-status-presen
  * first. Analysts and other readers never see the form or a disabled one. Strapi decides who may review.
  */
 const RATIONALE_LIMIT = 2000;
+
+/* 22-UI-SPEC pilot amendment 3: an earlier review's outcome word; a confirmed exception was renewed. */
+function earlierReviewOutcome(review: Pick<EarlierDecisionReview, 'outcome' | 'exception'>): 'Confirmed' | 'Renewed' | 'Not confirmed' {
+  if (review.outcome === 'not-confirmed') return 'Not confirmed';
+  return review.exception ? 'Renewed' : 'Confirmed';
+}
+
+/*
+ * 22-22 (ruling 12; 22-UI-SPEC pilot amendment 3; follow-up item 7): `Earlier reviews ({k})`, an outline small toggle
+ * that lists the served earlier reviews newest first, each its outcome word, then who, in which part and when, then the
+ * rationale as prose. Closed by default; absent when there are none. The last confirmation stays on the status line,
+ * and Strapi serves it apart from these.
+ */
+function EarlierReviews({ count, reviews }: { count: number; reviews: readonly EarlierDecisionReview[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  if (count < 1) return null;
+  return (
+    <div className="grid gap-3">
+      <div>
+        <Button aria-controls={listId} aria-expanded={expanded} onClick={() => setExpanded((open) => !open)} size="sm" type="button" variant="outline">
+          {`Earlier reviews (${count.toLocaleString('en-AU')})`}
+        </Button>
+      </div>
+      {expanded ? (
+        <ol className="grid gap-4" id={listId}>
+          {reviews.map((review, index) => (
+            <li className="grid min-w-0 gap-1" key={`${review.reviewedAt}-${index}`}>
+              <span className="text-sm font-medium text-foreground">{earlierReviewOutcome(review)}</span>
+              <span className="text-xs text-foreground-secondary">
+                {review.reviewer?.displayName?.trim() || 'Name not available'} · {reviewPartWords(review.part)} · <LocalInstant style="date" value={review.reviewedAt} />
+              </span>
+              {review.rationale?.trim() ? <p className="whitespace-pre-wrap break-words text-sm text-foreground">{review.rationale}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
 
 export function DecisionReview({ canReview, exception, people, rating, review, reviewerName, reviewerPart, riskId, riskNumber, today, viewerParts }: {
   riskId: string;
@@ -119,14 +159,15 @@ export function DecisionReview({ canReview, exception, people, rating, review, r
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2" data-slot="decision-review-status">
         {badge}
-        {review.date ? <span className="text-caption text-foreground-secondary">Review by {formatTreatmentDate(review.date)}</span> : null}
+        {review.date ? <span className="text-xs text-foreground-secondary">Review by {formatTreatmentDate(review.date)}</span> : null}
         {confirmed ? (
-          <span className="text-caption text-foreground-secondary">
+          <span className="text-xs text-foreground-secondary">
             Last confirmed by {[confirmed.name, partLabel(confirmed.part)].filter(Boolean).join(' · ')} · <LocalInstant style="date" value={confirmed.at} />
           </span>
         ) : null}
       </div>
-      <p className="text-body text-foreground">{reviewAuthorityLine({ rating, reviewerPart, reviewerName, viewerParts, review, exception })}</p>
+      <p className="text-sm text-foreground">{reviewAuthorityLine({ rating, reviewerPart, reviewerName, viewerParts, review, exception })}</p>
+      <EarlierReviews count={review.earlierReviewCount ?? 0} reviews={review.earlierReviews ?? []} />
       {refusal ? <Alert role="alert" variant="destructive"><AlertDescription>{refusal.body}</AlertDescription></Alert> : null}
       {showForm ? (
         <form aria-labelledby={ids.title} className="grid gap-4 rounded-lg border border-border bg-surface p-4" noValidate onSubmit={submit}>

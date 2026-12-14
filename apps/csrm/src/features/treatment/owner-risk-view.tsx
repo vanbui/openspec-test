@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 
 import { DecisionRecord } from '@/features/acceptance/decision-record';
+import { retiredLabel } from '@/features/lists/list-options';
 import { searchActiveUsersAction } from '@/features/assessments/assessment-actions';
 import { OVERRIDE_REASON_LABELS, participantRiskCardHref } from '@/features/risk-curation/risk-curation-domain';
 import { RiskHistoryTrigger } from '@/features/risk-curation/risk-history-trigger';
@@ -39,7 +40,7 @@ function Fact({ label, children, wide = false }: { label: string; children: Reac
   return (
     <div className={wide ? 'grid min-w-0 gap-1 sm:col-span-2' : 'grid min-w-0 gap-1'}>
       <dt className="text-sm font-medium text-foreground">{label}</dt>
-      <dd className="whitespace-pre-wrap break-words text-body text-foreground">{children}</dd>
+      <dd className="whitespace-pre-wrap break-words text-sm text-foreground">{children}</dd>
     </div>
   );
 }
@@ -56,6 +57,36 @@ function Rating({ rating, overridden }: { rating: OwnerRiskDetail['risk']['inher
 }
 
 const reasonOf = (value: string | null | undefined): string | null => value?.trim() || null;
+
+/* 22-22 (ruling 12; pilot amendment 2): the served Risk Type, `{name} (retired)` when retired (X-77; no badge in a list). */
+function riskTypeText(riskType: OwnerRiskDetail['riskType']): string {
+  if (!riskType?.name.trim()) return NOT_RECORDED;
+  return riskType.isActive ? riskType.name : retiredLabel(riskType.name);
+}
+
+const servedDate = (value: string | null): string => (value ? formatTreatmentDate(value) : NOT_RECORDED);
+
+/*
+ * 22-22 (ruling 12; pilot amendment 2; follow-up item 6): the risk's mitigation controls as its people read them, one
+ * definition list per control, stacked in one column below 640px. Only the participant projection's fields: no
+ * effectiveness, evidence or review date.
+ */
+function MitigationControls({ controls }: { controls: OwnerRiskDetail['mitigationControls'] }) {
+  return (
+    <div className="grid gap-3">
+      <h3 className="text-heading-sm font-display">Mitigation controls</h3>
+      {controls.length === 0 ? <p className="text-sm text-foreground">{NOT_RECORDED}</p> : controls.map((control) => (
+        <dl className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2" key={control.id}>
+          <Fact label="Control" wide>{text(control.control.label)}</Fact>
+          <Fact label="Control owner">{text(control.controlOwner?.displayName)}</Fact>
+          <Fact label="Status">{control.status ?? NOT_RECORDED}</Fact>
+          <Fact label="Implementation due">{servedDate(control.implementationDueDate)}</Fact>
+          <Fact label="Implemented">{servedDate(control.implementedDate)}</Fact>
+        </dl>
+      ))}
+    </div>
+  );
+}
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -82,13 +113,13 @@ export function OwnerRiskView({ detail, evidence, today }: { detail: OwnerRiskDe
   return (
     <article className="mx-auto grid w-full max-w-container-max gap-8">
       <header className="grid gap-2">
-        {detail.assessment.assessmentNumber ? <p className="text-caption font-mono uppercase tracking-wide text-foreground-secondary">{detail.assessment.assessmentNumber}</p> : null}
+        {detail.assessment.assessmentNumber ? <p className="text-xs font-mono uppercase tracking-wide text-foreground-secondary">{detail.assessment.assessmentNumber}</p> : null}
         <h1 className="text-heading-lg font-display tabular-nums">{riskNumber}</h1>
-        {risk.riskStatement ? <p className="whitespace-pre-wrap break-words text-body text-foreground-secondary">{risk.riskStatement}</p> : null}
+        {risk.riskStatement ? <p className="whitespace-pre-wrap break-words text-sm text-foreground-secondary">{risk.riskStatement}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           {risk.residualRating ? <RiskRatingBadge rating={risk.residualRating} /> : null}
           {closure ? <PresentedStatusBadge presentation={riskStatePresentation.closed} /> : null}
-          {parts ? <span className="text-caption text-foreground-secondary">Your part: {parts}</span> : null}
+          {parts ? <span className="text-xs text-foreground-secondary">Your part: {parts}</span> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={assessmentHref}>Open the released assessment</Link>
@@ -106,7 +137,7 @@ export function OwnerRiskView({ detail, evidence, today }: { detail: OwnerRiskDe
           </Alert>
         ) : null}
         {treatmentSection === 'accepted' ? (
-          <p className="text-body text-foreground-secondary">This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.</p>
+          <p className="text-sm text-foreground-secondary">This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.</p>
         ) : treatmentSection === 'none' ? null : (
           <TrackingPanel
             allowedActs={detail.allowedActs}
@@ -171,6 +202,8 @@ export function OwnerRiskView({ detail, evidence, today }: { detail: OwnerRiskDe
           <Fact label="Risk statement" wide>{text(risk.riskStatement)}</Fact>
           <Fact label="Cause" wide>{text(risk.riskCause)}</Fact>
           <Fact label="Impact" wide>{text(risk.potentialImpact)}</Fact>
+          <Fact label="Category">{text(detail.category)}</Fact>
+          <Fact label="Risk Type">{riskTypeText(detail.riskType)}</Fact>
           <Fact label="Impacted system">{text(risk.informationSystemImpacted?.name)}</Fact>
           <Fact label="Impacted asset">{text(risk.informationAssetImpacted?.name)}</Fact>
           <Fact label="Inherent rating"><Rating overridden={inherentOverride !== null} rating={risk.inherentRating} /></Fact>
@@ -181,6 +214,7 @@ export function OwnerRiskView({ detail, evidence, today }: { detail: OwnerRiskDe
           <Fact label="Risk owner">{text(risk.riskOwner?.displayName)}</Fact>
           <Fact label="Executive approver">{text(risk.executiveApprover?.displayName)}</Fact>
         </dl>
+        <MitigationControls controls={detail.mitigationControls} />
         {/* §3.1 item 6: 17.1 §9's Decision block closes the details; a risk with no current decision shows none. */}
         <DecisionRecord block={{ authority: risk.authority, decisions: risk.decisions }} headingLevel={3} variant="released" />
       </Section>

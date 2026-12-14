@@ -69,8 +69,11 @@ describe('isolated development identities', () => {
   });
   it('limits actors to fixed people and attested isolated fixtures', async () => {
     vi.stubEnv('NODE_ENV', 'development'); vi.stubEnv('LMS_DEV_IDENTITY', 'true'); vi.stubEnv('LMS_ENVIRONMENT', 'development');
-    expect(actors).toHaveLength(6);
+    // The four D-27 people, the five Phase 20 personas (decision 8), the two Phase 21 Administrators and two isolated fixtures.
+    expect(actors).toHaveLength(13);
+    expect(permittedActor('lms-admin-two')?.email).toBe('lms.admin.two@idambox.com');
     expect(permittedActor('student-one')?.email).toBe('lms.student.one@idambox.com');
+    expect(permittedActor('parent')?.email).toBe('lms.parent@idambox.com');
     expect(permittedActor('no-enrolment')).toBeUndefined();
     expect(permittedActor('arbitrary')).toBeUndefined();
     await expect(setDevelopmentActor('arbitrary')).rejects.toThrow('unavailable');

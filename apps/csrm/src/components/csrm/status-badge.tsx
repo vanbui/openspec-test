@@ -49,6 +49,8 @@ type StatusValues = {
   treatment: TreatmentStatus;
   aiReview: 'proposed' | 'uncited' | 'stale';
   risk: 'withdrawn';
+  /* Phase 22 (22-UI-SPEC §4.2, §7.1; X-77): a reference entry, such as a list entry or a Risk Type, no longer offered. */
+  referenceEntry: 'retired';
   attachment: RequestAttachment['state'];
   stage: AssessmentStage;
   response: 'requested' | 'draft' | 'submitted' | 'not-submitted';
@@ -194,6 +196,14 @@ const riskFamily = {
 } satisfies Record<StatusValues['risk'], StatusPresentation>;
 
 /*
+ * Phase 22 (X-77): a reference entry that stops being offered for new choices is retired, never deleted. Neutral with the
+ * Archive icon, as withdrawn records read; an active entry shows no badge.
+ */
+const referenceEntryFamily = {
+  retired: { icon: ArchiveIcon, label: 'Retired', tone: 'neutral' },
+} satisfies Record<StatusValues['referenceEntry'], StatusPresentation>;
+
+/*
  * A file's state (14-UI-SPEC §3.4; X-21). Every value is neutral, because none is work waiting on a person and none is
  * overdue (UI-D14): the icon and the words tell Blocked from Waiting for malware check, never a colour. `Available` is
  * in the mapping for completeness; an available file shows no badge.
@@ -325,6 +335,7 @@ export const statusPresentation: {
   treatment: treatmentFamily,
   aiReview: aiReviewFamily,
   risk: riskFamily,
+  referenceEntry: referenceEntryFamily,
   attachment: attachmentFamily,
   stage: stageFamily,
   response: responseFamily,

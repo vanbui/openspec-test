@@ -2,10 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { Breadcrumb } from './breadcrumb';
 
-it('defaults to My Classes and marks the current page', () => {
+it('defaults to My classes and marks the current page', () => {
   render(<Breadcrumb current="Class A" />);
   const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
-  expect(within(nav).getByRole('link', { name: 'My Classes' })).toHaveAttribute('href', '/classes');
+  expect(within(nav).getByRole('link', { name: 'My classes' })).toHaveAttribute('href', '/classes');
   expect(within(nav).getByText('Class A')).toHaveAttribute('aria-current', 'page');
   expect(within(nav).getAllByRole('link')).toHaveLength(1);
 });

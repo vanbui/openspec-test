@@ -14,10 +14,11 @@ const actionMocks = vi.hoisted(() => ({
   getRequestGenerationJobsAction: vi.fn(),
   retryQuestionnaireGenerationJobAction: vi.fn(),
   startQuestionnaireGenerationAction: vi.fn(),
+  startAssessmentWithoutAiAction: vi.fn(),
 }));
 vi.mock('./assessment-actions', () => actionMocks);
 vi.mock('../questionnaire-ai/questionnaire-ai-actions', () => ({ getQuestionnaireProposalJobAction: vi.fn(), retryQuestionnaireProposalJobAction: vi.fn(), startQuestionnaireAiProposalsAction: vi.fn() }));
-vi.mock('@/features/requests/request-actions', () => ({ revertRequestToDraftAction: vi.fn(), suggestRequestFieldValuesAction: vi.fn(async () => []) }));
+vi.mock('@/features/requests/request-actions', () => ({ loadRequestListsAction: vi.fn(async () => null), revertRequestToDraftAction: vi.fn(), suggestRequestFieldValuesAction: vi.fn(async () => []) }));
 vi.mock('@/features/request-assignment/assignment-actions', () => ({ changeAssigneeAction: vi.fn(), listAssignableAnalystsAction: vi.fn() }));
 const routerMocks = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/app/review/assessments', useRouter: () => routerMocks }));
@@ -30,6 +31,7 @@ import {
 } from './assessment-list';
 import { AssessmentDetail, AssessmentDetailSkeleton } from './assessment-detail';
 import { AssessmentDraftJob } from './assessment-draft-job';
+import { refusalMessage } from '@/lib/api/refusal-copy';
 import { questionnaireGenerationAction } from '@/features/requests/request-domain';
 import { proposalsFixture } from '../questionnaire-ai/test-fixtures';
 
@@ -1246,16 +1248,17 @@ describe('assessment draft generation under the AI data policy', () => {
 
   it.each([
     [{ ...allowedPolicy, status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', ceiling: 'Public' } as const,
-      'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.'],
+      'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.'],
     [{ ...allowedPolicy, status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED' } as const,
-      'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.'],
+      'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.'],
   ])('replaces Generate assessment draft with the refusal alert (%#)', (policy, description) => {
     render(<AssessmentDraftJob aiPolicy={policy} questionnaireId="questionnaire/id" requestId="request/id" questionnaireSubmitted />);
     expect(screen.queryByRole('button', { name: 'Generate assessment draft' })).not.toBeInTheDocument();
     const alert = screen.getByRole('note');
     expect(alert).toHaveTextContent('AI generation isn’t available for this request');
     expect(alert).toHaveTextContent(description);
-    expect(alert).toHaveTextContent('Contact your administrator.');
+    expect(alert).toHaveTextContent('The Admin sets this limit in the AI data policy.');
+    expect(alert).not.toHaveTextContent('Contact your administrator.');
     expect(alert.querySelector('svg.lucide-shield-ban')).not.toBeNull();
     expect(alert).not.toHaveTextContent(/manual|another way|instead/i);
   });
@@ -1323,8 +1326,8 @@ describe('assessment draft generation under the AI data policy', () => {
  */
 describe('assessment draft generation the AI data policy refuses', () => {
   const aboveCeiling = { ...allowedPolicy, status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', ceiling: 'Public' } as const;
-  const fixedAboveCeiling = 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
-  const namedAboveCeiling = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
+  const fixedAboveCeiling = 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
+  const namedAboveCeiling = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
   const refusedByPolicy = { ok: false, formError: fixedAboveCeiling, reason: 'AI_CLASSIFICATION_ABOVE_CEILING' };
   const currentPolicy = { ok: true, data: { questionnaireGeneration: null, assessmentDraft: null, aiPolicy: aboveCeiling } };
 
@@ -1485,5 +1488,61 @@ describe('the AI-inputs signal on the hub’s generation cards', () => {
   it('shows no signal on either card without a slot', () => {
     render(<AssessmentDetail request={hubRequest('analyst-review')} state="populated" />);
     expect(screen.queryByText(/AI inputs changed/)).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * 22-24 (G-20; D-22; X-80; 22-UI-SPEC §11.1 and pilot amendment 4): the draft card's start without AI after a failed run,
+ * and the reasons 22-14 serves on generate assessment's and retry's refusals, each with Refresh page.
+ */
+describe('the draft card’s start without AI and its served refusal reasons', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  const bob = { documentId: 'bob-id', displayName: 'Bob Doe' };
+  const policyWith = (assessmentDraft: object | null) => ({ status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: 'Internal', manualStart: { questionnaire: null, assessmentDraft } }) as never;
+
+  it('follows the failed alert and its retry with the failed-run line and Start without AI', () => {
+    render(<AssessmentDraftJob aiPolicy={policyWith({ available: true, reason: 'GENERATION_FAILED', viewerMayStart: true, blockedBy: null, assignee: bob })} seededJob={{ job: failedJob, canRetry: true }} requestId="request/id" questionnaireId="questionnaire/id" questionnaireSubmitted />);
+    const failed = screen.getByText('Draft generation failed', { selector: '[data-slot="alert-title"]' });
+    const retry = screen.getByRole('button', { name: 'Retry draft generation' });
+    const line = screen.getByText('Or start without AI and write the draft yourself.');
+    const start = screen.getByRole('button', { name: 'Start without AI' });
+    for (const [earlier, later] of [[failed, retry], [retry, line], [line, start]] as const) {
+      expect(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('tells another analyst who can start the draft without AI, with no pill', () => {
+    render(<AssessmentDraftJob aiPolicy={policyWith({ available: true, reason: 'GENERATION_INTERRUPTED', viewerMayStart: false, blockedBy: 'NOT_ASSIGNED_ANALYST', assignee: bob })} requestId="request/id" questionnaireId="questionnaire/id" questionnaireSubmitted />);
+    expect(screen.getByText('Bob Doe, the assigned Security Analyst, can start it without AI.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start without AI' })).not.toBeInTheDocument();
+  });
+
+  it.each(['QUESTIONNAIRE_NOT_SUBMITTED', 'ASSESSMENT_STARTED', 'REQUEST_NOT_ELIGIBLE'] as const)('reads generate assessment’s %s with its sentence and Refresh page', async (reason) => {
+    actionMocks.startAssessmentDraftAction.mockResolvedValueOnce({ ok: false, formError: refusalMessage('assessmentDraft', reason), reason });
+    render(<AssessmentDraftJob requestId="request/id" questionnaireId="questionnaire/id" questionnaireSubmitted />);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate assessment draft' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(refusalMessage('assessmentDraft', reason));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Refresh page' }));
+    expect(routerMocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the retry’s ASSESSMENT_DRAFT_IN_PROGRESS as AA4’s running sentence, with Refresh page', async () => {
+    actionMocks.retryAssessmentDraftJobAction.mockResolvedValueOnce({ ok: false, formError: refusalMessage('assessmentDraft', 'ASSESSMENT_DRAFT_IN_PROGRESS'), reason: 'ASSESSMENT_DRAFT_IN_PROGRESS' });
+    render(<AssessmentDraftJob seededJob={{ job: failedJob, canRetry: true }} requestId="request/id" questionnaireId="questionnaire/id" questionnaireSubmitted />);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry draft generation' }));
+    /* The failed run's own alert stays above; the refusal is the start alert's. */
+    const alert = (await screen.findByText('Draft generation couldn’t start')).closest('[role="alert"]') as HTMLElement;
+    expect(alert).toHaveTextContent('A generation is running for this request. Wait for it to finish or fail.');
+    expect(within(alert).getByRole('button', { name: 'Refresh page' })).toBeInTheDocument();
+  });
+
+  it('offers no Refresh page beside a refusal with no served reason', async () => {
+    actionMocks.startAssessmentDraftAction.mockResolvedValueOnce({ ok: false, formError: refusalMessage('assessmentDraft') });
+    render(<AssessmentDraftJob requestId="request/id" questionnaireId="questionnaire/id" questionnaireSubmitted />);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate assessment draft' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('An assessment draft can’t be generated for this questionnaire in its current state.');
+    expect(within(alert).queryByRole('button', { name: 'Refresh page' })).not.toBeInTheDocument();
   });
 });

@@ -87,9 +87,11 @@ export function MarkingRubric({
         </Field>
       ))}
       <output className="block tabular-nums">
-        {score.valid && score.complete
-          ? `Final score: ${score.total} points`
-          : `Subtotal: ${score.total} points · ${draft.tutorRubric.length} of ${base.writingHomework.criteria?.length ?? 0} criteria selected`}
+        {!score.valid || score.maximum === undefined
+          ? 'Rubric unavailable. Check the marking before publishing.'
+          : score.complete
+            ? `Score: ${score.total} out of ${score.maximum}`
+            : `Subtotal: ${score.total} out of ${score.maximum} · ${(base.writingHomework.criteria?.length ?? 0) - draft.tutorRubric.length} ${(base.writingHomework.criteria?.length ?? 0) - draft.tutorRubric.length === 1 ? 'criterion' : 'criteria'} still to mark`}
       </output>
       {!score.complete && (
         <p>

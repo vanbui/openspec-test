@@ -7,25 +7,26 @@ const pageReads = vi.hoisted(() => ({ access: vi.fn(), classes: vi.fn(), queue: 
 vi.mock('@/features/access/access-service', () => ({ getShellAccess: pageReads.access }));
 vi.mock('@/features/classes/classes-service', () => ({ getClassesPage: pageReads.classes }));
 vi.mock('./marking-service', () => ({ getMarkingQueue: pageReads.queue, getMarkingCounts: pageReads.counts }));
+vi.mock('@/features/tutor/tutor-service', () => ({ getClassHomework: async () => ({ status: 'available', data: [] }), getClassStudents: async () => ({ status: 'available', data: [] }) }));
 import MarkingPage from '@/app/(protected)/marking/page';
 import { markingCapability } from '@/features/access/route-registry';
 import { MarkingQueue } from './marking-queue';
 import { markingQueueLastPage, type MarkingQueueData, type MarkingQueueQuery } from './marking-schema';
 const a = 'a'.repeat(24), b = 'b'.repeat(24);
-const data: MarkingQueueData = { rows: [{ documentId: 's'.repeat(24), student: { displayName: 'Long Student name '.repeat(20) }, writingHomework: { title: 'Long homework title '.repeat(20) }, markedAt: '2026-11-13T00:00:00Z' }], pagination: { page: 2, pageSize: 1, pageCount: 26, total: 26 } };
+const data: MarkingQueueData = { rows: [{ documentId: 's'.repeat(24), student: { displayName: 'Long Student name '.repeat(20) }, writingHomework: { title: 'Long homework title '.repeat(20) }, markedAt: '2026-11-13T00:00:00Z', lmsClass: { documentId: a, name: 'Class A' } }], pagination: { page: 2, pageSize: 1, pageCount: 26, total: 26 } };
 const choices = { status: 'available' as const, data: { classes: [{ title: 'Class A', href: `/classes/${a}` }, { title: 'Class B', href: `/classes/${b}` }].map(row => ({ ...row, subjectLevel: '', period: '', schedule: '' })), pagination: { page: 1, pageSize: 100, pageCount: 1, total: 2 }, stale: false } };
-const props = { query: { page: 2, pageSize: 1 }, result: { status: 'available' as const, data }, choices };
+const props = { query: { page: 2, pageSize: 1, state: 'to-mark' as const, sort: 'submitted-asc' as const }, result: { status: 'available' as const, data }, choices };
 describe('scoped marking queue', () => {
   it('renders named workspace links, full server total and labelled responsive rows', () => {
     render(<MarkingQueue {...props} />);
-    expect(screen.getByText('26 submissions awaiting publish')).toBeVisible();
+    expect(screen.getByText('26 submissions: to mark')).toBeVisible();
     expect(within(screen.getByRole('table')).getByRole('columnheader', { name: 'Student' })).toBeVisible();
     const links = screen.getAllByRole('link', { name: /^Open marking for Long Student name/ });
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute('href', `/marking/${'s'.repeat(24)}`);
     expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', '/marking?page=3&pageSize=1');
     // P13-14: the saved state is a status Badge in both layouts, never "Saved state" or "Not provided".
-    expect(screen.getAllByText('Draft marks')).toHaveLength(2);
+    expect(screen.getAllByText('Ready to publish')).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/Saved state|Not provided/);
   });
   it('resets class intent to page one and masks old rows and counts during navigation', async () => {
@@ -48,7 +49,7 @@ describe('scoped marking queue', () => {
   });
   it('shows admitted zero, verified no classes and failure distinctly', () => {
     const view = render(<MarkingQueue {...props} result={{ status: 'available', data: { ...data, rows: [], pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 } } }} />);
-    expect(screen.getByText('No submissions awaiting publish.')).toBeVisible();
+    expect(screen.getByText('Nothing to mark here.')).toBeVisible();
     view.rerender(<MarkingQueue {...props} choices={{ status: 'available', data: { classes: [], pagination: { page: 1, pageSize: 100, pageCount: 0, total: 0 }, stale: false } }} />);
     expect(screen.getByText('No tutored classes available.')).toBeVisible();
     view.rerender(<MarkingQueue {...props} result={{ status: 'unavailable', reason: 'network' }} />);
@@ -62,10 +63,11 @@ describe('scoped marking queue', () => {
   });
   it('hides only a verified single-choice selector', () => {
     const view = render(<MarkingQueue {...props} choices={{ ...choices, data: { ...choices.data, classes: choices.data.classes.slice(0, 1), pagination: { ...choices.data.pagination, total: 1 } } }} />);
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByText('Class A')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Class context' })).not.toBeInTheDocument();
+    // The class context names the single class; the rows' Class column repeats it.
+    expect(screen.getAllByText('Class A')[0]).toBeVisible();
     view.rerender(<MarkingQueue {...props} choices={{ ...choices, data: { ...choices.data, classes: choices.data.classes.slice(0, 1), pagination: undefined } }} />);
-    expect(screen.getByRole('combobox')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Class context' })).toBeVisible();
   });
   it('clamps only through returned page totals', () => {
     expect(markingQueueLastPage(data)).toBe(26);
@@ -108,15 +110,16 @@ it('masks page navigation and retries with its exact current scope', async () =>
   expect(navigation.push).toHaveBeenLastCalledWith(`/marking?page=3&pageSize=1&classId=${a}`);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   await act(async () => {});
-  view.rerender(<MarkingQueue {...props} query={{ page: 3, pageSize: 1, classId: a }} result={{ status: 'unavailable', reason: 'network' }} />);
+  view.rerender(<MarkingQueue {...props} query={{ ...props.query, page: 3, pageSize: 1, classId: a }} result={{ status: 'unavailable', reason: 'network' }} />);
   expect(screen.getByRole('link', { name: 'Refresh marking queue' })).toHaveAttribute('href', `/marking?page=3&pageSize=1&classId=${a}`);
 });
 it('omits supplied-state claims when date and saved metadata are absent', () => {
-  render(<MarkingQueue {...props} result={{ status: 'available', data: { ...data, rows: [{ documentId: 's'.repeat(24), student: {} }] } }} />);
+  render(<MarkingQueue {...props} result={{ status: 'available', data: { ...data, rows: [{ documentId: 's'.repeat(24), student: {}, lmsClass: { documentId: a, name: 'Class A' } }] } }} />);
   expect(screen.getAllByText(/Student name unavailable/)).toHaveLength(2);
   expect(screen.getAllByText('Homework title unavailable')).toHaveLength(2);
-  expect(screen.getAllByText('Not marked')).toHaveLength(2);
-  expect(screen.queryByText('Draft marks')).not.toBeInTheDocument();
+  // The section heading names the view; both layouts carry the row badge.
+  expect(screen.getAllByText('To mark')).toHaveLength(3);
+  expect(screen.queryByText('Ready to publish')).not.toBeInTheDocument();
   expect(document.body.textContent).not.toContain('Not provided');
 });
 
@@ -137,7 +140,7 @@ it('reconciles out-of-range pages by redirecting to the returned total within th
   pageReads.queue.mockResolvedValue({ status: 'available', data: { ...data, rows: [], pagination: { page: 9, pageSize: 25, total: 26, pageCount: 2 } } });
   const page = await MarkingPage({ searchParams: Promise.resolve({ classId: a, page: '9' }) });
   await expect(queueSlot(page)()).rejects.toThrow(`redirect:/marking?page=2&classId=${a}`);
-  expect(pageReads.queue).toHaveBeenCalledWith({ page: '9', pageSize: '25', classId: a });
+  expect(pageReads.queue).toHaveBeenCalledWith({ page: '9', pageSize: '25', classId: a, state: 'to-mark', sort: 'submitted-asc' });
 });
 it.each([{ page: ['1', '2'] }, { queue: 'awaiting-marking' }, { status: 'SUBMITTED' }, { classId: 'z'.repeat(24) }])('refuses unsupported or unlinked page intent without queue or count reads: %j', async query => {
   admitPage();

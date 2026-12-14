@@ -92,6 +92,23 @@ describe('QuestionnaireGovernance', () => {
     expect(screen.queryByRole('button', { name: 'Return to analyst review' })).not.toBeInTheDocument();
   });
 
+  /* 22-24 (22-UI-SPEC §11.2; D-23): a questionnaire started without AI opens empty, with the editor's own add action. */
+  it('shows an empty questionnaire’s first-use state with the editor’s add action (§11.2)', async () => {
+    render(<QuestionnaireGovernance definition={[]} placements={[]} questionnaire={questionnaire} />);
+    const editor = screen.getByRole('heading', { name: 'Question editor' }).closest('div')!.parentElement as HTMLElement;
+    expect(within(editor).getByRole('heading', { name: 'No questions yet' })).toBeInTheDocument();
+    expect(within(editor).getByText('Add the questions the Requestor will answer.')).toBeInTheDocument();
+    const add = within(editor).getByRole('button', { name: 'Add question' });
+    await userEvent.click(add);
+    // The form replaces the first-use state once the analyst starts adding.
+    expect(screen.queryByRole('heading', { name: 'No questions yet' })).not.toBeInTheDocument();
+  });
+
+  it('shows no first-use state once the questionnaire holds a question', () => {
+    render(<QuestionnaireGovernance definition={definition} placements={placementsOf(definition)} questionnaire={questionnaire} />);
+    expect(screen.queryByRole('heading', { name: 'No questions yet' })).not.toBeInTheDocument();
+  });
+
   it('keeps its workflow actions off paper (X-4, W-14)', () => {
     const monitored = { ...definition[0], documentId: 'question-2', questionKey: 'monitored', questionText: 'Is it monitored?', order: 1 };
     render(<QuestionnaireGovernance definition={[...definition, monitored]} placements={placementsOf([...definition, monitored])} questionnaire={questionnaire} />);

@@ -20,6 +20,7 @@ import {
   informationSystemUpdateInputSchema,
   parseAdministrationDetailPayload,
   parseAdministrationListPayload,
+  parseAdministrationQuery,
   referenceUsagePayloadSchemas,
   riskTypeCreateInputSchema,
   riskTypeUpdateInputSchema,
@@ -46,6 +47,8 @@ import {
   type CsvImportResultData,
 } from './csv-import-schema';
 import type { AdministrationKind } from './administration-config';
+import type { riskTypeShowValues } from './administration-domain';
+import { applicableControlOptions, initialApplicableControlLimit, type ApplicableControlOption } from './applicable-controls';
 import type { ContractResponseParser } from '../assessments/assessment-service';
 import { checkExportResponse, EXPORT_FILE_CONTENT_TYPES, listExportParams, type ExportFileCheckError, type ExportResult, type ListExportOptions } from '../exports/export-file-check';
 import { exportFileRule, validateFileResponse, type ExportFileFormat } from '../../lib/files/file-response';
@@ -98,6 +101,10 @@ export const responseParserModule = {
   parsers: [
     { label: 'administration.listRiskTypes', component: 'RiskTypesAdministrationListResponse', parser: administrationListPayloadSchema('risk-types'), narrowedPaths: listNarrowings('risk-types') },
     { label: 'administration.getRiskType', component: 'RiskTypesAdministrationResponse', parser: administrationDetailPayloadSchema('risk-types'), narrowedPaths: detailNarrowings('risk-types') },
+    // Phase 22 (22-22; D-18): the Admin's retire and reinstate (POST /v1/risk_types/{riskTypeId}/retire and /reinstate) answer
+    // RiskTypesAdministrationResponse, the Risk Type as it now stands, as the detail read does.
+    { label: 'administration.retireRiskType', component: 'RiskTypesAdministrationResponse', parser: administrationDetailPayloadSchema('risk-types'), narrowedPaths: detailNarrowings('risk-types') },
+    { label: 'administration.reinstateRiskType', component: 'RiskTypesAdministrationResponse', parser: administrationDetailPayloadSchema('risk-types'), narrowedPaths: detailNarrowings('risk-types') },
     { label: 'administration.listControls', component: 'ControlsAdministrationListResponse', parser: administrationListPayloadSchema('controls'), narrowedPaths: listNarrowings('controls') },
     { label: 'administration.getControl', component: 'ControlsAdministrationResponse', parser: administrationDetailPayloadSchema('controls'), narrowedPaths: detailNarrowings('controls') },
     { label: 'administration.listInformationSystems', component: 'InformationSystemsAdministrationListResponse', parser: administrationListPayloadSchema('information-systems'), narrowedPaths: listNarrowings('information-systems') },
@@ -241,8 +248,11 @@ export async function downloadImportErrorReport(kind: AdministrationKind, input:
   }
 }
 
-/** A reference list's export query: the admin list's own parsed query without its page and page size (D-13). */
-export type AdministrationExportQuery = Omit<AdministrationQuery, 'page' | 'pageSize'>;
+/**
+ * A reference list's export query: the admin list's own parsed query without its page and page size (D-13), and for Risk
+ * Types the Show filter the list reads (22 review R MD-01), so the file holds what the list shows.
+ */
+export type AdministrationExportQuery = Omit<AdministrationQuery, 'page' | 'pageSize'> & { status?: (typeof riskTypeShowValues)[number] };
 
 /**
  * A reference list in its import shape (D-33): the list's search, filters and order, every page, the chosen columns, in
@@ -250,8 +260,10 @@ export type AdministrationExportQuery = Omit<AdministrationQuery, 'page' | 'page
  * it, so the file holds exactly what the filtered list shows; an empty search is left out.
  */
 export async function exportReferenceList(kind: AdministrationKind, input: ListExportOptions & { query: AdministrationExportQuery }): Promise<ExportResult> {
-  const { page: _page, pageSize: _pageSize, q, ...listQuery } = serializeAdministrationQuery(kind, { ...input.query, page: 1, pageSize: 25 } as AdministrationQuery);
-  const query = { ...(q ? { q } : {}), ...listQuery, ...listExportParams(input) } as never;
+  const { status, ...listed } = input.query;
+  const { page: _page, pageSize: _pageSize, q, ...listQuery } = serializeAdministrationQuery(kind, { ...listed, page: 1, pageSize: 25 } as AdministrationQuery);
+  const shown = kind === 'risk-types' && status ? { status } : {};
+  const query = { ...(q ? { q } : {}), ...listQuery, ...shown, ...listExportParams(input) } as never;
   const options = { params: { query }, parseAs: 'arrayBuffer' as const };
   try {
     const client = await createStrapiClient();
@@ -268,12 +280,52 @@ export async function exportReferenceList(kind: AdministrationKind, input: ListE
 export const previewRiskTypesCsv = (file: File) => previewAdministrationCsv('risk-types', file);
 export const commitRiskTypesCsv = (file: File, previewDigest: string) => commitAdministrationCsv('risk-types', file, previewDigest);
 
-export async function listRiskTypes(query: AdministrationQuery): Promise<TransportResult<AdministrationListPayload>> {
-  const canonical = serializeAdministrationQuery('risk-types', query);
+/*
+ * Phase 22 (22-09, 22-22; D-18): which Risk Types the Administration list shows. Strapi counts both in `meta.statusCounts`
+ * whatever it shows; with no status it lists every type.
+ */
+export type RiskTypeStatus = 'active' | 'retired' | 'all';
+
+export async function listRiskTypes(query: AdministrationQuery, status?: RiskTypeStatus): Promise<TransportResult<AdministrationListPayload>> {
+  const canonical = { ...serializeAdministrationQuery('risk-types', query), ...(status ? { status } : {}) };
   return request(
     (client) => client.GET('/v1/risk_types', { params: { query: canonical } }),
     (payload) => parseAdministrationListPayload('risk-types', payload),
   );
+}
+
+/*
+ * Phase 22 (22-22; D-18; 22-09): the Admin retires a Risk Type, so it is no longer offered for new risks, or reinstates
+ * it. Each is an empty POST that Strapi's Admin-only Function decides, and answers the type as it now stands.
+ */
+export async function retireRiskType(documentId: string): Promise<TransportResult<RiskTypeAdministrationRecord>> {
+  const riskTypeId = administrationDocumentIdSchema.parse(documentId);
+  return request(
+    (client) => client.POST('/v1/risk_types/{riskTypeId}/retire', { params: { path: { riskTypeId } }, body: {} }),
+    (payload) => parseAdministrationDetailPayload('risk-types', payload).data as RiskTypeAdministrationRecord,
+  );
+}
+
+export async function reinstateRiskType(documentId: string): Promise<TransportResult<RiskTypeAdministrationRecord>> {
+  const riskTypeId = administrationDocumentIdSchema.parse(documentId);
+  return request(
+    (client) => client.POST('/v1/risk_types/{riskTypeId}/reinstate', { params: { path: { riskTypeId } }, body: {} }),
+    (payload) => parseAdministrationDetailPayload('risk-types', payload).data as RiskTypeAdministrationRecord,
+  );
+}
+
+/*
+ * Phase 22 (22-22; D-18; 22-UI-SPEC §4.2): the Risk Types records hold that the active picker list does not offer, named
+ * through the Administration detail read, which Security Analysts and the Admin both hold. The picker serves active types
+ * only (22-09), so each is a retired one; one read per such type, and a page holds few. A type the library no longer
+ * holds (404) is left unnamed; any other failure fails the read, so a held type is never shown as unset.
+ */
+export async function listHeldRiskTypes(heldIds: Iterable<string | null | undefined>, activeIds: Iterable<string>): Promise<TransportResult<readonly { documentId: string; name: string }[]>> {
+  const active = new Set(activeIds);
+  const absent = [...new Set([...heldIds].filter((id): id is string => typeof id === 'string' && id !== '' && !active.has(id)))];
+  const reads = await Promise.all(absent.map((documentId) => getRiskType(documentId)));
+  for (const result of reads) if (result.error && result.error.status !== 404) return { data: null, error: result.error };
+  return { data: reads.flatMap((result) => (result.data ? [{ documentId: result.data.documentId, name: result.data.name }] : [])), error: null };
 }
 
 export async function getRiskType(documentId: string): Promise<TransportResult<RiskTypeAdministrationRecord>> {
@@ -352,6 +404,25 @@ export async function updateInformationAsset(documentId: string, values: Informa
   const informationAssetId = administrationDocumentIdSchema.parse(documentId);
   const body = informationAssetUpdateInputSchema.parse(values);
   return request((client) => client.PATCH('/v1/information_assets/{informationAssetId}', { params: { path: { informationAssetId } }, body }), (payload) => parseAdministrationDetailPayload('information-assets', payload).data as InformationAssetAdministrationRecord);
+}
+
+/*
+ * The Risk Type form's applicable-control options (D-29, D-36; Phase 22, 22-18; D-02, D-06). They come through the
+ * Administration list read, which the Admin and Security Analysts both hold; the bare picker read (`GET /v1/controls`)
+ * is the analysts' risk work, which the Admin does not hold. The first page by number is the form's first options; each
+ * saved selection beyond it is read on its own (one read per such selection), so it still reads by its label. A saved
+ * control the library no longer holds (404) gets no option and reads `Control not found`; any other failure fails the
+ * whole read, so a saved control is never mislabelled as deleted (WR-207).
+ */
+export async function listApplicableControlOptions(selectedIds: readonly string[] = []): Promise<TransportResult<readonly ApplicableControlOption[]>> {
+  const firstPage = await listAdministrationControls(parseAdministrationQuery('controls', { sort: 'controlNumber:asc', page: 1, pageSize: initialApplicableControlLimit }));
+  if (firstPage.error) return firstPage;
+  const controls = firstPage.data.data.flatMap((record) => ('controlNumber' in record ? [record as ControlAdministrationRecord] : []));
+  const listed = new Set(controls.map((control) => control.documentId));
+  const beyond = [...new Set(selectedIds)].filter((documentId) => !listed.has(documentId));
+  const saved = await Promise.all(beyond.map((documentId) => getAdministrationControl(documentId)));
+  for (const result of saved) if (result.error && result.error.status !== 404) return result;
+  return { data: applicableControlOptions([...controls, ...saved.flatMap((result) => (result.data ? [result.data] : []))], selectedIds), error: null };
 }
 
 export async function getAdministrationControl(documentId: string): Promise<TransportResult<ControlAdministrationRecord>> {

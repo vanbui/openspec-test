@@ -1905,3 +1905,48 @@ test("22-08 the Information Assets export names the owner after Name, and the as
   assert.equal(importColumns("information-assets").columns.some((column) => column.field === "owner"), false, "OWNERS_ARE_NOT_IMPORTABLE");
   assert.deepEqual(importColumns("information-assets").readOnlyLabels, ["Owner"], "AN_EXPORTED_OWNER_IS_A_NOTED_READ_ONLY_COLUMN");
 });
+
+/*
+ * 22 review R MD-01: the Risk Types export takes the list's Show filter (`status`), so the file holds exactly what the
+ * Admin's Active or Retired list shows and its About sheet says which; `all` (the default) adds no filter.
+ */
+test("the Risk Types export takes the list's status filter: Active or Retired, named in the About sheet and the log, any other value 400 (22 review R MD-01)", async () => {
+  const harness = await harnessPromise;
+  const tag = `Export status ${process.pid}-${Date.now()}`;
+  const create = async (name: string) => {
+    const created = await harness.request({ path: "/api/v1/risk_types", identity: harness.identities.admin,
+      init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, description: "An export status type" }) } });
+    assert.equal(created.status, 201, await created.clone().text());
+    return String(((await responseJson(created)) as { data: { documentId: string } }).data.documentId);
+  };
+  await create(`${tag} active`);
+  const retiredId = await create(`${tag} retired`);
+  const retired = await harness.request({ path: `/api/v1/risk_types/${retiredId}/retire`, identity: harness.identities.admin, init: { method: "POST" } });
+  assert.equal(retired.status, 200, await retired.clone().text());
+
+  const exported = async (status: string | null, format = "csv") => {
+    const query = `format=${format}&q=${encodeURIComponent(tag)}${status === null ? "" : `&status=${status}`}`;
+    return harness.request({ path: `/api/v1/risk_types/export?${query}`, identity: harness.identities.admin });
+  };
+  const names = async (status: string | null) => {
+    const response = await exported(status);
+    assert.equal(response.status, 200, await response.clone().text());
+    const rows = readExportCsv(Buffer.from(await response.arrayBuffer())).slice(1).map((cells) => cells[0]);
+    assert.equal(response.headers.get("x-csrm-row-count"), String(rows.length), `ROW_COUNT_${status}`);
+    return rows;
+  };
+  assert.deepEqual(await names("retired"), [`${tag} retired`], "ONLY_THE_RETIRED_TYPE");
+  assert.deepEqual(await names("active"), [`${tag} active`], "ONLY_THE_ACTIVE_TYPE");
+  assert.deepEqual(await names(null), [`${tag} active`, `${tag} retired`], "ALL_BY_DEFAULT");
+  assert.deepEqual(await names("all"), [`${tag} active`, `${tag} retired`], "ALL_NAMED");
+  assert.equal((await exported("archived")).status, 400, "A_STATUS_OFF_THE_LIST");
+
+  const { result: workbook, events } = await captureSecurityEvents(() => exported("retired", "xlsx"));
+  assert.equal(workbook.status, 200, await workbook.clone().text());
+  const about = (await readExportWorkbook(Buffer.from(await workbook.arrayBuffer()))).find((sheet) => sheet.name === "About this export");
+  assert.ok(about, "AN_ABOUT_SHEET");
+  const filters = String(new Map(sheetText(about.rows).map((row) => [row[0], row[1]])).get("Filters"));
+  assert.equal(filters, "Show: Retired", "THE_ABOUT_SHEET_NAMES_THE_SHOW_FILTER");
+  const completed = events.find(({ event }) => event.event === "export.completed");
+  assert.deepEqual(completed?.event.filters, { status: "retired" }, "THE_LOG_NAMES_THE_FILTER");
+});

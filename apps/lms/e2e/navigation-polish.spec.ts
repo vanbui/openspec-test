@@ -14,11 +14,11 @@ test('SC1: below 1024px the sidebar gives way to the Menu drawer; from 1024px th
   await signIn(page, 'student-one', '/dashboard');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Menu', exact: true });
-  await expect(drawer.getByRole('link', { name: 'Homework', exact: true })).toBeVisible();
-  await drawer.getByRole('link', { name: 'Profile', exact: true }).click();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(drawer.getByRole('link', { name: 'To do', exact: true })).toBeVisible();
+  await drawer.getByRole('link', { name: 'My classes', exact: true }).click();
+  await expect(page).toHaveURL(/\/classes$/);
   await expect(drawer).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'My classes' })).toBeFocused();
   for (const [width, menu] of [[375, true], [768, true], [1023, true], [1024, false], [1440, false]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(menu ? 1 : 0);
@@ -30,10 +30,11 @@ test('SC1: below 1024px the sidebar gives way to the Menu drawer; from 1024px th
 test('SC1: detail routes show a breadcrumb above the title', async ({ page }) => {
   await signIn(page, 'student-one', '/dashboard');
   for (const [path, trail] of [
-    [`/classes/${seed.classA}`, ['My Classes']],
+    [`/classes/${seed.classA}`, ['My classes']],
     [`/homework/${homeworkA}`, ['Homework']],
-    [`/materials/${materialA}?classId=${seed.classA}`, ['My Classes', 'Class']],
-    [`/announcements/${announcementA}?classId=${seed.classA}`, ['My Classes', 'Class']],
+    [`/materials/${materialA}?classId=${seed.classA}`, ['My classes', seed.names[seed.classA]]],
+    // Phase 16 (16-13): an announcement's trail starts at All announcements.
+    [`/announcements/${announcementA}?classId=${seed.classA}`, ['Announcements', seed.names[seed.classA]]],
     ['/progress/mastery', ['Progress']],
   ] as const) {
     await page.goto(path);

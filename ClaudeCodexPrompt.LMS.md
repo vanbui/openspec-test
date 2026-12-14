@@ -20,10 +20,10 @@ Check it once per session (`test -f "$LMS_SOURCE/package.json"`). If it is missi
 
 You (this session) are the brains and orchestrator: you read state, make the decisions, review all output, own integration, quality, security and styling judgment, and final verification. Where this brief or the repo docs leave room for judgment, use your own discretion — decide and proceed.
 
-Heavy execution is spread onto **Codex CLI running gpt-6.1-sol medium**. GSD (gsd-core) is installed for Codex already, as Codex skills invoked by mentioning `$gsd-<command>`:
+Heavy execution is spread onto **Codex CLI running gpt-6.2-sol medium**. GSD (gsd-core) is installed for Codex already, as Codex skills invoked by mentioning `$gsd-<command>`:
 
-- Non-interactive: `LMS_SOURCE=<path> codex exec '$gsd-execute-phase # --ws lms' -m gpt-6.1-sol -s workspace-write -C "$(git rev-parse --show-toplevel)"` — always pass `-m gpt-6.1-sol` (the Codex default is a different model), always pass `LMS_SOURCE` and always single-quote so the shell doesn't expand `$gsd`. `workspace-write` lets Codex read `$LMS_SOURCE` but write only inside the repository. On a Windows checkout where `workspace-write` fails with EPERM (Codex then silently writes its drafts to a temp directory instead), fall back to `-s danger-full-access` and state the guardrails below in the prompt, since nothing else then stops a run reaching beyond the repo.
-- Useful: `codex exec resume --last` to continue the previous Codex run; `-o <file>` to capture the final message; `--json` for an event stream (it carries token counts but no rate limits; see "Usage limits and handover").
+- Non-interactive: `LMS_SOURCE=<path> codex exec '$gsd-execute-phase # --ws lms' -m gpt-6.2-sol -s workspace-write -C "$(git rev-parse --show-toplevel)"` — always pass `-m gpt-6.2-sol` (the Codex default is a different model), always pass `LMS_SOURCE` and always single-quote so the shell doesn't expand `$gsd`. `workspace-write` lets Codex read `$LMS_SOURCE` but write only inside the repository. On a Windows checkout where `workspace-write` fails with EPERM (Codex then silently writes its drafts to a temp directory instead), fall back to `-s danger-full-access` and state the guardrails below in the prompt, since nothing else then stops a run reaching beyond the repo.
+- Useful: `codex exec resume --last -m gpt-6.2-sol` to continue the previous Codex run; `-o <file>` to capture the final message; `--json` for an event stream (it carries token counts but no rate limits; see "Usage limits and handover").
 - Core loop per phase (RUNBOOK.md, "Step 3"): `$gsd-discuss-phase N` → `$gsd-plan-phase N` → `$gsd-execute-phase N` → `$gsd-verify-work N` → `$gsd-code-review N`; `$gsd-progress` for status/routing; `$gsd-quick` for small cross-cutting chores. Project GSD config is yolo mode with auto-advance, so non-interactive runs mostly flow; if a run stalls waiting for input, resume it and answer, or make the call yourself and re-issue with explicit instructions.
 - Give every discuss-phase the RUNBOOK prompt, with N filled in:
 
@@ -77,14 +77,14 @@ I have limited Claude and Codex usage. The aim is that no Codex run is cut off b
 
   ```bash
   run="$TMPDIR/codex-lms-$(date +%Y%m%d-%H%M%S)"
-  LMS_SOURCE="$LMS_SOURCE" codex exec '$gsd-execute-phase N --ws lms …' -m gpt-6.1-sol -s workspace-write -C "$(git rev-parse --show-toplevel)" --json -o "$run.last.md" < /dev/null > "$run.jsonl" 2>&1
+  LMS_SOURCE="$LMS_SOURCE" codex exec '$gsd-execute-phase N --ws lms …' -m gpt-6.2-sol -s workspace-write -C "$(git rev-parse --show-toplevel)" --json -o "$run.last.md" < /dev/null > "$run.jsonl" 2>&1
   ```
 
   End every Codex prompt with: "Work task by task: finish each task, including its tests, before starting the next, and keep the plan's SUMMARY up to date as tasks land, so the work can stop cleanly after any task."
 - **While it runs.** Re-check about every five minutes (a Monitor until-loop that ends when the script exits 10 or more, or when the run ends). When a reading crosses 90% mid-run, let Codex hand over gracefully rather than run into the limit: interrupt the run (SIGINT to the `codex` process, then wait for it to exit), take the `thread_id` from the `thread.started` event at the top of `$run.jsonl`, and resume it with a wrap-up instruction:
 
   ```bash
-  LMS_SOURCE="$LMS_SOURCE" codex exec resume <thread_id> 'Usage limit is close. Start no new task. Finish the task in progress if it is nearly done, otherwise revert its partial edits so the tree is consistent. Then run $gsd-pause-work --ws lms to write the handoff, and end with what is done and what is left.' -m gpt-6.1-sol --json -o "$run.wrapup.md" < /dev/null > "$run.wrapup.jsonl" 2>&1
+  LMS_SOURCE="$LMS_SOURCE" codex exec resume <thread_id> 'Usage limit is close. Start no new task. Finish the task in progress if it is nearly done, otherwise revert its partial edits so the tree is consistent. Then run $gsd-pause-work --ws lms to write the handoff, and end with what is done and what is left.' -m gpt-6.2-sol --json -o "$run.wrapup.md" < /dev/null > "$run.wrapup.jsonl" 2>&1
   ```
 
   That spends the last few percent on the handoff instead of losing it. If the reading is already at 95% or over, skip the wrap-up and hand over yourself.

@@ -1,12 +1,12 @@
 import { ClassMaterials } from '@/features/media/class-materials';
 import { classAnnouncementQuerySchema } from '@/features/announcements/announcement-service';
 import { ClassAnnouncements } from '@/features/announcements/class-announcements';
-import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { classesDashboardAllowed, getClassPage, modulesPagination, type RouteQuery } from '@/features/classes/classes-service';
-import { ClassDetailSkeleton, ClassDetailView, ClassUnavailable, ModulesView } from '@/features/classes/class-detail-view';
-import { AccessRecovery } from '../../error';
+import { ClassDetailView, ClassUnavailable, ModulesView } from '@/features/classes/class-detail-view';
 import { StatePanel, SectionRefusal } from '@/features/shell/state-panel';
+import { ClassStudents } from '@/features/tutor/class-students';
+import { ClassAttendance, ClassSessions } from '@/features/timetable/class-sections';
 
 async function Content({ classId, query }: { classId: string; query: RouteQuery }) {
   async function retryClass() {
@@ -25,11 +25,13 @@ async function Content({ classId, query }: { classId: string; query: RouteQuery 
   const { announcementPage, materialPage, ...classQuery } = query;
   const result = await getClassPage(classId, classQuery);
   if (result.status === 'not-found') notFound();
-  if (result.status === 'refused') return <AccessRecovery refused dashboardAllowed={await classesDashboardAllowed()} />;
+  // QA-06: a class the reader isn't in and a missing class are the same 404.
+  if (result.status === 'refused') notFound();
   if (result.status !== 'available') return <StatePanel message="We couldn’t load your classes. Please try again." retryLabel="Retry classes" retry={retryClass} rateLimited={result.status === 'rate-limited'} retryAt={result.status === 'rate-limited' ? result.retryAt : undefined} />;
-  return <ClassDetailView announcements={result.data.studentContent ? <><ClassAnnouncements classId={classId} page={announcementPage} /><ClassMaterials classId={classId} page={typeof materialPage === 'string' ? materialPage : undefined} /></> : undefined} model={result.data} pagination={modulesPagination(result, classId)} retry={retryModules} dashboardAllowed={await classesDashboardAllowed()} />;
+  // TUT-08/TUT-14: a Tutor of the class also gets its Students, announcements and materials (each read is Strapi's to admit).
+  return <ClassDetailView announcements={<><ClassSessions classId={classId} />{result.data.studentContent ? <ClassAttendance classId={classId} /> : null}{result.data.studentContent ? null : <ClassStudents classId={classId} />}<ClassAnnouncements classId={classId} page={announcementPage} /><ClassMaterials classId={classId} page={typeof materialPage === 'string' ? materialPage : undefined} /></>} model={result.data} pagination={modulesPagination(result, classId)} retry={retryModules} dashboardAllowed={await classesDashboardAllowed()} />;
 }
 export default async function ClassPage({ params, searchParams }: { params: Promise<{ classId: string }>; searchParams: Promise<RouteQuery> }) {
   const { classId } = await params;
-  return <Suspense fallback={<ClassDetailSkeleton />}><Content classId={classId} query={await searchParams} /></Suspense>;
+  return <Content classId={classId} query={await searchParams} />;
 }

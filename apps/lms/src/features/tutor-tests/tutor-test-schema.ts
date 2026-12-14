@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { testSchema } from '@/features/tests/test-schema';
 import { questionSchema } from '@/features/practice/practice-schema';
 import type { components } from '@/lib/api/generated/schema';
+import { knowledgePointNameSchema } from '@/features/progress/progress-schema';
 
 const nonblank = (value: string) => value.trim().length > 0;
 const option = questionSchema.shape.options.element.extend({
@@ -56,7 +57,7 @@ export const scoreSummarySchema = z.strictObject({
   && (row.minScore === null || row.maxScore === null || row.minScore <= row.maxScore)
   && (row.meanScore === null || ((row.minScore === null || row.meanScore >= row.minScore - 0.005000001) && (row.maxScore === null || row.meanScore <= row.maxScore + 0.005000001))));
 export const scoreSummaryResponseSchema = z.strictObject({ data: z.array(scoreSummarySchema).length(1) }) satisfies z.ZodType<components['schemas']['LmsGetTestScoreStatsResponse']>;
-export const cohortRowSchema = z.strictObject({ knowledgePointId: questionSchema.shape.documentId, correct: aggregateCount, total: aggregateCount, mastery: z.number().finite().min(0).max(1).nullable() })
+export const cohortRowSchema = z.strictObject({ knowledgePointId: questionSchema.shape.documentId, knowledgePoint: knowledgePointNameSchema, correct: aggregateCount, total: aggregateCount, mastery: z.number().finite().min(0).max(1).nullable() })
   .refine(row => row.correct <= row.total && (row.total === 0 ? row.mastery === null : row.mastery !== null && Math.abs(row.mastery - row.correct / row.total) < 1e-10));
 export const cohortResponseSchema = z.strictObject({ data: z.array(cohortRowSchema) }).refine(value => new Set(value.data.map(row => row.knowledgePointId)).size === value.data.length) satisfies z.ZodType<components['schemas']['LmsGetTestKpCohortResponse']>;
 export type ScoreSummary = z.infer<typeof scoreSummarySchema>;

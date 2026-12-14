@@ -156,7 +156,7 @@ export function ParticipantsSection({ approvers, densityUserId, nomination, onOp
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Button className="max-md:min-h-11" onClick={() => onOpenNomination('every', [])} size="sm" type="button" variant="outline"><UsersRoundIcon aria-hidden="true" />Set one owner for every risk</Button>
               <Button className="max-md:min-h-11" onClick={() => onOpenNomination('selected', [])} size="sm" type="button" variant="ghost">Set owners by risk</Button>
-              {/* §4: `Set one executive approver for every High and Critical risk`, beside 17 §2.1's (approver-coverage.tsx). */}
+              {/* §4 (22-UI-SPEC amendment 9): `Set one executive approver for every risk that needs one`, beside 17 §2.1's (approver-coverage.tsx). */}
               {showsApprovers && approvers?.allowed ? <ApproverAction onOpen={approvers.onOpen} /> : null}
             </div>
           ) : nomination.line ? <p className="text-sm text-foreground-secondary">{nomination.line}</p> : null}

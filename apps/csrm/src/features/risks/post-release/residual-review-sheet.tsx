@@ -132,7 +132,7 @@ export function ResidualReviewSheet({ detail, onClose, scale }: { detail: RiskDe
                 <span className="text-sm text-foreground-secondary">{reading.line}</span>
               </Button>
             )}
-            {lines.map((line) => <p className="text-caption text-foreground-secondary" key={line}>{line}</p>)}
+            {lines.map((line) => <p className="text-xs text-foreground-secondary" key={line}>{line}</p>)}
           </div>
 
           <div className="grid gap-1.5">
@@ -145,7 +145,7 @@ export function ResidualReviewSheet({ detail, onClose, scale }: { detail: RiskDe
 
           <div className="grid gap-1.5">
             <Label htmlFor={ids.rationale}>Rationale</Label>
-            <p className="text-caption text-foreground-secondary" id={ids.hint}>{RATIONALE_HINT}</p>
+            <p className="text-xs text-foreground-secondary" id={ids.hint}>{RATIONALE_HINT}</p>
             <Textarea aria-describedby={error ? `${ids.hint} ${ids.error}` : ids.hint} aria-invalid={error ? true : undefined} id={ids.rationale} onChange={(event) => setRationale(event.target.value)} rows={4} value={rationale} />
             {error ? <p className="text-sm text-destructive" id={ids.error}>{error}</p> : null}
           </div>

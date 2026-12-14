@@ -27,6 +27,7 @@ import {
   MY_RISK_PARTS,
   MY_RISK_STAGES,
   MY_RISK_STATUSES,
+  myRiskAssessmentHref,
   myRiskHref,
   myRisksExportQuery,
   myRisksFilterChips,
@@ -107,8 +108,8 @@ const ownerText = (item: MyRiskItem): string => (item.treatmentOwner ? (item.tre
 
 const isRating = (value: string | null): value is (typeof assessmentRatings)[number] => value !== null && (assessmentRatings as readonly string[]).includes(value);
 
-const columns = (today: string): DataTableColumn<MyRiskItem>[] => [
-  { id: 'risk', accessorKey: 'riskNumber', header: 'Risk', enableSorting: true, numeric: 'identity', rowHeader: true, cell: (_value, item) => <RecordLink className="font-mono" href={myRiskHref(item)}>{item.riskNumber ?? 'Not recorded'}</RecordLink> },
+const columns = (today: string, opensAnalystPage: boolean): DataTableColumn<MyRiskItem>[] => [
+  { id: 'risk', accessorKey: 'riskNumber', header: 'Risk', enableSorting: true, numeric: 'identity', rowHeader: true, cell: (_value, item) => <RecordLink className="font-mono" href={myRiskHref(item, opensAnalystPage)}>{item.riskNumber ?? 'Not recorded'}</RecordLink> },
   { accessorKey: 'riskStatement', header: 'Risk statement', wrap: true, cell: (_value, item) => <span className="line-clamp-2">{item.riskStatement ?? 'Not recorded'}</span> },
   { accessorKey: 'parts', header: 'Your part', wrap: true, cell: (_value, item) => partsLabel(item.parts) },
   { id: 'residual-rating', accessorKey: 'residualRating', header: 'Residual rating', enableSorting: true, cell: (_value, item) => (isRating(item.residualRating) ? <RiskRatingBadge rating={item.residualRating} /> : <span className={ACCEPTED_CLASS}>Not rated</span>) },
@@ -121,7 +122,7 @@ const columns = (today: string): DataTableColumn<MyRiskItem>[] => [
     header: 'Assessment',
     cell: (_value, item) => (
       <div className="flex flex-col items-start gap-1">
-        <RecordLink className="font-mono" href={`/app/assessments/${encodeURIComponent(item.assessment.id)}`}>{item.assessment.assessmentNumber ?? 'Not recorded'}</RecordLink>
+        <RecordLink className="font-mono" href={myRiskAssessmentHref(item.assessment, opensAnalystPage)}>{item.assessment.assessmentNumber ?? 'Not recorded'}</RecordLink>
         <span className="text-xs text-foreground-secondary">{stageLabels[item.stage]}</span>
       </div>
     ),
@@ -133,18 +134,18 @@ const columns = (today: string): DataTableColumn<MyRiskItem>[] => [
  * link stretched over the card, so the card's other lines are not underlined; the trailing chevron is the block link's
  * non-colour cue (design direction §4, block links).
  */
-function RiskCard({ item, today }: { item: MyRiskItem; today: string }) {
+function RiskCard({ item, opensAnalystPage, today }: { item: MyRiskItem; opensAnalystPage: boolean; today: string }) {
   return (
     <div className="relative flex gap-3">
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <RecordLink className="font-mono text-sm after:absolute after:inset-0 after:content-['']" href={myRiskHref(item)}>{item.riskNumber ?? 'Not recorded'}</RecordLink>
+          <RecordLink className="font-mono text-sm after:absolute after:inset-0 after:content-['']" href={myRiskHref(item, opensAnalystPage)}>{item.riskNumber ?? 'Not recorded'}</RecordLink>
           {isRating(item.residualRating) ? <RiskRatingBadge rating={item.residualRating} /> : null}
         </div>
         <p className="line-clamp-3 break-words text-sm text-foreground">{item.riskStatement ?? 'Not recorded'}</p>
         <p className="text-xs text-foreground-secondary">Your part: {partsLabel(item.parts)}</p>
         <TreatmentCell item={item} today={today} />
-        {item.nextStep ? <p className="text-body font-medium text-foreground">Next step: {nextStepLabel(item.nextStep)}</p> : null}
+        {item.nextStep ? <p className="text-sm font-medium text-foreground">Next step: {nextStepLabel(item.nextStep)}</p> : null}
       </div>
       <ChevronRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
     </div>
@@ -192,15 +193,17 @@ export type MyRisksListProps = {
   /** The server's UTC calendar date, the day the due states were derived on (D-09). */
   today: string;
   state?: MyRisksListState;
+  /** Whether the viewer may review assessments, so a risk before release opens on the analyst page; presentation only. */
+  opensAnalystPage?: boolean;
   /** The list's export Server Action; absent hides Export. */
   exportAction?: (input: unknown) => Promise<ExportActionResult>;
 };
 
-export function MyRisksList({ exportAction, items, pagination, query, state, today }: MyRisksListProps) {
+export function MyRisksList({ exportAction, items, opensAnalystPage = false, pagination, query, state, today }: MyRisksListProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [ExportButton, setExportButton] = useState<ExportButtonComponent | null>(null);
-  const tableColumns = useMemo(() => columns(today), [today]);
+  const tableColumns = useMemo(() => columns(today, opensAnalystPage), [opensAnalystPage, today]);
   const navigate = (next: MyRisksQuery) => {
     const search = myRisksSearch(next);
     router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
@@ -298,7 +301,7 @@ export function MyRisksList({ exportAction, items, pagination, query, state, tod
         }}
         page={pagination.page}
         pageSize={pagination.pageSize}
-        renderMobileCard={(item) => <RiskCard item={item} today={today} />}
+        renderMobileCard={(item) => <RiskCard item={item} opensAnalystPage={opensAnalystPage} today={today} />}
         sorting={sortingOf(query.sort)}
         state={resolvedState}
         stateSlots={{

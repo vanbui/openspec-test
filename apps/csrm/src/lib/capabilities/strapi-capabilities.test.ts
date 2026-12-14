@@ -61,18 +61,57 @@ const analystOperations = [
   'GET:/api/v1/information_assets/export?format={format}',
 ];
 
+/*
+ * Phase 22 (22-04; D-24): the Admin's operations, as role.admin and the Requestor birthright grant them: the reference
+ * reads, creates and exports, the configuration, divisions and shared-view reads, and the access review. No analyst read.
+ */
+const adminOperations = [
+  ...requestorOperations,
+  ...['risk_types', 'controls', 'information_systems', 'information_assets'].flatMap((segment) => [
+    `GET:/api/v1/${segment}`,
+    `POST:/api/v1/${segment}`,
+    `GET:/api/v1/${segment}/export?format={format}`,
+  ]),
+  'GET:/api/v1/configuration_settings',
+  'GET:/api/v1/divisions',
+  'GET:/api/v1/shared_views',
+  'GET:/api/v1/role_holders',
+  'GET:/api/v1/configuration_changes',
+];
+/* The capabilities only the Admin's operations anchor (D-24). */
+const adminOnlyCapabilities = ['reference-data:manage', 'configuration:manage', 'access-review:read'] as const;
+
 describe('capabilitiesFromOperations', () => {
   it('gives the Requestor birthright exactly the request capabilities and its four exports', () => {
     expect(capabilitiesFromOperations(requestorOperations)).toEqual(new Set(requestorCapabilities));
   });
 
-  it('gives the Security Analyst every capability', () => {
-    expect(capabilitiesFromOperations(analystOperations)).toEqual(new Set(capabilities));
+  it('gives the Security Analyst every capability but the Admin’s, reference data read-only (D-06)', () => {
+    expect(capabilitiesFromOperations(analystOperations)).toEqual(new Set(capabilities.filter((capability) => !(adminOnlyCapabilities as readonly string[]).includes(capability))));
+    expect(capabilitiesFromOperations(analystOperations).has('reference-data:read')).toBe(true);
+  });
+
+  /* Phase 22 (22-18; D-24): the four capabilities split from the one reference-data capability, each on its own anchors. */
+  it('gives the Admin the four Phase 22 capabilities and the reference exports, and no analyst capability', () => {
+    const granted = capabilitiesFromOperations(adminOperations);
+    for (const capability of ['reference-data:read', ...adminOnlyCapabilities, 'risk-types:export', 'controls:export', 'information-systems:export', 'information-assets:export'] as const) expect(granted.has(capability), capability).toBe(true);
+    for (const capability of ['assessment:review', 'risk:manage', 'reports:export', 'alerts:export'] as const) expect(granted.has(capability), capability).toBe(false);
+  });
+
+  it('gives the Requestor birthright none of the four Phase 22 capabilities', () => {
+    const granted = capabilitiesFromOperations(requestorOperations);
+    for (const capability of ['reference-data:read', ...adminOnlyCapabilities] as const) expect(granted.has(capability), capability).toBe(false);
+  });
+
+  it('withholds reference-data:manage unless all four creates are granted', () => {
+    expect(capabilitiesFromOperations(adminOperations.filter((operation) => operation !== 'POST:/api/v1/information_assets')).has('reference-data:manage')).toBe(false);
+    expect(capabilitiesFromOperations(adminOperations.filter((operation) => operation !== 'GET:/api/v1/configuration_changes')).has('access-review:read')).toBe(false);
+    expect(capabilitiesFromOperations(adminOperations.filter((operation) => operation !== 'GET:/api/v1/shared_views')).has('configuration:manage')).toBe(false);
   });
 
   it('withholds a capability unless every one of its anchors is granted', () => {
     const partial = analystOperations.filter((operation) => operation !== 'GET:/api/v1/information_assets');
-    expect(capabilitiesFromOperations(partial).has('administration:manage')).toBe(false);
+    expect(capabilitiesFromOperations(partial).has('reference-data:read')).toBe(false);
     // My requests and the Requestor Home read GET /v1/my_requests, so reading requests rests on that grant (11-12).
     const withoutMyRequests = requestorOperations.filter((operation) => operation !== 'GET:/api/v1/my_requests');
     expect(capabilitiesFromOperations(withoutMyRequests).has('assessment-request:read')).toBe(false);
@@ -191,9 +230,14 @@ describe('capabilitiesFromOperations', () => {
 
     // The inventory keys a served operation by its catalogue URL without the query template (19-05), so an anchor
     // such as the register export's GET:/api/v1/risks/export?format={format} is compared the same way.
+    // Phase 22 (22 review R LW-01): the configuration and access-review screens have landed (22-19 to 22-23), so their
+    // anchors are held to the same rule as every other anchor; no anchor waits for a web caller any more.
     for (const capability of capabilities) {
       expect(capabilityAnchors[capability].length).toBeGreaterThan(0);
-      for (const operation of capabilityAnchors[capability]) expect(calledByWeb.has(operation.split('?')[0]!), operation).toBe(true);
+      for (const operation of capabilityAnchors[capability]) {
+        const url = operation.split('?')[0]!;
+        expect(calledByWeb.has(url), operation).toBe(true);
+      }
     }
     expect(calledByWeb.has('GET:/api/v1/risks/export')).toBe(true);
     for (const segment of ['risk_types', 'controls', 'information_systems', 'information_assets']) {
@@ -201,12 +245,12 @@ describe('capabilitiesFromOperations', () => {
     }
   });
 
-  /* 19-15 (D-33): administration:manage (the four list reads) never decides a reference list's Export. */
+  /* 19-15 (D-33): reference-data:read (the four list reads) never decides a reference list's Export. */
   it('withholds every reference-list export from the list reads alone', () => {
     const referenceExports = ['risk_types', 'controls', 'information_systems', 'information_assets'].map((segment) => `GET:/api/v1/${segment}/export?format={format}`);
     const readsOnly = analystOperations.filter((operation) => !referenceExports.includes(operation));
     const granted = capabilitiesFromOperations(readsOnly);
-    expect(granted.has('administration:manage')).toBe(true);
+    expect(granted.has('reference-data:read')).toBe(true);
     for (const capability of ['risk-types:export', 'controls:export', 'information-systems:export', 'information-assets:export'] as const) expect(granted.has(capability), capability).toBe(false);
   });
 });

@@ -2327,11 +2327,11 @@ test("mounted analyst assessment list accepts closed within its scope while the 
 });
 
 /*
- * The authorization matrix states these two successes of the service agent but does not issue them,
- * because each would change the unreleased fixture its other rows read (SR-02). The test drafts its
- * own assessment, and runs last so no earlier list or summary counts it.
+ * 22-16 (Phase 22 D-09, D-27): the role review withdrew every explicit grant of the service agent, so the two writes the
+ * authorization matrix once stated as its successes are now refused, with nothing written. The test drafts its own
+ * assessment, and runs last so no earlier list or summary counts it.
  */
-test("mounted assessment writes admit the service agent's exact grants", async () => {
+test("mounted assessment writes refuse the service agent, which holds no explicit grant", async () => {
   const harness = await harnessPromise;
   const requestId = await harness.createAssessmentRequestFixture({
     requestNumber: "ASSESSMENT-SERVICE-AGENT-WRITE-001",
@@ -2346,23 +2346,26 @@ test("mounted assessment writes admit the service agent's exact grants", async (
     summary: "Service agent write fixture",
   });
 
+  const before = await harness.snapshot([() => harness.getAssessment(assessmentId), () => harness.countRisksForAssessment(assessmentId)]);
   const edited = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}`, harness.identities.serviceAnalystAgent, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ summary: "Service agent reviewed summary" }),
   });
-  assert.equal(edited.status, 200, "SERVICE_AGENT_ASSESSMENT_EDIT_REFUSED");
-  const persisted = await harness.getAssessment(assessmentId);
-  assert.equal(persisted?.summary, "Service agent reviewed summary");
-  assert.equal(persisted?.assessmentStatus, "in-review", "SERVICE_AGENT_FIRST_EDIT_DID_NOT_TRANSITION");
+  assert.equal(edited.status, 403, "SERVICE_AGENT_ASSESSMENT_EDIT_REFUSED");
+  assert.equal((await edited.text()).includes("Service agent write fixture"), false, "SERVICE_AGENT_ASSESSMENT_EDIT_DISCLOSED");
 
   const created = await request(`/api/v1/risk_assessments/${encodeURIComponent(assessmentId)}/risks`, harness.identities.serviceAnalystAgent, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ riskStatement: "Service agent contextual risk" }),
   });
-  assert.equal(created.status, 201, "SERVICE_AGENT_RISK_CREATE_REFUSED");
-  assert.equal(await harness.countRisksForAssessment(assessmentId), 1);
+  assert.equal(created.status, 403, "SERVICE_AGENT_RISK_CREATE_REFUSED");
+  assert.deepEqual(await harness.snapshot([() => harness.getAssessment(assessmentId), () => harness.countRisksForAssessment(assessmentId)]), before, "SERVICE_AGENT_WRITE_PERSISTED");
+  const persisted = await harness.getAssessment(assessmentId);
+  assert.equal(persisted?.summary, "Service agent write fixture");
+  assert.equal(persisted?.assessmentStatus, "draft", "SERVICE_AGENT_EDIT_TRANSITIONED");
+  assert.equal(await harness.countRisksForAssessment(assessmentId), 0);
 });
 
 test("mounted released risk list carries each Risk's treatment and ownership for both actors and no one else", async () => {
@@ -2976,14 +2979,15 @@ test("mounted assessment read says which notes changed its AI inputs since the d
   const after = await read(assessmentPath, analyst, "AI_INPUTS_ASSESSMENT_READ_AFTER");
   assert.equal((after.generation as Record<string, unknown>).runId, draftRuns[0].documentId, "AI_INPUTS_RUN_MOVED");
   assert.deepEqual((after.generation as Record<string, unknown>).aiInputsChanged, marked, "AI_INPUTS_MARKED_NOTE_NOT_LISTED");
-  // WR-202: the Security Analyst Agent reads the analyst assessment too, but the signal is human analyst work only.
+  // WR-202; 22-16 (Phase 22 D-09): the Security Analyst Agent holds no explicit grant, so it reads another person's
+  // assessment as the other Requestor does, refused, and never sees the note or the signal.
+  const otherResponse = await request(assessmentPath, harness.identities.otherRequestor);
   const agentResponse = await request(assessmentPath, harness.identities.serviceAnalystAgent);
-  assert.equal(agentResponse.status, 200, "AI_INPUTS_AGENT_ASSESSMENT_READ");
+  assert.ok(otherResponse.status >= 400, "AI_INPUTS_OTHER_ASSESSMENT_READ");
+  assert.equal(agentResponse.status, otherResponse.status, "AI_INPUTS_AGENT_ASSESSMENT_READ");
   const agentText = await agentResponse.text();
-  const agentGeneration = (JSON.parse(agentText) as { data: Record<string, unknown> }).data.generation as Record<string, unknown> | null;
-  assert.ok(agentGeneration !== null && typeof agentGeneration === "object", "AI_INPUTS_AGENT_ASSESSMENT_GENERATION_MISSING");
-  assert.equal(agentGeneration.aiInputsChanged, null, "AI_INPUTS_AGENT_ASSESSMENT_SIGNAL");
   assert.ok(!agentText.includes(String(note.documentId)), "AI_INPUTS_AGENT_ASSESSMENT_SAW_THE_NOTE");
+  assert.ok(!agentText.includes("aiInputsChanged"), "AI_INPUTS_AGENT_ASSESSMENT_SIGNAL");
   assert.deepEqual((after.assessmentRequest as Record<string, unknown>).assignment, { assignee: { documentId: harness.users.analyst, displayName: "Bob Doe" }, pickUp: "not-offered" }, "AI_INPUTS_SUMMARY_ASSIGNMENT_AFTER");
   assert.deepEqual((after.assessmentRequest as Record<string, unknown>).notes, { total: 1, unread: 1 }, "AI_INPUTS_SUMMARY_NOTES_AFTER");
   const requestRead = await read(`/api/csrm-assessment-requests/${encodeURIComponent(fixture.requestId)}`, analyst, "AI_INPUTS_REQUEST_READ");

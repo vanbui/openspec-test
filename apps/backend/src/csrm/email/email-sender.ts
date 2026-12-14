@@ -181,11 +181,12 @@ export function createEmailSender(strapi: unknown, options: Readonly<{ config: C
     const address = text(recipient.email);
     if (address === null || !isMailbox(address)) return { emailStatus: "skipped", emailSkipReason: "no-address" };
 
-    const [{ isNotificationReadable }, { notificationAnalystKindsFor }, projection, facts] = await Promise.all([
+    const [{ isNotificationReadable }, { isHumanSecurityAnalyst, notificationAnalystKindsFor }, projection, facts, { CSRM_ASSESSMENT_OPERATIONS }] = await Promise.all([
       import("../../api/csrm-notification/services/notification-repository"),
       import("../../policies/csrm-authorization"),
       import("../../api/csrm-notification/services/notification-projection"),
       import("../../api/csrm-notification/notification-facts"),
+      import("../../api/csrm-assessment/operations"),
     ]);
     const recipientDocumentId = String(recipient.documentId);
     const analystKinds = await notificationAnalystKindsFor(freshGrantReader(host) as never, recipientDocumentId);
@@ -210,7 +211,9 @@ export function createEmailSender(strapi: unknown, options: Readonly<{ config: C
       assessment: assessment ? { documentId: String(assessment.documentId), assessmentNumber: String(assessment.assessmentNumber ?? "") } : null,
       risk: risk ? { documentId: String(risk.documentId), riskNumber: String(risk.riskNumber ?? "") } : null,
     };
-    const destination = projection.notificationDestination(row, parsed as never);
+    // As the notification list links it: a human Security Analyst takes part on the analyst page before release.
+    const recipientIsHumanAnalyst = await isHumanSecurityAnalyst(freshGrantReader(host) as never, { documentId: recipientDocumentId }, CSRM_ASSESSMENT_OPERATIONS.findOne);
+    const destination = projection.notificationDestination(row, parsed as never, { recipientIsHumanAnalyst });
     const recordNumber = text(risk?.riskNumber) ?? text(assessment?.assessmentNumber);
     if (destination === null || recordNumber === null) return { emailStatus: "skipped", emailSkipReason: "not-readable" };
     const [path, anchor] = destination.split("#");

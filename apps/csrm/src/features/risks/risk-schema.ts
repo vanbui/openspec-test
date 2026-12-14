@@ -400,6 +400,12 @@ export const riskDetailSchema = z.object({
    */
   decision: registerRiskDecisionSchema.nullable(),
   ...riskPostReleaseShape,
+  /*
+   * 22 verification gap 1 (P22-E3; D-14): the residual ratings the appetite in force makes the executive approver's
+   * exception, and those it gives an executive approver, in scale order, for the residual review's lines.
+   */
+  exceptionRatings: z.array(ratingSchema).max(4),
+  executiveApproverRatings: z.array(ratingSchema).max(4),
 }).strict();
 
 export const riskDetailPayloadSchema = z.object({ data: riskDetailSchema }).strict();

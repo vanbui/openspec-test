@@ -29,3 +29,19 @@ export function effectiveRemainingSeconds(timing: LinkTiming, now: number): numb
   const link = Math.max(0, linkRemainingSeconds(timing, now) - LINK_SUBMIT_MARGIN_SECONDS);
   return timing.durationSeconds ? Math.min(remainingSeconds(timing, now), link) : link;
 }
+
+/** UI16-12 / P16-11: one warning at min(5 minutes, a quarter of the duration); a two-minute test warns at 30 seconds. */
+export function warningThreshold(durationSeconds?: number): number {
+  return durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.min(300, Math.floor(durationSeconds / 4)) : 300;
+}
+/** True only when this tick crosses the threshold; a first reading already below it (a resume) never warns. */
+export function crossesWarning(previous: number | undefined, next: number, threshold: number): boolean {
+  return previous !== undefined && threshold > 0 && previous > threshold && next <= threshold && next > 0;
+}
+const words = ['', 'One', 'Two', 'Three', 'Four', 'Five'];
+export function warningText(threshold: number): string {
+  const minutes = Math.floor(threshold / 60), seconds = threshold % 60;
+  const minutePart = minutes ? `${minutes <= 5 && !seconds ? words[minutes] : minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : '';
+  const secondPart = seconds ? `${seconds} ${seconds === 1 ? 'second' : 'seconds'}` : '';
+  return `${[minutePart, secondPart].filter(Boolean).join(' ')} or less remaining.`;
+}

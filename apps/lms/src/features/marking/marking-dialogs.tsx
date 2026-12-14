@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import type { TutorMarking } from './marking-schema';
 import { rubricLines, type MarkingTransition } from './marking-state';
 import { RubricSummary } from './marking-rubric';
+import { outOf, rubricMaximum } from '@/features/writing/rubric-presentation';
 
 type MarkingDialogsProps = {
   destination: string | undefined;
@@ -36,6 +37,8 @@ type MarkingDialogsProps = {
   onLeave: () => void;
   onKeepMarking: () => void;
   onConfirm: () => void;
+  /** TUT-11: present only with a queue context; publishes, then opens the next item of that queue. */
+  onConfirmNext?: () => void;
 };
 
 export function MarkingDialogs({
@@ -56,6 +59,7 @@ export function MarkingDialogs({
   onReviewCloseAutoFocus,
   onKeepMarking,
   onConfirm,
+  onConfirmNext,
 }: MarkingDialogsProps) {
   return (
     <>
@@ -122,7 +126,7 @@ export function MarkingDialogs({
                   base.tutorRubric,
                 )}
               />
-              <p>Final score: {base.finalScore} points</p>
+              <p>{outOf(base.finalScore, rubricMaximum(base.writingHomework.criteria)) ? `Saved score: ${outOf(base.finalScore, rubricMaximum(base.writingHomework.criteria))}` : 'Score unavailable'}</p>
             </section>
           )}
           <Button
@@ -145,6 +149,11 @@ export function MarkingDialogs({
           >
             {review === 'publish' ? 'Publish marking' : 'Reset marking'}
           </Button>
+          {review === 'publish' && onConfirmNext ? (
+            <Button variant="outline" disabled={busy} onClick={onConfirmNext}>
+              Publish and next
+            </Button>
+          ) : null}
         </AlertDialogContent>
       </AlertDialog>
     </>

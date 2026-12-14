@@ -8,6 +8,7 @@ import { formatRequestDate, myRequestNextStep, requestHolderPresentation, type M
 import { formatTreatmentDate } from '../treatment/treatment-domain';
 import { formatCalendarDays, type RequestStage } from '../reports/metrics-format';
 import type { HomeSectionCopy, HomeSectionLink } from './home-section';
+import type { AdministrationHomeSectionState } from '../access-review/administration-home-section';
 
 /*
  * The Requestor Home's state and every word and destination it shows (UI-SPEC §5.2, §5.4). The server decides
@@ -51,6 +52,8 @@ export type AwaitedResponseList = { records: readonly AwaitedResponse[]; total: 
 
 export type RequestorHomeData = {
   needsAction: RequestorHomeSection<MyRequestList>;
+  /** Phase 22 (22-19; 22-UI-SPEC §3): the Admin's Administration section, present only with access-review:read. */
+  administration?: AdministrationHomeSectionState;
   /** The responses awaited from the viewer (17-18), which lead Needs your action; the section fails if this read does. */
   awaitedResponses: RequestorHomeSection<AwaitedResponseList>;
   /**

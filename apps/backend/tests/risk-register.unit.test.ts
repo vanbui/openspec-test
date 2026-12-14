@@ -610,7 +610,10 @@ test("detail projects every Risk group and bounded relation summary as one close
     "treatmentOwner", "treatmentPlan", "treatmentResolveDate", "treatmentStatus", "withdrawal",
     // Phase 20 (20-10): the post-release groups and the allowed acts, and why they are withheld.
     "allowedActs", "closure", "decisionReview", "residualReview", "tracking", "withheldReason",
+    // 22 verification gap 1 (D-14): the appetite's exception and approver-needed ratings for the residual review.
+    "exceptionRatings", "executiveApproverRatings",
   ].sort());
+  assert.deepEqual([detail.exceptionRatings, detail.executiveApproverRatings], [["Critical"], ["High", "Critical"]], "THE_DEFAULT_APPETITE_FACTS");
   assert.equal(detail.parentLock, "mutable");
   // Phase 16 D-45: an active Risk carries no withdrawal block.
   assert.equal(detail.withdrawal, null);

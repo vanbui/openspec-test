@@ -49,6 +49,10 @@
   .lms-section-title { font-size: var(--lms-section-size); line-height: var(--lms-section-leading); font-weight: var(--lms-weight-medium); letter-spacing: -0.015em; }
   .lms-metadata, .lms-nav-link { font-size: var(--lms-metadata-size); line-height: var(--lms-compact-leading); letter-spacing: 0; }
   .lms-nav-list { display: grid; gap: 8px; padding: 8px; }
+  .lms-nav { display: grid; gap: 8px; }
+  .lms-nav-group { display: grid; }
+  .lms-nav-group > .lms-nav-list { padding-block-start: 0; }
+  .lms-nav-group-label { padding: 8px 24px 0; font-size: var(--lms-metadata-size); line-height: var(--lms-compact-leading); font-weight: var(--lms-weight-medium); color: var(--sidebar-muted); }
   .lms-nav-link {
     display: flex; align-items: center; gap: 8px; min-width: 0;
     min-height: var(--lms-control-height); padding: 8px 16px;
@@ -411,6 +415,12 @@ html[data-theme="bproton"] {
     .lms-reviewed-marking-form > .lms-marking-suggestions { grid-column: 2; }
     .lms-marking-suggestions:not([hidden]) { display: block; grid-row: 3; }
     .lms-marking-suggestions > section { padding: 0; border: 0; }
+  }
+  /* UI17-14 (TUT-11): at 1440 the essay narrows and the suggestions column takes the larger share, so suggested
+     corrections read as paragraphs rather than a narrow strip. Phase 12's order and focus are unchanged. */
+  @media (min-width: 1440px) {
+    .lms-marking-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+    .lms-reviewed-marking-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
   }
   @media (prefers-reduced-motion: reduce) {
     .lms-marking-workspace *, .lms-marking-workspace *:hover { scroll-behavior: auto; transform: none; }

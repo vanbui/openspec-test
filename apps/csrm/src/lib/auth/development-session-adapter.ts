@@ -25,7 +25,9 @@ export type DevelopmentFixtureIdentity =
   /** D-67: the first-line risk owner who is not the Requestor, development and E2E only, with no explicit role. */
   | 'riley.chen@idambox.com'
   /** D-61: the executive approver to sign in as, development and E2E only, with no explicit role. */
-  | 'morgan.lee@idambox.com';
+  | 'morgan.lee@idambox.com'
+  /** D-26: the Admin to sign in as, development and E2E only (22-04 seeds her with the Admin role and the Requestor birthright). */
+  | 'avery.quinn@idambox.com';
 
 export function developmentFixtureIdentityForRole(
   role: DevelopmentRole,
@@ -43,6 +45,8 @@ export function developmentFixtureIdentityForRole(
       return 'riley.chen@idambox.com';
     case 'Chief Operating Officer':
       return 'morgan.lee@idambox.com';
+    case 'Admin':
+      return 'avery.quinn@idambox.com';
     default:
       return null;
   }

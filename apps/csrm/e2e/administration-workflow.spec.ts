@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
-import { strapiHealthUrl, strapiOrigin } from './harness-urls';
+import { strapiHealthUrl } from './harness-urls';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { expectFocusVisible } from './helpers/focus';
 import { primaryViewport, signInAs } from './helpers/navigation';
+import { signInAsPersona } from './helpers/persona-sign-in';
 import { settleElementWidth } from './helpers/settle';
-import { personaIdentities, strapiRequest, type StrapiResult } from './helpers/strapi-api';
 
 const viewports = [375, 768, 1280, 1440] as const;
 
@@ -78,13 +78,15 @@ async function establishAnalystBaseline(
   page: Page,
   request: APIRequestContext,
   viewport: { width: number; height: number } = { width: 375, height: 812 },
+  actor: 'Security Analyst' | 'Admin' = 'Security Analyst',
 ): Promise<void> {
   const health = await request.get(strapiHealthUrl);
   if (!health.ok()) throw new Error(`SERVER_STRAPI_HEALTH_FAILED:${health.status()}`);
   await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
-  await signInAs(page, 'Security Analyst');
+  if (actor === 'Admin') await signInAsPersona(page, 'Admin');
+  else await signInAs(page, 'Security Analyst');
   await showNavigation(page);
   await expect(
     page.getByRole('navigation').getByText('Reference data', { exact: true }),
@@ -93,71 +95,42 @@ async function establishAnalystBaseline(
 }
 
 /*
- * Phase 22 (22-04; D-02): reference data is the Admin's to write, so every create, edit and import below is the Admin's
- * call through the API, asserting the server facts the form or the import asserted; Bob opens the forms and the import
- * and reads every record in the browser. 22-18 restores these journeys as the Admin in the browser.
+ * Phase 22 (22-18; D-02, D-06, D-24, D-27): reference data is the Admin's to maintain. The Admin creates, edits and imports
+ * each reference type in the browser; Bob, a Security Analyst, reads every list and record with Export and no write
+ * control, and the change routes show him why (22-UI-SPEC §2, §4.1).
  */
-
-/** The Admin's JSON reference write, which must answer `status`; returns the record's documentId. */
-async function adminWrite(request: APIRequestContext, method: 'POST' | 'PATCH', path: string, body: Record<string, unknown>, status: number): Promise<string> {
-  const result: StrapiResult = await strapiRequest(request, { identity: 'Admin', method, path, body });
-  expect(result.status, `the Admin's ${method} ${path}`).toBe(status);
-  return (result.json as { data: { documentId: string } }).data.documentId;
+async function establishAdminBaseline(
+  page: Page,
+  request: APIRequestContext,
+  viewport: { width: number; height: number } = { width: 375, height: 812 },
+): Promise<void> {
+  await establishAnalystBaseline(page, request, viewport, 'Admin');
 }
 
-/*
- * The documentId of the Control numbered `controlNumber`, read by the Admin from the Control library. The query names a
- * sort, so it is the Administration list query the Admin holds and not the analysts' picker (selector-query.ts).
- */
-async function controlIdByNumber(request: APIRequestContext, controlNumber: string): Promise<string> {
-  for (let pageNumber = 1; pageNumber <= 30; pageNumber += 1) {
-    const query = `q=${encodeURIComponent(controlNumber)}&sort=controlNumber%3Aasc&page=${pageNumber}&pageSize=100`;
-    const result = await strapiRequest(request, { identity: 'Admin', method: 'GET', path: `/v1/controls?${query}` });
-    expect(result.status, 'the Admin reads the Control library').toBe(200);
-    const rows = (result.json as { data: { documentId: string; controlNumber: string }[] }).data;
-    const match = rows.find((row) => row.controlNumber.trim() === controlNumber);
-    if (match) return match.documentId;
-    if (rows.length < 100) break;
+/** Signs the current actor out and Bob in, at the current width. */
+async function switchToBob(page: Page): Promise<void> {
+  await page.context().clearCookies();
+  await signInAs(page, 'Security Analyst');
+}
+
+/* 22-UI-SPEC §2: a Security Analyst at a reference collection's new or import route. */
+async function expectChangeRefused(page: Page, collection: string, plural: string): Promise<void> {
+  for (const route of [`/app/admin/${collection}/new`, `/app/admin/${collection}/import`]) {
+    await page.goto(route);
+    const alert = page.getByRole('alert').filter({ hasText: `You don’t have permission to change ${plural}` });
+    await expect(alert, `${route} shows the change permission state`).toBeVisible();
+    await expect(alert).toContainText(`${plural} are maintained by the Admin. You can read and export them.`);
+    await expect(page.getByRole('link', { name: `Back to ${plural}`, exact: true })).toHaveAttribute('href', `/app/admin/${collection}`);
+    await expect(page.getByRole('main').locator('input, textarea, select'), `${route} draws no form`).toHaveCount(0);
   }
-  throw new Error(`CONTROL_NOT_FOUND:${controlNumber}`);
-}
-
-type ImportResponse = { status: number; json: unknown; headers: Record<string, string> };
-
-/*
- * A multipart import call as the Admin, with only `x-csrm-dev-identity`, as strapi-api.ts's strapiRequest sends JSON
- * (with an `authorization` header the development identity is never resolved). Temporary: 22-18 deletes it when it
- * restores the import journey as the Admin in the browser.
- */
-async function adminImportCall(request: APIRequestContext, path: string, fields: Record<string, string | { name: string; mimeType: string; buffer: Buffer }>): Promise<ImportResponse> {
-  if (!path.startsWith('/')) throw new Error(`ADMIN_IMPORT_PATH_INVALID:${path}`);
-  const response = await request.fetch(`${strapiOrigin}/api${path}`, {
-    method: 'POST',
-    headers: { 'x-csrm-dev-identity': personaIdentities.Admin },
-    multipart: fields,
-    failOnStatusCode: false,
-    maxRetries: 1,
-  });
-  const text = await response.text();
-  let json: unknown = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = null;
-  }
-  return { status: response.status(), json, headers: response.headers() };
-}
-
-/** The error report's file name, from its Content-Disposition's ASCII filename. */
-function attachmentName(response: ImportResponse): string {
-  return /filename="?([^";]+)"?/.exec(response.headers['content-disposition'] ?? '')?.[1] ?? '';
 }
 
 async function expectDeniedWithoutDisclosure(page: Page, routes: string[], forbidden: RegExp): Promise<void> {
   for (const route of routes) {
     await page.goto(route);
     // Since 06.6 the denial renders through the shared PermissionDeniedState.
-    await expect(page.getByRole('alert').filter({ hasText: /don.t have access/i })).toContainText(/don.t have access to Administration records/i);
+    // Phase 22 (22-UI-SPEC §2): a first-line person at any reference route sees the view permission state.
+    await expect(page.getByRole('alert').filter({ hasText: 'You don’t have permission to view reference data' })).toContainText('Reference data is for Security Analysts and the Admin. Your workspace shows the work you can open.');
     await expect(page.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/app');
     await expect(page.getByRole('search')).toHaveCount(0);
     await expect(page.getByText(/\d+ results/i)).toHaveCount(0);
@@ -181,27 +154,29 @@ async function signOutAndEstablishRequestorBaseline(page: Page): Promise<void> {
 }
 
 test.describe.serial('@administration-risk-types Risk Type administration', () => {
-  test('the Admin creates and edits a reusable Risk Type through the API, Bob reads it, and Jane learns no record facts', async ({ page, request }) => {
-    test.setTimeout(180_000);
+  test('the Admin creates and edits a reusable Risk Type, Bob reads it, and Jane learns no record facts', async ({ page, request }) => {
+    test.setTimeout(240_000);
     const suffix = recordSuffix();
-    await establishAnalystBaseline(page, request);
+    await establishAdminBaseline(page, request);
 
     await page.getByRole('link', { name: 'Risk Types', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Risk Types' })).toBeVisible();
     await page.getByRole('link', { name: 'Create Risk Type' }).click();
     const name = `Credential misuse ${suffix}`;
-    // Bob's form offers the controls by label; the Admin creates the Risk Type with the first of them.
+    await page.getByLabel('Name').fill(name);
+    await page.getByLabel('Description').fill('Reusable definition created by the isolated administration journey.');
     await page.getByRole('combobox', { name: 'Applicable controls', exact: true }).click();
     const firstControl = page.getByRole('option').first();
     await expect(firstControl).toBeVisible();
     const chosenControl = (await firstControl.innerText()).trim();
     expect(chosenControl, 'the first control option reads by its label').not.toBe('');
-    const chosenControlId = await controlIdByNumber(request, chosenControl.split(' · ')[0]!.trim());
-    const riskTypeId = await adminWrite(request, 'POST', '/v1/risk_types', {
-      name, description: 'Reusable definition created by the isolated administration journey.', applicableControls: [chosenControlId],
-    }, 201);
-    await adminWrite(request, 'PATCH', `/v1/risk_types/${encodeURIComponent(riskTypeId)}`, { description: 'Reusable definition edited and persisted by the administration journey.' }, 200);
-    await page.goto(`/app/admin/risk-types/${encodeURIComponent(riskTypeId)}`);
+    await firstControl.click();
+    await page.getByRole('button', { name: 'Create Risk Type' }).click();
+    await expect(page.getByText('Risk Type created.')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Risk Type' }).click();
+    await page.getByLabel('Description').fill('Reusable definition edited and persisted by the administration journey.');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.reload();
     await expect(page.getByText('Reusable definition edited and persisted by the administration journey.')).toBeVisible();
     // ADMIN05_SELECTED_CONTROL_LABELLED: after a reload the saved control reads by its label, never its id (D-36).
     const selectedControls = page.getByRole('group', { name: 'Selected applicable controls', exact: true });
@@ -218,6 +193,18 @@ test.describe.serial('@administration-risk-types Risk Type administration', () =
     await page.getByLabel('Description').fill('Unsaved dialog evidence');
     await page.getByRole('link', { name: 'Return to Risk Types' }).click();
     await expect(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeVisible();
+    const riskTypePath = new URL(page.url()).pathname;
+
+    // Bob reads the Admin's Risk Type: its details and saved control, with no Edit, Save or Retire (22-UI-SPEC §4.1).
+    await switchToBob(page);
+    await page.goto(riskTypePath);
+    await expect(page.getByText('Reusable definition edited and persisted by the administration journey.')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Selected applicable controls', exact: true }).getByText(chosenControl, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Risk Type', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /retire/i })).toHaveCount(0);
+    await expect(page.getByText(/^Edit this Risk Type/)).toHaveCount(0);
+    await expectChangeRefused(page, 'risk-types', 'Risk Types');
 
     await signOutAndEstablishRequestorBaseline(page);
     await expectDeniedWithoutDisclosure(page, [
@@ -228,7 +215,7 @@ test.describe.serial('@administration-risk-types Risk Type administration', () =
 });
 
 test.describe.serial('@administration-controls Control administration', () => {
-  test('Bob searches the authoritative Control library and reads the Admin’s persisted edit', async ({ page, request }) => {
+  test('Bob searches the authoritative Control library read-only and reads the Admin’s persisted edit', async ({ page, request }) => {
     test.setTimeout(600_000);
     const suffix = recordSuffix();
     await establishAnalystBaseline(page, request);
@@ -256,7 +243,11 @@ test.describe.serial('@administration-controls Control administration', () => {
         test.info().annotations.push({ type: 'Controls results data-overflow', description: `${width}px: ${overflow}` });
       }
     }
-    await expectFocusVisible(page.getByRole('link', { name: 'Create Control' }));
+    // Bob reads the library: Export is his only header action (22-UI-SPEC §4.1), and the read-only list passes axe.
+    await expectFocusVisible(page.getByRole('button', { name: 'Export Controls', exact: true }));
+    await expect(page.getByRole('link', { name: 'Create Control', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Import', exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Maintained by the Admin\. You can read and export it\.$/)).toBeVisible();
     await expectNoSeriousAxeViolations(page);
 
     // ADMIN05_CONTROL_LABELS: each control number shows once in its row, APP-11 reads its complete
@@ -342,15 +333,32 @@ test.describe.serial('@administration-controls Control administration', () => {
       expect(longest.textHeight, `ADMIN05_CONTROL_TITLES_WRAP: "${longest.title}" is taller than one line in its Name cell`).toBeGreaterThan(longest.lineHeight * 1.5);
     }
 
+    // Bob is refused the change routes; the Admin creates and edits the Control in the browser.
+    await expectChangeRefused(page, 'controls', 'Controls');
+    await expect(page.getByRole('heading', { name: 'You don’t have permission to change Controls', exact: true })).toBeVisible();
+    await page.context().clearCookies();
+    await establishAdminBaseline(page, request, { width: 1440, height: 900 });
+    await page.goto('/app/admin/controls');
     const controlNumber = `ZZ-${suffix}`;
     await page.getByRole('link', { name: 'Create Control' }).click();
     await expect(page).toHaveURL(/\/app\/admin\/controls\/new$/);
-    await expect(page.getByRole('textbox', { name: 'Control number', exact: true })).toBeVisible();
-    const controlId = await adminWrite(request, 'POST', '/v1/controls', { controlNumber, name: `Acceptance Control ${suffix}`, framework: 'CSRM Acceptance' }, 201);
-    await adminWrite(request, 'PATCH', `/v1/controls/${encodeURIComponent(controlId)}`, { controlReference: 'acceptance/edit/reload' }, 200);
-    await page.goto(`/app/admin/controls/${encodeURIComponent(controlId)}`);
+    await page.getByRole('textbox', { name: 'Control number', exact: true }).fill(controlNumber);
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(`Acceptance Control ${suffix}`);
+    await page.getByRole('textbox', { name: 'Framework', exact: true }).fill('CSRM Acceptance');
+    await page.getByRole('button', { name: 'Create Control' }).click();
+    await page.getByRole('button', { name: 'Edit Control' }).click();
+    await page.getByLabel('Control reference').fill('acceptance/edit/reload');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.reload();
     await expect(page.getByRole('textbox', { name: 'Control reference' })).toHaveValue('acceptance/edit/reload');
     await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    const controlPath = new URL(page.url()).pathname;
+    await switchToBob(page);
+    await page.goto(controlPath);
+    await expect(page.getByRole('textbox', { name: 'Control reference' }), 'Bob reads the Admin’s persisted edit').toHaveValue('acceptance/edit/reload');
+    await expect(page.getByRole('textbox', { name: 'Control reference' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Edit Control', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
 
     await page.setViewportSize({ width: 375, height: 812 });
     await signOutAndEstablishRequestorBaseline(page);
@@ -362,36 +370,35 @@ test.describe.serial('@administration-controls Control administration', () => {
 });
 
 test.describe.serial('@administration-systems-assets Information System and Asset administration', () => {
-  test('the Admin maintains both inventories through the API and Bob reads them with responsive and accessible presentation', async ({ page, request }) => {
+  test('the Admin maintains both inventories with responsive and accessible presentation', async ({ page, request }) => {
     test.setTimeout(600_000);
     const suffix = recordSuffix();
-    await establishAnalystBaseline(page, request);
-    let systemId = '';
+    await establishAdminBaseline(page, request);
 
     for (const record of [
-      { route: 'information-systems', collection: 'information_systems', singular: 'Information System', name: `Portal ${suffix}` },
-      { route: 'information-assets', collection: 'information_assets', singular: 'Information Asset', name: `Records ${suffix}` },
+      { route: 'information-systems', singular: 'Information System', name: `Portal ${suffix}` },
+      { route: 'information-assets', singular: 'Information Asset', name: `Records ${suffix}` },
     ]) {
       await page.goto(`/app/admin/${record.route}/new`);
-      await expect(page.getByLabel('Name')).toBeVisible();
-      const values: Record<string, unknown> = { name: record.name, description: `Created ${record.singular} for the isolated journey.` };
+      await page.getByLabel('Name').fill(record.name);
+      await page.getByLabel('Description').fill(`Created ${record.singular} for the isolated journey.`);
       if (record.route === 'information-systems') {
         // UAT-053: the system gets an owner through the owner search and a business criticality.
+        await page.getByLabel('Business criticality').fill('High');
         await page.getByRole('combobox', { name: 'Owner', exact: true }).fill('Jane');
         // IN-409: the owner search lists each user once, so a duplicated result row fails here.
         const janeDoe = page.getByRole('option', { name: 'Jane Doe', exact: true });
         await expect(janeDoe, 'the owner search lists Jane Doe once').toHaveCount(1);
-        const people = await strapiRequest(request, { identity: 'Admin', method: 'GET', path: '/v1/users?search=Jane' });
-        expect(people.status, 'the Admin searches the people').toBe(200);
-        const jane = (people.json as { data: { documentId: string; displayName: string }[] }).data.filter((person) => person.displayName === 'Jane Doe');
-        expect(jane, 'the people search names Jane Doe once').toHaveLength(1);
-        Object.assign(values, { businessCriticality: 'High', owner: jane[0]!.documentId });
+        await janeDoe.click();
+        await expect(page.getByText('Selected owner: Jane Doe', { exact: true })).toBeVisible();
       }
-      const recordId = await adminWrite(request, 'POST', `/v1/${record.collection}`, values, 201);
-      if (record.route === 'information-systems') systemId = recordId;
+      await page.getByRole('button', { name: `Create ${record.singular}` }).click();
+      await expect(page.getByText(`${record.singular} created.`)).toBeVisible();
+      await page.getByRole('button', { name: `Edit ${record.singular}` }).click();
       const persistedDescription = `Edited ${record.singular} and verified after reload.`;
-      await adminWrite(request, 'PATCH', `/v1/${record.collection}/${encodeURIComponent(recordId)}`, { description: persistedDescription }, 200);
-      await page.goto(`/app/admin/${record.route}/${encodeURIComponent(recordId)}`);
+      await page.getByLabel('Description').fill(persistedDescription);
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await page.reload();
       await expect(page.getByText(persistedDescription)).toBeVisible();
       if (record.route === 'information-systems') {
         // After a reload the owner reads from the served record: a name, never an id (UAT-053).
@@ -446,7 +453,11 @@ test.describe.serial('@administration-systems-assets Information System and Asse
      * stays in the DOM.
      */
     const longCriticality = `High for payments, customer onboarding and partner settlement ${suffix} `.repeat(6).slice(0, 255).trim();
-    await adminWrite(request, 'PATCH', `/v1/information_systems/${encodeURIComponent(systemId)}`, { businessCriticality: longCriticality }, 200);
+    await systemRow.getByRole('link', { name: `Portal ${suffix}` }).click();
+    await page.getByRole('button', { name: 'Edit Information System' }).click();
+    await page.getByLabel('Business criticality').fill(longCriticality);
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Changes saved.')).toBeVisible();
     await page.goto(`/app/admin/information-systems?q=${encodeURIComponent(`Portal ${suffix}`)}`);
     const longRow = systemsTable.locator('tbody tr', { hasText: `Portal ${suffix}` });
     const criticalityCell = longRow.getByRole('cell').nth(2);
@@ -486,18 +497,26 @@ test.describe.serial('@administration-systems-assets Information System and Asse
 });
 
 test.describe.serial('@administration-imports CSV administration imports', () => {
-  test('Bob confirms a five-way preview and receives safe persisted results @journey', async ({ page, request }, testInfo) => {
+  test('the Admin confirms a five-way preview and receives safe persisted results @journey', async ({ page, request }, testInfo) => {
     test.setTimeout(180_000);
     const suffix = recordSuffix();
     // The import runs at the project's width: its preview is a table at 1440 and cards at 375.
     const primary = primaryViewport(testInfo);
+    const mobile = primary.width < 768;
+    const previewRecord = (naturalKey: string): Locator => (mobile
+      ? page.locator('[data-slot="csv-import-mobile"]').getByRole('article').filter({ hasText: naturalKey })
+      : page.getByRole('row').filter({ hasText: naturalKey }));
     // Every document the journey loads, for both actors, runs under the production CSP with no violation (D-19).
     await attachCspCollector(page);
-    await establishAnalystBaseline(page, request, primary);
+    await establishAdminBaseline(page, request, primary);
     const updateName = `CSV Update ${suffix}`;
     const unchangedName = `CSV Unchanged ${suffix}`;
     for (const [name, description] of [[updateName, 'original row'], [unchangedName, 'existing value']] as const) {
-      await adminWrite(request, 'POST', '/v1/risk_types', { name, description }, 201);
+      await page.goto('/app/admin/risk-types/new');
+      await page.getByLabel('Name').fill(name);
+      await page.getByLabel('Description').fill(description);
+      await page.getByRole('button', { name: 'Create Risk Type' }).click();
+      await expect(page.getByText('Risk Type created.')).toBeVisible();
     }
     await page.goto('/app/admin/risk-types/import');
     // 19-UI-SPEC §5.1, §10: the title names no format, and the description says a workbook imports too.
@@ -550,40 +569,49 @@ test.describe.serial('@administration-imports CSV administration imports', () =>
       `Ambiguous ${suffix},normalized collision one`,
       ` ambiguous ${suffix} ,normalized collision two`,
     ].join('\r\n');
-    // The Admin previews, confirms and reports the file through the API; Bob reads the imported record.
-    const file = { name: `risk-types-${suffix}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv) };
-    const preview = await adminImportCall(request, '/v1/risk_types/import/preview', { file });
-    expect(preview.status, 'the Admin’s preview is served').toBe(200);
-    const previewData = (preview.json as { data: { previewDigest: string; summary: Record<string, number>; rows: { state: string; naturalKey: string | null }[] } }).data;
-    // The sixth state (D-30) is counted too: nothing here matches a stored name only by capitals or spacing.
-    expect(previewData.summary, 'the five-way preview').toEqual({ create: 1, update: 1, unchanged: 1, rejected: 1, ambiguous: 2, similar: 0 });
-    expect(previewData.rows.find((row) => row.naturalKey === `CSV Create ${suffix}`)?.state, 'the create row is previewed').toBe('create');
-    expect(previewData.rows.find((row) => row.naturalKey === unchangedName)?.state, 'the unchanged row is previewed').toBe('unchanged');
+    await page.getByRole('button', { name: 'Choose file' }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: `risk-types-${suffix}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.getByRole('button', { name: 'Validate and preview' }).click();
+    // The sixth state (D-30) is a filter too: nothing here matches a stored name only by capitals or spacing.
+    for (const [state, count] of [['Create', 1], ['Update', 1], ['Unchanged', 1], ['Rejected', 1], ['Ambiguous', 2], ['Matched by similar name', 0]] as const) {
+      await expect(page.getByRole('button', { name: `${state} (${count})` })).toBeVisible();
+    }
+    const createRecord = previewRecord(`CSV Create ${suffix}`).filter({ hasText: 'Create' });
+    await expect(createRecord, `the create row is previewed at ${primary.width}px`).toBeVisible();
+    await expect(createRecord.locator('[data-slot="badge"]')).toHaveText('Create');
+    const unchangedRecord = previewRecord(unchangedName).filter({ hasText: 'Unchanged' });
+    await expect(unchangedRecord, `the unchanged row is previewed at ${primary.width}px`).toBeVisible();
+    await expect(unchangedRecord.locator('[data-slot="badge"]')).toHaveText('Unchanged');
     // D-32: the error report is Strapi's file, named for its collection and the local date.
-    const previewReport = await adminImportCall(request, '/v1/risk_types/import/error_report', { file, previewDigest: previewData.previewDigest });
-    expect(previewReport.status, 'the preview’s error report is served').toBe(200);
-    expect(attachmentName(previewReport)).toMatch(/^risk-types-import-issues-\d{4}-\d{2}-\d{2}\.csv$/);
-    const committed = await adminImportCall(request, '/v1/risk_types/import', { file, previewDigest: previewData.previewDigest, confirmed: 'true' });
-    expect(committed.status, 'the import is applied with its rejected rows').toBe(200);
-    const resultData = (committed.json as { data: { resultToken: string; summary: Record<string, number>; rows: { documentId?: string }[] } }).data;
-    expect(resultData.summary, 'the persisted results').toEqual({ create: 1, update: 1, unchanged: 1, rejected: 1, ambiguous: 2, skipped: 0 });
-    expect(resultData.rows.filter((row) => row.documentId !== undefined), 'two rows name the record they wrote').toHaveLength(2);
-    const resultReport = await adminImportCall(request, '/v1/risk_types/import/error_report', { file, resultToken: resultData.resultToken });
-    expect(resultReport.status, 'the result’s error report is served').toBe(200);
-    expect(attachmentName(resultReport)).toMatch(/^risk-types-import-issues-\d{4}-\d{2}-\d{2}\.csv$/);
+    const errorDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download error report' }).click();
+    expect((await errorDownload).suggestedFilename()).toMatch(/^risk-types-import-issues-\d{4}-\d{2}-\d{2}\.csv$/);
+    await page.getByRole('button', { name: 'Continue to confirmation' }).click();
+    await expect(page.getByText(/1 unchanged/i)).toBeVisible();
+    await page.getByRole('checkbox', { name: 'I have reviewed the rows to create and update.' }).click();
+    await page.getByRole('button', { name: 'Confirm import' }).click();
+    await expect(page.getByRole('heading', { name: 'Import completed with rejected rows' })).toBeFocused();
+    for (const result of ['Created 1', 'Updated 1', 'Unchanged 1', 'Rejected 1', 'Ambiguous 2', 'Skipped by you 0']) {
+      await expect(page.getByText(result, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('link', { name: 'View record' })).toHaveCount(2);
+    const resultDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download error report' }).click();
+    expect((await resultDownload).suggestedFilename()).toMatch(/^risk-types-import-issues-\d{4}-\d{2}-\d{2}\.csv$/);
+    await expect(page).not.toHaveURL(/name=|description=|CSV%20Create/i);
 
+    await page.getByRole('button', { name: 'Import another file' }).click();
+    await page.getByRole('button', { name: 'Choose file' }).click();
     const ambiguousOnly = [
       'name,description',
       `Zero write ${suffix},first`,
       ` zero write ${suffix} ,second`,
     ].join('\r\n');
-    const ambiguousPreview = await adminImportCall(request, '/v1/risk_types/import/preview', { file: { name: `ambiguous-${suffix}.csv`, mimeType: 'text/csv', buffer: Buffer.from(ambiguousOnly) } });
-    expect(ambiguousPreview.status, 'the Admin’s preview is served').toBe(200);
-    const ambiguousSummary = (ambiguousPreview.json as { data: { summary: Record<string, number> } }).data.summary;
-    expect(ambiguousSummary.ambiguous, 'Ambiguous (2)').toBe(2);
-    expect(ambiguousSummary.create + ambiguousSummary.update + ambiguousSummary.similar, 'no rows are ready to import').toBe(0);
-    await page.goto(`/app/admin/risk-types?q=${encodeURIComponent(`CSV Create ${suffix}`)}`);
-    await expect(page.getByText(`CSV Create ${suffix}`, { exact: true }).filter({ visible: true }).first(), 'Bob reads the imported Risk Type').toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles({ name: `ambiguous-${suffix}.csv`, mimeType: 'text/csv', buffer: Buffer.from(ambiguousOnly) });
+    await page.getByRole('button', { name: 'Validate and preview' }).click();
+    await expect(page.getByRole('button', { name: 'Ambiguous (2)' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'No rows are ready to import.' })).toContainText('No rows are ready to import.');
+    await expect(page.getByRole('button', { name: 'Continue to confirmation' })).toBeDisabled();
 
     await signOutAndEstablishRequestorBaseline(page);
     await expectDeniedWithoutDisclosure(page, [
@@ -591,6 +619,52 @@ test.describe.serial('@administration-imports CSV administration imports', () =>
       '/app/admin/information-systems/import', '/app/admin/information-assets/import',
     ], new RegExp(`CSV Create ${suffix}|Zero write ${suffix}`, 'i'));
     await expectNoCspViolations(page, 'the CSV import journey');
+  });
+});
+
+/*
+ * Phase 22 (22-18; D-06, D-24; SC1; 22-UI-SPEC §4.1): Bob reads every reference list and record at 1440 and 375. Each list
+ * offers Export alone and says the Admin maintains it; each record draws no Edit or Save; the read-only list passes axe.
+ */
+test.describe('@administration-read-only Reference data for a Security Analyst', () => {
+  test('Bob reads each reference list and record with Export and no Create, Import or Edit', async ({ page, request }) => {
+    test.setTimeout(300_000);
+    await establishAnalystBaseline(page, request, { width: 1440, height: 900 });
+    for (const collection of [
+      { route: 'risk-types', singular: 'Risk Type', plural: 'Risk Types' },
+      { route: 'controls', singular: 'Control', plural: 'Controls' },
+      { route: 'information-systems', singular: 'Information System', plural: 'Information Systems' },
+      { route: 'information-assets', singular: 'Information Asset', plural: 'Information Assets' },
+    ] as const) {
+      for (const width of [1440, 375] as const) {
+        await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+        await page.goto(`/app/admin/${collection.route}`);
+        const label = `${collection.plural} at ${width}px`;
+        await expect(page.getByRole('heading', { level: 1, name: collection.plural, exact: true }), label).toBeVisible();
+        await expect(page.getByRole('button', { name: `Export ${collection.plural}`, exact: true }), `${label} offers Export`).toBeVisible();
+        await expect(page.getByText(/Maintained by the Admin\. You can read and export it\.$/), `${label} says the Admin maintains it`).toBeVisible();
+        await expect(page.getByRole('link', { name: `Create ${collection.singular}`, exact: true }), `${label} offers no Create`).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Import', exact: true }), `${label} offers no Import`).toHaveCount(0);
+        await expectNoHorizontalOverflow(page, `${label} has no page overflow`);
+        await expectNoSeriousAxeViolations(page);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/app/admin/${collection.route}`);
+      const recordLink = page.getByRole('table', { name: `${collection.plural} results`, exact: true }).locator('tbody tr a.record-link').first();
+      await expect(recordLink, `${collection.plural} lists a record`).toBeVisible();
+      const href = await recordLink.getAttribute('href');
+      expect(href, `${collection.plural} link to their records`).toMatch(new RegExp(`^/app/admin/${collection.route}/[^/?#]+$`));
+      for (const width of [1440, 375] as const) {
+        await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+        await page.goto(href!);
+        const label = `${collection.singular} record at ${width}px`;
+        await expect(page.getByRole('heading', { level: 1 }), label).toBeVisible();
+        await expect(page.getByRole('button', { name: `Edit ${collection.singular}`, exact: true }), `${label} draws no Edit`).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Save changes', exact: true }), `${label} draws no Save`).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Name', exact: true }), `${label} shows its fields read-only`).toBeDisabled();
+      }
+    }
+    await expectChangeRefused(page, 'controls', 'Controls');
   });
 });
 

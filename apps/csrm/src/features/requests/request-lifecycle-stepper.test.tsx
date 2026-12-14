@@ -224,6 +224,39 @@ describe('RequestLifecycleStepper', () => {
     for (const label of within(list).getAllByText(/^Step \d$/)) expect(label).toHaveClass('text-xs', 'font-medium');
   });
 
+  /*
+   * 22-24 (the pilot's ruling P22-E1 item 6, option (a); 22-UI-SPEC pilot amendment 11): a request whose questionnaire
+   * was started without AI reads the served third step `Questionnaire started`, never `Questionnaire generated`, and the
+   * served next actions. The stepper renders what is served; it adds no copy of its own.
+   */
+  function startedLifecycle(nextAction: RequestLifecycle['nextAction']): RequestLifecycle {
+    const base = lifecycle('submitted');
+    const steps = requestLifecycleStepKeys.map((key, index): RequestLifecycleStep => (index === 2
+      ? { key: 'questionnaire-started', label: 'Questionnaire started', state: 'current' }
+      : { key, label: labelFor(key), state: index < 2 ? 'completed' : 'future' }));
+    return { ...base, currentKey: 'questionnaire-started', currentLabel: 'Questionnaire started', steps, nextAction };
+  }
+
+  it('reads a questionnaire started without AI as Questionnaire started, Step 3 of 10, never generated (P22-E1 item 6)', () => {
+    render(<RequestLifecycleStepper lifecycle={startedLifecycle({ actor: 'requestor', holder: 'analyst', summary: 'Bob Doe is preparing your questionnaire before sending it to you.' })} />);
+    expect(screen.getByRole('heading', { name: 'Current lifecycle state: Questionnaire started' })).toBeInTheDocument();
+    expect(within(compactBlock()).getByText('Step 3 of 10')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Assessment request lifecycle' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Questionnaire started');
+    expect(screen.queryByText('Questionnaire generated')).not.toBeInTheDocument();
+    // The Requestor does not hold the step: the served line, as plain text.
+    expect(compactNextActionLine()).toHaveTextContent('Next action: Bob Doe is preparing your questionnaire before sending it to you.');
+    expect(within(compactNextActionLine()).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('gives the analyst who holds the started step the served action, linked to the questionnaire (P22-E1 item 6)', () => {
+    render(<RequestLifecycleStepper lifecycle={startedLifecycle({ actor: 'analyst', holder: 'analyst', summary: 'Add questions, then release the questionnaire.', href: '/app/review/questionnaires/q-1' })} />);
+    expect(compactNextActionLine()).toHaveTextContent('Next action: Add questions, then release the questionnaire.');
+    expect(within(compactNextActionLine()).getByRole('link', { name: 'Add questions, then release the questionnaire.' })).toHaveAttribute('href', '/app/review/questionnaires/q-1');
+    expect(screen.queryByText('Questionnaire generated')).not.toBeInTheDocument();
+  });
+
   it('remains readable from text after colour-bearing classes are removed and tolerates no lifecycle', () => {
     const view = render(<RequestLifecycleStepper lifecycle={lifecycle()} />);
     for (const element of view.container.querySelectorAll('[class]')) {

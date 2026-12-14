@@ -128,16 +128,16 @@ export function TrackingPanel({ allowedActs, evidenceRoom, ownerSuggestions, ris
       <div aria-live="polite" className="flex flex-wrap items-center gap-2 outline-none" data-slot="treatment-status-line" ref={statusRef} tabIndex={-1}>
         {line.status ? <StatusBadge family="treatment" value={line.status} /> : null}
         {line.urgency ? <AlertUrgencyBadge urgency="due-soon" /> : null}
-        <span className="text-caption text-foreground-secondary">{line.caption}</span>
+        <span className="text-xs text-foreground-secondary">{line.caption}</span>
       </div>
-      {!tracking.progressRecordedInCsrm ? <p className="text-caption text-foreground-secondary">Progress hasn’t been updated in CSRM since release.</p> : null}
+      {!tracking.progressRecordedInCsrm ? <p className="text-xs text-foreground-secondary">Progress hasn’t been updated in CSRM since release.</p> : null}
 
       <dl className="grid gap-4 sm:grid-cols-2">
-        <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Treatment plan</dt><dd className="whitespace-pre-wrap break-words text-body text-foreground">{tracking.plan?.trim() || 'Not recorded'}</dd></div>
-        <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Treatment owner</dt><dd className="text-body text-foreground">{owner ? `${name(owner)}${viewerIsTreatmentOwner ? ' (you)' : ''}` : 'Not recorded'}</dd></div>
-        <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Resolve by</dt><dd className="text-body text-foreground tabular-nums">{tracking.resolveDate ? formatTreatmentDate(tracking.resolveDate) : 'No resolve date'}</dd></div>
+        <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Treatment plan</dt><dd className="whitespace-pre-wrap break-words text-sm text-foreground">{tracking.plan?.trim() || 'Not recorded'}</dd></div>
+        <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Treatment owner</dt><dd className="text-sm text-foreground">{owner ? `${name(owner)}${viewerIsTreatmentOwner ? ' (you)' : ''}` : 'Not recorded'}</dd></div>
+        <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Resolve by</dt><dd className="text-sm text-foreground tabular-nums">{tracking.resolveDate ? formatTreatmentDate(tracking.resolveDate) : 'No resolve date'}</dd></div>
         {tracking.lastProgressUpdate ? (
-          <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Last progress update</dt><dd className="text-body text-foreground">{name(tracking.lastProgressUpdate.by)} · <LocalInstant style="date-time" value={tracking.lastProgressUpdate.at} /></dd></div>
+          <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Last progress update</dt><dd className="text-sm text-foreground">{name(tracking.lastProgressUpdate.by)} · <LocalInstant style="date-time" value={tracking.lastProgressUpdate.at} /></dd></div>
         ) : null}
       </dl>
 
@@ -159,10 +159,10 @@ export function TrackingPanel({ allowedActs, evidenceRoom, ownerSuggestions, ris
 
       {complete && tracking.completion ? (
         <div className="grid gap-2" data-slot="completion-record">
-          <p className="text-body text-foreground">
+          <p className="text-sm text-foreground">
             Completed by {name(tracking.completion.by)}{partLabel(tracking.completion.part) ? ` · ${partLabel(tracking.completion.part)}` : ''} · <LocalInstant style="date-time" value={tracking.completion.at} />
           </p>
-          <div className="grid gap-1"><span className="text-sm font-medium text-foreground">Evidence statement</span><p className="whitespace-pre-wrap break-words text-body text-foreground">{tracking.completion.statement}</p></div>
+          <div className="grid gap-1"><span className="text-sm font-medium text-foreground">Evidence statement</span><p className="whitespace-pre-wrap break-words text-sm text-foreground">{tracking.completion.statement}</p></div>
         </div>
       ) : null}
 

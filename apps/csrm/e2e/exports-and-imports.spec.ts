@@ -2,12 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
-import { strapiHealthUrl, strapiOrigin } from './harness-urls';
+import { strapiHealthUrl } from './harness-urls';
 import { assessmentIdOf, openRiskSheet, riskNumbersOf, sheetRiskForm } from './helpers/assessment-release';
 import { signInAs, type SignInRole } from './helpers/navigation';
+import { signInAsPersona } from './helpers/persona-sign-in';
 import { expectNoSeriousViolations } from './helpers/request-collaboration';
 import { createSubmittedRequest } from './helpers/requests';
-import { personaIdentities, strapiRequest } from './helpers/strapi-api';
+import { strapiRequest } from './helpers/strapi-api';
 
 /*
  * Phase 19 end to end (D-39; ROADMAP Phase 19 criterion 1; 19-UI-SPEC §1, §2): the exports and imports a person uses.
@@ -414,9 +415,10 @@ test.describe('the released assessment', () => {
  * test's output directory (Excel's default CSV is Windows-1252, written from a latin1 buffer). The admin lists keep
  * their records across runs, so a list is read back with `q=` set to the record the journey made (lane C I6).
  *
- * Phase 22 (22-04; D-02): the reference writes (a create, the import's preview, confirmation and error report) are the
- * Admin's, so each journey makes them as the Admin through the API and asserts the server facts its UI step asserted;
- * Bob opens the import and reads the lists in the browser. 22-18 restores the import journeys as the Admin in the browser.
+ * Phase 22 (22-04, 22-18; D-02, D-06; 22 review R MD-03): reference data and its import are the Admin's, so the Admin
+ * runs each journey in the browser, with axe on each step; a Security Analyst at the import sees the change permission
+ * state (administration-workflow.spec.ts proves it). Only the similar-name journey's stored Risk Type is made through
+ * Strapi, as the Admin, before the journey starts.
  */
 
 /** Opens the Risk Types import at its Select file step. */
@@ -434,83 +436,28 @@ function writeImportFile(testInfo: TestInfo, name: string, bytes: Buffer): strin
   return path;
 }
 
-type ImportResponse = {
-  status: number;
-  /** The parsed JSON body, or null when the body is a file or not JSON. */
-  json: unknown;
-  /** The error's `details.reason`, when Strapi served one. */
-  reason: string | undefined;
-  headers: Record<string, string>;
-  bytes: Buffer;
-};
-
-/*
- * A multipart import call as the Admin (Phase 22, 22-04; D-02), with only `x-csrm-dev-identity`, as strapi-api.ts's
- * strapiRequest sends JSON (with an `authorization` header the development identity is never resolved). Temporary:
- * 22-18 deletes it when it restores the import journeys as the Admin in the browser.
- */
-async function adminImportCall(request: APIRequestContext, path: string, fields: Record<string, string | { name: string; mimeType: string; buffer: Buffer }>): Promise<ImportResponse> {
-  if (!path.startsWith('/')) throw new Error(`ADMIN_IMPORT_PATH_INVALID:${path}`);
-  const response = await request.fetch(`${strapiOrigin}/api${path}`, {
-    method: 'POST',
-    headers: { 'x-csrm-dev-identity': personaIdentities.Admin },
-    multipart: fields,
-    failOnStatusCode: false,
-    maxRetries: 1,
-  });
-  const bytes = await response.body();
-  let json: unknown = null;
-  try {
-    json = JSON.parse(bytes.toString('utf8'));
-  } catch {
-    json = null;
-  }
-  const error = typeof json === 'object' && json !== null ? (json as { error?: { details?: { reason?: unknown } } }).error : undefined;
-  return { status: response.status(), json, reason: typeof error?.details?.reason === 'string' ? error.details.reason : undefined, headers: response.headers(), bytes };
+/** Chooses the file on the Select file step and asks Strapi to check it. */
+async function checkImportFile(page: Page, path: string): Promise<void> {
+  await page.locator('input[type="file"]').setInputFiles(path);
+  await page.getByRole('button', { name: 'Validate and preview' }).click();
 }
 
-type ImportPreview = {
-  previewDigest: string;
-  summary: Record<'create' | 'update' | 'unchanged' | 'rejected' | 'ambiguous' | 'similar', number>;
-  warnings: string[];
-  notes: string[];
-  rows: { rowNumber: number; state: string; naturalKey: string | null; matchedName: string | null }[];
-};
+const activeToast = (page: Page) => page.locator('[data-sonner-toast]:not([data-removed="true"])');
 
-type ImportResult = {
-  resultToken: string;
-  summary: Record<'create' | 'update' | 'unchanged' | 'rejected' | 'ambiguous' | 'skipped', number>;
-};
-
-const csvFile = (path: string) => ({ name: path.split('/').at(-1)!, mimeType: 'text/csv', buffer: readFileSync(path) });
-
-/** The Admin's preview of a Risk Types import file, which Strapi answers 200. */
-async function previewAsAdmin(request: APIRequestContext, path: string): Promise<ImportPreview> {
-  const preview = await adminImportCall(request, '/v1/risk_types/import/preview', { file: csvFile(path) });
-  expect(preview.status, 'the Admin’s preview is served').toBe(200);
-  return (preview.json as { data: ImportPreview }).data;
-}
-
-/** The Admin confirms the reviewed Risk Types import file, with the similar rows' decisions when there are any. */
-async function commitAsAdmin(request: APIRequestContext, path: string, previewDigest: string, decisions?: Record<string, 'update' | 'skip'>): Promise<ImportResponse> {
-  return adminImportCall(request, '/v1/risk_types/import', {
-    file: csvFile(path),
-    previewDigest,
-    confirmed: 'true',
-    ...(decisions ? { decisions: JSON.stringify(decisions) } : {}),
-  });
-}
-
-/** The error report's file name, from its Content-Disposition's ASCII filename. */
-function attachmentName(response: ImportResponse): string {
-  return /filename="?([^";]+)"?/.exec(response.headers['content-disposition'] ?? '')?.[1] ?? '';
+/** No page-level horizontal scroll and no serious or critical axe violation at this width. */
+async function expectImportStepClean(page: Page, step: string): Promise<void> {
+  const label = `${step} at ${page.viewportSize()?.width}px`;
+  await expectNoOverflow(page, `${label} has no horizontal page scroll`);
+  await expectNoSeriousViolations(page, label);
 }
 
 async function startImportJourney(page: Page, request: APIRequestContext): Promise<void> {
   const health = await request.get(strapiHealthUrl);
   if (!health.ok()) throw new Error(`SERVER_STRAPI_HEALTH_FAILED:${health.status()}`);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await switchTo(page, 'Security Analyst');
+  // Phase 22 (22-18; D-06): the import is the Admin's only.
+  await page.context().clearCookies();
+  await signInAsPersona(page, 'Admin');
 }
 
 /** Creates a Risk Type as the Admin through the API (Phase 22, 22-04: reference writes are the Admin's; D-02). */
@@ -525,24 +472,42 @@ test.describe('the tolerant import', () => {
     await startImportJourney(page, request);
     const suffix = `${Date.now().toString(36)}-${testInfo.project.name}`;
 
-    await test.step('Bob opens the Risk Types import at its Select file step', async () => {
+    await test.step('the Admin opens the Risk Types import at its Select file step', async () => {
       await openRiskTypeImport(page);
-      await expectNoOverflow(page, `the import's Select file step has no horizontal page scroll at ${page.viewportSize()?.width}px`);
-      await expectNoSeriousViolations(page, `the import's Select file step at ${page.viewportSize()?.width}px`);
+      await expectImportStepClean(page, 'the import’s Select file step');
     });
 
-    await test.step('the Admin’s preview of the UAT’s Name file with an Owner column names Owner as ignored (criterion 3)', async () => {
+    await test.step('the Admin imports the UAT’s Name file with an Owner column and is told Owner will be ignored (criterion 3)', async () => {
       const path = writeImportFile(testInfo, `uat-051-${suffix}.csv`, Buffer.from(`Name,Description,Owner\r\nTolerance ${suffix},Imported with an Owner column,Bob\r\n`, 'utf8'));
-      const preview = await previewAsAdmin(request, path);
-      expect(preview.warnings, 'Owner is the one ignored column').toEqual(['Owner']);
-      expect(preview.summary.create, 'the row is one to create').toBe(1);
+      await checkImportFile(page, path);
+      await expect(page.getByRole('heading', { level: 2, name: 'Review rows' })).toBeVisible();
+      const ignored = page.getByRole('alert').filter({ hasText: 'Some columns will be ignored' });
+      await expect(ignored).toContainText('These columns aren’t part of the Risk Type import: “Owner”. Their values won’t be imported.');
+      await expect(page.getByRole('button', { name: 'Create (1)' })).toBeVisible();
+      await expectImportStepClean(page, 'the review with ignored columns');
     });
 
-    await test.step('Excel’s default CSV is refused as Windows-1252, the reason the page reads as Save the file as CSV UTF-8', async () => {
-      const path = writeImportFile(testInfo, `excel-default-${suffix}.csv`, Buffer.from(`Name,Description\r\nCafé ${suffix},Résumé des risques\r\n`, 'latin1'));
-      const refused = await adminImportCall(request, '/v1/risk_types/import/preview', { file: csvFile(path) });
-      expect(refused.status, 'Strapi refuses the file').toBe(422);
-      expect(refused.reason).toBe('IMPORT_ENCODING_WINDOWS_1252');
+    await test.step('Excel’s default CSV gets Save the file as CSV UTF-8 with three steps, and the file stays chosen', async () => {
+      await page.getByRole('button', { name: 'Back to file selection' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Select file' })).toBeVisible();
+      const fileName = `excel-default-${suffix}.csv`;
+      const path = writeImportFile(testInfo, fileName, Buffer.from(`Name,Description\r\nCafé ${suffix},Résumé des risques\r\n`, 'latin1'));
+      await checkImportFile(page, path);
+      const title = page.getByText('Save the file as CSV UTF-8', { exact: true });
+      await expect(title).toBeFocused();
+      // FE4-03: the focused refusal is no live region (accessibility contract 4.1.3), so it is found by its slot.
+      const alert = page.locator('[data-slot="alert"]').filter({ has: title });
+      await expect(alert).not.toHaveAttribute('role', 'alert');
+      await expect(alert).toContainText('This file is in Excel’s older “CSV (Comma delimited)” format, which can garble names with accents or symbols.');
+      await expect(alert.getByRole('listitem')).toHaveText([
+        '1. In Excel, choose File > Save As.',
+        '2. Choose “CSV UTF-8 (Comma delimited) (*.csv)” and save.',
+        '3. Choose the new file here. Or upload the Excel workbook (.xlsx) itself.',
+      ]);
+      await expect(alert.getByRole('button', { name: 'Choose another file' })).toBeVisible();
+      await expect(page.getByText(`${fileName} · `, { exact: false })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Select file' })).toBeVisible();
+      await expectImportStepClean(page, 'the refused import file');
     });
   });
 
@@ -558,18 +523,23 @@ test.describe('the tolerant import', () => {
     await test.step('the Admin downloads the error report for a file with one rejected row (criterion 4)', async () => {
       await openRiskTypeImport(page);
       const path = writeImportFile(testInfo, `round-trip-${suffix}.csv`, Buffer.from(`Name,Description\r\nRound trip kept ${suffix},first row\r\n,${marker}\r\n`, 'utf8'));
-      const preview = await previewAsAdmin(request, path);
-      expect(preview.summary.rejected, 'one row is rejected').toBe(1);
-      const report = await adminImportCall(request, '/v1/risk_types/import/error_report', { file: csvFile(path), previewDigest: preview.previewDigest });
-      expect(report.status, 'the error report is served').toBe(200);
-      reportName = attachmentName(report);
+      await checkImportFile(page, path);
+      await expect(page.getByRole('button', { name: 'Rejected (1)' })).toBeVisible();
+      await expect(page.getByText('The rows that weren’t imported, exactly as in your file, with an Issues column. Correct them and import the file again.')).toBeVisible();
+      await expectImportStepClean(page, 'the review with a rejected row');
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download error report' }).click();
+      const report = await download;
+      reportName = report.suggestedFilename();
       expect(reportName).toMatch(/^risk-types-import-issues-\d{4}-\d{2}-\d{2}\.csv$/);
-      expect(report.headers['x-csrm-row-count'], 'the report counts one row to correct').toBe('1');
-      expect([...report.bytes.subarray(0, 3)], 'the report starts with the UTF-8 byte order mark').toEqual([0xef, 0xbb, 0xbf]);
-      reportText = report.bytes.toString('utf8');
+      const bytes = readFileSync(await report.path());
+      expect([...bytes.subarray(0, 3)], 'the report starts with the UTF-8 byte order mark').toEqual([0xef, 0xbb, 0xbf]);
+      reportText = bytes.toString('utf8');
       expect(reportText).toContain(marker);
       expect(reportText).toContain('Issues');
       expect(reportText).not.toContain(`Round trip kept ${suffix}`);
+      await expect(activeToast(page).filter({ hasText: `Downloaded ${reportName}` })).toBeVisible();
+      await expect(activeToast(page).filter({ hasText: '1 row to correct.' })).toBeVisible();
     });
 
     await test.step('the Admin corrects the empty name in the saved file and imports it again', async () => {
@@ -577,16 +547,23 @@ test.describe('the tolerant import', () => {
       const corrected = reportText.replace(new RegExp(`(\\r?\\n)(?:"")?,("?${marker})`), `$1"${fixedName}",$2`);
       expect(corrected, 'the rejected row was found and corrected').not.toBe(reportText);
       const path = writeImportFile(testInfo, reportName, Buffer.from(corrected, 'utf8'));
-      const preview = await previewAsAdmin(request, path);
-      expect(preview.notes, 'the Issues column from an error report is ignored').toContain('issues-column');
-      expect(preview.summary.create, 'the corrected row is one to create').toBe(1);
-      expect(preview.summary.rejected, 'no row is rejected').toBe(0);
-      const committed = await commitAsAdmin(request, path, preview.previewDigest);
-      expect(committed.status, 'the import is applied').toBe(200);
-      expect((committed.json as { data: ImportResult }).data.summary.create, 'Created 1').toBe(1);
+      await page.getByRole('button', { name: 'Back to file selection' }).click();
+      await checkImportFile(page, path);
+      await expect(page.getByRole('heading', { level: 2, name: 'Review rows' })).toBeVisible();
+      await expect(page.getByText('The Issues column from an error report is ignored.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Create (1)' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Rejected (0)' })).toBeVisible();
+      await expectImportStepClean(page, 'the review of the corrected file');
+      await page.getByRole('button', { name: 'Continue to confirmation' }).click();
+      await page.getByRole('checkbox', { name: 'I have reviewed the rows to create and update.' }).click();
+      await expectImportStepClean(page, 'the import confirmation');
+      await page.getByRole('button', { name: 'Confirm import' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Import complete' })).toBeFocused();
+      await expect(page.getByText('Created 1', { exact: true })).toBeVisible();
+      await expectImportStepClean(page, 'the import result');
     });
 
-    await test.step('Bob reads the corrected row as a stored Risk Type', async () => {
+    await test.step('the Admin reads the corrected row as a stored Risk Type', async () => {
       await page.goto(`/app/admin/risk-types?q=${encodeURIComponent(fixedName)}`);
       await expect(page.getByText(fixedName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     });
@@ -599,34 +576,50 @@ test.describe('the tolerant import', () => {
     const stored = `UAT-B Similar ${suffix}`;
     const updated = `Updated by the import ${suffix}`;
     await createRiskType(request, stored, 'The stored description');
-    const path = writeImportFile(testInfo, `similar-${suffix}.csv`, Buffer.from(`name,description\r\n${stored.toLowerCase()},${updated}\r\n`, 'utf8'));
-    let previewDigest = '';
 
-    await test.step('a lower-case copy of the stored name is held as similar in the Admin’s preview (criterion 5)', async () => {
+    await test.step('a lower-case copy of the stored name is held with nothing chosen (criterion 5)', async () => {
       await openRiskTypeImport(page);
-      const preview = await previewAsAdmin(request, path);
-      previewDigest = preview.previewDigest;
-      expect(preview.summary.similar, 'one row is matched by similar name').toBe(1);
-      const row = preview.rows.find((candidate) => candidate.rowNumber === 2);
-      expect(row?.state, 'row 2 is held as similar').toBe('similar');
-      expect(row?.matchedName, 'row 2 is similar to the stored Risk Type').toBe(stored);
+      const path = writeImportFile(testInfo, `similar-${suffix}.csv`, Buffer.from(`name,description\r\n${stored.toLowerCase()},${updated}\r\n`, 'utf8'));
+      await checkImportFile(page, path);
+      await expect(page.getByRole('button', { name: 'Matched by similar name (1)' })).toBeVisible();
+      // UI-02: the panel stays on screen, so it is no alert; its count is the polite live region.
+      const panel = page.locator('[data-slot="alert"]').filter({ hasText: '1 row matches an existing name only by capitals or spacing' });
+      await expect(panel).not.toHaveAttribute('role', 'alert');
+      await expect(panel).toContainText('0 of 1 decided');
+      const group = page.getByRole('radiogroup', { name: 'Decision for row 2' }).filter({ visible: true });
+      await expect(group.getByRole('radio', { checked: true })).toHaveCount(0);
+      await expect(page.getByText(`Similar to the existing Risk Type “${stored}”.`).filter({ visible: true })).toBeVisible();
+      await expectImportStepClean(page, 'the review with a similar-name row');
     });
 
-    await test.step('the import refuses a confirmation with the similar row undecided', async () => {
-      const refused = await commitAsAdmin(request, path, previewDigest);
-      expect(refused.status, 'the undecided similar row holds the import').toBe(409);
-      expect(refused.reason).toBe('IMPORT_DECISION_MISSING');
+    await test.step('the gate refuses to continue, says how many rows wait and moves focus to the row', async () => {
+      await page.getByRole('button', { name: 'Continue to confirmation' }).click();
+      await expect(page.getByText('Choose Update or Skip for 1 more row.')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Review rows' })).toBeVisible();
+      const group = page.getByRole('radiogroup', { name: 'Decision for row 2' }).filter({ visible: true });
+      await expect(group.getByRole('radio').first()).toBeFocused();
+      await expectImportStepClean(page, 'the refused continue');
     });
 
     await test.step('the Admin chooses Update and confirms; the stored name is kept', async () => {
-      const committed = await commitAsAdmin(request, path, previewDigest, { 2: 'update' });
-      expect(committed.status, 'the import is applied').toBe(200);
-      const { summary } = (committed.json as { data: ImportResult }).data;
-      expect(summary.update, 'Updated 1').toBe(1);
-      expect(summary.create, 'Created 0').toBe(0);
+      const group = page.getByRole('radiogroup', { name: 'Decision for row 2' }).filter({ visible: true });
+      await group.getByRole('radio', { name: `Update “${stored}”` }).click();
+      await expect(page.getByText('1 of 1 decided')).toBeVisible();
+      await expect(page.getByText('Your choice: Update').filter({ visible: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`import-decisions-${testInfo.project.name}.png`), fullPage: true });
+      await expectImportStepClean(page, 'the similar-name decision');
+      await page.getByRole('button', { name: 'Continue to confirmation' }).click();
+      await expect(page.getByText(/including 1 matched by similar name/)).toBeVisible();
+      await page.getByRole('checkbox', { name: 'I have reviewed the rows to create and update.' }).click();
+      await expectImportStepClean(page, 'the confirmation with a similar-name row');
+      await page.getByRole('button', { name: 'Confirm import' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Import complete' })).toBeFocused();
+      await expect(page.getByText('Updated 1', { exact: true })).toBeVisible();
+      await expect(page.getByText('Created 0', { exact: true })).toBeVisible();
+      await expectImportStepClean(page, 'the similar-name import result');
     });
 
-    await test.step('Bob reads the list, searched for the record: the stored name with the imported description', async () => {
+    await test.step('the Admin reads the list, searched for the record: the stored name with the imported description', async () => {
       await page.goto(`/app/admin/risk-types?q=${encodeURIComponent(stored)}`);
       await expect(page.getByText(stored, { exact: true }).filter({ visible: true }).first()).toBeVisible();
       await expect(page.getByText(stored.toLowerCase(), { exact: true })).toHaveCount(0);

@@ -16,7 +16,7 @@ import { assessmentProvenanceHeaderProps } from '@/features/ai-assistance/ai-pro
 import { aiInputsChangedSlot, assessmentSignalProps } from '@/features/ai-assistance/ai-inputs-changed';
 import { RequestContextLines } from '@/features/assessments/request-context-lines';
 import { analystReportHref, releasedAssessmentActions } from '@/features/assessments/assessment-report-model';
-import { contestCountsByRisk, readAnalystAssessmentRecord, riskTableLookups } from '@/features/risk-table/assessment-record';
+import { contestCountsByRisk, readAnalystAssessmentRecord, readHeldRiskTypes, riskTableLookups } from '@/features/risk-table/assessment-record';
 import { risksForwardHref } from '@/features/risk-table/risk-table-arrival';
 import { RisksForward } from '@/features/risk-table/risks-forward';
 import { riskTableColumns } from '@/features/risk-table/risk-table-columns';
@@ -115,6 +115,10 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
   // The record's layout already shows its header for the record read above, so a later state shows no second one.
   if (blocking.some((result) => result.error?.status === 403)) return <AssessmentEditor framed state="permission" />;
   if (blocking.some((result) => result.error)) return <AssessmentEditor framed state="error" />;
+  // 22-22 (X-77): the retired Risk Types the risks hold, named so each reads `{name} (retired)`; read only when one is held.
+  const heldRiskTypes = await readHeldRiskTypes(assessmentResult.data, riskTypesResult.data ?? []);
+  if (heldRiskTypes.error?.status === 403) return <AssessmentEditor framed state="permission" />;
+  if (heldRiskTypes.error) return <AssessmentEditor framed state="error" />;
   const riskListItems = riskListResult.error ? [] : riskListResult.data ?? [];
   const requestSelections = mutable && requestResult && !requestResult.error ? requestResult.data : undefined;
   const servedViewer = requestResult && !requestResult.error ? servedAnalystViewer(requestResult.data.assignment) : null;
@@ -129,7 +133,7 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
    * and no control library is read.
    */
   const scale = assessmentResult.data.riskScale ?? null;
-  const lookups = riskTableLookups({ assessment: assessmentResult.data, riskTypes: riskTypesResult.data ?? [], riskList: riskListItems });
+  const lookups = riskTableLookups({ assessment: assessmentResult.data, riskTypes: riskTypesResult.data ?? [], heldRiskTypes: heldRiskTypes.data ?? [], riskList: riskListItems });
   const facts = { contestByRisk: contestCountsByRisk(assessmentResult.data.contestPoints) };
   const rows = risks.map((risk) => riskTableRowFromRisk(risk, { scale, lookups, facts }));
   const offeredKeys = riskTableColumns({ actor: 'analyst', released: assessmentResult.data.released, lookups, facts, scale }).map((column) => column.key);
@@ -209,6 +213,7 @@ export async function AssessmentEditorContent({ params, searchParams }: Assessme
       riskListItems={riskListItems}
       risksSummary={risksSummary}
       riskTypes={riskTypesResult.data ?? []}
+      heldRiskTypes={heldRiskTypes.data ?? []}
       ownerKey={ownerKey}
       proposals={proposals}
       proposalsError={proposalsError}

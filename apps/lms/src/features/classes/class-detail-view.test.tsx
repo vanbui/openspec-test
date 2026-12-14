@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ModulesView } from './class-detail-view';
+import { ClassDetailView, ModulesView } from './class-detail-view';
 
 const retry = async () => null;
 
@@ -25,5 +25,22 @@ describe('ModulesView resources (P10-01/02)', () => {
     expect(screen.getByRole('list', { name: 'Week 2: items' }).textContent).toContain('Class recording');
     expect(document.body.textContent).not.toContain('Not provided');
     expect(screen.queryByText('Starts')).toBeNull();
+  });
+});
+
+
+describe('module presentation and collection failure', () => {
+  it('keeps the class summary and provides one retry for an unprovable collection', () => {
+    render(<ClassDetailView dashboardAllowed retry={retry} model={{ summary: { title: 'Admitted class', subjectLevel: '', period: '', schedule: '' }, description: '   ', modules: { status: 'unavailable', reason: 'malformed' } }} />);
+    expect(screen.getByRole('heading', { name: 'Admitted class' })).toBeVisible();
+    expect(screen.getByText("We couldn't load your modules. Try again.")).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Retry modules' })).toHaveLength(1);
+    expect(document.querySelector('.whitespace-pre-wrap')).toBeNull();
+  });
+  it('omits whitespace descriptions and shows date-only centre days with the original dateTime', () => {
+    const view = render(<ModulesView dashboardAllowed retry={retry} result={{ status: 'available', data: { stale: false, modules: [{ id: 'm', title: 'Week 2', description: '  ', type: '', start: '2026-12-03T23:00:00Z', end: '2026-12-05', resources: [] }] } }} />);
+    expect(view.container.querySelector('.whitespace-pre-wrap')).toBeNull();
+    expect(screen.getByText('4 Dec 2026')).toHaveAttribute('dateTime', '2026-12-03T23:00:00Z');
+    expect(screen.getByText('5 Dec 2026')).toHaveAttribute('dateTime', '2026-12-05');
   });
 });

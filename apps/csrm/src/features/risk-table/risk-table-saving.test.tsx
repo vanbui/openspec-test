@@ -771,3 +771,18 @@ describe('nothing to paste (WG-21)', () => {
     }
   });
 });
+
+/* 22-24 (22-UI-SPEC §11.2; D-23): a draft started without AI opens empty, saying what to add, with the table's add action. */
+describe('the first-use state of a draft started without AI', () => {
+  it('reads Add the risks this assessment covers. with Add row, only for a draft started without AI', () => {
+    const { unmount } = renderTable({ rows: [], startedWithoutAi: true });
+    const state = screen.getByRole('heading', { name: 'No risks yet' }).closest('[data-slot="data-table-state"]') as HTMLElement;
+    expect(within(state).getByText('Add the risks this assessment covers.')).toBeInTheDocument();
+    expect(within(state).getByRole('button', { name: 'Add row' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a row, paste from Excel or import a file.')).toBeNull();
+    unmount();
+    renderTable({ rows: [] });
+    expect(screen.getByText('Add a row, paste from Excel or import a file.')).toBeInTheDocument();
+    expect(screen.queryByText('Add the risks this assessment covers.')).toBeNull();
+  });
+});

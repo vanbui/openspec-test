@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getProgressPage } from './progress-service';
 import { ProgressSections } from './progress-results';
-import { ProgressFilters } from './progress-filters';
+import { SecondaryDetails } from '@/components/page/secondary-details';
 import { PageHeader } from '@/components/page/page-header';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 export async function ProgressView({ query, masteryOnly = false }: { query: unknown; masteryOnly?: boolean }) {
@@ -12,21 +12,13 @@ export async function ProgressView({ query, masteryOnly = false }: { query: unkn
   const params = new URLSearchParams(Object.entries(data.query).filter((pair): pair is [string, string] => typeof pair[1] === 'string'));
   const suffix = params.size ? `?${params}` : '';
   const choices = data.metadata.status === 'available' ? data.metadata.data : { subjects: [], levels: [] };
-  return <div className="min-w-0 space-y-6"><PageHeader breadcrumb={masteryOnly ? <Breadcrumb trail={[{ href: '/progress', label: 'Progress' }]} current="Knowledge point mastery" /> : undefined} title={masteryOnly ? 'Knowledge point mastery' : 'Progress'} /><p>How you’re doing in your class tests.</p>
+  return <div className="min-w-0 space-y-6"><PageHeader breadcrumb={masteryOnly ? <Breadcrumb trail={[{ href: '/progress', label: 'Progress' }]} current="Knowledge point mastery" /> : undefined} title={masteryOnly ? 'Knowledge point mastery' : 'Progress'} /><p>How you’re doing in your tests and practice.</p>
     <Link prefetch={false} href={`${masteryOnly ? '/progress' : '/progress/mastery'}${suffix}`} className="lms-inline-link">{masteryOnly ? 'View score trend' : 'View knowledge point mastery'}</Link>
-    <ProgressFilters key={`${base}${suffix}`} query={data.query} {...choices} base={base}>
-      <ProgressSections key={data.scope} data={data} masteryOnly={masteryOnly} />
-    </ProgressFilters>
-    <details className="rounded-lg border border-border bg-surface p-4">
-      <summary className="lms-inline-link cursor-pointer">About this data</summary>
-      <ul className="mt-4 list-disc space-y-2 pl-6">
-        <li>Progress shows your class tests. Practice answers and entrance tests are not counted.</li>
-        <li>Dates are shown in UTC, and a filter date covers the whole day.</li>
-        <li>Knowledge points are numbered in the order they were recorded. Their names aren’t available yet, and the list isn’t your whole course.</li>
-        <li>Subject and level choices come from your practice sets, so a subject may be missing from the filters.</li>
-        <li>A missing score leaves a gap in the trend.</li>
-      </ul>
-    </details>
+    <ProgressSections key={data.scope} data={data} masteryOnly={masteryOnly} filters={{ ...choices, base, resetKey: `${base}${suffix}` }} />
+    {/* C24, always closed. */}
+    <SecondaryDetails variant="about" summary="About this data" className="rounded-lg border border-border bg-surface px-4">
+      <p className="pb-4">Topic progress includes your submitted test answers and saved practice answers. Test scores show tests only. These answers don't cover your whole course. Dates and times use the centre's time. Date filters use the server's whole days, which may start and end at a different time. Missing scores leave a gap in the chart.</p>
+    </SecondaryDetails>
     <Link prefetch={false} href="/practice" className="lms-inline-link">View practice</Link>
   </div>;
 }

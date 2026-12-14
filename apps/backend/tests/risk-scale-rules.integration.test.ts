@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import nodePath from "node:path";
 import test, { after } from "node:test";
+import { AGENT_BASE_EDIT_FUNCTIONS, withRoleGrantedFunctions } from "./helpers/role-function-grant";
 import { servedSubmissionReadiness, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -290,38 +291,59 @@ async function riskCount(harness: AuthorizationHttpHarness): Promise<number> {
   return ((await harness.getAssessment(await draftedAssessment(harness)))?.risks as unknown[] | undefined)?.length ?? 0;
 }
 
+/*
+ * Since Phase 22 D-09 (22-16) the Security Analyst Agent holds no explicit grant: the Risk update and create refuse it by
+ * grant before the override rule, and nothing is written. The rule stays as defence in depth, proven below while the
+ * agent's role is mis-granted the two edit Functions it held at PHASE_22_BASE.
+ */
 test("18-REVIEW BS-03 (R1): the Security Analyst Agent can't set or change a rating override or its reason on the PATCH or the create (403), and nothing is written; clearing one by an input change still passes", async () => {
   const harness = await harnessPromise;
   const agent = harness.identities.serviceAnalystAgent;
   const derivedHigh = { inherentLikelihood: "Likely", highestInherentConsequence: "Major", inherentRating: "High" };
   const riskId = await storedRisk(harness, derivedHigh);
   const before = await persisted(harness, riskId);
-  await refusedToTheAgent(await patchRisk(harness, riskId, { inherentRating: "Critical", inherentRatingOverrideReason: "x" }, agent), "AGENT_PATCH_OVERRIDE");
-  await refusedToTheAgent(await patchRisk(harness, riskId, { inherentRatingOverrideReason: null }, agent), "AGENT_PATCH_NULL_REASON");
-  assert.deepEqual(await persisted(harness, riskId), before, "AGENT_PATCH_OVERRIDE_WROTE");
+  // 22-16 (D-09): with no grant, the agent's override, its input change and its create are refused by grant.
+  for (const [response, label] of [
+    [await patchRisk(harness, riskId, { inherentRating: "Critical", inherentRatingOverrideReason: "x" }, agent), "AGENT_PATCH_OVERRIDE_UNGRANTED"],
+    [await patchRisk(harness, riskId, { inherentLikelihood: "Rare" }, agent), "AGENT_INPUT_CHANGE_UNGRANTED"],
+  ] as const) {
+    const body = await json(response);
+    assert.equal(response.status, 403, `${label}_STATUS ${JSON.stringify(body)}`);
+    assert.notEqual((body.error as Json | undefined)?.message, RATING_OVERRIDE_HUMAN_ONLY, `${label}_REFUSED_BY_THE_RULE_NOT_THE_GRANT`);
+  }
+  assert.deepEqual(await persisted(harness, riskId), before, "AGENT_UNGRANTED_PATCH_WROTE");
+  const ungrantedCount = await riskCount(harness);
+  assert.equal((await createRisk(harness, { riskStatement: "The ungranted agent's risk", ...derivedHigh }, agent)).status, 403, "AGENT_UNGRANTED_CREATE_NOT_REFUSED");
+  assert.equal(await riskCount(harness), ungrantedCount, "AGENT_UNGRANTED_CREATE_WROTE_A_RISK");
 
-  const countBefore = await riskCount(harness);
-  await refusedToTheAgent(await createRisk(harness, { riskStatement: "The agent's override", ...derivedHigh, inherentRating: "Critical", inherentRatingOverrideReason: "x" }, agent), "AGENT_CREATE_OVERRIDE");
-  assert.equal(await riskCount(harness), countBefore, "AGENT_CREATE_OVERRIDE_WROTE_A_RISK");
+  await withRoleGrantedFunctions(harness, "Security Analyst Agent", AGENT_BASE_EDIT_FUNCTIONS, async () => {
+    await refusedToTheAgent(await patchRisk(harness, riskId, { inherentRating: "Critical", inherentRatingOverrideReason: "x" }, agent), "AGENT_PATCH_OVERRIDE");
+    await refusedToTheAgent(await patchRisk(harness, riskId, { inherentRatingOverrideReason: null }, agent), "AGENT_PATCH_NULL_REASON");
+    assert.deepEqual(await persisted(harness, riskId), before, "AGENT_PATCH_OVERRIDE_WROTE");
 
-  // A person's override, then the agent moves it to another departing rating, relying on the person's stored reason.
-  const overridden = await storedRisk(harness, { residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "High" });
-  assert.equal((await patchRisk(harness, overridden, { residualRating: "Critical", residualRatingOverrideReason: "Board-level exposure" })).status, 200, "PERSON_OVERRIDE_REFUSED");
-  const overriddenBefore = await persisted(harness, overridden);
-  await refusedToTheAgent(await patchRisk(harness, overridden, { residualRating: "Moderate" }, agent), "AGENT_MOVES_A_PERSONS_OVERRIDE");
-  assert.deepEqual(await persisted(harness, overridden), overriddenBefore, "AGENT_MOVED_A_PERSONS_OVERRIDE");
+    const countBefore = await riskCount(harness);
+    await refusedToTheAgent(await createRisk(harness, { riskStatement: "The agent's override", ...derivedHigh, inherentRating: "Critical", inherentRatingOverrideReason: "x" }, agent), "AGENT_CREATE_OVERRIDE");
+    assert.equal(await riskCount(harness), countBefore, "AGENT_CREATE_OVERRIDE_WROTE_A_RISK");
 
-  // Allowed: a stored departing rating resent unchanged, and an input change that clears the override.
-  assert.equal((await patchRisk(harness, overridden, { residualRating: "Critical", riskStatement: "The agent restates the risk." }, agent)).status, 200, "AGENT_RESENT_RATING_REFUSED");
-  const cleared = await patchRisk(harness, overridden, { residualLikelihood: "Rare" }, agent);
-  const clearedBody = await json(cleared);
-  assert.equal(cleared.status, 200, `AGENT_INPUT_CHANGE_REFUSED ${JSON.stringify(clearedBody)}`);
-  assert.deepEqual(clearedBody.overridesCleared, [{ stage: "residual", reason: "Board-level exposure" }], "AGENT_INPUT_CHANGE_DID_NOT_CLEAR");
-  const risk = await stored(harness, overridden);
-  assert.equal(risk.residualRatingOverrideReason ?? null, null, "AGENT_INPUT_CHANGE_KEPT_THE_REASON");
-  assert.equal(risk.residualRating, "Low", "AGENT_INPUT_CHANGE_DID_NOT_DERIVE");
-  // Allowed: sending the derived rating.
-  assert.equal((await patchRisk(harness, riskId, { inherentRating: "High", riskStatement: "The agent resends the derived rating." }, agent)).status, 200, "AGENT_DERIVED_RATING_REFUSED");
+    // A person's override, then the agent moves it to another departing rating, relying on the person's stored reason.
+    const overridden = await storedRisk(harness, { residualLikelihood: "Likely", highestResidualConsequence: "Major", residualRating: "High" });
+    assert.equal((await patchRisk(harness, overridden, { residualRating: "Critical", residualRatingOverrideReason: "Board-level exposure" })).status, 200, "PERSON_OVERRIDE_REFUSED");
+    const overriddenBefore = await persisted(harness, overridden);
+    await refusedToTheAgent(await patchRisk(harness, overridden, { residualRating: "Moderate" }, agent), "AGENT_MOVES_A_PERSONS_OVERRIDE");
+    assert.deepEqual(await persisted(harness, overridden), overriddenBefore, "AGENT_MOVED_A_PERSONS_OVERRIDE");
+
+    // Allowed: a stored departing rating resent unchanged, and an input change that clears the override.
+    assert.equal((await patchRisk(harness, overridden, { residualRating: "Critical", riskStatement: "The agent restates the risk." }, agent)).status, 200, "AGENT_RESENT_RATING_REFUSED");
+    const cleared = await patchRisk(harness, overridden, { residualLikelihood: "Rare" }, agent);
+    const clearedBody = await json(cleared);
+    assert.equal(cleared.status, 200, `AGENT_INPUT_CHANGE_REFUSED ${JSON.stringify(clearedBody)}`);
+    assert.deepEqual(clearedBody.overridesCleared, [{ stage: "residual", reason: "Board-level exposure" }], "AGENT_INPUT_CHANGE_DID_NOT_CLEAR");
+    const risk = await stored(harness, overridden);
+    assert.equal(risk.residualRatingOverrideReason ?? null, null, "AGENT_INPUT_CHANGE_KEPT_THE_REASON");
+    assert.equal(risk.residualRating, "Low", "AGENT_INPUT_CHANGE_DID_NOT_DERIVE");
+    // Allowed: sending the derived rating.
+    assert.equal((await patchRisk(harness, riskId, { inherentRating: "High", riskStatement: "The agent resends the derived rating." }, agent)).status, 200, "AGENT_DERIVED_RATING_REFUSED");
+  });
 });
 
 /* ---------------------------------------------------------------------------------------------------------------------

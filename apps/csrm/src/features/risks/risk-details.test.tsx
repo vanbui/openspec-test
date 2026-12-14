@@ -141,6 +141,8 @@ const detail: RiskDetail = {
   closure: null,
   allowedActs: [],
   withheldReason: null,
+  // 22 verification gap 1 (D-14): the appetite's served ratings, here the code defaults.
+  exceptionRatings: ['Critical'], executiveApproverRatings: ['High', 'Critical'],
 };
 
 type PickerRecord = { documentId: string; name: string; detail?: string };
@@ -899,7 +901,7 @@ describe('the Risk detail route boundaries', () => {
 describe('RiskDetails: the released decision group (17.1-12)', () => {
   const riley = { documentId: 'owner-riley', displayName: 'Riley Chen' };
   const decided = {
-    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
     decisions: [{
       id: 'd-1', riskId: 'risk-1', riskNumber: 'RSK-2026-001', roundNumber: 1, act: 'decide' as const, part: 'risk-owner' as const, actor: riley,
       choice: 'Accept' as const, rationale: 'Within appetite: retain it.', comment: null, treatmentPlan: null, treatmentOwner: null, treatmentResolveDate: null,

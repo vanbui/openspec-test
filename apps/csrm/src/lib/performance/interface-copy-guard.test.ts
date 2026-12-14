@@ -84,6 +84,17 @@ export const sanctionedCopy: Readonly<Record<string, readonly string[]>> = {
   'run record': ['No AI run record'],
   // Phase 21 (21-17): the Reports index description, exactly as 21-UI-SPEC §3.1 (approved at P21-E1) writes it.
   'authorised scope': ['Read-only, from recorded history in your authorised scope.'],
+  // Phase 22 (22-18): the reference-data permission state, exactly as 22-UI-SPEC §2 (approved at P22-E2) writes it.
+  workspace: ['Your workspace shows the work you can open.'],
+  // Phase 22 (22-20): the AI data policy page and the configuration index, exactly as 22-UI-SPEC §6.5 (approved at P22-E2) writes them.
+  ceiling: [
+    'Approved ceiling',
+    'No ceiling in development',
+    'Nothing is refused in development until a ceiling is set.',
+    'No ceiling set',
+    'The ceiling comes from the deployment until you record one here.',
+    'so a lower ceiling refuses queued generations above it',
+  ],
 };
 
 /*
@@ -108,6 +119,12 @@ const guardedDirectories = [
   'src/features/saved-views',
   // Phase 20 review WC-05 (20-UI-SPEC §7; plan 20-22): every shipped module of the analyst's post-release panel and dialogs.
   'src/features/risks/post-release',
+  // Phase 22 (22-UI-SPEC §9, §10, §3; plan 22-19): every shipped module of the access review.
+  'src/features/access-review',
+  // Phase 22 (22-UI-SPEC §5, §6; plan 22-20): every shipped module of the configuration index and setting pages.
+  'src/features/configuration',
+  // Phase 22 (22-UI-SPEC §7; plan 22-21): every shipped module of the division and business unit lists.
+  'src/features/lists',
 ] as const;
 const excludedModules = new Set(['src/components/shell/role-switcher.tsx']);
 const directoryModules = guardedDirectories.flatMap((directory) => readdirSync(resolve(webRoot, directory), { recursive: true, encoding: 'utf8' })
@@ -829,6 +846,8 @@ const phase18Contract = readFileSync(resolve(phase19ContractRoot, '18-UI-SPEC.md
 const phase20Contract = readFileSync(resolve(phase19ContractRoot, '20-UI-SPEC.md'), 'utf8');
 /* Phase 21 (21-04; F-B14, ruling 19): 21-UI-SPEC as the pilot approved it, pilot amendments 1 to 14 included (12 to 14 at P21-E10); its strings join the approved set. */
 const phase21Contract = readFileSync(resolve(phase19ContractRoot, '21-UI-SPEC.md'), 'utf8');
+/* Phase 22 (22-18; D-W1): 22-UI-SPEC as the pilot approved it (P22-E2, amendments 1 to 11); its strings join the approved set. */
+const phase22Contract = readFileSync(resolve(phase19ContractRoot, '22-UI-SPEC.md'), 'utf8');
 const supersededContracts = ['10-UI-SPEC.md', '06-UI-SPEC.md'].map((path) => readFileSync(resolve(phase19ContractRoot, path), 'utf8'));
 
 /** The export, report and import modules whose every readable literal the contract must admit. */
@@ -906,7 +925,7 @@ const retiredByAmendmentR2 = ['{} CSV columns', 'CSV row', 'Future step'];
  */
 const awaitingThePilot: Readonly<Record<string, readonly string[]>> = {};
 
-const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...contractStrings(phase18Contract), ...contractStrings(phase20Contract), ...contractStrings(phase21Contract), ...supersededContracts.flatMap(contractStrings)];
+const phase19Approved = [...contractStrings(phase19Contract), ...contractStrings(phase17Contract), ...contractStrings(phase18Contract), ...contractStrings(phase20Contract), ...contractStrings(phase21Contract), ...contractStrings(phase22Contract), ...supersededContracts.flatMap(contractStrings)];
 
 /*
  * 18-REVIEW WD-16 (18-19 finding 4): §2.5's keymap is a table whose cells are table text, not backticked strings, so they
@@ -1058,6 +1077,14 @@ describe('the Phase 19 export, report and import copy is drawn from the contract
       expect(admittedBy(phase19Approved, text), text).toBe(true);
     }
     expect(admittedBy(phase19Approved, 'Over 10 days and counting.')).toBe(false);
+  });
+
+  it('admits Phase 22’s approved words through 22-UI-SPEC (22-18; D-W1)', () => {
+    for (const text of ['You don’t have permission to change {}', '{} are maintained by the Admin. You can read and export them.', 'You don’t have permission to view reference data', 'Reference data is for Security Analysts and the Admin. Your workspace shows the work you can open.', 'Maintained by the Admin. You can read and export it.']) {
+      expect(admittedBy(phase19Approved, text), text).toBe(true);
+    }
+    expect(phase22Contract).toContain('`You don’t have permission to view reference data`');
+    expect(admittedBy(phase19Approved, 'Reference data is maintained by Security Analysts.')).toBe(false);
   });
 
   it('retires §10’s Phase 10 strings, R1’s and R2’s, wherever an older contract still holds them', () => {

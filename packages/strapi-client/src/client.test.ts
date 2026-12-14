@@ -41,7 +41,7 @@ describe('createStrapiClient', () => {
     const client = createStrapiClient<MessagePaths>({ baseUrl: 'https://strapi.test/api',
       getHeaders: async () => ({ authorization: `Bearer ${token}` }), fetch });
     const result = await client.POST('/messages', { body: { message: 'Export' }, parseAs: 'stream', cache: 'no-store', signal: abort.signal });
-    expectTypeOf(result.data).toEqualTypeOf<ReadableStream<Uint8Array> | null | undefined>();
+    expectTypeOf(result.data).toEqualTypeOf<ReadableStream<Uint8Array<ArrayBuffer>> | null | undefined>();
     const reader = result.data!.getReader();
     expect((await reader.read()).value).toEqual(new Uint8Array([1]));
     const next = reader.read(); release(); expect((await next).value).toEqual(new Uint8Array([2, 3]));

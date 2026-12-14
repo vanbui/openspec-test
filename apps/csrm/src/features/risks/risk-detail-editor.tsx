@@ -34,6 +34,7 @@ import type { ServedCellConflict, ServedCellValue } from '@/lib/api/transport/se
 import { formatInstant } from '@/lib/time/format-instant';
 import { updateRiskDetailAction, type RiskDetailServerActionResult } from './risk-actions';
 import type { RiskDetail } from './risk-schema';
+import { heldRiskTypeChoice, riskTypeChoiceLabel } from '@/features/lists/list-options';
 
 type NamedRecord = { documentId: string; name: string };
 export type RiskRelationSearch = (input: RelationPickerSearchInput) => Promise<RelationPickerSearchResult>;
@@ -148,7 +149,9 @@ function chosenRelation(item: RelationPickerItem | null, id: unknown): NamedReco
   return item && typeof id === 'string' && item.documentId === id ? { documentId: item.documentId, name: item.name } : null;
 }
 
-function riskTypeRelation(options: RiskDetailsOptions, id: unknown): RiskDetail['riskType'] {
+function riskTypeRelation(options: RiskDetailsOptions, id: unknown, held: RiskDetail['riskType']): RiskDetail['riskType'] {
+  // 22-22 (X-77): a retired type the risk holds stays as it was served; the active list never names it.
+  if (held && id === held.documentId) return held;
   const riskType = relation(options.riskTypes, id);
   return riskType ? { documentId: riskType.documentId, name: riskType.name, description: riskType.description } : null;
 }
@@ -161,7 +164,7 @@ function mergeDetail(detail: RiskDetail, values: RiskUpdateInput, result: Record
     documentId: detail.documentId,
     riskNumber: typeof result.riskNumber === 'string' ? result.riskNumber : detail.riskNumber,
     parentLock: detail.parentLock,
-    riskType: 'riskType' in values ? riskTypeRelation(options, values.riskType) : detail.riskType,
+    riskType: 'riskType' in values ? riskTypeRelation(options, values.riskType, detail.riskType) : detail.riskType,
     riskOwner: 'riskOwner' in values ? relation(Object.values(selectedOwners), values.riskOwner) : detail.riskOwner,
     treatmentOwner: 'treatmentOwner' in values ? relation(Object.values(selectedOwners), values.treatmentOwner) : detail.treatmentOwner,
     informationSystemImpacted: 'informationSystemImpacted' in values ? chosenRelation(selected.informationSystemImpacted, values.informationSystemImpacted) : detail.informationSystemImpacted,
@@ -172,6 +175,13 @@ function mergeDetail(detail: RiskDetail, values: RiskUpdateInput, result: Record
 export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onSaved, options, searchOwners }: RiskDetailEditorProps) {
   const initial = useMemo(() => initialValues(detail), [detail]);
   const form = useForm<RiskUpdateInput>({ defaultValues: initial, mode: 'onBlur' });
+  /*
+   * 22-22 (D-18; X-77): the active Risk Types, after the retired one the risk holds, if it holds one: kept selected and
+   * read `{name} (retired)`, so a save never clears it unseen.
+   */
+  const heldRiskType = heldRiskTypeChoice(detail.riskType?.documentId ?? null, options.riskTypes, detail.riskType ? [detail.riskType] : []);
+  const activeRiskTypeIds = new Set(options.riskTypes.map((type) => type.documentId));
+  const riskTypeOptions = (heldRiskType ? [heldRiskType, ...options.riskTypes] : options.riskTypes).map((type) => ({ label: riskTypeChoiceLabel(type, activeRiskTypeIds), value: type.documentId }));
   const [formError, setFormError] = useState<string | null>(null);
   /* 18-15 (D-14; X-56): each stale field of the last save, and the bases `Keep mine` and `Take theirs` moved on. */
   const [conflicts, setConflicts] = useState<Readonly<Record<string, ServedCellConflict>>>({});
@@ -253,7 +263,7 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
     if (value === null || value === undefined || value === '') return 'Not set';
     const text = String(value);
     if (field === 'riskOwner' || field === 'treatmentOwner') return selectedOwners[text]?.displayName ?? conflictNames[text] ?? null;
-    if (field === 'riskType') return options.riskTypes.find((type) => type.documentId === text)?.name ?? null;
+    if (field === 'riskType') return riskTypeOptions.find((type) => type.value === text)?.label ?? null;
     if (field === 'informationSystemImpacted' || field === 'informationAssetImpacted') return (selectedRelations[field]?.documentId === text ? selectedRelations[field]!.name : null) ?? conflictNames[text] ?? options.requestSystems.concat(options.requestAssets).find((item) => item.documentId === text)?.name ?? null;
     return text;
   };
@@ -302,7 +312,7 @@ export function RiskDetailEditor({ detail, onCancel, onConflict, onNoChange, onS
       <div className="grid gap-5">
         {textFields.map(([name, label, multiline], index) => <div className="grid gap-2" key={name}><TextField autoFocus={index === 0} error={form.formState.errors[name]?.message} label={label} multiline={multiline} name={name} register={form.register} />{conflictFor(name)}</div>)}
         <h2 className="pt-2 text-heading-md">Ratings</h2>
-        <SelectField error={form.formState.errors.riskType?.message} label="Risk type" name="riskType" options={options.riskTypes.map((item) => ({ label: item.name, value: item.documentId }))} register={form.register} />
+        <SelectField error={form.formState.errors.riskType?.message} label="Risk type" name="riskType" options={riskTypeOptions} register={form.register} />
         {conflictFor('riskType')}
         <div><OwnerCombobox errorId="riskOwner-error" invalid={Boolean(form.formState.errors.riskOwner)} label="Risk owner" onValueChange={(owner) => chooseOwner('riskOwner', owner)} searchOwners={searchOwners} value={selectedRiskOwner} /><FieldError id="riskOwner-error" message={form.formState.errors.riskOwner?.message} />{conflictFor('riskOwner')}</div>
         <div className="grid min-w-0 gap-2">

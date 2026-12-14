@@ -337,12 +337,18 @@ test("Administration route inventory is token-only, exact-grant, human-only, and
   }
 });
 
-test("single-owner picker routes keep the legacy envelope and deny canonical Administration queries to agents", async () => {
+/*
+ * 22-16 (Phase 22 D-09): the service agent holds no explicit grant, so the legacy picker envelope is proven through the
+ * human analyst, and the agent is refused the picker and the canonical Administration list alike.
+ */
+test("single-owner picker routes keep the legacy envelope and deny the pickers and canonical Administration queries to agents", async () => {
   const harness = await harnessPromise;
   for (const path of ["risk_types", "controls"] as const) {
-    const legacy = await harness.request({ path: `/api/v1/${path}`, identity: harness.identities.serviceAnalystAgent });
+    const legacy = await harness.request({ path: `/api/v1/${path}`, identity: harness.identities.analyst });
     assert.equal(legacy.status, 200, `LEGACY_${path}_PICKER_GRANT_CHANGED`);
     assert.deepEqual(Object.keys(await legacy.json() as Record<string, unknown>), ["data"]);
+    const agentPicker = await harness.request({ path: `/api/v1/${path}`, identity: harness.identities.serviceAnalystAgent });
+    assert.equal(agentPicker.status, 403, `AGENT_REACHED_${path}_PICKER`);
 
     const canonical = await harness.request({
       path: `/api/v1/${path}?q=&sort=name%3Aasc&page=1&pageSize=25`,

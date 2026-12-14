@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -24,6 +24,7 @@ import { controlLabel } from '@/features/assessments/control-label';
 import type { AdministrationActionResult } from './administration-actions';
 import type { ApplicableControlOption } from './applicable-controls';
 import { administrationSearchDelayMs, getAdministrationConfig, type AdministrationKind } from './administration-config';
+import { assetOwnerLabel, ReferenceHistory } from './administration-workspace';
 import {
   controlTypeValues,
   dataClassificationValues,
@@ -58,6 +59,15 @@ function ownerIdOf(owner: string | InformationAssetOwner | null | undefined): st
   return typeof owner === 'string' ? owner : owner?.documentId ?? null;
 }
 
+/*
+ * The owner the combobox shows (D-37, UI-SPEC §16.4; 22-30, 22-UI-SPEC §4.3): a system's owner by its served name, an
+ * asset's by the served person's name, `{name} (inactive)` for an inactive person; never the id.
+ */
+function seededOwner(owner: string | InformationAssetOwner | null | undefined, ownerName: string | null | undefined): ActiveUser | null {
+  if (typeof owner === 'string') return { documentId: owner, displayName: ownerName?.trim() || 'Name not available' };
+  return owner ? { documentId: owner.documentId, displayName: assetOwnerLabel(owner) } : null;
+}
+
 /** A served record as the form's values, its owner as the person's documentId. */
 function formValuesOf(record: AdministrationRecord): FormValues {
   const { owner, ...values } = record as AdministrationRecord & { owner?: string | InformationAssetOwner | null };
@@ -75,7 +85,18 @@ export type AdministrationFormProps = {
   searchControls?: (input: unknown) => Promise<readonly ApplicableControlOption[]>;
   initialControlOptions?: readonly ApplicableControlOption[];
   searchOwners?: (input: { search: string }) => Promise<OwnerSearchResult>;
+  /**
+   * Phase 22 (22-18; D-06; 22-UI-SPEC §4.1): a reader (a Security Analyst without `reference-data:manage`) sees the record's
+   * details with every field disabled and no Edit or Save; the Admin alone changes reference data. Presentation only:
+   * Strapi refuses the write (22-04).
+   */
+  readOnly?: boolean;
+  /** Phase 22 (22-22; 22-UI-SPEC §4.1): the record's status and the Admin's Retire or Reinstate, beside Edit (Risk Types). */
+  statusAction?: ReactNode;
 };
+
+/* 22-UI-SPEC §4.3: the asset owner field's hint. */
+const ASSET_OWNER_HINT = 'The person accountable for this asset.';
 
 /*
  * An optional text field left blank, or holding only spaces, is empty: it submits null, the value the
@@ -117,7 +138,7 @@ function applyFailure(result: Extract<AdministrationActionResult<AdministrationR
   setFormError(result.formError);
 }
 
-export function AdministrationForm({ createAction, documentId, initialControlOptions = [], initialValues, kind, mode, searchControls, searchOwners, updateAction }: AdministrationFormProps) {
+export function AdministrationForm({ createAction, documentId, initialControlOptions = [], initialValues, kind, mode, readOnly = false, searchControls, searchOwners, statusAction, updateAction }: AdministrationFormProps) {
   const config = getAdministrationConfig(kind);
   const router = useRouter();
   const [formError, setFormError] = useState<string | null>(null);
@@ -127,9 +148,7 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
     () => Object.fromEntries(initialControlOptions.map((option) => [option.documentId, option.label])),
   );
   // The owner shows by its served name, never its id (D-37, UI-SPEC §16.4).
-  const [selectedOwner, setSelectedOwner] = useState<ActiveUser | null>(() => typeof initialValues?.owner === 'string'
-    ? { documentId: initialValues.owner, displayName: initialValues.ownerName?.trim() || 'Name not available' }
-    : null);
+  const [selectedOwner, setSelectedOwner] = useState<ActiveUser | null>(() => seededOwner(initialValues?.owner, initialValues?.ownerName));
   const controlSearchRef = useRef<HTMLInputElement>(null);
   const controlOptionsRef = useRef<HTMLDivElement>(null);
   const controlSearchTimerRef = useRef<number | null>(null);
@@ -155,6 +174,7 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
     integrityRating: initialValues?.integrityRating ?? null, availabilityRating: initialValues?.availabilityRating ?? null,
     containsPersonalData: initialValues?.containsPersonalData ?? false, containsLegalData: initialValues?.containsLegalData ?? false,
     containsCreditCardData: initialValues?.containsCreditCardData ?? false, comments: initialValues?.comments ?? null,
+    owner: ownerIdOf(initialValues?.owner),
   } : {
     name: initialValues?.name ?? '',
     description: initialValues?.description ?? '',
@@ -232,13 +252,22 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
   return (
     <div className="space-y-8">
       <PageHeader
-        description={formDescription(kind, mode)}
+        // P22-E7: a reader is not told to edit or manage the record; the form omits its edit description rather than inventing wording.
+        description={readOnly ? undefined : formDescription(kind, mode)}
         title={mode === 'create' ? `Create ${config.label}` : kind === 'controls' ? controlLabel({ controlNumber: initial.controlNumber ?? '', name: initial.name, framework: initial.framework }) : initial.name || config.label}
       />
-      {mode === 'edit' ? <Button type="button" variant="outline" onClick={() => form.setFocus(kind === 'controls' ? 'controlNumber' : 'name')}>Edit {config.label}</Button> : null}
+      {mode === 'edit' && (!readOnly || statusAction) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {readOnly ? null : <Button type="button" variant="outline" onClick={() => form.setFocus(kind === 'controls' ? 'controlNumber' : 'name')}>Edit {config.label}</Button>}
+          {/* 22-30 (D-06, D-12; §4.1): the record's history is the Admin's; a reader is not given it. */}
+          {readOnly || !documentId ? null : <ReferenceHistory documentId={documentId} kind={kind} name={kind === 'controls' ? controlLabel({ controlNumber: initial.controlNumber ?? '', name: initial.name, framework: initial.framework }) : initial.name || config.label} />}
+          {statusAction}
+        </div>
+      ) : null}
       {formError ? <Alert variant="destructive" role="alert"><AlertTitle>{config.label} could not be saved</AlertTitle><AlertDescription>{formError}</AlertDescription></Alert> : null}
       <Form {...form}>
         <form className="space-y-8" noValidate onSubmit={form.handleSubmit(submit)}>
+          <fieldset className="contents" disabled={readOnly}>
           {kind === 'controls' ? <>
           <FormSection title="Identity" description="Identify this control and the framework it comes from.">
             <FormField control={form.control} name="controlNumber" render={({ field }) => <FormItem><FormLabel>Control number</FormLabel><FormControl><Input {...field} value={String(field.value ?? '')} aria-required="true" /></FormControl><FormDescription>Enter a unique Control number.</FormDescription><FormMessage /></FormItem>} />
@@ -275,6 +304,8 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
             <FormField control={form.control} name="description" render={({ field }) => <FormItem><FormLabel>Description</FormLabel><FormControl><Textarea {...field} value={String(field.value ?? '')} onChange={(event) => field.onChange(optionalText(event.target.value))} /></FormControl><FormMessage /></FormItem>} />
             <FormField control={form.control} name="type" render={({ field }) => <FormItem><FormLabel>Type</FormLabel><FormControl><Input {...field} value={String(field.value ?? '')} onChange={(event) => field.onChange(optionalText(event.target.value))} /></FormControl><FormMessage /></FormItem>} />
             <FormField control={form.control} name="location" render={({ field }) => <FormItem><FormLabel>Location</FormLabel><FormControl><Input {...field} value={String(field.value ?? '')} onChange={(event) => field.onChange(optionalText(event.target.value))} /></FormControl><FormMessage /></FormItem>} />
+            {/* 22-30 (D-21; 22-UI-SPEC §4.3): the optional accountable owner, any eligible person (X-40); Strapi decides eligibility (22-08). */}
+            <FormField control={form.control} name="owner" render={({ field }) => <FormItem><FormControl><OwnerCombobox hint={ASSET_OWNER_HINT} label="Owner" onValueChange={(owner) => { setSelectedOwner(owner); field.onChange(owner?.documentId ?? null); }} searchOwners={resolvedSearchOwners} value={selectedOwner} /></FormControl><FormMessage /></FormItem>} />
           </FormSection>
           <FormSection title="Classification and assurance" description="Record classification and assurance ratings.">
             <FormField control={form.control} name="dataClassification" render={({ field }) => <FormItem><FormLabel>Data classification</FormLabel><FormControl><select className={`${nativeSelectClassName} w-full`} value={String(field.value ?? '')} onChange={(event) => field.onChange(event.target.value || null)}><option value="">Not provided</option>{dataClassificationValues.map((value) => <option key={value}>{value}</option>)}</select></FormControl><FormMessage /></FormItem>} />
@@ -293,8 +324,9 @@ export function AdministrationForm({ createAction, documentId, initialControlOpt
             <FormField control={form.control} name="applicableControls" render={({ field }) => <FormItem><FormLabel>Applicable controls</FormLabel><FormControl><div className="space-y-3"><div className="flex gap-2"><Input aria-label="Applicable controls" aria-autocomplete="list" aria-controls={controlOptions.length ? 'applicable-control-options' : undefined} aria-expanded={controlOptions.length > 0} role="combobox" ref={controlSearchRef} onInput={(event) => handleControlInput(event.currentTarget.value)} /><Button type="button" variant="outline" onClick={() => void searchRemoteControls()}>Search controls</Button></div><p className="sr-only" role="status" aria-live="polite">{controlOptions.length} control options available.</p>{controlOptions.length ? <div className="rounded-lg border border-border bg-popover p-1" id="applicable-control-options" ref={controlOptionsRef} role="listbox">{controlOptions.filter((option) => !field.value?.includes(option.documentId)).map((option) => <button className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm hover:bg-muted" data-label={option.label} key={option.documentId} onClick={() => { field.onChange([...(field.value ?? []), option.documentId]); setSelectedControlLabels((labels) => ({ ...labels, [option.documentId]: option.label })); if (controlSearchRef.current) controlSearchRef.current.value = ''; }} role="option" type="button">{option.label}</button>)}</div> : null}<fieldset className="rounded-lg border border-border p-4"><legend className="px-1 text-sm font-medium">Selected applicable controls</legend>{field.value?.length ? field.value.map((controlId) => <label className="flex min-h-11 items-center gap-3 text-sm" key={controlId}><Checkbox checked onCheckedChange={(checked) => { if (!checked) field.onChange(field.value?.filter((id) => id !== controlId)); }} />{selectedControlLabels[controlId] ?? 'Control not found'}</label>) : <p className="text-sm text-muted-foreground">No applicable controls selected.</p>}</fieldset></div></FormControl><FormDescription>Search by control number, name or framework.</FormDescription><FormMessage /></FormItem>} />
           </FormSection>
           </>}
+          </fieldset>
           <div className="flex flex-wrap gap-3">
-            <Button disabled={form.formState.isSubmitting} type="submit">{form.formState.isSubmitting ? mode === 'create' ? 'Creating…' : 'Saving…' : mode === 'create' ? `Create ${config.label}` : 'Save changes'}</Button>
+            {readOnly ? null : <Button disabled={form.formState.isSubmitting} type="submit">{form.formState.isSubmitting ? mode === 'create' ? 'Creating…' : 'Saving…' : mode === 'create' ? `Create ${config.label}` : 'Save changes'}</Button>}
             {form.formState.isDirty ? <ConfirmDialog cancelLabel="Keep editing" confirmLabel="Discard changes" confirmVariant="destructive" description={`Your changes to this ${config.label} have not been saved.`} onConfirm={() => router.push(config.listPath)} pendingLabel="Discarding…" title="Discard unsaved changes?" trigger={returnLink} /> : returnLink}
           </div>
         </form>

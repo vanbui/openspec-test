@@ -70,7 +70,7 @@ export class AccessReviewQueryError extends Error {
 }
 
 export type AccessReviewStrapi = {
-  db: { query: (uid: string) => unknown };
+  db: { query: (uid: string) => unknown; connection?: unknown };
   log?: { warn?: (message: string) => void };
 };
 
@@ -131,21 +131,30 @@ function paginationOf(page: number, pageSize: AccessReviewPageSize, total: numbe
 
 const ROLE_HOLDERS_QUERY_INVALID = "CSRM role holders query is invalid.";
 
-export type RoleHolderFilters = { role: RoleHolderRoleFilter; status: RoleHolderStatusFilter; notes?: RoleHolderNotesFilter };
+export type RoleHolderFilters = { role: RoleHolderRoleFilter; status: RoleHolderStatusFilter; notes?: RoleHolderNotesFilter; person?: string };
 export type RoleHoldersQuery = RoleHolderFilters & { page: number; pageSize: AccessReviewPageSize };
 
-/** The role holders filters alone (the export's query): `role`, `status` and `notes`; anything else is refused. */
-export function parseRoleHolderFilters(query: unknown, allowed: readonly string[] = ["role", "status", "notes"]): RoleHolderFilters {
+/**
+ * One IdamBox User's documentId (22 verification gap 7): the change log's user subject, the shape its `changedBy` takes.
+ * A reference to nobody, or to someone outside the review, selects no one rather than a refusal, so the read never says
+ * who exists outside the review (ruling 19).
+ */
+const ROLE_HOLDER_PERSON = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The role holders filters alone (the export's query): `role`, `status`, `notes` and `person`; anything else is refused. */
+export function parseRoleHolderFilters(query: unknown, allowed: readonly string[] = ["role", "status", "notes", "person"]): RoleHolderFilters {
   const value = closedQuery(query, allowed, ROLE_HOLDERS_QUERY_INVALID);
   const role = member(ROLE_HOLDER_ROLE_FILTERS, singleText(value.role, ROLE_HOLDERS_QUERY_INVALID), "any-explicit", ROLE_HOLDERS_QUERY_INVALID)!;
   const status = member(ROLE_HOLDER_STATUS_FILTERS, singleText(value.status, ROLE_HOLDERS_QUERY_INVALID), "any", ROLE_HOLDERS_QUERY_INVALID)!;
   const notes = member(ROLE_HOLDER_NOTES_FILTERS, singleText(value.notes, ROLE_HOLDERS_QUERY_INVALID), undefined, ROLE_HOLDERS_QUERY_INVALID);
-  return { role, status, ...(notes === undefined ? {} : { notes }) };
+  const person = singleText(value.person, ROLE_HOLDERS_QUERY_INVALID);
+  if (person !== undefined && !ROLE_HOLDER_PERSON.test(person)) throw new AccessReviewQueryError(ROLE_HOLDERS_QUERY_INVALID);
+  return { role, status, ...(notes === undefined ? {} : { notes }), ...(person === undefined ? {} : { person }) };
 }
 
 /** The role holders read's closed query: the filters, `page` and `pageSize`; any other parameter or value is 400. */
 export function parseRoleHoldersQuery(query: unknown): RoleHoldersQuery {
-  const value = closedQuery(query, ["role", "status", "notes", "page", "pageSize"], ROLE_HOLDERS_QUERY_INVALID);
+  const value = closedQuery(query, ["role", "status", "notes", "person", "page", "pageSize"], ROLE_HOLDERS_QUERY_INVALID);
   const { page: _page, pageSize: _pageSize, ...filters } = value;
   return { ...parseRoleHolderFilters(filters), ...pageOf(value, ROLE_HOLDERS_QUERY_INVALID) };
 }
@@ -264,6 +273,7 @@ export function selectedBy(person: ReviewedPerson, filters: RoleHolderFilters): 
   if (filters.status !== "any" && person.accountStatus !== filters.status) return false;
   if (filters.notes === "any" && person.reviewNotes.length === 0) return false;
   if (filters.notes === "none" && person.reviewNotes.length !== 0) return false;
+  if (filters.person !== undefined && person.documentId !== filters.person) return false;
   return true;
 }
 
@@ -494,15 +504,33 @@ export function parseConfigurationChangesQuery(query: unknown): ChangeLogQuery {
   return { ...parseChangeLogFilters(filters), ...pageOf(value, CHANGE_LOG_QUERY_INVALID) };
 }
 
+/** The change log's table, which the subject filter's literal match reads (the content type's collectionName). */
+const CONFIGURATION_CHANGE_TABLE = "csrm_configuration_changes";
+
+type SubjectSubquery = { select: (column: string) => { whereRaw: (sql: string, bindings: readonly string[]) => unknown } };
+
+/**
+ * The ids of the rows whose label contains `subject` as typed, in any case (22 review IN-03): Strapi's `$containsi`
+ * writes `LIKE` with no escape, so a `%` or `_` in the search would match any characters. This matches them literally
+ * under `ESCAPE '!'`, as the other CSRM searches do (`literalContains`), as a subquery the predicate reads with `$in`.
+ */
+function subjectContains(strapi: AccessReviewStrapi, subject: string): unknown {
+  const connection = strapi.db.connection as ((table: string) => SubjectSubquery) | undefined;
+  if (typeof connection !== "function") throw new Error("CSRM change log subject filter is unavailable.");
+  const pattern = `%${subject.replace(/[!%_]/g, "!$&")}%`;
+  return connection(CONFIGURATION_CHANGE_TABLE).select("id").whereRaw("LOWER(subject_label) LIKE LOWER(?) ESCAPE '!'", [pattern]);
+}
+
 /**
  * The stored rows the filters select, as one database predicate. Who changed it reads the row's origin: a person's
  * changes are the `csrm` rows still linked to them (a departed person's rows keep only the name recorded with them, so
- * no person filter finds them); `identity-platform` and `system` are those origins. Days bound `createdAt` in UTC.
+ * no person filter finds them); `identity-platform` and `system` are those origins. Days bound `createdAt` in UTC. The
+ * subject is a fragment of the label matched as typed, `%` and `_` included (`subjectContains`).
  */
-export function changeLogWhere(filters: ChangeLogFilters): RecordValue {
+export function changeLogWhere(strapi: AccessReviewStrapi, filters: ChangeLogFilters): RecordValue {
   const clauses: RecordValue[] = [];
   if (filters.areas !== undefined) clauses.push({ area: { $in: [...filters.areas] } });
-  if (filters.subject !== undefined) clauses.push({ subjectLabel: { $containsi: filters.subject } });
+  if (filters.subject !== undefined) clauses.push({ id: { $in: subjectContains(strapi, filters.subject) } });
   if (filters.subjectType !== undefined && filters.subjectRef !== undefined) clauses.push({ subjectType: filters.subjectType, subjectRef: filters.subjectRef });
   if (filters.changedBy !== undefined) {
     clauses.push(filters.changedBy.kind === "person"
@@ -525,7 +553,7 @@ const CHANGE_LOG_ORDER: RecordValue[] = [{ createdAt: "desc" }, { id: "desc" }];
 
 /** The count of the stored rows the filters select (readable or not: the log hides no row). */
 export async function countChangeLog(strapi: AccessReviewStrapi, filters: ChangeLogFilters): Promise<number> {
-  return rows(strapi, CONFIGURATION_CHANGE_UID).count({ where: changeLogWhere(filters) });
+  return rows(strapi, CONFIGURATION_CHANGE_UID).count({ where: changeLogWhere(strapi, filters) });
 }
 
 /** Which of the readable entries' subjects still exist: one read per subject type; a setting always exists. */
@@ -554,7 +582,7 @@ async function existingSubjects(strapi: AccessReviewStrapi, entries: readonly Co
  */
 export async function readChangeLogSlice(strapi: AccessReviewStrapi, filters: ChangeLogFilters, offset: number, limit: number): Promise<ChangeLogItem[]> {
   const stored = await rows(strapi, CONFIGURATION_CHANGE_UID).findMany({
-    where: changeLogWhere(filters),
+    where: changeLogWhere(strapi, filters),
     populate: { actor: { select: ["documentId", "displayName"] } },
     orderBy: CHANGE_LOG_ORDER,
     offset,
@@ -684,7 +712,12 @@ export function roleHoldersExportView(strapi: AccessReviewStrapi): ListExportVie
     assertScope: assertAccessReviewScope,
     parseExportQuery: (query) => exportQuery(() => parseRoleHolderFilters(query)),
     auditQuery: (filters) => ({
-      filters: { role: filters.role, status: filters.status, ...(filters.notes === undefined ? {} : { notes: filters.notes }) },
+      filters: {
+        role: filters.role,
+        status: filters.status,
+        ...(filters.notes === undefined ? {} : { notes: filters.notes }),
+        ...(filters.person === undefined ? {} : { person: filters.person }),
+      },
       search: null,
       sort: null,
     }),
@@ -695,6 +728,8 @@ export function roleHoldersExportView(strapi: AccessReviewStrapi): ListExportVie
           { label: "Role", value: ROLE_FILTER_LABELS[filters.role] },
           ...(filters.status === "any" ? [] : [{ label: "Status", value: filters.status === "active" ? "Active" : "Inactive" }]),
           ...(filters.notes === undefined ? [] : [{ label: "Review notes", value: filters.notes === "any" ? "Any" : "None" }]),
+          // The person by name when the filters select them, else as referenced: no name outside the review (ruling 19).
+          ...(filters.person === undefined ? [] : [{ label: "Person", value: (await load(filters)).get(filters.person)?.displayName ?? filters.person }]),
         ],
         sort: null,
       };
@@ -764,7 +799,10 @@ function changeValueText(value: ChangeValue): string {
   return String(value);
 }
 
-/** One line per field, `{field}: {value}`, every field whole (the file holds what the page's sheet holds). */
+/**
+ * One line per field, `{field}: {value}`, every value whole. The field is its raw stored path (`bands.High.reviewIntervalMonths`),
+ * not the page's field name: the file is the record as stored, by design (P22-E9).
+ */
 function fieldLines(fields: readonly ChangeField[], side: "before" | "after"): string | null {
   return lines(fields.map((field) => `${field.field}: ${changeValueText(field[side])}`));
 }
@@ -854,10 +892,17 @@ export function configurationChangesExportView(strapi: AccessReviewStrapi): List
     parseExportQuery: (query) => exportQuery(() => parseChangeLogFilters(query)),
     auditQuery: (filters) => changeLogAudit(filters),
     async describe(filters) {
+      // 22-REVIEW-BACKEND LW-02: the person by name only when they are in the review, else as referenced (ruling 19).
       let person: string | undefined;
       if (filters.changedBy?.kind === "person") {
-        const [found] = await rows(strapi, USER_UID).findMany({ where: { documentId: filters.changedBy.documentId }, select: ["displayName"], limit: 1 });
-        person = found === undefined ? filters.changedBy.documentId : text(found.displayName) || filters.changedBy.documentId;
+        const [found] = await rows(strapi, USER_UID).findMany({
+          where: { documentId: filters.changedBy.documentId },
+          select: ["documentId", "displayName", "username", "email", "accountStatus", "externalSubject"],
+          populate: { roles: { select: ["name"], populate: { application: { select: ["slug"] } } } },
+          limit: 1,
+        });
+        const reviewed = found === undefined ? null : reviewedPerson(found);
+        person = reviewed?.displayName || filters.changedBy.documentId;
       }
       const changedBy = filters.changedBy === undefined ? undefined
         : filters.changedBy.kind === "person" ? person
@@ -879,7 +924,7 @@ export function configurationChangesExportView(strapi: AccessReviewStrapi): List
     count: (filters) => countChangeLog(strapi, filters),
     async selectIds(filters, limit) {
       const selected = await rows(strapi, CONFIGURATION_CHANGE_UID).findMany({
-        where: changeLogWhere(filters),
+        where: changeLogWhere(strapi, filters),
         select: ["id"],
         orderBy: CHANGE_LOG_ORDER,
         limit,

@@ -7,6 +7,7 @@ import { expect, test, type APIRequestContext, type APIResponse, type BrowserCon
 import { harnessPort } from '../src/lib/testing/e2e-harness-ports';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { expectPortFree } from './helpers/ports';
+import { signInAsPersona } from './helpers/persona-sign-in';
 import { expectSettled } from './helpers/settle';
 
 /*
@@ -442,11 +443,17 @@ async function sweep(page: Page, actor: string, steps: readonly SweepStep[]): Pr
 }
 
 const report = (key: string, heading: string, title: string): SweepStep => ({ route: `/app/reports/${key}`, heading, title: `${title} | IdamBox CSRM` });
+/*
+ * Phase 22 (22-18; D-06, D-24): a Security Analyst reads each reference list and record (`administration`), and the Admin
+ * alone opens the create and import routes (`administrationChanges`).
+ */
 const administration = (collection: string, label: string, plural: string, routes: readonly [string, string, string]): SweepStep[] => [
   { route: routes[0], title: `${plural} | IdamBox CSRM`, heading: plural },
+  { firstRecordOf: routes[0], link: new RegExp(`^/app/admin/${collection}/(?!new$|import$)[^/?#]+$`), title: `${label} Details | IdamBox CSRM` },
+];
+const administrationChanges = (label: string, plural: string, routes: readonly [string, string, string]): SweepStep[] => [
   { route: routes[1], title: `Create ${label} | IdamBox CSRM`, heading: `Create ${label}` },
   { route: routes[2], title: `Import ${plural} | IdamBox CSRM`, heading: `Import ${plural}` },
-  { firstRecordOf: routes[0], link: new RegExp(`^/app/admin/${collection}/(?!new$|import$)[^/?#]+$`), title: `${label} Details | IdamBox CSRM` },
 ];
 
 const personalSteps: readonly SweepStep[] = [
@@ -500,6 +507,13 @@ const analystSteps: readonly SweepStep[] = [
   ...missingRecordSteps,
 ];
 
+const adminSteps: readonly SweepStep[] = [
+  ...administrationChanges('Risk Type', 'Risk Types', ['/app/admin/risk-types', '/app/admin/risk-types/new', '/app/admin/risk-types/import']),
+  ...administrationChanges('Control', 'Controls', ['/app/admin/controls', '/app/admin/controls/new', '/app/admin/controls/import']),
+  ...administrationChanges('Information System', 'Information Systems', ['/app/admin/information-systems', '/app/admin/information-systems/new', '/app/admin/information-systems/import']),
+  ...administrationChanges('Information Asset', 'Information Assets', ['/app/admin/information-assets', '/app/admin/information-assets/new', '/app/admin/information-assets/import']),
+];
+
 // A Requestor's refusal of an analyst surface keeps its page header and title and shows the shared
 // permission state, the Administration refusal included (08-12).
 const refusalSteps: readonly SweepStep[] = [
@@ -536,6 +550,13 @@ test('every analyst route renders under the production policy with no CSP violat
 
   const visited = await sweep(page, 'Security Analyst', analystSteps);
   expect(visited).toHaveLength(analystSteps.length);
+
+  // Phase 22 (22-18; D-06, D-24): the reference create and import routes, as the Admin.
+  await page.context().clearCookies();
+  await signInAsPersona(page, 'Admin');
+  await expectNoCspViolations(page, 'the Admin sign-in');
+  const adminVisited = await sweep(page, 'Admin', adminSteps);
+  expect(adminVisited).toHaveLength(adminSteps.length);
 });
 
 test('every Requestor route and refusal renders under the production policy with no CSP violation', async ({ page }) => {
@@ -597,7 +618,7 @@ const serverEnvironmentNames = [
   'CSRM_NEXT_DIST_DIR',
   'CSRM_ENVIRONMENT',
 ] as const;
-const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com', 'riley.chen@idambox.com', 'morgan.lee@idambox.com'] as const;
+const fixtureEmails = ['jane.doe@idambox.com', 'maya.requestor@idambox.com', 'bob.doe@idambox.com', 'riley.chen@idambox.com', 'morgan.lee@idambox.com', 'avery.quinn@idambox.com'] as const;
 
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

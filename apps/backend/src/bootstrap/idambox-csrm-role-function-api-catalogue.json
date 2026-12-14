@@ -35,7 +35,7 @@
     "Phase 18 (D-25): the risk table's Functions are API-only and human-only: function.risk_table.changes_api, function.risk_table.import_api, function.risk_table.export_api, function.saved_views.manage_api.",
     "Phase 20 (D-02): the post-release Functions are API-only, granted to role.requestor and role.security_analyst unless stated and never to role.security_analyst_agent, with record rules deciding each act: function.risk_register.treatment_api, function.risk_register.treatment_evidence_api, function.risk_register.decision_review_api, function.risk_register.my_risks_api, function.risk_assessment_requests.field_suggestions_api, and the human-only function.risk_register.post_release_api, which holds the Close Risk FunctionApi moved from function.risk_register.risk_details.",
     "Phase 21 (D-02, D-25): the records behind a report figure are served through the API-only Function function.reports.records_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/reports/{reportKey}/records lists the records behind one figure of a report that has a drill-down, their total equal to the figure, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS). Like every analyst insight it requires each underlying read the report discloses. The register's heat map is served through the API-only Function function.risk_register.heat_map_api, granted to role.security_analyst only and never to role.security_analyst_agent or role.requestor: GET /api/v1/risk_heat_map counts the Risks the register lists for its filters by likelihood and consequence, inherent and residual, its total equal to the register's, requires the register read GET /api/v1/risks, and is refused to automation again (HUMAN_ANALYST_ONLY_OPERATIONS) and to the service identity whatever it holds (SERVICE_IDENTITY_REFUSED_OPERATIONS).",
-    "Phase 22 (D-02, D-05, D-06; record 1): role.admin (csrm, not a birthright) holds the eight Administration Functions' reads with role.security_analyst and, alone, the four API-only Functions function.administration.<kind>_manage_api, into which every reference write moved with its name, URL and description: create, import, import preview, import template, import error report and update. The reads keep their built ids. The Admin holds no Security Analyst grant, and Strapi refuses every reference write to the service identity whatever it holds. The four manage Functions are function.administration.risk_types_manage_api, function.administration.controls_manage_api, function.administration.information_systems_manage_api and function.administration.information_assets_manage_api. 22-05: function.configuration.settings_api, held by role.admin alone, reads and changes the five configuration settings; every change is recorded in the change log. 22-10: function.configuration.request_lists_api, held by role.admin alone, keeps the division and business unit lists that requests choose from; every list act is recorded in the change log. From Phase 22 the request form's metadata (GET /api/v1/assessment_requests/form_metadata, function.risk_assessment_requests.new_request.api.01) is served with those lists, to every active user through the Requestor birthright. 22-12: function.access_review.role_holders_api, held by role.admin alone, reads who holds each CSRM role, from the identity records and over CSRM roles only, for the access review; nothing in CSRM assigns or removes a role. function.access_review.change_log_api, held by role.admin alone, reads the change log; every entry stays readable, a departed person's under the name recorded with it. Both access review reads export through Phase 19's pipeline and log. 22-13: function.saved_views.governance_api, held by role.admin alone, governs the register views Security Analysts share, over their definitions' metadata only: the Admin lists them, renames one, stops or restores its sharing and hands it to another active Security Analyst, each act recorded in the change log with an exact Undo; sharing stays the owner's act through function.saved_views.manage_api, whose share, unshare and delete of a shared view are recorded too. 22-14: function.generation.manual_start_api, held by role.security_analyst alone, is the way forward when generation is refused or unavailable: the request's assigned human Security Analyst starts an empty questionnaire or assessment draft by hand, recording who, when and why, with no AI run; there is no start by choice."
+    "Phase 22 (D-02, D-05, D-06; record 1): role.admin (csrm, not a birthright) holds the eight Administration Functions' reads with role.security_analyst and, alone, the four API-only Functions function.administration.<kind>_manage_api, into which every reference write moved with its name, URL and description: create, import, import preview, import template, import error report and update. The reads keep their built ids. The Admin holds no Security Analyst grant, and Strapi refuses every reference write to the service identity whatever it holds. The four manage Functions are function.administration.risk_types_manage_api, function.administration.controls_manage_api, function.administration.information_systems_manage_api and function.administration.information_assets_manage_api. 22-05: function.configuration.settings_api, held by role.admin alone, reads and changes the five configuration settings; every change is recorded in the change log. 22-10: function.configuration.request_lists_api, held by role.admin alone, keeps the division and business unit lists that requests choose from; every list act is recorded in the change log. From Phase 22 the request form's metadata (GET /api/v1/assessment_requests/form_metadata, function.risk_assessment_requests.new_request.api.01) is served with those lists, to every active user through the Requestor birthright. 22-12: function.access_review.role_holders_api, held by role.admin alone, reads who holds each CSRM role, from the identity records and over CSRM roles only, for the access review; nothing in CSRM assigns or removes a role. function.access_review.change_log_api, held by role.admin alone, reads the change log; every entry stays readable, a departed person's under the name recorded with it. Both access review reads export through Phase 19's pipeline and log. 22-13: function.saved_views.governance_api, held by role.admin alone, governs the register views Security Analysts share, over their definitions' metadata only: the Admin lists them, renames one, stops or restores its sharing and hands it to another active Security Analyst, each act recorded in the change log with an exact Undo; sharing stays the owner's act through function.saved_views.manage_api, whose share, unshare and delete of a shared view are recorded too. 22-14: function.generation.manual_start_api, held by role.security_analyst alone, is the way forward when generation is refused or unavailable: the request's assigned human Security Analyst starts an empty questionnaire or assessment draft by hand, recording who, when and why, with no AI run; there is no start by choice. 22-16 (D-09): the role review withdrew every explicit grant of role.security_analyst_agent, which no automation workflow uses: the role holds no Function until an approved workflow defines its own, a holder keeps only the Requestor birthright less every operation Strapi refuses the service identity, and the access review flags each holder."
   ],
   "roles": [
     {
@@ -142,25 +142,10 @@
     {
       "id": "role.security_analyst_agent",
       "name": "Security Analyst Agent",
-      "description": "Automation agent with the same CSRM Function grants as the Security Analyst role.",
+      "description": "Reserved for an approved automation workflow. Holds no CSRM grant until that workflow defines its own Functions; a holder keeps only the Requestor birthright, less every operation Strapi refuses the service identity.",
       "application": "csrm",
       "birthright": false,
-      "functionIds": [
-        "function.dashboard.dashboard",
-        "function.risk_assessment_requests.request_details",
-        "function.risk_assessment_requests.requests",
-        "function.questionnaires.questionnaires",
-        "function.questionnaires.questionnaire_details",
-        "function.risk_assessments.risk_assessments",
-        "function.risk_assessments.risk_assessment_details",
-        "function.risk_register.risk_register",
-        "function.risk_register.risk_details",
-        "function.risk_register.mitigation_controls",
-        "function.risk_register.mitigation_control_details",
-        "function.reports.reports",
-        "function.reports.alerts",
-        "function.current_user.access_api"
-      ]
+      "functionIds": []
     },
     {
       "id": "role.requestor",
@@ -196,8 +181,7 @@
         "function.risk_register.treatment_api",
         "function.risk_register.treatment_evidence_api",
         "function.risk_register.decision_review_api",
-        "function.risk_register.my_risks_api",
-        "function.risk_assessment_requests.field_suggestions_api"
+        "function.risk_register.my_risks_api"
       ]
     },
     {
@@ -916,7 +900,6 @@
       "menuPath": "Dashboard:Dashboard",
       "roleIds": [
         "role.security_analyst",
-        "role.security_analyst_agent",
         "role.requestor"
       ],
       "functionApiIds": [
@@ -1038,7 +1021,6 @@
       "menuPath": "Risk Assessment Requests:Request Details",
       "roleIds": [
         "role.security_analyst",
-        "role.security_analyst_agent",
         "role.requestor"
       ],
       "functionApiIds": [
@@ -1138,8 +1120,7 @@
       "description": "Lists all assessment requests available to Security Analysts for triage, review, and workflow processing.",
       "menuPath": "Risk Assessment Requests:Requests",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_assessment_requests.requests.api.01",
@@ -1157,8 +1138,7 @@
       "description": "Lists generated questionnaires and their associated requests for Security Analyst review.",
       "menuPath": "Questionnaires:Questionnaires",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.questionnaires.questionnaires.api.01",
@@ -1175,8 +1155,7 @@
       "description": "Allows a Security Analyst to review questionnaire responses, record question-level comments, complete review, and initiate assessment drafting.",
       "menuPath": "Questionnaires:Questionnaire Details",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.questionnaires.questionnaire_details.api.01",
@@ -1215,8 +1194,7 @@
       "description": "Lists generated and manually managed risk assessments for analyst review, approval, and release.",
       "menuPath": "Risk Assessments:Risk Assessments",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_assessments.risk_assessments.api.01",
@@ -1236,8 +1214,7 @@
       "description": "Allows a Security Analyst to review and edit an assessment, manage its contextualized risks, progress workflow status, approve it, and release it to the Requestor.",
       "menuPath": "Risk Assessments:Risk Assessment Details",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_assessments.risk_assessment_details.api.01",
@@ -1267,8 +1244,7 @@
       "description": "Lists contextualized risks across assessments with ratings, owners, treatment status, and target dates.",
       "menuPath": "Risk Register:Risk Register",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_register.risk_register.api.01",
@@ -1288,8 +1264,7 @@
       "description": "Displays and edits a contextualized risk, its affected systems or assets, owners, ratings, treatment plan, and mitigation controls.",
       "menuPath": "Risk Register:Risk Details",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_register.risk_details.api.01",
@@ -1312,8 +1287,7 @@
       "description": "Lists contextual control implementations used to mitigate identified risks, including owner, status, effectiveness, evidence, and due dates.",
       "menuPath": "Risk Register:Mitigation Controls",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_register.mitigation_controls.api.01",
@@ -1334,8 +1308,7 @@
       "description": "Displays and edits one contextual mitigation control implementation, including owner, status, effectiveness, evidence, and delivery dates.",
       "menuPath": "Risk Register:Mitigation Control Details",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.risk_register.mitigation_control_details.api.01",
@@ -1575,8 +1548,7 @@
       "description": "Provides aggregated reporting over requests, questionnaires, assessments, risks, owners, treatments, and mitigation controls.",
       "menuPath": "Reports:Reports",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [],
       "sourceEntities": [
@@ -1594,8 +1566,7 @@
       "description": "Shows operational and risk alerts derived from overdue work, high residual risk, ineffective controls, and upcoming treatment or review dates.",
       "menuPath": "Reports:Alerts",
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "functionApiIds": [
         "function.reports.alerts.api.03",
@@ -1614,7 +1585,6 @@
       "description": "Server-side read grant for the signed-in IdamBox User's own effective access: display name, the menu Functions and the FunctionApi operations Strapi grants through Role -> Function -> FunctionApi. The web derives its navigation and capability checks from it; it never widens what the authorization policy allows. This API-only Function intentionally has no menuPath.",
       "roleIds": [
         "role.security_analyst",
-        "role.security_analyst_agent",
         "role.requestor"
       ],
       "functionApiIds": [
@@ -2106,9 +2076,8 @@
     {
       "id": "function.risk_assessment_requests.field_suggestions_api",
       "name": "Request Field Suggestions API",
-      "description": "Suggests division and business-unit values already in use as a request is written: every value for a human Security Analyst, and otherwise only values on the requests the caller raised. This API-only Function intentionally has no menuPath.",
+      "description": "Suggests division and business-unit values already in use, for the register's and reports' filters: a human Security Analyst reads the values on every request but another person's draft. This API-only Function intentionally has no menuPath.",
       "roleIds": [
-        "role.requestor",
         "role.security_analyst"
       ],
       "functionApiIds": [
@@ -5158,7 +5127,7 @@
     {
       "id": "function.risk_assessment_requests.field_suggestions_api.api.01",
       "name": "List Request Field Suggestions",
-      "description": "Lists at most eight division or business-unit values in use that contain the typed text: every value for a human Security Analyst, and otherwise only values on the requests the caller raised.",
+      "description": "Lists at most eight division or business-unit values in use that contain the typed text, for a human Security Analyst: the values on every request but another person's draft.",
       "url": "GET:/api/v1/request_field_suggestions",
       "functionId": "function.risk_assessment_requests.field_suggestions_api",
       "sourceEntities": [

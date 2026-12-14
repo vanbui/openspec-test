@@ -16,6 +16,7 @@ import {
   dueByTreatmentOwnerRows,
   dueByTreatmentOwnerNotes,
   formatReportMonth,
+  queueAgeingViews,
   hasReleasedOpenRisks,
   hasRisksUnderAssessment,
   implementationStatusRows,
@@ -518,7 +519,7 @@ describe('assessment-throughput tiles and rows', () => {
     const periodReleases = '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24';
     expect(reportKpiTiles(assessmentThroughput)).toEqual([
       { key: 'released-in-period', caption: 'Released in period', value: 3, supportingText: 'April 2026 to September 2026', href: periodReleases },
-      { key: 'median-days-to-release', caption: 'Median days to release', value: 20, supportingText: 'Across 2 releases with a submission date', href: periodReleases },
+      { key: 'median-days-to-release', caption: 'Median days to release', value: 20, supportingText: 'Across 2 releases', href: periodReleases },
       // Phase 21 (21-16; X-71): under ten releases the percentile is Not available, says how many it needs, and never links.
       { key: 'p90-days-to-release', caption: '90th percentile days to release', value: null, supportingText: '2 of 10 needed' },
     ]);
@@ -541,8 +542,21 @@ describe('assessment-throughput tiles and rows', () => {
       supportingText: 'No release in this period has a submission date.',
       href: '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24',
     });
-    expect(tiles({ value: 12.5, sampleSize: 1, truncated: false })?.supportingText).toBe('Across 1 release with a submission date');
-    expect(tiles({ value: 31, sampleSize: 5_000, truncated: true })?.supportingText).toBe('Across the 5,000 most recent releases with a submission date');
+    // 22-23 (pilot amendment 7): 21 §2.3's sample line, as the 90th percentile reads it.
+    expect(tiles({ value: 12.5, sampleSize: 1, truncated: false })?.supportingText).toBe('Across 1 release');
+    expect(tiles({ value: 14, sampleSize: 12, truncated: false })?.supportingText).toBe('Across 12 releases');
+    expect(tiles({ value: 31, sampleSize: 5_000, truncated: true })?.supportingText).toBe('Across 5,000 releases. Newest 5,000 only.');
+  });
+
+  it('adds the submission-date line to the median when releases fall back to it, and leaves the 90th percentile as it was (22-23)', () => {
+    const report = {
+      ...assessmentThroughput,
+      medianDaysToRelease: { value: 14, sampleSize: 12, truncated: false },
+      p90DaysToRelease: { value: 30, submissionFallbackCount: 3 },
+    };
+    const [, median, p90] = reportKpiTiles(report);
+    expect(median?.supportingText).toBe('Across 12 releases. 3 of these use the submission date, because their stage history starts later.');
+    expect(p90?.supportingText).toBe('Across 12 releases. 3 of these use the submission date, because their stage history starts later.');
   });
 
   it('labels each month short in the chart and in full in the table, marking the current month to date', () => {
@@ -830,5 +844,40 @@ describe('treatment performance by owner (21-16)', () => {
     }]);
     expect(dueByTreatmentOwnerNotes(owners)).toEqual([]);
     expect(dueByTreatmentOwnerNotes({ ...owners, total: 11 })).toEqual(['Showing the top 1 of 11 treatment owners.']);
+  });
+});
+
+/*
+ * 22-23 Task 4 (P22-E1 item 8; P22-E2 item 4; 21-REVIEW LW-06): each ageing table's Not recorded row is the served count,
+ * the queue's `ageBand=not-recorded` list, never the total less the stage rows. A table that does not add up is drawn as
+ * served, so the gap stays visible instead of being folded into Not recorded.
+ */
+describe('queue ageing tables (22-23; LW-06)', () => {
+  const bands = { '0-2': 0, '3-5': 0, '6-10': 0, 'over-10': 0, 'not-recorded': 0 };
+  const none = { rows: [], total: 0, notRecorded: 0 };
+
+  it('an ageing table that does not add up shows its gap', () => {
+    // Five open: two in Intake, one not recorded, and two whose latest stage row is outside the open stages.
+    const team = { rows: [{ stage: 'intake' as const, bands: { ...bands, '0-2': 2 }, total: 2 }], total: 5, notRecorded: 1 };
+    const view = queueAgeingViews({ team, yours: none }).team;
+
+    expect(view.total).toBe(5);
+    expect(view.rows.map((row) => [row.key, row.total])).toEqual([['intake', '2'], ['not-recorded', '1']]);
+    const notRecorded = view.rows[1]?.cells.find((cell) => cell.band === 'not-recorded');
+    expect(notRecorded?.count).toBe(1);
+    expect(notRecorded?.link).toEqual({ href: '/app/review/requests?queue=open&ageBand=not-recorded', accessibleName: '1 open request not recorded' });
+    // Rows plus Not recorded fall short of the total: the page shows the table unbalanced.
+    const drawn = view.rows.reduce((sum, row) => sum + Number(row.total), 0);
+    expect(drawn).toBeLessThan(view.total);
+  });
+
+  it('draws the served Not recorded count for Yours, and no Not recorded row at 0', () => {
+    const yours = { rows: [{ stage: 'drafting' as const, bands: { ...bands, '3-5': 1 }, total: 1 }], total: 3, notRecorded: 2 };
+    const balanced = { rows: [{ stage: 'intake' as const, bands: { ...bands, '0-2': 2 }, total: 2 }], total: 4, notRecorded: 0 };
+    const views = queueAgeingViews({ team: balanced, yours });
+
+    expect(views.team.rows.map((row) => row.key)).toEqual(['intake']);
+    expect(views.yours.rows.map((row) => [row.key, row.total])).toEqual([['drafting', '1'], ['not-recorded', '2']]);
+    expect(views.yours.rows[1]?.cells.find((cell) => cell.band === 'not-recorded')?.link?.accessibleName).toBe('2 open requests not recorded, assigned to you');
   });
 });

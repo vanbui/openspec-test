@@ -39,6 +39,10 @@ import { responseParserModule as savedViewsResponseParserModule } from './saved-
 import { responseParserModule as treatmentResponseParserModule } from './treatment/treatment-service';
 import { responseParserModule as evidenceResponseParserModule } from './treatment/evidence-service';
 import { responseParserModule as myRisksResponseParserModule } from './my-risks/my-risks-service';
+import { responseParserModule as accessReviewResponseParserModule } from './access-review/access-review-service';
+import { responseParserModule as configurationResponseParserModule } from './configuration/configuration-service';
+import { responseParserModule as listsResponseParserModule } from './lists/lists-service';
+import { responseParserModule as sharedViewsResponseParserModule } from './shared-views/shared-views-service';
 import { ATTACHMENT_RESPONSE_CONTENT_TYPES, EXPORT_RESPONSE_CONTENT_TYPES } from '../lib/files/file-response';
 
 /**
@@ -94,6 +98,14 @@ const responseParserModuleInventory: readonly ResponseParserModule[] = [
   evidenceResponseParserModule,
   // Phase 20 review WA-09: the owner's My risks reads (20-16), a Requestor-facing boundary.
   myRisksResponseParserModule,
+  // Phase 22 (22-19; D-07, D-12): the Admin's access review reads, the change log's items a union (P22-E1 item 2).
+  accessReviewResponseParserModule,
+  // Phase 22 (22-20; D-10): the Admin's configuration reads and write, each value its key's closed envelope.
+  configurationResponseParserModule,
+  // Phase 22 (22-21; D-19): the Admin's division and business unit lists, nine operations each answering a closed division.
+  listsResponseParserModule,
+  // Phase 22 (22-23; D-20): the Admin's shared view governance, five operations each answering closed view metadata.
+  sharedViewsResponseParserModule,
   ...parserFreeModules,
 ];
 
@@ -197,6 +209,11 @@ const boundaryGrandfathered: Readonly<Record<string, string>> = {
     'Phase 6 Risk Type administration list: .trim() ahead of min(1) on the name, where the contract declares minLength 1 and so permits whitespace; the contract bounds for the administration family are a backlog item.',
   'administration.getRiskType':
     'Phase 6 Risk Type administration detail: .trim() ahead of min(1) on the name, where the contract declares minLength 1 and so permits whitespace; the contract bounds for the administration family are a backlog item.',
+  // Phase 22 (22-22; D-18): the Admin's retire and reinstate answer the Risk Type as the detail read does, through its parser.
+  'administration.retireRiskType':
+    'Phase 22 Risk Type retirement: the administration detail parser, so .trim() ahead of min(1) on the name, where the contract declares minLength 1 and so permits whitespace; the contract bounds for the administration family are a backlog item.',
+  'administration.reinstateRiskType':
+    'Phase 22 Risk Type reinstatement: the administration detail parser, so .trim() ahead of min(1) on the name, where the contract declares minLength 1 and so permits whitespace; the contract bounds for the administration family are a backlog item.',
   'administration.listControls':
     'Phase 6 Control administration list: .trim() ahead of min(1) on the control number, name and framework, and on the optional control reference, framework version and framework source, which the contract lets be blank; the contract bounds for the administration family are a backlog item.',
   'administration.getControl':
@@ -573,6 +590,7 @@ describe('contract-to-client-schema parity', () => {
     expect([...responseParserModuleInventory.map((module) => module.modulePath)].sort()).toEqual([
       'features/acceptance/acceptance-actions.ts',
       'features/acceptance/acceptance-service.ts',
+      'features/access-review/access-review-service.ts',
       'features/access/access-service.ts',
       'features/ai-assistance/ai-assistance-actions.ts',
       'features/ai-assistance/ai-assistance-service.ts',
@@ -584,9 +602,11 @@ describe('contract-to-client-schema parity', () => {
       'features/assessments/assessment-actions.ts',
       'features/assessments/assessment-service.ts',
       'features/attachments/attachments-service.ts',
+      'features/configuration/configuration-service.ts',
       'features/contest-points/contest-actions.ts',
       'features/contest-points/contest-service.ts',
       'features/home/requestor-home-service.ts',
+      'features/lists/lists-service.ts',
       'features/my-risks/my-risks-service.ts',
       'features/notifications/notifications-actions.ts',
       'features/notifications/notifications-service.ts',
@@ -612,6 +632,7 @@ describe('contract-to-client-schema parity', () => {
       'features/risk-table/risk-table-service.ts',
       'features/saved-views/saved-views-actions.ts',
       'features/saved-views/saved-views-service.ts',
+      'features/shared-views/shared-views-service.ts',
       'features/treatment/evidence-actions.ts',
       'features/treatment/evidence-service.ts',
       'features/treatment/treatment-actions.ts',
@@ -649,6 +670,49 @@ describe('contract-to-client-schema parity', () => {
       ['administration.getInformationSystemUsage', 'InformationSystemUsageResponse'],
       ['administration.getInformationAssetUsage', 'InformationAssetUsageResponse'],
     ]));
+  });
+
+  /*
+   * Phase 22 (22-22; D-18; 22-09's operations): the Admin's retire and reinstate answer RiskTypesAdministrationResponse,
+   * parsed as the Risk Type detail with its narrowings; the guard below holds them to every mode as it does the detail.
+   */
+  it('registers the Risk Type retire and reinstate against their operations, as the detail read (22-22, D-18)', () => {
+    const detail = administrationResponseParserModule.parsers.find((candidate) => candidate.label === 'administration.getRiskType');
+    for (const [label, path] of [['administration.retireRiskType', '/v1/risk_types/{riskTypeId}/retire'], ['administration.reinstateRiskType', '/v1/risk_types/{riskTypeId}/reinstate']] as const) {
+      const entry = administrationResponseParserModule.parsers.find((candidate) => candidate.label === label);
+      expect(entry, `${label} is not registered`).toBeDefined();
+      expect(specification.paths[path]?.post?.responses?.['200']?.content?.['application/json']?.schema).toEqual({ $ref: '#/components/schemas/RiskTypesAdministrationResponse' });
+      expect(entry).toMatchObject({ component: 'RiskTypesAdministrationResponse', parser: detail!.parser });
+      expect('narrowedPaths' in entry! ? entry.narrowedPaths : undefined).toEqual('narrowedPaths' in detail! ? detail.narrowedPaths : undefined);
+    }
+  });
+
+  /*
+   * Phase 22 (22-29; D-19; 22-UI-SPEC §7.3): the request form's division and business unit lists, read through the
+   * request service's closed parser.
+   */
+  it('registers the request form metadata read against its operation, parsing both instances (22-29, D-19)', () => {
+    const entry = requestResponseParserModule.parsers.find((candidate) => candidate.label === 'request.getRequestFormMetadata');
+    expect(entry, 'request.getRequestFormMetadata is not registered').toBeDefined();
+    expect(entry).toMatchObject({ path: '/v1/assessment_requests/form_metadata', method: 'get' });
+    for (const mode of ['minimal', 'maximal'] as const) {
+      expect(entry!.parser.safeParse(instanceOf(schemaFor(entry!), mode)).success, `the ${mode} form metadata does not parse`).toBe(true);
+    }
+    expect(entry!.parser.safeParse({ data: { divisions: [{ id: 'd', label: 'Technology', isActive: true, businessUnits: [], usedOn: 3 }] } }).success, 'a key the contract does not publish').toBe(false);
+  });
+
+  /* 22-24 (G-20; D-22; 22-14's operations): the two starts without AI answer their own 201 components. */
+  it('registers the two starts without AI against their 201 components (22-24, D-22)', () => {
+    for (const [label, path, component] of [
+      ['startQuestionnaireWithoutAi', '/v1/assessment_requests/{requestId}/start_questionnaire_without_ai', 'ManualQuestionnaireStartResponse'],
+      ['startAssessmentWithoutAi', '/v1/questionnaires/{questionnaireId}/start_assessment_without_ai', 'ManualAssessmentStartResponse'],
+    ] as const) {
+      const entry = assessmentResponseParserModule.parsers.find((candidate) => candidate.label === label);
+      expect(entry, `${label} is not registered`).toBeDefined();
+      expect(specification.paths[path]?.post?.responses?.['201']?.content?.['application/json']?.schema).toEqual({ $ref: `#/components/schemas/${component}` });
+      expect(entry).toMatchObject({ component });
+      expect(entry!.parser.safeParse(instanceOf(schemaFor(entry!), 'minimal')).success, `${label}'s minimal response does not parse`).toBe(true);
+    }
   });
 
   it('registers the request attachment download in the file-response mode against the contract’s eight media types (14-07, D-23, D-24)', () => {
@@ -739,7 +803,7 @@ describe('contract-to-client-schema parity', () => {
   });
 
   /* Phase 20 review WA-09: the twelfth is My risks' export (20-16), reached once its module joined the inventory. */
-  it('registers all twelve export operations in the file-response mode against the two export media types (19-11, D-19; 18-19, D-24)', () => {
+  it('registers all fourteen export operations in the file-response mode against the two export media types (19-11, D-19; 18-19, D-24; 22-19)', () => {
     const exports = responseParserModuleInventory
       .flatMap((module) => module.fileResponses ?? [])
       .filter((entry) => !entry.path.includes('/import/') && !entry.path.includes('/risk_imports/') && !['/v1/risk_types/export', '/v1/controls/export', '/v1/information_systems/export', '/v1/information_assets/export'].includes(entry.path))
@@ -747,6 +811,7 @@ describe('contract-to-client-schema parity', () => {
     expect(exports.map((entry) => `${entry.method.toUpperCase()} ${entry.path}`).sort()).toEqual([
       'GET /v1/alerts/export',
       'GET /v1/assessment_requests/export',
+      'GET /v1/configuration_changes/export',
       'GET /v1/my_questionnaires/export',
       'GET /v1/my_requests/export',
       'GET /v1/my_risk_assessments/export',
@@ -755,6 +820,7 @@ describe('contract-to-client-schema parity', () => {
       'GET /v1/risk_assessments/export',
       'GET /v1/risk_assessments/{assessmentId}/export',
       'GET /v1/risks/export',
+      'GET /v1/role_holders/export',
       'POST /v1/reports/{reportKey}/export',
       'POST /v1/risk_assessments/{assessmentId}/risks/export',
     ]);
@@ -1579,8 +1645,10 @@ describe('contract-to-client-schema parity', () => {
     // from 42 to 41 in plan 11-12 (D-34): the request list parser retired with its last caller, the Requestor
     // dashboard read, and both Homes read GET /v1/my_requests, whose bounds MyRequestListResponse declares. It fell
     // from 41 to 39 in plan 13-08 (D-18): the by-id job operations and the job components declare every bound the
-    // job parsers enforce, so getAssessmentDraftJob and getQuestionnaireGenerationJob are held to the boundary modes.
-    expect(Object.keys(boundaryGrandfathered).length).toBe(39);
+    // job parsers enforce, so getAssessmentDraftJob and getQuestionnaireGenerationJob are held to the boundary modes. It
+    // rose from 39 to 41 in plan 22-22 (D-18): the Risk Type retire and reinstate answer the administration detail, so
+    // they are parsed by getRiskType's parser and carry its bound; no new bound was written.
+    expect(Object.keys(boundaryGrandfathered).length).toBe(41);
   });
 
   it('rejects duplicate, omitted, parser-free, and unresolved parser declarations', () => {

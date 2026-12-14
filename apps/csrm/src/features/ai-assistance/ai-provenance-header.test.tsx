@@ -253,3 +253,44 @@ describe('the AI inputs signal on an assessment after a Phase 16 request (16-UI-
     expect(await screen.findByRole('alert')).toHaveTextContent('This assessment can no longer be changed, so the AI can’t be asked about it.');
   });
 });
+
+/*
+ * 22-24 (D-23; X-80; 22-UI-SPEC §11.3): the analyst's header of a record started without AI says who started it, when
+ * and why, and shows no AI marker until an AI proposal is confirmed in the record.
+ */
+describe('AiProvenanceHeader for a record started without AI (X-80)', () => {
+  const manualStart = { by: { documentId: 'bob-id', displayName: 'Bob Doe' }, at: '2026-12-01T03:30:00.000Z', reason: 'GENERATION_FAILED' as const };
+  const started: AiGenerationFactsView = { generatedAt: null, generatedBy: null, providerName: null, providerVersion: null, runId: null, manualStart };
+
+  it('reads Started without AI by its starter at its instant, with PenLine and the served reason, and no AI marker', () => {
+    const props = assessmentProvenanceHeaderProps<ProvenanceRisk>({ assessmentStatus: 'draft', generation: started, aiProvenance: null, risks: [] }, sheetOf);
+    render(<AiProvenanceHeader {...props!} />);
+    const region = screen.getByRole('region', { name: 'How this record started' });
+    expect(region).toHaveTextContent('Started without AI by Bob Doe · ');
+    expect(region.querySelector('time')).toHaveAttribute('dateTime', manualStart.at);
+    const icon = region.querySelector('svg.lucide-pen-line');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon).toHaveClass('size-3.5');
+    const reason = within(region).getByText('Reason: The last generation failed.');
+    expect(reason).toHaveClass('text-xs', 'text-foreground-secondary');
+    expect(region.querySelector('svg.lucide-sparkles')).toBeNull();
+    expect(region).not.toHaveTextContent(/Generated with AI|Provider|AI-proposed|AI proposed/);
+    expect(within(region).queryByRole('button', { name: 'Show what the AI used' })).toBeNull();
+  });
+
+  it('names the policy’s reason without a classification it was not served, and no starter whose account is gone', () => {
+    const props = questionnaireProvenanceHeaderProps({ generation: { ...started, manualStart: { ...manualStart, by: null, reason: 'AI_CLASSIFICATION_ABOVE_CEILING' }, openProposals: 0 }, inAnalystReview: true, questions: [] });
+    render(<AiProvenanceHeader {...props!} />);
+    const region = screen.getByRole('region', { name: 'How this record started' });
+    expect(region).toHaveTextContent(/^Started without AI · /);
+    expect(within(region).getByText('Reason: AI generation isn’t available: this request’s information is classified above the limit the AI provider is approved for.')).toBeInTheDocument();
+  });
+
+  it('follows X-11’s review line once an AI proposal is confirmed in the questionnaire', () => {
+    const props = questionnaireProvenanceHeaderProps({ generation: { ...started, openProposals: 2 }, inAnalystReview: true, questions: [{ aiOrigin: 'proposal-confirmed' }, { aiOrigin: 'analyst-added' }] });
+    render(<AiProvenanceHeader {...props!} />);
+    const region = screen.getByRole('region', { name: 'How this record started' });
+    expect(region).toHaveTextContent('1 from AI proposals · 1 added by an analyst');
+    expect(within(region).getByRole('link', { name: '2 open AI proposals' })).toHaveAttribute('href', '#ai-proposals');
+  });
+});

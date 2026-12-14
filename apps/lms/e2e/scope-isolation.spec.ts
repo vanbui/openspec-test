@@ -40,13 +40,13 @@ test.describe('scope isolation', () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.names[own]!);
         state.requests = [];
         const response = await page.goto(`/classes/${foreign}`);
-        await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
         await expectRefusedBody(page, response, [seed.names[foreign]!]);
         expect(state.requests.some(request => request.path.startsWith('/api/v1/lms/modules'))).toBe(false);
         expect(state.requests.every(request => request.actor === actor)).toBe(true);
         // A foreign class and an identifier that does not exist read identically.
         const unknown = await page.goto(`/classes/${'f'.repeat(24)}`);
-        await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
         expect((await unknown!.text()).replace(/f{24}/g, '')).not.toContain(foreign);
       }
     } finally { await first.close(); await second.close(); }
@@ -89,7 +89,7 @@ test.describe('scope isolation', () => {
         await expect(page.getByRole('main').getByRole('link', { name: new RegExp(seed.names[own]!) })).toHaveCount(1);
         await expect(page.getByRole('main')).not.toContainText(seed.names[foreign]!);
         const response = await page.goto(`/classes/${foreign}`);
-        await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
         await expectRefusedBody(page, response, [seed.names[foreign]!]);
       }
       expect((await second.cookies('http://localhost:3000')).find(cookie => cookie.name === 'authjs.session-token')?.value).toBe('csrm-context-sentinel');

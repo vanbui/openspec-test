@@ -392,8 +392,8 @@ test('@journey an analyst generates, reviews and releases an AI-assisted assessm
     await page.getByRole('textbox', { name: 'Request title' }).fill(title);
     await page.getByRole('textbox', { name: 'Description' }).fill('Unsigned payment files could be altered before upload.');
     await page.getByRole('combobox', { name: 'Assessment type' }).selectOption('Project');
-    await page.getByRole('textbox', { name: 'Division' }).fill('Corporate');
-    await page.getByRole('textbox', { name: 'Business unit' }).fill('People and Finance');
+    await page.getByRole('combobox', { name: 'Division' }).selectOption('Corporate');
+    await page.getByRole('combobox', { name: 'Business unit' }).selectOption('People and Finance');
     await page.getByRole('textbox', { name: 'Business purpose' }).fill('Pay employees accurately and on time.');
     await page.getByRole('combobox', { name: 'Business criticality' }).selectOption('High');
     await page.getByRole('checkbox', { name: 'Third-party involvement' }).check();

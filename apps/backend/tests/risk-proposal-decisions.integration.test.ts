@@ -1065,3 +1065,92 @@ test("accepting a proposed risk whose Risk Type was retired after it was propose
     .findOne({ documentId: String(risk.documentId), populate: { riskType: { fields: ["documentId"] } } }));
   assert.equal((typed?.riskType as Json | null | undefined)?.documentId, typeId, "THE_ADDED_RISK_HAS_THE_REINSTATED_TYPE");
 });
+
+/*
+ * Phase 22 review (22-REVIEW-BACKEND HI-01): a stored run keeps reading after the Admin changes the bands. A rating a
+ * stored proposal carries was derived when the run was stored; the read and the decision derive it again from the
+ * proposal's likelihood and consequence under the bands in force, and the Accept rule is checked under them. The
+ * setting is restored (its rows deleted and the mounted store emptied) whatever the case's outcome.
+ */
+const BANDS_AFTER_CHANGE = { lowMax: 4, moderateMax: 8, highMax: 12 };
+
+async function storeBands(harness: Harness, bands: Json): Promise<void> {
+  const settingPath = "/api/v1/configuration_settings/risk-scale";
+  const current = await call(harness, harness.identities.admin, "GET", settingPath);
+  assert.equal(current.status, 200, `SCALE_READ_${current.status}_${current.message}`);
+  const stored = await call(harness, harness.identities.admin, "PUT", settingPath, {
+    value: { ...(current.data?.value as Json), bands }, expectedVersion: current.data?.version, reason: "Risk Committee 2026-12-13: tighter bands",
+  });
+  assert.equal(stored.status, 200, `SCALE_WRITE_${stored.status}_${stored.reason}_${stored.message}`);
+}
+
+async function restoreSettings(harness: Harness): Promise<void> {
+  await harness.withBackendFixture(async (backend) => {
+    const db = (backend as unknown as { db: { query: (uid: string) => { deleteMany: (input: Json) => Promise<unknown> } } }).db;
+    await db.query("api::csrm-configuration-setting.csrm-configuration-setting").deleteMany({ where: {} });
+  });
+  (require(path.join(strapiDir, "dist", "src", "csrm", "configuration", "configuration-store.js")) as { resetConfigurationStore: () => void }).resetConfigurationStore();
+}
+
+test("a stored rewrite and suggestion run still read and decide after a band change, each rating derived under the bands in force, and a stored Accept the new bands no longer allow is blocked (22 review HI-01)", async () => {
+  const harness = await harnessPromise;
+  const { assessmentId, requestId, riskIds } = await draftedAssessment(harness, "DECIDE-BAND-CHANGE");
+  const target = riskIds[0];
+  // Unlikely x Moderate (6) is Moderate under both band sets; Possible x Moderate (9) is Moderate before and High after.
+  const patch = await call(harness, harness.identities.analyst, "PATCH", `/api/v1/risks/${target}`, {
+    residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate", residualRating: "Moderate", treatmentAction: "Treat", treatmentPlan: PLAN,
+  });
+  assert.equal(patch.status, 200, `RISK_PATCH_${patch.status}_${patch.message}`);
+  const rewritten = await craftedRewrite(harness, target, [residualUnit(target, ["Unlikely", "Moderate", "Moderate"], ["Possible", "Moderate", "Moderate"])]);
+  const suggested = await suggest(harness, assessmentId);
+  const suggestedId = String(suggested.documentId);
+  const payment = paymentItem(suggested);
+  // The other suggestion proposes Accept at Possible x Moderate, which decision 8's bands and appetite allow.
+  const other = itemsOf(suggested).find((entry) => entry.key !== payment);
+  assert.ok(other, "A_SECOND_SUGGESTION_NEEDED");
+  const otherKey = String(other.key);
+  await harness.updateFixtureDocument("api::csrm-ai-run.csrm-ai-run", suggestedId, {
+    proposal: {
+      ...(suggested.proposal as Json),
+      items: itemsOf(suggested).map((entry) => entry.key !== otherKey ? entry : {
+        ...entry,
+        proposed: { ...(entry.proposed as Json), residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate", treatmentAction: "Accept", treatmentPlan: ACCEPT_PLAN, suggestedControls: [] },
+      }),
+    },
+  });
+  // The payment risk's inherent Likely x Major (16) is High before and Critical after.
+  const paymentProposed = itemsOf(suggested).find((entry) => entry.key === payment)?.proposed as Json;
+  assert.deepEqual([paymentProposed.inherentLikelihood, paymentProposed.highestInherentConsequence, paymentProposed.inherentRating], ["Likely", "Major", "High"], "THE_PAYMENT_RISK_STRADDLES");
+
+  try {
+    await storeBands(harness, BANDS_AFTER_CHANGE);
+    const listed = (await readProposals(harness, assessmentId)).items as Json[];
+    const unit = listed.find((item) => item.runId === rewritten.documentId && item.itemKey === "u-residual-rating");
+    const added = listed.find((item) => item.runId === suggestedId && item.itemKey === payment);
+    const accepting = listed.find((item) => item.runId === suggestedId && item.itemKey === otherKey);
+    assert.ok(unit && added && accepting, "A_STORED_RUN_STOPPED_READING_AFTER_THE_BAND_CHANGE");
+    assert.deepEqual([unit.state, unit.stale, (unit.proposed as Json).residualRating], ["open", false, "High"], "THE_UNIT_READS_UNDER_THE_BANDS_IN_FORCE");
+    assert.equal((added.proposed as Json).inherentRating, "Critical", "THE_SUGGESTION_READS_UNDER_THE_BANDS_IN_FORCE");
+    assert.deepEqual([accepting.aiAccept, accepting.acceptBlocked, (accepting.proposed as Json).residualRating], [true, "accept-not-permitted", "High"], "THE_STORED_ACCEPT_IS_CHECKED_UNDER_THE_BANDS_IN_FORCE");
+
+    const before = await persistence(harness, assessmentId, requestId);
+    const blocked = await decide(harness, assessmentId, [proposal(suggestedId, otherKey, "accept")]);
+    assert.deepEqual([blocked.status, blocked.reason], [409, "AI_ACCEPT_NOT_PERMITTED"], "A_STORED_ACCEPT_THE_BANDS_NO_LONGER_ALLOW_WAS_ADDED");
+    assert.deepEqual(await persistence(harness, assessmentId, requestId), before, "A_REFUSED_ACCEPT_WROTE");
+
+    const decided = await decide(harness, assessmentId, [proposal(rewritten.documentId, "u-residual-rating", "accept"), proposal(suggestedId, payment, "accept")]);
+    assert.equal(decided.status, 200, `DECISION_AFTER_THE_BAND_CHANGE_${decided.status}_${decided.reason}_${decided.message}`);
+    const confirmed = await harness.getRisk(target);
+    assert.deepEqual([confirmed?.residualLikelihood, confirmed?.highestResidualConsequence, confirmed?.residualRating, confirmed?.residualRatingOverrideReason ?? null], ["Possible", "Moderate", "High", null]);
+    const addedRisk = (((await harness.getAssessment(assessmentId))?.risks as Json[] | undefined) ?? []).find((risk) => risk.riskStatement === PAYMENT_FILE_RISK.riskStatement);
+    assert.ok(addedRisk, "THE_SUGGESTION_WAS_NOT_ADDED");
+    assert.deepEqual([addedRisk.inherentRating, addedRisk.inherentRatingOverrideReason ?? null], ["Critical", null], "THE_ADDED_RISK_HOLDS_THE_RATING_IN_FORCE");
+
+    // The confirmation's Undo still finds exactly what it wrote.
+    const undone = await decide(harness, assessmentId, [proposal(rewritten.documentId, "u-residual-rating", "restore")]);
+    assert.equal(undone.status, 200, `UNDO_AFTER_THE_BAND_CHANGE_${undone.status}_${undone.reason}_${undone.message}`);
+    assert.deepEqual([(await harness.getRisk(target))?.residualLikelihood, (await harness.getRisk(target))?.residualRating], ["Unlikely", "Moderate"]);
+  } finally {
+    await restoreSettings(harness);
+  }
+});

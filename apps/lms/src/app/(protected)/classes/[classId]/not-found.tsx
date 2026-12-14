@@ -1,5 +1,6 @@
-import { ClassUnavailable } from '@/features/classes/class-detail-view';
+import { PageUnavailable } from '@/features/shell/page-unavailable';
 
+/** QA-06: the same uniform message as every refused page, with the way back to the reader's own classes. */
 export default function ClassNotFound() {
-  return <ClassUnavailable />;
+  return <PageUnavailable action="classes" />;
 }

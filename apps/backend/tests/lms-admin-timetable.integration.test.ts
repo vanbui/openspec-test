@@ -36,7 +36,7 @@ test("generation contract and private tracer reject malformed bounds, identity a
   for (const extra of [{ weekday: 0 }, { weekday: 8 }, { weekday: 1.5 }, { startTime: "24:00" }, { startTime: "9am" }, { durationMinutes: 0 }, { durationMinutes: 481 },
     { reason: "" }, { reason: "x".repeat(501) }, { onlineLink: "http://meeting.example.test" }, { room: "x".repeat(101) }, { actorId: "a".repeat(24) }, { preview: true }, { expectedUpdatedAt: null }]) assert.throws(() => check(extra), { status: 400 });
   assert.deepEqual(safeReplayOutcome({ createdIds: [], skipped: 0 }), { createdIds: [], skipped: 0 });
-  for (const value of [{ createdIds: ["secret"] }, { createdIds: Array(201).fill("a".repeat(24)) }, { skipped: -1 }, { skipped: 1.5 }]) assert.throws(() => safeReplayOutcome(value));
+  for (const value of [{ createdIds: ["secret"] }, { createdIds: Array(1001).fill("a".repeat(24)) }, { skipped: -1 }, { skipped: 1.5 }]) assert.throws(() => safeReplayOutcome(value));
 });
 
 bothEngines("actor-aware generation is atomic, correlated, class-serialized and replay-safe", async (dialect, t) => {

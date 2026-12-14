@@ -18,7 +18,8 @@ import { aiJobFailureCopy, type AiPolicyStatus } from '../ai-assistance/ai-assis
 import { AiPolicyGate } from '../ai-assistance/ai-policy-gate';
 import { ContextTooLargeFailure } from '../attachments/context-too-large-files';
 import { draftGateLine, type QuestionnaireAiProposalsView } from '../questionnaire-ai/questionnaire-ai-domain';
-import { assessmentDraftJobFailureCopy } from '@/lib/api/refusal-copy';
+import { assessmentDraftJobFailureCopy, assessmentDraftRefusalRefreshes } from '@/lib/api/refusal-copy';
+import { ManualStart, RefreshPageButton } from '../generation/manual-start';
 import type { AssessmentDraftJob as AssessmentDraftJobRecord, RequestGenerationJobs } from './assessment-schema';
 import { settleGenerationAction } from './generation-failure-copy';
 import { generationRefusalMessage, servedReason } from './generation-refusal';
@@ -181,8 +182,9 @@ export function AssessmentDraftJob({
   const [announcement, setAnnouncement] = useState(seededJob ? statusCopy[seededJob.job.status] : '');
   /* A status check that failed (`Status unavailable`). */
   const [formError, setFormError] = useState<string | null>(null);
-  /* A start or retry Strapi refused: not a status check, so it has its own title. */
+  /* A start or retry Strapi refused: not a status check, so it has its own title; a served reason of 22-14's may ask for a refresh. */
   const [startError, setStartError] = useState<string | null>(null);
+  const [startRefresh, setStartRefresh] = useState(false);
   const [pending, setPending] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [pollCycle, setPollCycle] = useState(0);
@@ -289,6 +291,7 @@ export function AssessmentDraftJob({
     setPending(false);
     if (!result.ok) {
       setStartError(refusal ?? result.formError);
+      setStartRefresh(assessmentDraftRefusalRefreshes(servedReason(result)));
       setAnnouncement('Draft generation could not be started');
       return;
     }
@@ -314,6 +317,7 @@ export function AssessmentDraftJob({
     setPending(false);
     if (!result.ok) {
       setStartError(refusal ?? result.formError);
+      setStartRefresh(assessmentDraftRefusalRefreshes(servedReason(result)));
       setAnnouncement('Draft generation could not be retried');
       return;
     }
@@ -370,7 +374,7 @@ export function AssessmentDraftJob({
           : questionnaireSubmitted ? generate
             : <p className="text-sm text-muted-foreground">{draftGenerationPrecondition}</p>}
         {job && !timedOut ? <JobState job={job} requestId={requestId} /> : null}
-        {startError ? <Alert variant="destructive" role="alert"><AlertCircle aria-hidden="true" /><AlertTitle>Draft generation couldn’t start</AlertTitle><AlertDescription>{startError}</AlertDescription></Alert> : null}
+        {startError ? <Alert variant="destructive" role="alert"><AlertCircle aria-hidden="true" /><AlertTitle>Draft generation couldn’t start</AlertTitle><AlertDescription className="grid gap-2"><p>{startError}</p>{startRefresh ? <RefreshPageButton /> : null}</AlertDescription></Alert> : null}
         {formError ? <Alert variant="destructive" role="alert"><AlertCircle aria-hidden="true" /><AlertTitle>Status unavailable</AlertTitle><AlertDescription>{formError}</AlertDescription></Alert> : null}
         {timedOut ? <div className="grid gap-3 rounded-lg border border-border p-4"><div className="flex items-center gap-2"><Clock3 aria-hidden="true" /><p className="font-medium">Taking longer than expected</p></div><p className="text-sm text-muted-foreground">{automaticChecksStopped}</p><Button className="w-fit" data-print="hidden" onClick={checkAgain} type="button" variant="outline">Check again</Button></div> : null}
         {/* D-18 (UI-SPEC §13): every analyst on the request may retry a failed job; one the viewer may not retry offers a new draft. */}
@@ -380,6 +384,11 @@ export function AssessmentDraftJob({
             ? <AiPolicyGate action={<Button data-print="hidden" disabled={pending} onClick={() => void retry()} type="button" variant="outline"><RotateCcw aria-hidden="true" />{pending ? 'Retrying draft generation…' : 'Retry draft generation'}</Button>} caption={false} policy={aiPolicy} />
             : (questionnaireSubmitted ? generate : null))
           : null}
+        {/*
+          * 22-24 (G-20; D-22; X-80; 22-UI-SPEC §11.1): after the policy alert or the failed run's retry, the start without AI,
+          * from the served state alone; a job this card shows as live or completed is the card's own news first.
+          */}
+        {!job || job.status === 'failed' ? <ManualStart kind="assessmentDraft" policy={aiPolicy} recordId={questionnaireId} state={aiPolicy?.manualStart.assessmentDraft} /> : null}
         {job?.status === 'completed' ? <Link className={buttonVariants()} data-print="hidden" href={assessmentHref(job.assessmentId)}>Open assessment draft</Link> : null}
       </CardContent>
     </Card>

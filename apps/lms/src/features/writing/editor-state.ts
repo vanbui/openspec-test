@@ -1,3 +1,5 @@
+
+import { centreDateText } from '@/lib/format';
 import { z } from 'zod';
 import { documentIdSchema } from './writing-schema';
 
@@ -16,12 +18,17 @@ export type WritingOutcome =
 export function writingCount(text: string) {
   return { words: text.trim() ? text.trim().split(/\s+/u).length : 0, characters: text.length };
 }
+/** The character limit stays out of sight until the Student is near it (STU-17, P15-P2-06). */
+export const WRITING_CHARACTER_LIMIT = 100000;
+export function characterNotice(characters: number): string | undefined {
+  if (characters < WRITING_CHARACTER_LIMIT * 0.9) return undefined;
+  return `${characters.toLocaleString('en-AU')} of ${WRITING_CHARACTER_LIMIT.toLocaleString('en-AU')} characters`;
+}
 export function draftAcknowledged(text: string, revision: number, acceptedRevision: number, outcome: WritingOutcome) {
   return outcome.status === 'saved' && outcome.writing.submissionStatus === 'DRAFT'
     && outcome.writing.submissionText === text && revision === acceptedRevision;
 }
-/** Submission time as supplied by the server, shown in UTC so every reader sees the same instant. */
+/** Submission instant displayed in centre time. */
 export function submittedLabel(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : `${new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date)} UTC`;
+  return centreDateText(value) ?? '';
 }

@@ -247,8 +247,8 @@ async function draftUatALike(page: Page, suffix: string, requester: SignInRole, 
   await page.getByRole('textbox', { name: 'Request title' }).fill(title);
   await page.getByRole('textbox', { name: 'Description' }).fill('Move payroll to a SaaS platform. Pay runs are uploaded to the bank as files.');
   await page.getByRole('combobox', { name: 'Assessment type' }).selectOption('Project');
-  await page.getByRole('textbox', { name: 'Division' }).fill('Corporate');
-  await page.getByRole('textbox', { name: 'Business unit' }).fill('People and Finance');
+  await page.getByRole('combobox', { name: 'Division' }).selectOption('Corporate');
+  await page.getByRole('combobox', { name: 'Business unit' }).selectOption('People and Finance');
   await page.getByRole('textbox', { name: 'Business purpose' }).fill('Pay employees accurately and on time.');
   await page.getByRole('combobox', { name: 'Business criticality' }).selectOption('High');
   await page.getByRole('checkbox', { name: 'Third-party involvement' }).check();

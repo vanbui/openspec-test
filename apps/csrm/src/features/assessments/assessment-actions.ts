@@ -7,8 +7,8 @@ import { listAdministrationControls } from '@/features/administration/administra
 import { parseAdministrationQuery } from '@/features/administration/administration-schema';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
 import { ASSESSMENT_RISK_LIMIT_SENTENCE, conflictsAlert } from '@/lib/api/risk-table-refusal-copy';
-import type { ServedCellConflict } from '@/lib/api/transport/server-client';
-import { assessmentEditRefusalMessage, executiveApproverRefusal, refusalMessage, releaseAndCloseRefusal, type ReleaseAndCloseFacts } from '@/lib/api/refusal-copy';
+import type { ManualStartBecause, ServedCellConflict } from '@/lib/api/transport/server-client';
+import { assessmentEditRefusalMessage, executiveApproverRefusal, manualStartRefusal, refusalMessage, releaseAndCloseRefusal, type ReleaseAndCloseFacts } from '@/lib/api/refusal-copy';
 import { aiProposalStartRefusalCopy } from '@/features/questionnaire-ai/questionnaire-ai-refusal-copy';
 import { riskCurationRefusal } from '@/features/risk-curation/risk-curation-refusal-copy';
 import { generationFailureMessage, type GenerationOperation, type GenerationSubject } from './generation-failure-copy';
@@ -28,6 +28,8 @@ import {
   retryQuestionnaireGenerationJob,
   startQuestionnaireGeneration,
   startAssessmentDraft,
+  startAssessmentWithoutAi,
+  startQuestionnaireWithoutAi,
   updateAssessment,
   updateControlImplementation,
   updateRisk,
@@ -200,7 +202,9 @@ function serviceFailure(
   else if (status === 409) formError = assessmentEditRefusalMessage(reason) ?? 'This assessment changed. Reload and try again.';
   else formError = 'The assessment service is unavailable. Please try again later.';
 
-  return { ok: false, ...(values ? { values } : {}), formError, ...(withdrawn ? { reason } : {}) };
+  /* 22-22 (§12 AA3; D-18): a Risk Type retired since the form loaded names its reason, so the form words it at the field. */
+  const retiredType = status === 409 && !release && reason === 'RISK_TYPE_RETIRED';
+  return { ok: false, ...(values ? { values } : {}), formError, ...(withdrawn || retiredType ? { reason } : {}) };
 }
 
 /**
@@ -298,6 +302,51 @@ export async function retryAssessmentDraftJobAction(input: unknown): Promise<Ass
   if (result.error) return generationFailure('assessmentDraft', result.error, 'job');
   revalidateJobRetry();
   return { ok: true, data: result.data };
+}
+
+/**
+ * 22-24 (G-20; D-22, D-23): a start without AI. A success names the record it created and the editor that opens it; a
+ * refusal keeps what Strapi named (its status, its reason and, beside MANUAL_START_NOT_AVAILABLE, why), so the card words
+ * it with the names it holds (22-UI-SPEC §12 AA4).
+ */
+export type ManualStartActionResult =
+  | { ok: true; data: { documentId: string; href: string } }
+  | { ok: false; formError: string; status?: number; reason?: ConflictReason; because?: ManualStartBecause };
+
+function manualStartFailure(
+  record: 'questionnaire' | 'assessmentDraft',
+  error: { status?: number; reason?: ConflictReason; manualStartBecause?: ManualStartBecause },
+): ManualStartActionResult {
+  /* §12 AA4 without the names the card holds; the card words it again with the assignee it was served. */
+  const formError = manualStartRefusal(record, { ...(error.status !== undefined ? { status: error.status } : {}), ...(error.reason ? { reason: error.reason } : {}), ...(error.manualStartBecause ? { because: error.manualStartBecause } : {}) }).message;
+  return {
+    ok: false,
+    formError,
+    ...(error.status !== undefined ? { status: error.status } : {}),
+    ...(error.reason ? { reason: error.reason } : {}),
+    ...(error.manualStartBecause ? { because: error.manualStartBecause } : {}),
+  };
+}
+
+/** Starts the request's questionnaire without AI; it opens in the questionnaire editor (§11.2). */
+export async function startQuestionnaireWithoutAiAction(input: unknown): Promise<ManualStartActionResult> {
+  const parsed = requestIdInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, formError: manualStartRefusal('questionnaire', { status: 400 }).message, status: 400 };
+  const result = await startQuestionnaireWithoutAi(parsed.data.requestId);
+  if (result.error) return manualStartFailure('questionnaire', result.error);
+  revalidateQuestionnaireGeneration(parsed.data.requestId, result.data.documentId);
+  return { ok: true, data: { documentId: result.data.documentId, href: `/app/review/questionnaires/${encodeURIComponent(result.data.documentId)}` } };
+}
+
+/** Starts the questionnaire's assessment draft without AI; it opens on the draft's risks, where the first risk is added (§11.2). */
+export async function startAssessmentWithoutAiAction(input: unknown): Promise<ManualStartActionResult> {
+  const parsed = questionnaireIdInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, formError: manualStartRefusal('assessmentDraft', { status: 400 }).message, status: 400 };
+  const result = await startAssessmentWithoutAi(parsed.data.questionnaireId);
+  if (result.error) return manualStartFailure('assessmentDraft', result.error);
+  revalidateJobStart(parsed.data.questionnaireId);
+  revalidateAssessmentPages(result.data.documentId);
+  return { ok: true, data: { documentId: result.data.documentId, href: `/app/review/assessments/${encodeURIComponent(result.data.documentId)}/risks` } };
 }
 
 function revalidateQuestionnaireGeneration(requestId: string, questionnaireId?: string): void {

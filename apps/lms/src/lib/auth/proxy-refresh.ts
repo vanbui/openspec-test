@@ -22,7 +22,7 @@ const sharedRefresh = createProxySessionRefresh({
 });
 
 export function protectedPath(path: string): boolean {
-  return ['/marking', '/tests', '/dashboard', '/profile', '/classes', '/homework', '/submissions', '/practice', '/progress', '/announcements', '/materials', '/recordings', '/homework-videos'].some((route) => path === route || path.startsWith(`${route}/`));
+  return ['/marking', '/tests', '/dashboard', '/profile', '/classes', '/homework', '/submissions', '/practice', '/progress', '/announcements', '/materials', '/recordings', '/homework-videos', '/students', '/todo', '/results', '/teaching', '/timetable', '/attendance'].some((route) => path === route || path.startsWith(`${route}/`));
 }
 
 export function endedSessionResponse(request: NextRequest, failed: boolean, setCookies: readonly string[] = []) {

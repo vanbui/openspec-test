@@ -65,8 +65,9 @@ export const CSRM_ACCEPTANCE_OPERATIONS = {
   /* 17.1-05 (D-14): the named colleague's approval of the current review (routes/csrm-assessment.ts). */
   approveAsPeer: "POST:/api/v1/risk_assessments/{assessmentId}/peer_approval",
   /*
-   * 17.1-06 (D-15; record 2): "Set one executive approver for every High and Critical risk", 1 to 200 Risks in one
-   * batch (function.risk_owners.executive_approvers_api; routes/csrm-assessment.ts).
+   * 17.1-06 (D-15; record 2): "Set one executive approver for every risk that needs one" (22-UI-SPEC amendment 9: the
+   * risks the Admin's appetite gives one), 1 to 200 Risks in one batch (function.risk_owners.executive_approvers_api;
+   * routes/csrm-assessment.ts).
    */
   setExecutiveApprovers: "PUT:/api/v1/risk_assessments/{assessmentId}/executive_approvers",
   /*

@@ -1,3 +1,5 @@
+
+import { centreDateText } from '@/lib/format';
 import { z } from 'zod';
 import { definitionSchema, introMetadata, startResponseSchema, type TestSummary } from '@/features/tests/test-schema';
 export const examTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -22,6 +24,6 @@ export const examUntimedIntro = 'Once you start, finish before the time shown on
 export function examIntroMetadata(test: TestSummary, expiresAt: string): string[][] {
   const rows = introMetadata(test);
   if (test.durationSeconds !== undefined) return rows;
-  const until = new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(expiresAt)) + ' UTC';
+  const until = centreDateText(expiresAt) ?? 'Time unavailable';
   return [...rows.map(([label, value]) => label === 'Duration' ? [label, examUntimedDuration] : [label, value]), ['Link valid until', until]];
 }

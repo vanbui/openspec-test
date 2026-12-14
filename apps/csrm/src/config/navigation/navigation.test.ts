@@ -10,11 +10,16 @@ import {
   HouseIcon,
   InboxIcon,
   LayersIcon,
+  ListTreeIcon,
+  ScrollTextIcon,
   ServerIcon,
+  Settings2Icon,
+  Share2Icon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   Table2Icon,
+  UserCogIcon,
   UserRoundCheckIcon,
 } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +29,7 @@ import type { Capability } from '@/lib/capabilities/capability-adapter';
 
 import {
   activeNavigationHref,
+  adminNavigationProfile,
   analystNavigationProfile,
   navigationCountMeaning,
   navigationProfileFor,
@@ -40,7 +46,18 @@ const analystGranted = new Set<Capability>([
   'assessment-request:read',
   'assessment:review',
   'risk:manage',
-  'administration:manage',
+  'reference-data:read',
+]);
+/* The Admin's development grants (22-17, 22-18): the Requestor's, the four Phase 22 capabilities and the list exports. */
+const adminGranted = new Set<Capability>([
+  'assessment-request:create',
+  'assessment-request:read',
+  'my-risks:read',
+  'reference-data:read',
+  'reference-data:manage',
+  'configuration:manage',
+  'access-review:read',
+  'risk-types:export',
 ]);
 
 /*
@@ -112,7 +129,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
     expect(navigationProfileFor(analystGranted)).toBe(analystNavigationProfile);
     expect(navigationProfileFor(new Set<Capability>(['assessment:review']))).toBe(analystNavigationProfile);
     expect(navigationProfileFor(requestorGranted)).toBe(requestorNavigationProfile);
-    expect(navigationProfileFor(new Set<Capability>(['assessment-request:read', 'risk:manage', 'administration:manage']))).toBe(requestorNavigationProfile);
+    expect(navigationProfileFor(new Set<Capability>(['assessment-request:read', 'risk:manage', 'reference-data:read']))).toBe(requestorNavigationProfile);
     expect(navigationProfileFor(new Set<Capability>())).toBe(requestorNavigationProfile);
   });
 
@@ -175,10 +192,10 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
         label: 'Reference data',
         collapsible: null,
         items: [
-          ['Risk Types', '/app/admin/risk-types', 'administration:manage', LayersIcon],
-          ['Controls', '/app/admin/controls', 'administration:manage', SlidersHorizontalIcon],
-          ['Information Systems', '/app/admin/information-systems', 'administration:manage', ServerIcon],
-          ['Information Assets', '/app/admin/information-assets', 'administration:manage', DatabaseIcon],
+          ['Risk Types', '/app/admin/risk-types', 'reference-data:read', LayersIcon],
+          ['Controls', '/app/admin/controls', 'reference-data:read', SlidersHorizontalIcon],
+          ['Information Systems', '/app/admin/information-systems', 'reference-data:read', ServerIcon],
+          ['Information Assets', '/app/admin/information-assets', 'reference-data:read', DatabaseIcon],
         ],
       },
       {
@@ -189,6 +206,8 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
         items: [
           ['My requests', '/app/requests', 'assessment-request:read', FileTextIcon],
           ['New request', '/app/requests/new', 'assessment-request:create', FilePlus2Icon],
+          // 17 D-28: My risk assessments is every actor's, analysts included.
+          ['My risk assessments', '/app/assessments', 'assessment-request:read', ShieldCheckIcon],
           ['My risks and treatments', '/app/my-risks', 'my-risks:read', ClipboardCheckIcon],
         ],
       },
@@ -247,6 +266,7 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
       '/app/admin/information-assets',
       '/app/requests',
       '/app/requests/new',
+      '/app/assessments',
       '/app/my-risks',
     ]);
     // The primary action is not a navigation item, so it never competes for the current item (UI-D43).
@@ -257,6 +277,75 @@ describe('navigation profiles (D-06 to D-08, UI-SPEC §1.1)', () => {
       '/app/assessments',
       '/app/my-risks',
     ]);
+  });
+});
+
+/*
+ * Phase 22 (22-18; D-24; 22-UI-SPEC §1.1; UI-D1, UI-D2; D-W3): the Admin's profile is the Requestor's plus Reference data
+ * and Administration; a person holding both roles gets the analyst profile plus Administration, with Reference data once.
+ */
+describe('the Admin profile (D-24, 22-UI-SPEC §1.1)', () => {
+  const referenceData = {
+    id: 'reference-data',
+    label: 'Reference data',
+    collapsible: null,
+    items: [
+      ['Risk Types', '/app/admin/risk-types', 'reference-data:read', LayersIcon],
+      ['Controls', '/app/admin/controls', 'reference-data:read', SlidersHorizontalIcon],
+      ['Information Systems', '/app/admin/information-systems', 'reference-data:read', ServerIcon],
+      ['Information Assets', '/app/admin/information-assets', 'reference-data:read', DatabaseIcon],
+    ],
+  };
+  const administration = {
+    id: 'administration',
+    label: 'Administration',
+    collapsible: null,
+    items: [
+      ['Configuration', '/app/admin/configuration', 'configuration:manage', Settings2Icon],
+      ['Divisions and units', '/app/admin/divisions', 'configuration:manage', ListTreeIcon],
+      ['Shared views', '/app/admin/shared-views', 'configuration:manage', Share2Icon],
+      ['Role holders', '/app/admin/role-holders', 'access-review:read', UserCogIcon],
+      ['Change log', '/app/admin/change-log', 'access-review:read', ScrollTextIcon],
+    ],
+  };
+
+  it('gives the Admin the Requestor profile, then Reference data and Administration', () => {
+    const profile = navigationProfileFor(adminGranted);
+
+    expect(profile).toBe(adminNavigationProfile);
+    expect(profile.primaryAction).toBe(requestorNavigationProfile.primaryAction);
+    expect(outline(profile)).toEqual([...outline(requestorNavigationProfile), referenceData, administration]);
+  });
+
+  it('names no analyst route in the Admin profile (D-W3)', () => {
+    for (const item of profileItems(adminNavigationProfile)) {
+      expect(item.href, item.label).not.toMatch(/^\/app\/(reports|alerts|risks|review)(\/|$)/);
+      expect(['assessment:review', 'risk:manage'], item.label).not.toContain(item.capability);
+    }
+  });
+
+  it('gives a person holding both roles the analyst profile plus Administration, with Reference data once', () => {
+    const profile = navigationProfileFor(new Set<Capability>([...analystGranted, ...adminGranted]));
+    const analyst = outline(analystNavigationProfile);
+    const referenceIndex = analyst.findIndex((section) => section.id === 'reference-data');
+
+    // Administration follows Reference data; the analyst's own work stays last and collapsed (D-08).
+    expect(outline(profile)).toEqual([...analyst.slice(0, referenceIndex + 1), administration, ...analyst.slice(referenceIndex + 1)]);
+    expect(profile.sections.filter((section) => section.label === 'Reference data')).toHaveLength(1);
+    expect(navigationProfileFor(new Set<Capability>([...analystGranted, ...adminGranted]))).toBe(profile);
+  });
+
+  it('keeps the analyst profile, its Reference data on reference-data:read, for the analyst’s capabilities alone', () => {
+    const profile = navigationProfileFor(analystGranted);
+    expect(profile).toBe(analystNavigationProfile);
+    expect(profile.sections.some((section) => section.id === 'administration')).toBe(false);
+    expect(outline(profile).find((section) => section.id === 'reference-data')).toEqual(referenceData);
+  });
+
+  it('carries no count on a Reference data or Administration item', () => {
+    for (const section of adminNavigationProfile.sections.filter((entry) => entry.id === 'reference-data' || entry.id === 'administration')) {
+      for (const item of section.items) expect(item.count, item.label).toBeUndefined();
+    }
   });
 });
 
@@ -348,28 +437,30 @@ describe('navigation counts (D-10, UI-SPEC §1.3)', () => {
       ['/app/my-risks', 'myRisksNeedingYou', '/app/my-risks?show=needs-you'],
     ]);
     expect(profileItems(analystNavigationProfile).filter((item) => item.countHref !== undefined).map((item) => [item.href, item.countHref])).toEqual([
+      ['/app/assessments', '/app/assessments?awaiting=me'],
       ['/app/my-risks', '/app/my-risks?show=needs-you'],
     ]);
   });
 
-  it('counts the analyst’s Assigned to me (need your action), Requests (waiting for pick-up), Alerts (overdue) and own My requests (needs your action) only', () => {
+  it('counts the analyst’s Assigned to me (need your action), Requests (waiting for pick-up), Alerts (overdue) and what needs them in My own work only', () => {
     // D-14 (13-UI-SPEC §1): what needs the viewer, and what waits for anyone to pick it up.
     expect(countedItems(analystNavigationProfile)).toEqual([
       ['assessment-work', '/app/review/assigned', 'assignedToMeNeedingAction'],
       ['assessment-work', '/app/review/requests', 'requestsWaitingForPickUp'],
       ['oversight', '/app/alerts', 'overdueAlerts'],
       ['own-requests', '/app/requests', 'myRequestsNeedingAction'],
+      ['own-requests', '/app/assessments', 'myRiskAssessmentsAwaitingYou'],
       ['own-requests', '/app/my-risks', 'myRisksNeedingYou'],
     ]);
   });
 
   /*
    * A collapsed section's button shows the sum of its items' figures, named by its first counted item's meaning. Phase 20
-   * (20-19; UI-D10): `My own work` sums the analyst's requests needing action and the treatments and reviews needing
-   * them, and `need your action` is true of both; every other collapsible section counts one meaning.
+   * (20-19; UI-D10): `My own work` sums the analyst's requests needing action, the assessments waiting for them and the
+   * treatments and reviews needing them, and `need your action` is true of each; every other collapsible section counts one meaning.
    */
   it('gives each collapsible section’s counted items one meaning, so its collapsed button can show their sum', () => {
-    const allowed: Readonly<Record<string, readonly string[]>> = { 'own-requests': ['myRequestsNeedingAction', 'myRisksNeedingYou'] };
+    const allowed: Readonly<Record<string, readonly string[]>> = { 'own-requests': ['myRequestsNeedingAction', 'myRiskAssessmentsAwaitingYou', 'myRisksNeedingYou'] };
     for (const profile of [requestorNavigationProfile, analystNavigationProfile]) {
       for (const section of profile.sections.filter((entry) => entry.collapsible)) {
         const keys = [...new Set(section.items.flatMap((item) => (item.count ? [item.count] : [])))];

@@ -1,3 +1,5 @@
+
+import { centreDateText } from '@/lib/format';
 export type Failure =
   | { status: 'expired' }
   | { status: 'refused' }
@@ -48,5 +50,5 @@ export function suppliedText(value: string | number | null | undefined): string 
 }
 
 export function formatRetryTime(at: number): string {
-  return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at) + ' UTC';
+  return Number.isFinite(new Date(at).getTime()) ? centreDateText(new Date(at).toISOString()) ?? '' : '';
 }

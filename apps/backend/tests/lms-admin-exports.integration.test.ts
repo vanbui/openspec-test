@@ -1,7 +1,7 @@
 import { readZipDirectory, readZipEntry } from "../src/csrm/files/zip-archive";
 import { randomUUID } from "node:crypto";
 import { auditActor } from "./helpers/lms-admin-admission";
-import { bootLmsEndpointRuntime, createLmsMatrixFixtures } from "./helpers/lms-endpoint-runtime";
+import { bootLmsEndpointRuntime, createLmsMatrixFixtures, privateStorageEnvironment } from "./helpers/lms-endpoint-runtime";
 import { EXPORT_HEADERS as EXPORT_HEADERS_FOR_HTTP } from "../src/lms/admin/exports/projection";
 import { readExportCsv, readExportWorkbook, readSheetXml } from "./helpers/export-files";
 import assert from "node:assert/strict";
@@ -141,7 +141,7 @@ bothEngines("fixed-column released-only export selectors", async (dialect, t) =>
 
 
 bothEngines("real HTTP export files and audit-before-bytes", async (dialect, t) => {
-  const runtime = await bootLmsEndpointRuntime("admin_export_http", {}, { dialect });
+  const runtime = await bootLmsEndpointRuntime("admin_export_http", privateStorageEnvironment(t), { dialect });
   const f = await createLmsMatrixFixtures(runtime, t);
   const host = runtime.strapi;
   const load = (name: string) => require(require("node:path").resolve(host.dirs.dist.root, `src/${name}`));

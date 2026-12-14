@@ -164,7 +164,23 @@ export type DecisionReviewFacts = Readonly<{
   intervalMonths: number | null;
   /** The last confirmation both reads serve (who, when, the outcome); absent or null before the first. */
   lastConfirmation?: Readonly<{ by: Readonly<{ documentId: string; displayName: string | null }> | null; at: string; outcome: string | null }> | null;
+  /**
+   * 22-09 (ruling 12; follow-up item 7): the reviews before the latest, newest first and at most 50, and how many there are;
+   * both reads serve them, so the owner page and the register detail list them alike (22-22).
+   */
+  earlierReviews?: readonly EarlierDecisionReview[];
+  earlierReviewCount?: number;
 }>;
+
+export type EarlierDecisionReview = Readonly<{
+  outcome: 'confirmed' | 'not-confirmed';
+  exception: boolean;
+  reviewer: Readonly<{ documentId: string; displayName: string | null }> | null;
+  part: ReviewPart;
+  reviewedAt: string;
+  rationale: string | null;
+}>;
+
 
 const REVIEW_PART_WORDS: Readonly<Record<ReviewPart, string>> = { 'risk-owner': 'risk owner', 'executive-approver': 'executive approver' };
 

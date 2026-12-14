@@ -18,17 +18,22 @@ The close was an override: phase verification reports are missing, stale or huma
 
 **Shipped v1.1 LMS UI Consistency and Usability on 2026-11-26** (verified closeout; `milestones/v1.1-ROADMAP.md`, audit `milestones/v1.1-MILESTONE-AUDIT.md`, status tech_debt). Every page uses the shared page, form, list and state components under lint guards; roles land on pages meant for them; marking works on a phone. A product-gap UAT on 2026-11-26 (`uat/product-gaps/`) then judged the LMS against the operator's intended product, a K–12 tutoring-business portal, and produced the v2.0 input.
 
-## Current Milestone: v2.0 LMS Tutoring Portal
+**Shipped v2.0 LMS Tutoring Portal on 2026-12-13** (override closeout; `milestones/v2.0-ROADMAP.md`, audit `milestones/v2.0-MILESTONE-AUDIT.md`, status tech_debt, 47/48 requirements). Students, Tutors, Parents and LMS Administrators each have their own portal: clear due work and results, a class-first Tutor workspace, a timetable with attendance, linked families with consent, and the front desk's enrolment, people, class, import and export work with an audit page. ENR-07 is partial, and 13 manual UAT tests are deferred (`phases/21-admin-web-portal-and-enrolment-lifecycle/21-UAT.md`).
+
+**Next:** v3.0 (Phases 22 to 25), to be scoped with `/gsd-new-milestone --ws lms`.
+
+## Last Milestone: v2.0 LMS Tutoring Portal (shipped 2026-12-13)
 
 **Goal:** Turn the LMS from a two-role classroom tool into a portal a K–12 tutoring business can run on. Students always know what to do and what came back. Tutors work class-first and Student-first. Families see their children's timetable, attendance, work and progress. The centre runs enrolment, timetable and reports in the web app. The v1.0 guarantees hold throughout: own records only, advisory AI, and publish as the only release.
 
 **Brief:** `uat/product-gaps/V2.0-MILESTONE-INPUT.md` (from `REPORT.md`, `FINDINGS.md` with 57 findings LUAT-001 to LUAT-057, and `CAPABILITY-MATRIX.md` rows K1 to K16, in the same folder).
 
-**Target features (phases 15 to 25):**
+**Target features (phases 15 to 21 since 2026-12-06; originally 15 to 25):**
 - P0: fix what is there (autosaved writing, sibling-safe enrolment, named topics, local times, clear scores); Student clarity (own test state, one To do, one writing page, one result page, readable progress, practice that counts); Tutor workspace (roster, gradebook, Student page, sortable and filterable queue, amend a published mark, richer Insights)
-- P1: role navigation and Home pages; timetable and attendance; parents, families and consent; notifications and messaging
-- P2: Tutor authoring and homework types (worksheets, short answer, reading logs); admin web portal and enrolment lifecycle; term reports and an owner dashboard
-- P3: young learners and curriculum (Prep to Year 12, curriculum and exam tags, child accounts without email, young-learner presentation, streaks)
+- P1: role navigation and Home pages; timetable and attendance; parents, families and consent
+- P2: admin web portal and enrolment lifecycle (Phase 21, the last v2.0 phase): the centre's administrator runs enrolments through their whole lifecycle, people, classes and data in the same LMS web app, with every administrative action in an audit view
+
+**Moved to v3.0 on 2026-12-06** (Phases 22 to 25, to be scoped later): notifications and messaging; Tutor authoring and homework types (worksheets, short answer, reading logs); term reports and an owner dashboard; young learners and curriculum (Prep to Year 12, curriculum and exam tags, child accounts without email, young-learner presentation, streaks).
 
 **Constraints:** Strapi stays the only API. New Parent and LMS Administrator roles are enforced by Role → Function → FunctionAPI plus record scope; a Parent reads only linked children's released records. Every content-type or shared-contract change starts with an approved `docs/contract-gaps/` record naming `csrm` and `lms`, and the standing gate (D-21) and CSRM performance budget apply. Publishing stays Tutor-only, including amendments and term reports. New entities go into the JDL. Each phase ships its tests, axe at 320, 375, 768 and 1440 in both themes for the routes it touches, and a repeat of its UAT journey. PDF and XLSX are the only expected new runtime dependencies, each with a recorded reason.
 
@@ -73,7 +78,7 @@ Existing platform capabilities this workstream builds on (shipped by `csrm` and 
 - Admin impersonation — dropped for v1, recorded as a contract gap; backlog with an audit trail (D-17)
 - Telegram alerts, GCP OpenTelemetry, Cloudflare R2 workers, the Cloud Run job trigger, `@repo/ui` — no IdamBox use (D-19)
 - ~~Tutor web authoring of online tests — stays in Strapi admin for v1; backlog (D-18)~~ — brought into v2.0 (ADM-02, phase 22); the D-18 reversal is pending operator decision
-- ~~An LMS administrator role — administration stays in Strapi admin; backlog (D-26)~~ — brought into v2.0 (ADM-03, phase 23), alongside a Parent role (phase 20); the D-26 reversal is pending operator decision
+- ~~An LMS administrator role — administration stays in Strapi admin; backlog (D-26)~~ — brought into v2.0 (ADM-03, phase 21, formerly 23), alongside a Parent role (phase 20); D-26 reversed for the LMS Administrator Role on 2026-12-06 (decision 2, `docs/contract-gaps/lms-phase-21-admin-portal.md`)
 - Billing: fees, invoices, payments (LUAT-048, K7) — usually a separate system; a later milestone as an integration
 - Native mobile apps, tutor payroll, online self-booking, message translation — beyond essential; the responsive web works on phones
 - Removing LMS content types from the Strapi registry when LMS is disabled — risks schema sync dropping tables; flags gate routes, seeding, workers and grants only (D-02)
@@ -129,10 +134,13 @@ The full set is D-01 to D-30 in `docs/migration/lms/MIGRATION-BRIEF.md`. The one
 | Reuse CSRM AI provider layer; Strapi enforces the mark release gate (D-14) | Fixes the source's client-side hiding leak | — Pending |
 | Identity on IdamBox User; learner data in `lms-learner-profile` (D-16, ADR 0010) | One identity across applications | — Pending |
 | Strapi admin authoring extensions stay for v1 (D-18) | Avoids rebuilding authoring before the core journeys ship | — Pending |
-| Exactly two roles: Student and Tutor (D-26) | Administration stays in Strapi admin | ⚠️ Revisit — v2.0 proposes Parent and LMS Administrator roles (operator decisions 1 and 2) |
+| Exactly two roles: Student and Tutor (D-26) | Administration stays in Strapi admin | Reversed: Parent Role (decision 1, 2026-11-28) and LMS Administrator Role (decision 2, 2026-12-06) |
 | v2.0 scope: the UAT input's 11 phases (15 to 25), numbering continued; research skipped in favour of the UAT capability sweep | The product-gap UAT already judged the LMS against K–12 competitors | — Pending |
+| v2.0 narrowed to Phases 15 to 21; Phases 21, 22, 24 and 25 moved to a new v3.0 milestone as 22 to 25, and the admin web portal renumbered 23 to 21 (2026-12-06) | Close v2.0 on the front-desk portal; notifications, authoring, reports and young learners get their own scoping | Done: v2.0 shipped 2026-12-13 |
+| Billing (K7) is out of scope for v2.0 (operator, 2026-12-13) | Usually a separate system; needs a partner choice | Confirmed; a later milestone, as an integration |
+| A Student who transfers mid-term no longer sees results from the old class, nor do Parents and exports (operator, 2026-12-13) | These reads follow current class membership; the records are kept | Accepted as built (v2.0 audit, W3) |
 | Phase directories 01 to 14 stay in `phases/` at the v2.0 start | Same as v1.0 and v1.1; the input and STATE link into them | — Pending |
-| Tutor and admin authoring move from Strapi admin to the web app (reverses D-18) | Tutors and the front desk shouldn't depend on Strapi admin | ⚠️ Revisit — pending operator decision 2 |
+| Tutor and admin authoring move from Strapi admin to the web app (reverses D-18) | Tutors and the front desk shouldn't depend on Strapi admin | Decision 2 (2026-12-06): admin operations move to the web app in Phase 21 and their Strapi admin pages retire; content authoring stays in Strapi admin (D-18) until v3.0's Phase 23 |
 
 ## Evolution
 
@@ -152,4 +160,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-26 after starting milestone v2.0*
+*Last updated: 2026-12-13 after closing v2.0*

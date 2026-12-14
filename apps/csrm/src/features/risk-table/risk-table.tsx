@@ -42,6 +42,7 @@ import type { CellEditorMove, CellEditorProps } from './cell-editors/basic-cell-
 import type { BulkRisk } from './risk-table-bulk';
 import type { RestoredChangeSet } from './risk-table-session';
 import type { ClipboardBridge } from './risk-table-clipboard-ui';
+import type { NewRiskDraft } from '@/features/assessments/risk-editor';
 import type { RiskSheetContext } from './risk-detail-sheet';
 import { RiskGridCell } from './risk-grid-cell';
 import { loadViewsMenu } from './views-menu-loader';
@@ -255,8 +256,10 @@ export type RiskTableProps = {
   searchSystems?: CellEditorProps['recordSearch'];
   searchAssets?: CellEditorProps['recordSearch'];
   searchControls?: CellEditorProps['recordSearch'];
-  /** The Risk Types the Risk Type picker offers, as the route serves them. */
+  /** The Risk Types the Risk Type picker offers, as the route serves them (the active ones; 22-09). */
   riskTypes?: readonly { documentId: string; name: string }[];
+  /** Phase 22 (22-22; X-77): the retired Risk Types the rows hold, by their served names; never offered. */
+  heldRiskTypes?: readonly { documentId: string; name: string }[];
   /** The session draft owner key (draft-owner-key.ts): the change set and typed reasons are kept per person; null keeps none. */
   draftOwnerKey?: string | null;
   /**
@@ -287,6 +290,8 @@ export type RiskTableProps = {
    * to its owner to keep, never written to the address.
    */
   participant?: { numberCell: (row: RiskTableRow) => ReactNode; keep: (definition: RiskTableViewDefinition) => void };
+  /** 22-24 (22-UI-SPEC §11.2; D-23): the served analyst detail says this draft was started without AI. */
+  startedWithoutAi?: boolean;
 };
 
 /** The bar's reason popover while it is open: the act, its risks, the control that opened it, and a refusal's reason and line. */
@@ -382,7 +387,7 @@ function useRouterAddress() {
 }
 
 export function RiskTable(props: RiskTableProps) {
-  const { assessment, rows: servedRows, columns, mode: servedMode, densityUserId, riskScale = null, review = null, searchPeople, searchSystems, searchAssets, searchControls, riskTypes, released = false, draftOwnerKey = null, aiReview, initialView = null, viewMemoryKey = null, viewContext } = props;
+  const { assessment, rows: servedRows, columns, mode: servedMode, densityUserId, riskScale = null, review = null, searchPeople, searchSystems, searchAssets, searchControls, riskTypes, heldRiskTypes, released = false, draftOwnerKey = null, aiReview, initialView = null, viewMemoryKey = null, viewContext } = props;
   const router = useRouter();
   const address = useRouterAddress();
   const alertTitleRef = useRef<HTMLDivElement | null>(null);
@@ -419,6 +424,9 @@ export function RiskTable(props: RiskTableProps) {
   const [actionsMenu, setActionsMenu] = useState(false);
   /* §11: the phone surface open now: `Filters and sort` or `Add risk`'s form. */
   const [phoneSheet, setPhoneSheet] = useState<'filters' | 'add' | null>(null);
+  /* 16-UI-SPEC §7 (D-17): what a discarded new risk held, once its toast's Undo reopens the phone's Add risk sheet. */
+  const [newRiskDraft, setNewRiskDraft] = useState<NewRiskDraft | null>(null);
+  const openAddRisk = (draft: NewRiskDraft | null) => { setNewRiskDraft(draft); setPhoneSheet('add'); };
   /* §2.5: the shortcuts dialog once its code is in, and the control focus returns to when it closes. */
   const [shortcuts, setShortcuts] = useState<{ module: ShortcutsModule; open: boolean } | null>(null);
   const shortcutsOpener = useRef<HTMLElement | null>(null);
@@ -528,6 +536,18 @@ export function RiskTable(props: RiskTableProps) {
     const data = (riskTypes ?? []).filter((type) => type.name.toLocaleLowerCase('en-AU').includes(needle)).slice(0, 25);
     return { ok: true as const, data };
   }, [riskTypes]);
+  /*
+   * 22-22 (X-77): the Risk Type a row's cell holds, for the picker's selected value: its served name from the active list,
+   * the held retired types or a name chosen in this session, else 10-UI-SPEC's fallback.
+   */
+  const activeRiskTypeIds = useMemo(() => (riskTypes ?? []).map((type) => type.documentId), [riskTypes]);
+  const heldRiskTypeOf = (row: RiskTableRow, column: RiskTableColumn): { documentId: string; name: string } | null => {
+    const field = column.field ?? column.key;
+    const id = pendingEditOf(changeSet, row.documentId, field)?.value ?? textValue(storedValueOf(changeSet, row as unknown as StoredRow, field));
+    if (!id) return null;
+    const known = [...(riskTypes ?? []), ...(heldRiskTypes ?? [])].find((type) => type.documentId === id);
+    return known ?? { documentId: id, name: chosenNames[id] ?? 'Name not available' };
+  };
   const recordSearchOf = (field: string): CellEditorProps['recordSearch'] => {
     if (field === 'riskType') return searchRiskTypes;
     if (field === 'informationSystemImpacted') return searchSystems;
@@ -1114,6 +1134,7 @@ export function RiskTable(props: RiskTableProps) {
             {...(column.options ? { options: column.options } : {})}
             {...(searchPeople ? { searchPeople } : {})}
             {...(recordSearchOf(column.field ?? column.key) ? { field: column.field ?? column.key, recordSearch: recordSearchOf(column.field ?? column.key) } : {})}
+            {...((column.field ?? column.key) === 'riskType' ? { selectedRecord: heldRiskTypeOf(row, column), activeRecordIds: activeRiskTypeIds } : {})}
           />
         );
       }
@@ -1635,7 +1656,8 @@ export function RiskTable(props: RiskTableProps) {
       ? <EmptyState filtered noun="risks" onClearFilters={clearFilters} />
       : (
         <div className="grid justify-items-center gap-3">
-          <EmptyState title="No risks yet" description="Add a row, paste from Excel or import a file." />
+          {/* §11.2: the empty draft a start without AI opened says what it is for; every other empty draft keeps 18's line. */}
+          <EmptyState title="No risks yet" description={props.startedWithoutAi ? 'Add the risks this assessment covers.' : 'Add a row, paste from Excel or import a file.'} />
           {mode.editable ? <Button onClick={addRow} size="sm" type="button" variant="outline"><Plus aria-hidden="true" />Add row</Button> : null}
         </div>
       );
@@ -1773,7 +1795,7 @@ export function RiskTable(props: RiskTableProps) {
               <cardsMod.RiskPhoneToolbar
                 export={props.headerActions ? exportControl('phone') : null}
                 importHref={importHref}
-                onAdd={mode.editable && props.sheet ? () => setPhoneSheet('add') : null}
+                onAdd={mode.editable && props.sheet ? () => openAddRisk(null) : null}
                 onFilters={() => withView(() => setPhoneSheet('filters'))}
               />
             ) : null}
@@ -1860,7 +1882,7 @@ export function RiskTable(props: RiskTableProps) {
           withdrawn={withdrawnCount}
         />
       ) : null}
-      {phoneSheet === 'add' && cardsMod && props.sheet ? <cardsMod.RiskAddSheet context={props.sheet} onClose={() => setPhoneSheet(null)} onCreated={() => router.refresh()} /> : null}
+      {phoneSheet === 'add' && cardsMod && props.sheet ? <cardsMod.RiskAddSheet context={props.sheet} draft={newRiskDraft} onClose={() => setPhoneSheet(null)} onCreated={() => router.refresh()} onReopen={openAddRisk} /> : null}
       {sheetRisk && props.sheet ? (
         <RiskDetailSheet
           changes={{ set: changeSet, save, replace: setChangeSet }}

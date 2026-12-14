@@ -2,42 +2,63 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: LMS Tutoring Portal
-current_phase: 15
-current_phase_name: Fix what is there (gap closure)
-status: planning
-stopped_at: "2026-11-26: v2.0 roadmap created (Phases 15 to 25, 61/61 requirements mapped), awaiting operator approval; Phase 15 not started; next /gsd-discuss-phase 15 --ws lms"
-last_updated: "2026-11-26T07:16:08.000Z"
-last_activity: 2026-11-26
-last_activity_desc: v2.0 roadmap created (Phases 15 to 25, 61/61 requirements mapped)
+status: Awaiting next milestone
+stopped_at: "2026-12-13: milestone v2.0 closed (override); v3.0 to be scoped"
+last_updated: "2026-12-12T22:29:49.531Z"
+last_activity: 2026-12-13
+last_activity_desc: Milestone v2.0 completed and archived
+state_head: 8134009cf4bb6e44c018ccaa0246fcc2571a2b0f
 progress:
-  total_phases: 11
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  total_phases: 7
+  completed_phases: 7
+  total_plans: 73
+  completed_plans: 73
+  percent: 100
+current_phase: 21
+current_phase_name: Admin web portal and enrolment lifecycle
 ---
 
 # Project State
 
+**2026-12-13: milestone v2.0 closed and archived (override closeout, 47/48 requirements).** Phase 21's 13 manual UAT tests stay deferred and Phase 21 stays human_needed. Operator decisions at the close: billing is out of scope for v2.0, and a Student who transfers mid-term no longer seeing old-class results is accepted (W3). The session log up to the close is in `milestones/v2.0-STATE.md`.
+
+**2026-12-13: full suites run once for the v2.0 close; findings fixed (committed after the close).** Fixed: the Enrolments page refused period dates (waitlist approval and period filter unavailable since 21-14), seven LMS relation guards could stall raw writes on SQLite (`relation-transaction.ts`), one type error, and 33 stale or badly set up backend tests. The PostgreSQL gate on the guard fix was run after the close (see Operator Next Steps). Open: the identity write scan's 60 s limit (117 s alone), GitHub CI billing. Details in `milestones/v2.0-MILESTONE-AUDIT.md`.
+
+**2026-12-12: v2.0 milestone audit: tech_debt, 47/48 requirements (`milestones/v2.0-MILESTONE-AUDIT.md`).** Closed the same day: G-1 the UAT fixture runner needed retired admin actions (QA-07; runner tests 8/8) and G-2 `/admin/audit` had no navigation entry (ADM-05; `admin-audit.spec.ts` 8/8 per theme). G-3, subjects on the family form, moved to v3.0 as FAM-06 (Phase 25) by vanbui. ENR-07 stays partial until UAT tests 11 and 12. Phase 21 UAT tests 2 to 14 are deferred by vanbui and stay pending in `21-UAT.md`. The full suites were not run.
+
+**2026-12-12: plan 21-23 complete; all 23 Phase 21 plans done; Phase 21 verification is human_needed.** Task 3 (delegated run, weekly window 81% → 83%) reconciled the 49 approved Admin operations (each served once, none pending), both catalogues (4/30/113 bootstrap, 3/23/87 draft), the five retirement rows (six operational actions) and every success criterion, requirement clause, P21 decision and §13 self-operation in `21-VALIDATION.md` and `21-VERIFICATION.md`. One metadata defect fixed: `list-sessions` owner is 21-05. Host: complete checker verified, checker tests 207/207, catalogue/seeds/authoring/assignments on SQLite 103 pass (2 PostgreSQL-only skips) and seeds 35/35 on the PostgreSQL gate, on top of Task 2's post-retirement matrices and journeys. **Operator action:** three UAT items no automated run can close: configured delivery to a real inbox, an actual family conversation (ENR-07 communication clause), and the hand-driven authoring editor and math smoke. The session online-link 2048/500 mismatch stays an open pre-existing gap. Resume: `/gsd-verify-work 21 --ws lms` for the UAT, then close the phase and milestone v2.0. Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-VERIFICATION.md`.
+
+**2026-12-12: 21-23 Task 2 complete (real action audit proof; legacy learner history retired; read hook rehomed).** Pre-retirement proof `fc2a00299`: real-backend `admin-audit.spec.ts` plus `admin-people-family.spec.ts` 16/16 per theme, after two fixture fixes (delivery outcomes are a separate `:delivery` event of the same type; a writing mark needs criteria and a matching rubric to publish). Retirement (delegated run, weekly window 80% → 81%): `admin::lms.learner-history.read`, its provider and `GET /lms/learners/:studentId/history` removed, the path answers 404 with LMS on or off, a fifth Phase 21 retirement row guards it, and the content-manager read hook moved unchanged to `family/access-events.ts`, registered once from `registerLmsModel`. Host after rebuild: 11 backend files on SQLite 2477 pass, 3 PostgreSQL-only skips; on the disposable PostgreSQL gate audit plus LMS matrix 2025/2025 and family plus people 58/58, no skips; journeys 16/16 in edbright and bproton. Served inventory unchanged (it had no legacy history row). Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-23-SUMMARY.md`. **next = "21-23 Task 3 (final 49-operation, retirement and cross-job reconciliation; phase-21 gate)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-23, Task 3).
+
+**2026-12-12: 21-23 Task 1 complete (immutable filterable Admin audit page).** Delegated run (weekly window 75% → 77%), reviewed and host-verified: real-backend `admin-audit.spec.ts` 4/4 in edbright and 4/4 in bproton (9.3 min each), with `inventoryGate` at 320/375/768/1440. Three page defects found on the host and fixed: crushed table columns made the disclosure controls 14 px wide (the table now scrolls at a 64 rem minimum width; disclosures use `min-h-11`), and the actor name and role ran together in one text node. LMS Vitest 894/894, typecheck, lint, api:check, E2E and backend test compile pass. No backend, contract, route or grant change. Known cost: the Actor/Learner choices read every People page on each render. Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-23-SUMMARY.md`. **next = "21-23 Task 2 (history plus audit proof, legacy history retirement with read-hook rehome)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-23, Task 2).
+
+**2026-12-12: plan 21-22 complete (export portal and production download proof).** Task 1 `c4d82761c`, Task 2 `6276161cd`, Task 3 committed with the plan record. Task 3 host evidence: real-backend `admin-exports.spec.ts` plus `admin-import-preview.spec.ts` 12/12 in edbright (23.8 min) and 12/12 in bproton (24.2 min). Coverage: both personas and campuses; zero, one and three-row results files with a long title and about 20,000 characters of released feedback; roster-only exact-grant refusals through the real page action, with no file and no event; Back to class and Back to Data context; `inventoryGate` at four widths and at 200% text. One test fix: `getByRole('alert')` also matched Next's route announcer. LMS Vitest 709/709, typecheck, lint, E2E and backend test compile, and CSRM typecheck pass. No shared package, backend source, CSRM path or lockfile changed in 21-22, so backend writer tests, the matrices and CSRM performance are not reached. Executor weekly window 75% (resets 2026-12-15). ADM-04 export part delivered; ADM-05 (audit) is 21-23. Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-22-SUMMARY.md`. **next = "plan 21-23 (audit portal, history retirement and final operation/retirement parity)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-23).
+
+**2026-12-12: 21-22 Task 2 complete (production export probe; bounded byte-action transport accepted).** Real-backend `admin-export-production.spec.ts` plus `admin-exports.spec.ts` 12/12 in edbright and 12/12 in bproton (9.1 min each), on a production build/start: six actual files with exact columns, ordering, UTC and released-only cells; zero, 10,000 and 10,001 rows in both formats; delayed audit-before-bytes delivery; interruption, cancellation, lost-response replay and audit failure; and refusals for a disabled application, a foreign class and a revoked grant. The host probe disproved the streamed server action on the error path (Next aborts the response and the browser stream hangs). The action now returns complete validated bytes capped at 25 MiB (`FILE_BYTE_CAP`). Three host-found probe fixes: the error-mode fixture now drops the socket, because Koa leaves a failed chunked body open; the per-cell `expect` calls (about 200,000 steps per 10,000-row file) are now batched into one assertion each; and journey tokens now live four hours. LMS Vitest 701/701 on the touched selection; typecheck, lint, api:check and the backend test compile pass. No backend production source, route, grant or contract change. Executor weekly window 74% (resets 2026-12-15). Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-22-SUMMARY.md`. **next = "21-22 Task 3 (responsive export job and shared transport/writer regressions)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-22, Task 3).
+
+**2026-12-11: 21-22 Task 1 complete (Export page, explicit-submit action, checked browser save, retry recovery, Export data link live).** LMS Vitest 950/950, typecheck/lint/api:check, real-backend E2E 12/12 in edbright and bproton with inventoryGate at four widths.
+
+**2026-12-11: plan 21-21 complete.** Task 3 (typed POST stream validation and cancellation in `apps/lms/src/features/admin/exports/`) reviewed and rerun on the host: export and server-client Vitest 58/58, strapi-client 38/38, LMS typecheck/lint/api:check, CSRM tsc and CSRM `src/lib` Vitest 3703/3703. Production stream/proxy/browser download proof is 21-22.
+
+**2026-12-11: 21-21 Task 2 complete (audited CSV/XLSX export routes for roster, gradebook and results).** Reviewed and host-verified on SQLite and PostgreSQL: exports integration 15/15 and 30/30, CSRM matrix 289/289, LMS matrix 2005/2005 on SQLite, endpoint contract 96/96, served operations 16/16, contract verified. Host fixes: membership reads join the audit transaction, export fixtures use the operational class, three export matrix rows added, `private, no-store` header. **PostgreSQL LMS matrix fixed:** 30 admin rows already failed at `5b5895756` because the matrix fixture tokens expired after 300 s during the 10.5-minute PostgreSQL run. The fixture lifetime is now one hour, and the LMS matrix passes 2005/2005 on both engines.
+
+**2026-12-11: 21-21 Task 1 complete (fixed-column released-only roster, gradebook and results selectors).** Delegated run (about 9 points of the 5-hour window), reviewed and host-verified: projection unit 7/7, `lms-admin-exports.integration.test.ts` 10/10 on SQLite and the disposable PostgreSQL gate (no skips). Review fixes: export scores reuse the family read's `roundedResultScore`, so PostgreSQL decimal strings are not exported blank. The fixture entrance test now has its required subject level, and raw PostgreSQL fixture timestamps are `Date` values. No route, policy or grant change. Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-21-SUMMARY.md`. **next = "21-21 Task 2 (literal-safe CSV/XLSX generation and audited binary routes)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-21, Task 2).
+
+**2026-12-11: plan 21-20 complete (import commit confirmation, recovery and exactly-50-Student real proof).** Task 1 `71c62c3d1`, Task 2 `0ef0b978a`, Task 3 committed with the plan record. Host evidence for Task 3: commit 30/30, classes 20/20 and cleanup 10/10 integration on SQLite and the disposable PostgreSQL gate (no skips). Real-backend commit and preview specs 12/12 in edbright and 12/12 in bproton, including exactly 50 pending, unprovisioned applicants and 50 `IMPORT_COMMITTED` enrolment events per administrator, with counts unchanged by replay. All import bypass paths refuse, retained authoring imports still work, and no backend production source changed. Executor weekly window 65% (resets 2026-12-15). ADM-04 and ADM-05 stay pending (export 21-21/21-22, audit 21-23). Evidence: `phases/21-admin-web-portal-and-enrolment-lifecycle/21-20-SUMMARY.md`. **next = "plan 21-21 (released-only CSV/XLSX exports and typed streaming transport)"**; resume with `/gsd-execute-phase 21 --ws lms` (plan 21-21).
+
 ## Project Reference
 
-See: `.planning/workstreams/lms/PROJECT.md` (updated 2026-11-26)
+See: `.planning/workstreams/lms/PROJECT.md` (updated 2026-12-13)
 
 **Core value:** A Student sees only their own classes and work, and never sees a mark until a Tutor publishes it, while adding LMS costs CSRM nothing in speed or behaviour.
-**Current focus:** Phase 15, Fix what is there (gap closure): the first of eleven phases (15 to 25) in milestone v2.0 LMS Tutoring Portal (`ROADMAP.md`, from `uat/product-gaps/V2.0-MILESTONE-INPUT.md`). Phase 15 waits on operator decisions 3 (shared-contract batch) and 9 (enrolment duplicate rule) (`ROADMAP.md`, "Operator decisions to settle first"). v1.1 shipped 2026-11-26 and v1.0 on 2026-11-19 (`MILESTONES.md`). Phase directories 01 to 14 stay in `phases/` (operator choice at the v2.0 start). The operator's deferred v1.0 UAT reports into `phases/09-hardening-and-uat/09-UAT.md`.
+**Current focus:** Planning the next milestone, v3.0 (Phases 22 to 25; `ROADMAP.md`). The post-close checks below come first. Records from before 2026-12-06 use the old phase numbers (`ROADMAP.md`, "Phase numbers before 2026-12-06").
 
 ## Current Position
 
-Phase: 15 of 25 (Fix what is there (gap closure)), not started
-Plan: Not started
-Status: Not started (roadmap awaiting operator approval)
-Last activity: 2026-11-26 — v2.0 roadmap created (Phases 15 to 25, 61/61 requirements mapped)
-
-Milestone: v2.0 LMS Tutoring Portal. Order (input §5 waves): 15; then 16 and 17 in parallel; then 18. Then 19 and 20 in parallel; then 21. Then 22 and 23. Then 24 and 25. Deferred at the start: COM-03 (Tutor–parent messaging) and SCH-06 (calendar feed).
-
-Next: `/gsd-discuss-phase 15 --ws lms`
-
-Progress: [░░░░░░░░░░] 0%
+Phase: Milestone v2.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-13 — Milestone v2.0 completed and archived
 
 ## Deferred Items
 
@@ -45,6 +66,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| uat_gaps | 21/21-UAT.md | partial (13 pending) | 2026-12-13 | v2.0 |
+| verification_gaps | 21/21-VERIFICATION.md | human_needed | 2026-12-13 | v2.0 |
 | uat_gaps | 07/07-UAT.md | partial | 2026-11-19 | v1.0 |
 | uat_gaps | 08/08-UAT.md | partial | 2026-11-19 | v1.0 |
 | uat_gaps | 09/09-UAT.md | partial | 2026-11-19 | v1.0 |
@@ -161,8 +184,11 @@ Decisions D-01 to D-30 are fixed in `docs/migration/lms/MIGRATION-BRIEF.md`; `.p
 
 ## Session Continuity
 
-Last session: 2026-11-25
-Stopped at: Phase 10 planning. `10-CONTEXT.md` committed. Research, patterns, UI-SPEC (approved by its document check), validation draft and plans 10-01..10-05 written. The delegated executor hit its usage limit (resets 2026-11-26 00:44 local) during the independent plan check, so the plans are unchecked. No code has changed.
+Last session: 2026-12-13
+Stopped at: milestone v2.0 closed and archived.
+Resume: the post-close checks in "Operator Next Steps", then `/gsd-new-milestone --ws lms`.
+
+Historical Stopped at: Phase 10 planning. `10-CONTEXT.md` committed. Research, patterns, UI-SPEC (approved by its document check), validation draft and plans 10-01..10-05 written. The delegated executor hit its usage limit (resets 2026-11-26 00:44 local) during the independent plan check, so the plans are unchecked. No code has changed.
 Phase 10 completed 2026-11-25 (single-agent session): code commits 12ccd232, ba7df3b1, 55a98901 and c081ac7e, plus the docs commits. Validation is in `phases/10-role-correct-journeys-and-error-recovery/10-VERIFICATION.md`; it was targeted, and no backend or CSRM suite was reached.
 Resume (then): `/gsd-ui-phase 11 --ws lms`. Earlier session notes are in `milestones/v1.0-STATE.md`.
 
@@ -190,11 +216,73 @@ Resume: `/gsd-discuss-phase 14 --ws lms`.
 
 Resume: `/gsd-audit-milestone --ws lms`.
 
+2026-11-26 (single-agent session, continued): the operator approved both Phase 15 gate records: decision 3 (Phase 15 part) as written, and decision 9 as option A. Part 1 landed:
+- `2ac618ac`: the approval records.
+- `16a50775`: backend, contract, checker and both generated clients.
+- `4f27ba79`: `apps/lms`.
+
+Targeted validation (details in `15-PROGRESS.md`):
+- **Backend selection:** 168 passed, 0 failed. One skip: the PostgreSQL concurrency evidence, which needs a PostgreSQL target this host doesn't have, so it was not run.
+- **Served operations:** 14 passed and 1 pre-existing failure. The failure is an IAM seed assertion that expects only CSRM Functions, and this change doesn't reach it.
+- **Contract checker:** 99/99.
+- **API checks:** LMS and CSRM both clean.
+- **LMS:** typecheck and style guard clean; `vitest related` 1108/1108.
+- **E2E:** the EdBright selection only; the result is in `15-PROGRESS.md`.
+- **Not run:** the BProton E2E run, axe at 320 and 768, and every full suite.
+
+Stopped at the usage limit.
+Resume: `/gsd-execute-phase 15 --ws lms` (part 2).
+
 ## Operator Next Steps
 
+- **After the v2.0 close (2026-12-13):**
+  1. Done 2026-12-13: the close-out source and test fixes are committed (`56b7941f5`, `5241c24e8`, `d8daac80e`, `c373b9ad5`).
+  2. PostgreSQL gate run 2026-12-13 after the close, on the committed fixes (`566f87890`): 97 test files, 4,626 of 4,632 passed, 0 skipped. The failures were in four files and came from the host, not the product: local settings with LMS seeding on (`lms-role-migration`, `lms-birthright-postgres`, `served-operations`) and a fixture's raw timestamp write outside UTC (`lms-tutor-workspace`). All four files pass on PostgreSQL with LMS seeding off, or with `TZ=UTC`. The four files' test setup was then fixed (seed flags pinned in both shared boot helpers, a `Date` in the fixture) and they pass under the host's own settings on the merged tree `2105387d7`. **Open defect (CSRM P22-E11), reproduced 2026-12-13 on `2105387d7`:** the relation-transaction fix `d8daac80e` makes some relation writes outside LMS wait 60 s for SQLite's only connection and fail. CSRM attachment upload returns 500 (`questionnaire-ai-proposals.integration`, two cases) and one owner update times out (`shared-view-governance.integration`). Both files run on SQLite only, so the PostgreSQL gate did not cover them. **Fixed 2026-12-14 in `2398f5978`:** the wait happens only when something has replaced `db.transaction` with a function bound to the real database, as those tests' doubles do; the real upload route is not affected. The wrapper now calls Strapi's own method. On SQLite the two CSRM files, the Tutor Role file and the attachment files pass (150 passed, 2 PostgreSQL cases skipped). Still to do: run the full suites.
+  3. The `lms-v2.0` tag was created at the close, at the operator's request, before the fixes were committed, so it does not include them. Once that defect is fixed and the checks pass, move it or tag a follow-up release.
+  4. Run the deferred UAT (`phases/21-admin-web-portal-and-enrolment-lifecycle/21-UAT.md`, tests 2 to 14).
+  5. Scope v3.0: `/gsd-new-milestone --ws lms`.
 
-- Approve the v2.0 roadmap, settle decisions 3 and 9 (they block Phase 15; `ROADMAP.md`, "Operator decisions to settle first"), then run `/gsd-discuss-phase 15 --ws lms`.
-- Get an independent re-run of the UI review (`/gsd-ui-review --ws lms`); the 21/24 in `14-UI-REVIEW.md` is a self-review.
-- v1.1 tech debt for the backlog: audit items T1 to T6, RR-01 (UTC rows), the intermittents (`video-playback:29`, `tutor-marking:563`, `scope-isolation:143`, real-Strapi `exam-link:205`), and a quiet-machine run of `performance.spec.ts`.
-- Consider the 10-01 follow-up: the backend already scopes materials and announcements for Tutors, so Tutor views could be enabled in `apps/lms` alone (`10-01-SUMMARY.md`).
-- Run the deferred UAT in `phases/09-hardening-and-uat/09-UAT.md` and record the results there.
+
+- Start the next milestone with /gsd-new-milestone
+
+## Phase 16 planning pause — 2026-11-27
+
+**Handover (orchestrator).** The delegated executor hit the usage line: its 5-hour window read 90% mid-run, so the run was stopped and resumed with the wrap-up instruction, which wrote `.continue-here.md` and ended at 98% (STATUS=handoff). The window resets 2026-11-26T20:04Z. The weekly window is at 80% and resets 2026-11-30T02:51Z. Session runs: discussion 19%→26%; UI contract 26%→53%; planning 53%→90%, wrap-up →98%. Commits this session: `bb167123` (context and record), `124398a9` (operator approval), `6964c4d9` (UI contract), and the draft-plans commit that follows this note. No stash; nothing is partial outside the drafts. Resume command: `/gsd-plan-phase 16 --ws lms`.
+
+Research and fourteen draft plans are written with backend-first ordering and targeted host/executor validation. Planning task 3 is incomplete: no full substantive plan checker has run on 16-01..16-14 and no checker PASS exists. Structural checks only returned 14 valid, zero structural warnings/errors, eight requirement IDs and no same-wave file overlap. Known review concerns and exact remaining work are in `phases/16-student-clarity/.continue-here.md`. ROADMAP plans/waves are not finalized; implementation must not start.
+
+The operator requested a usage-limit pause and forbade further version-control commands. Handoff is saved without a commit or fresh status measurement. No production edit, application suite, network, install or environment-file read occurred. Resume: `$gsd-plan-phase 16 --ws lms`, retain drafts and complete their substantive checker/revision/coverage gate. The prior UI-only next-step prose is superseded by this pause record.
+
+## Phase 16 execution session — 2026-11-27 (single agent)
+
+- **Landed:** plans 16-01 to 16-06 (all six approved contract items: own test state, topic catalogue and bank selection with renewed eligibility, practice in mastery, named trend points, self-contained result and validated submission origin, automatic mistakes on submit), the Phase 16 checker, both generated clients, and a minimal parse-only LMS web compatibility layer. Evidence and exclusions: `phases/16-student-clarity/16-BACKEND-EVIDENCE.md`. Decisions recorded in the summaries: 5-second timer grace; deterministic first-25 bank selection; entrance tests labelled "Entrance test" in To do (planned for 16-08).
+- **Parked:** `git stash list` entry "lms phase 16 web 16-07/16-08 WIP: own-state lists, class join, /todo, dashboard; unit-green, EdBright E2E 30 failing, unreviewed for commit 2026-11-27". It holds the shared own-state presenter, complete-collection helper, `SecondaryDetails`, own state on `/tests` and class modules, `/todo`, Next up on the complete inventory, accessibility-matrix and route-inventory entries, and fixture updates. Unit tests passed (LMS typecheck, lint, related Vitest); the EdBright fixture E2E selection (todo, dashboard-lists, online-test-player/result, role-correct-journeys, student-journey, scope-isolation, progress, student-accessibility) had 339 passed, 30 failed, 23 skipped. The failures are in online-test-player (list/intro links, timer expiry), online-test-result (submit), phase16-todo, role-correct-journeys (module items) and student-journey; not yet diagnosed. When popping it, keep the committed compat edits in `test-schema.ts`, `result-service.ts` and `student-fixtures.ts` (the stash has fuller versions of the same edits).
+- **Debt found:** `contract-catalogue` "IAM root SCIM contract is additive…" has failed since Phase 15 (it does not compose approved LMS schema deltas); `catalogue-reseed` `/me/access` duplicate row; served-operations IAM seed assertion (both pre-existing). PostgreSQL concurrency evidence still pending.
+- **Stopped:** 5-hour usage window at about 80% (resets 2026-11-27T02:10Z; weekly 25%).
+
+Resume: `/gsd-execute-phase 16 --ws lms`, starting by popping the stash above, diagnosing the 30 EdBright failures, finishing 16-07 and 16-08, then 16-09 onward. Backend plans need no rework.
+
+## Phase 16 web session — 2026-11-27 (single agent, afternoon)
+
+- **Landed:** `001d72af` (16-07 own-state presenter, complete reads, secondary details; 16-08 `/todo` and Next up on the complete inventory) and `dc374049` (16-09 canonical writing page; `/submissions/[id]` is now a verified redirect). The parked stash was popped, its conflicts resolved to the fuller parked versions, and dropped after the commit.
+- **The 30 parked EdBright failures** were diagnosed: stale expectations for the new action-link names and the submit body (`submissionOrigin: 'EXPLICIT'` from the committed compatibility layer); `/todo` missing from the sign-in return allowlist (a product bug, fixed); a fixture that leaked class A homework into class B (a fixture bug); and the role journeys stand-in serving no own-state list. Validation also found and fixed a hover contrast failure in EdBright (4.39:1 on linked work cards) and a pre-hydration disclosure revert.
+- **Targeted validation** (`phases/16-student-clarity/16-WEB-EVIDENCE.md`): the 07/08 E2E union in both themes, 493 passed, 4 failed (pre-existing `video-playback.spec.ts:29` seek), 27 project-scoped skips; the 16-09 writing selection green in both themes; unit selections green. Not run in full: the whole-LMS, backend, CSRM, real-backend and performance suites (none reached).
+- **Carried to 16-10:** the timer path still sends `EXPLICIT` (the specs expect it for now); 16-10 task 1 sends `TIMER_EXPIRED` from the timer and updates `online-test-player.spec.ts:168,172`.
+
+- **Also landed:** `516f4c75` (16-11: `/practice` from complete enrolment; `/practice/[subjectId]` with a verified level and topic, the complete catalogue, the review choice, one explicit Start practice and the change-topic confirmation; `practice-links.ts` is the shared validated link helper for 16-10 and 16-12). Its validation is in `16-WEB-EVIDENCE.md`, "Plan 16-11", green in both themes.
+- **Stopped:** before 16-10, at 75% of the 5-hour window (resets 2026-11-27T07:10Z; weekly 36%). 16-10 is the largest remaining plan (result page, timer origin with refresh after submit, verified topic links and repair), so it was not started this late in the window. The tree is clean and nothing is parked.
+
+- **Orchestrated session, 2026-11-27 (after the stop above): no work started.** Headroom check at 06:41Z: delegated executor weekly window 80% (resets 2026-11-30T02:51Z; 5-hour window reset); the last comparable delegated run (Phase 16 drafting) cost about 11 weekly points, so one 16-10 run would cross the 90% line, and no delegated run was started. Orchestrator 5-hour window 77% (resets 2026-11-27T07:10Z; weekly 37%), too little for 16-10 done directly. Tree clean, nothing parked. After 07:10Z, 16-10 can proceed single-agent (`SingleAgentPrompt.md`), as 16-07..16-11 did; delegated runs resume after 2026-11-30T02:51Z.
+
+Resume: `/gsd-execute-phase 16 --ws lms` at 16-10 (wave 10, alongside 16-12, which reuses `practice-links.ts`), then 16-13 and 16-14. 16-10 task 1 also turns `/tests/[testId]/analysis` into an admitted redirect, as 16-09 did for submissions; follow that pattern (a redirect inventory entry, plus the matrix and the coverage test's redirect list).
+
+## Phase 16 completion session — 2026-11-27 (single agent)
+
+- **Landed:** `3b445098` (16-10 one self-contained result, timer origin, single warning, retry submission, refresh after an acknowledged submit, optional repair), `57889098` (16-12 topic summary and per-subject named trends), `0fa2b9f2` (16-13 `/announcements` and safe body links, with the shared E2E stand-in, inventory and matrix changes), then the 16-14 commit (one `phase16` real-Strapi case, verification and state).
+- **Validation (targeted):** LMS typecheck, lint and the e2e type check clean; unit selections green; fixture E2E per plan in both themes (`16-WEB-EVIDENCE.md`, "Plans 16-10, 16-12 and 16-13"); phase union `phase16-work/todo/writing/practice` plus the whole Student accessibility matrix: EdBright 222 passed / 20 skipped / 0 failed, BProton the same; real Strapi `phase16` case EdBright 2/2, BProton 2/2; LMS and CSRM `api:check` clean. Defects found and fixed during validation: a duplicate region name (axe `landmark-unique`) and an unlabelled-role wrapper (`aria-prohibited-attr`) on Progress.
+- **Not run in full:** backend, CSRM, whole-LMS unit and E2E, and performance suites (nothing reached them: no backend, contract, shared package or CSRM file changed after plans 01–06).
+- **Carried debt:** PostgreSQL concurrency evidence (pending, not passed); pre-existing `contract-catalogue`, `catalogue-reseed` and `served-operations` assertions; `video-playback.spec.ts:29`; `refusal-status.spec.ts:26` intermittent (`/homework-videos`, 1 failure in BProton, 3/3 alone); real-Strapi bank eligibility and entrance-assignment removal need new journey-runtime transitions; the older real-backend cases need their item 5/6 assertions reconciled before a full real-backend run (`16-VERIFICATION.md`, "Debt carried").
+- **Decisions (recorded in the summaries):** exam links keep their two timer warnings (the single warning is the Student transport's); an unconfirmed submit retries the same attempt as "Retry submission"; the shared private-image failure copy is unchanged; each subject trend region is named "{subject} test scores".
+- **Usage:** 5-hour window about 60% at the end; weekly about 45%.
+
+Resume: `/gsd-discuss-phase 17 --ws lms` (it first writes the decision 3 Phase 17 contract-gap record and waits on decision 4 at the operator gate).

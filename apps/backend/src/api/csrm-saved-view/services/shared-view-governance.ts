@@ -345,9 +345,10 @@ async function answer(strapi: SharedViewGovernanceStrapi, row: unknown, changeId
 
 /**
  * Hands a shared view to a new owner (D-20; T-22-33, T-22-34): `{ ownerId, expectedUpdatedAt }` to an active human
- * Security Analyst (else 409 VIEW_OWNER_NOT_ELIGIBLE), or `{ ownerId, undoOf }` back to the previous owner, without the
- * eligibility check, only while `undoOf` is this Admin's own `transferred` row, the view's newest, and names that owner
- * (else 409 SHARED_VIEW_CHANGED). Under both owners' locks then the view row: the view stays shared and its definition
+ * Security Analyst (else 409 VIEW_OWNER_NOT_ELIGIBLE), or `{ ownerId, undoOf }` back to the previous owner, only while
+ * `undoOf` is this Admin's own `transferred` row, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED),
+ * and only while that owner is still eligible (else 409 VIEW_OWNER_NOT_ELIGIBLE, the forward transfer's own refusal;
+ * 22-REVIEW-BACKEND LW-03). Under both owners' locks then the view row: the view stays shared and its definition
  * untouched; the new owner's name uniqueness (409 SAVED_VIEW_NAME_TAKEN) and 50-view limit (409 SAVED_VIEW_LIMIT) are
  * checked under the new owner's lock. One `transferred` row records the owner's display names and ids.
  */
@@ -374,10 +375,8 @@ export async function transferSharedView(
     }
     const person = await personOf(strapi, request.ownerId);
     if (person === null) throw notEligible();
-    if (request.undoOf === undefined) {
-      const registeredSourceService = await isRegisteredSourceServiceUser(strapi as never, request.ownerId);
-      if (!isEligibleViewOwner({ accountStatus: person.accountStatus, roles: person.roles, registeredSourceService })) throw notEligible();
-    }
+    const registeredSourceService = await isRegisteredSourceServiceUser(strapi as never, request.ownerId);
+    if (!isEligibleViewOwner({ accountStatus: person.accountStatus, roles: person.roles, registeredSourceService })) throw notEligible();
     const viewKey = row.viewKey as Parameters<typeof ownViews>[2];
     const name = String(row.name);
     const own = await ownViews(strapi, request.ownerId, viewKey);

@@ -70,17 +70,29 @@ import {
 } from './marking-recovery-panel';
 import { MarkingDialogs } from './marking-dialogs';
 
+/** TUT-11 (UI17-11..13): the queue this item came from, its class, the Student's earlier marks and the next item. */
+export type MarkingContext = {
+  className?: string;
+  queueHref: string;
+  history?: ReactNode;
+  next?: () => Promise<string | null>;
+  /** TUT-12: the amend panel for a published mark. */
+  amend?: ReactNode;
+};
 function MarkingWorkspaceContent({
   initial,
   scope,
   canSave,
   prompt,
+  context,
 }: {
   initial: TutorMarking;
   scope: string;
   canSave: boolean;
   prompt: ReactNode;
+  context?: MarkingContext;
 }) {
+  const publishThenNext = useRef(false);
   const { select } = useMarkingLayout();
   const [state, setState] = useState(() => initialMarkingState(initial));
   const [activeScope, setActiveScope] = useState(scope);
@@ -506,6 +518,15 @@ function MarkingWorkspaceContent({
         : 'Marking reset. The essay remains submitted.',
     );
     window.setTimeout(() => statusHeading.current?.focus(), 0);
+    // Publish and next: only after an acknowledged publish, read the queue fresh and open its first other item.
+    if (action === 'publish' && publishThenNext.current && context?.next) {
+      publishThenNext.current = false;
+      void context.next().then(href => {
+        if (!mounted.current) return;
+        leaveAuthorized.current = true;
+        window.location.assign(href ?? context.queueHref);
+      }).catch(() => { if (mounted.current) setNotice('Published. The next item could not be opened. Return to the queue to continue.'); });
+    }
   }
   async function mutate() {
     const action = review,
@@ -690,6 +711,7 @@ function MarkingWorkspaceContent({
       if (mounted.current) setFeedbackBusy(false);
     }
   }
+  const [consentMissing, setConsentMissing] = useState(initial.aiConsent === 'NOT_GIVEN');
   async function requestSuggestions(retryOfJobId?: string) {
     if (
       feedbackFlight.current ||
@@ -732,6 +754,11 @@ function MarkingWorkspaceContent({
         accessLost(result.status === 'expired' ? 'expired' : 'refused');
       else if (result.status === 'unavailable' && result.reason === 'service')
         setFeedback({ ...previous, phase: 'unavailable' });
+      // UI20-13: consent was withdrawn since the page loaded; the panel switches to the note.
+      else if (result.status === 'consent-required') {
+        setFeedback(previous);
+        setConsentMissing(true);
+      }
       // A conflict or an ambiguous outcome is reconciled from the latest status before anything else is requested.
       else {
         setFeedback(previous);
@@ -857,6 +884,7 @@ function MarkingWorkspaceContent({
         }
         status={persistence}
         statusHeading={statusHeading}
+        queueHref={context?.queueHref}
       />
       {failed && (
         <div ref={error} tabIndex={-1}>
@@ -913,7 +941,9 @@ function MarkingWorkspaceContent({
         />
       ) : (
         <>
-          <MarkingMetadata base={state.base} />
+          <MarkingMetadata base={state.base} className={context?.className} />
+          {context?.history}
+          {context?.amend}
           <nav aria-label="Marking sections" className="flex flex-wrap gap-4">
             <a
               href="#essay"
@@ -969,6 +999,7 @@ function MarkingWorkspaceContent({
                   draft={state.draft}
                   criteria={state.base.writingHomework.criteria}
                   replacing={replacing}
+                  consentMissing={consentMissing}
                   undo={
                     adoption &&
                     state.sequence === adoption.sequence &&
@@ -1103,7 +1134,8 @@ function MarkingWorkspaceContent({
           statusHeading.current?.focus();
         }}
         onKeepMarking={() => setReview(undefined)}
-        onConfirm={() => void mutate()}
+        onConfirm={() => { publishThenNext.current = false; void mutate(); }}
+        onConfirmNext={context?.next ? () => { publishThenNext.current = true; void mutate(); } : undefined}
       />
     </>
   );
@@ -1114,6 +1146,7 @@ export function MarkingWorkspace(props: {
   scope: string;
   canSave: boolean;
   prompt: ReactNode;
+  context?: MarkingContext;
 }) {
   return (
     <MarkingWorkspaceLayout>

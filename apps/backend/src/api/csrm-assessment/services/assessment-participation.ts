@@ -1,6 +1,7 @@
 import type { Knex } from "knex";
 
 import { activeRiskSql, isActiveRisk } from "../../../csrm/active-risk";
+import { RISK_RATINGS, type RiskRating } from "../../../csrm/risk-scale";
 
 /*
  * The one participation rule (Phase 17 D-06, D-22, D-23, D-32; docs/contract-gaps/phase-17-participant-read.md,
@@ -332,9 +333,10 @@ export function whereViewerMayReadAssessment(
  * Phase 17.1 (D-49, D-50; research "Lifecycle, Holder, Queues and Lists"): the pending acts of an open acceptance round
  * as SQL, the twin of request-lifecycle.ts's acceptanceFactsOf and of the viewer's pending counts. Over the active risks
  * of an assessment with an open acceptance round: an awaiting-owner risk waits on its risk owner, who decides it (or
- * proposes, D-29); an awaiting-executive risk waits on its executive approver, who decides a Critical risk and approves
- * any other (High). The oracle tests hold it equal to the pure rule, and every name below is checked against Strapi's
- * metadata (research Pitfall 5).
+ * proposes, D-29); an awaiting-executive risk waits on its executive approver, who decides a risk whose rating the round's
+ * criteria make the executive approver's exception and approves any other (Phase 22, D-11, D-14; 22 verification gap 1).
+ * The oracle tests hold it equal to the pure rule, and every name below is checked against Strapi's metadata (research
+ * Pitfall 5).
  * ------------------------------------------------------------------------------------------------------------------- */
 
 /** The acceptance round and decision state names the twin reads, beside PARTICIPATION_SQL_NAMES. */
@@ -356,6 +358,40 @@ export type PendingAcceptanceAct = "decide" | "approve" | "any";
  * anybody (the risk's decision state alone).
  */
 export type PendingActor = { rowId: number } | { requestorOf: string } | "anybody";
+
+/**
+ * Phase 22 (D-11, D-14; 22 verification gap 1): the ratings each assessment's open acceptance round makes the executive
+ * approver's exception under its criteria, keyed by assessment row id; the decide and approve predicates read them, so
+ * an executive approver decides or approves as the round's authority says, never by a fixed rating. An assessment
+ * absent from the map has none: its awaiting-executive risks are approvals.
+ */
+export type RoundExceptionRatings = ReadonlyMap<number, readonly RiskRating[]>;
+
+/*
+ * `query` holds "the risk `pa_r` of the assessment `assessmentIdColumn` is rated one of its round's exception ratings":
+ * one group per distinct rating list, so the bound values stay few whatever the number of assessments.
+ */
+function exceptionRatingOf(query: Knex.QueryBuilder, assessmentIdColumn: string, ratingColumn: string, exceptions: RoundExceptionRatings): void {
+  const groups = new Map<string, { ratings: readonly RiskRating[]; ids: number[] }>();
+  for (const [assessmentId, ratings] of exceptions) {
+    if (!Number.isSafeInteger(assessmentId) || assessmentId < 1) throw new Error("Participation SQL assessment is invalid.");
+    const known = ratings.filter((rating) => (RISK_RATINGS as readonly string[]).includes(rating));
+    if (known.length === 0) continue;
+    const key = [...known].sort().join("|");
+    const group = groups.get(key) ?? { ratings: known, ids: [] };
+    group.ids.push(assessmentId);
+    groups.set(key, group);
+  }
+  query.where((any) => {
+    if (groups.size === 0) any.whereRaw("1 = 0");
+    for (const { ratings, ids } of groups.values()) {
+      any.orWhere((group) => {
+        group.whereRaw(`?? in (${ids.map(() => "?").join(", ")})`, [assessmentIdColumn, ...ids])
+          .whereRaw(`COALESCE(pa_r.${ratingColumn}, '') in (${ratings.map(() => "?").join(", ")})`, [...ratings]);
+      });
+    }
+  });
+}
 
 /** The EXISTS body "the assessment `assessmentIdColumn` has an open acceptance round". */
 export function openAcceptanceRoundOf(query: Knex.QueryBuilder, assessmentIdColumn: string): Knex.QueryBuilder {
@@ -391,15 +427,17 @@ function linkNames(query: Knex.QueryBuilder, column: string, actor: Exclude<Pend
 
 /**
  * The EXISTS body "an open acceptance round of the assessment `assessmentIdColumn` waits on `actor` for an `act`": an
- * active risk of the assessment awaiting its owner (a decide act) or its executive approver (a decide act on a Critical
- * risk, else an approve act), whose link names the actor. For "anybody" the decision state alone decides.
+ * active risk of the assessment awaiting its owner (a decide act) or its executive approver (a decide act on a risk its
+ * round's criteria make the executive approver's exception, else an approve act), whose link names the actor. For
+ * "anybody" the decision state alone decides. A decide or approve predicate needs `exceptions` (RoundExceptionRatings).
  */
 export function pendingAcceptanceActOf(
   query: Knex.QueryBuilder,
-  input: { assessmentIdColumn: string; actor: PendingActor; act: PendingAcceptanceAct },
+  input: { assessmentIdColumn: string; actor: PendingActor; act: PendingAcceptanceAct; exceptions?: RoundExceptionRatings },
 ): Knex.QueryBuilder {
-  const { assessmentIdColumn, actor, act } = input;
+  const { assessmentIdColumn, actor, act, exceptions } = input;
   if (typeof assessmentIdColumn !== "string" || !SQL_COLUMN.test(assessmentIdColumn)) throw new Error("Participation SQL column is invalid.");
+  if (act !== "any" && exceptions === undefined) throw new TypeError("Participation SQL needs the rounds' exception ratings to split decide from approve.");
   const { risks, riskAssessmentLink: risk, riskOwnerLink: owner, executiveApproverLink: approver } = PARTICIPATION_SQL_NAMES;
   const { stateColumn, ratingColumn } = ACCEPTANCE_SQL_NAMES;
   query.from(`${risk.table} as pa_ra`)
@@ -421,8 +459,8 @@ export function pendingAcceptanceActOf(
       }
       waits.orWhere((executive) => {
         executive.where(`pa_r.${stateColumn}`, "awaiting-executive");
-        if (act === "decide") executive.where(`pa_r.${ratingColumn}`, "Critical");
-        if (act === "approve") executive.whereRaw(`COALESCE(pa_r.${ratingColumn}, '') <> 'Critical'`);
+        if (act === "decide") exceptionRatingOf(executive, assessmentIdColumn, ratingColumn, exceptions as RoundExceptionRatings);
+        if (act === "approve") executive.whereNot((other) => { exceptionRatingOf(other, assessmentIdColumn, ratingColumn, exceptions as RoundExceptionRatings); });
         if (actor !== "anybody") {
           executive.whereExists((link) => {
             link.from(`${approver.table} as pa_xe`).whereRaw(`pa_xe.${approver.from} = pa_r.id`).select("pa_xe.id");

@@ -795,7 +795,7 @@ describe('markers beside contested content (Task 4; §2; X-48; pilot amendment 2
   /* U-03 (§2 anatomy): a field marker sits inside the term's .micro-label (or the editor's uppercase term), whose mono,
      uppercase, tracked face a button inherits; the marker keeps §2's own face, the body sans in caption type at 500. */
   it('keeps §2’s caption face inside a .micro-label term and the editor’s uppercase term, never the label’s mono capitals (U-03)', () => {
-    const face = ['font-sans', 'normal-case', 'tracking-normal', 'text-caption', 'font-medium'];
+    const face = ['font-sans', 'normal-case', 'tracking-normal', 'text-xs', 'font-medium'];
     render(
       <dl>
         <dt className="micro-label flex flex-wrap items-center gap-x-2 text-muted-foreground">Treatment plan<ContestMarker counts={{ open: 1, answered: 2, closed: 0 }} targetKey="risk:risk-2:treatmentPlan" targetLabel="R-002 · Treatment plan" /></dt>

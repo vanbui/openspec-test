@@ -16,6 +16,7 @@ import {
   myRequestListResponseSchema,
   myRequestStatusSummaryResponseSchema,
   requestFieldSuggestionsResponseSchema,
+  requestFormMetadataResponseSchema,
   parseMyRequestListPayload,
   parseMyRequestStatusSummaryPayload,
   parseRequestDetailPayload,
@@ -30,6 +31,7 @@ import {
   type RequestMutationResult,
   requestRevertSchema,
 } from './request-schema';
+import type { RequestFormDivision } from './request-list-choices';
 import type { ContractResponseParser } from '../assessments/assessment-service';
 
 export { parseRequestListQuery };
@@ -272,6 +274,8 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
   { label: 'request.listMyRequests', path: '/v1/my_requests', method: 'get', parser: myRequestListResponseSchema },
   // Phase 20 (20-20; D-22): the division and business-unit values in use, scoped by Strapi to the viewer.
   { label: 'request.listRequestFieldSuggestions', component: 'RequestFieldSuggestionsResponse', parser: requestFieldSuggestionsResponseSchema },
+  // Phase 22 (22-29; D-19): the Admin's division and business unit lists the request form chooses from.
+  { label: 'request.getRequestFormMetadata', path: '/v1/assessment_requests/form_metadata', method: 'get', parser: requestFormMetadataResponseSchema },
 ];
 
 export const responseParserModule = {
@@ -326,12 +330,25 @@ export async function exportMyRequests(input: ListExportOptions & { query: MyReq
   }
 }
 
-/** Phase 20 (20-20; D-22; X-67): up to eight division or business-unit values in use containing `q`, scoped to the viewer. */
+/** Phase 20 (20-20; D-22; X-67): up to eight division or business-unit values in use containing `q`; a human Security Analyst's read since 22-29 (D-19). */
 export async function listRequestFieldSuggestions(field: 'division' | 'businessUnit', q: string): Promise<TransportResult<readonly string[]>> {
   try {
     const client = await createStrapiClient();
     const result = await client.GET('/v1/request_field_suggestions', { params: { query: { field, q } } });
     if (result.error || !result.data) return normalizeFailure(result.error, result.response.status);
     return { data: requestFieldSuggestionsResponseSchema.parse(result.data).data, error: null };
+  } catch (error) { return normalizeFailure(error); }
+}
+
+/**
+ * Phase 22 (22-29; D-19; 22-UI-SPEC §7.3): the Admin's division and business unit lists, active entries in list order
+ * then retired ones by label, for the request form's selects. Strapi decides what a save may record.
+ */
+export async function getRequestFormMetadata(): Promise<TransportResult<readonly RequestFormDivision[]>> {
+  try {
+    const client = await createStrapiClient();
+    const result = await client.GET('/v1/assessment_requests/form_metadata');
+    if (result.error || !result.data) return normalizeFailure(result.error, result.response.status);
+    return { data: requestFormMetadataResponseSchema.parse(result.data).data.divisions, error: null };
   } catch (error) { return normalizeFailure(error); }
 }

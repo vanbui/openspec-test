@@ -11,7 +11,7 @@ export type LmsPublicClientOptions = {
 };
 
 // The only operations a visitor without a session may call (approved in lms-public-enrolment-api).
-const publicPaths = new Set(['/api/v1/lms/public/campuses', '/api/v1/lms/public/classes', '/api/v1/lms/enrolments']);
+const publicPaths = new Set(['/api/v1/lms/public/campuses', '/api/v1/lms/public/classes', '/api/v1/lms/enrolments', '/api/v1/lms/family_enrolments']);
 
 /** Anonymous client: never a bearer, development identity or static token (D-10). */
 export function createLmsPublicClient(options: LmsPublicClientOptions) {

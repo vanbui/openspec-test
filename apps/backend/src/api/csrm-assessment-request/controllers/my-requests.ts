@@ -3,6 +3,8 @@ import { myRequestsExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
 import { utcToday } from "../../../csrm/insights/utc-date";
+import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
+import { CSRM_ASSESSMENT_OPERATIONS } from "../../csrm-assessment/operations";
 import { listMyRequests, MyRequestsQueryError, ownRequestorId, parseMyRequestsQuery } from "../services/my-requests";
 
 /*
@@ -37,7 +39,10 @@ const myRequestsController = {
     }
     const requestorId = ownRequestorId(ctx.state);
     if (requestorId === null) return safeError(ctx, 403, ACCESS_DENIED);
-    return listMyRequests(globalThis.strapi, { requestorId, query, today: utcToday(new Date()) });
+    // 17 D-27: before release only the analyst page opens for a human Security Analyst, on their own request too.
+    const identity = (ctx.state as RecordValue | undefined)?.idamboxUser;
+    const opensAnalystPage = await isHumanSecurityAnalyst(globalThis.strapi as never, identity, CSRM_ASSESSMENT_OPERATIONS.findOne);
+    return listMyRequests(globalThis.strapi, { requestorId, query, today: utcToday(new Date()), opensAnalystPage });
   },
 
   /*

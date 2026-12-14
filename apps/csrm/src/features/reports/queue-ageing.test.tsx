@@ -72,8 +72,21 @@ describe('the queue ageing widget', () => {
     expect(within(drafting).getByRole('link', { name: '2 open requests in Drafting, Over 10 working days' })).toHaveAttribute('href', '/app/review/requests?queue=open&stage=drafting&ageBand=over-10&division=Retail+Banking');
   });
 
+  it('draws the served Not recorded count, not the total less its rows (22-23; LW-06)', () => {
+    const bands = { '0-2': 0, '3-5': 0, '6-10': 0, 'over-10': 0, 'not-recorded': 0 };
+    const gap = queueAgeingViews({
+      team: { rows: [{ stage: 'intake', bands: { ...bands, '0-2': 2 }, total: 2 }], total: 5, notRecorded: 1 },
+      yours: { rows: [], total: 0, notRecorded: 0 },
+    });
+    render(<QueueAgeing history={null} showControl team={gap.team} yours={gap.yours} />);
+
+    const table = screen.getByRole('table', { name: 'Open requests by working days in their current stage' });
+    expect(within(table).getByRole('link', { name: '1 open request not recorded' })).toHaveAttribute('href', '/app/review/requests?queue=open&ageBand=not-recorded');
+    expect(within(table).queryByRole('link', { name: '3 open requests not recorded' })).not.toBeInTheDocument();
+  });
+
   it('says there are no open requests when the table is empty, and states the history line when given', () => {
-    const empty = queueAgeingViews({ team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } });
+    const empty = queueAgeingViews({ team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } });
     render(<QueueAgeing history="Stage history recorded from 1 July 2026." showControl team={empty.team} yours={empty.yours} />);
 
     expect(screen.getByRole('heading', { name: 'No open requests' })).toBeInTheDocument();
@@ -84,7 +97,7 @@ describe('the queue ageing widget', () => {
 
   /* 21-UI-REVIEW UI-2: the empty state's heading follows the surrounding outline; h3 stays the default for Home and Cycle times. */
   it('heads its empty state at h3 by default and at the level its surroundings give', () => {
-    const empty = queueAgeingViews({ team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } });
+    const empty = queueAgeingViews({ team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } });
     const { unmount } = render(<QueueAgeing history={null} showControl={false} team={empty.team} yours={empty.yours} />);
     expect(screen.getByRole('heading', { level: 3, name: 'No open requests' })).toBeInTheDocument();
     unmount();

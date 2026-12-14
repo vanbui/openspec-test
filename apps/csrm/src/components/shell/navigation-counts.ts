@@ -36,7 +36,7 @@ async function figure<T>(read: () => Promise<TransportResult<T>>, pick: (data: T
   }
 }
 
-/* Three reads for a Requestor; four for an analyst. All are aggregates except the one-row pages of the queues and of My risk assessments (T-11-32, T-13-45). */
+/* Four reads for a Requestor; six for an analyst. All are aggregates except the one-row pages of the queues and of My risk assessments (T-11-32, T-13-45). */
 const readers: Record<NavigationCountKey, () => Promise<number | undefined>> = {
   // The requests whose next action is the Requestor's, by the same holder rule as My requests' filter.
   myRequestsNeedingAction: () => figure(getMyRequestStatusSummary, (summary) => summary.byHolder.requestor),

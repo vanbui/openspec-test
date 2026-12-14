@@ -1641,6 +1641,114 @@ test.describe('read-only and participants', () => {
     await expect(main(page).getByRole('button', { name: 'Add row', exact: true })).toHaveCount(0);
   });
 
+  test('Sam, named the risk owner, opens a risk before release from My risks on the analyst page', async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const named = await createRiskTableAssessment(request, { risks: 1, add: 1, title: `My risks named analyst ${Date.now().toString(36)}`, withdrawDraftRisks: true });
+    await nameRiskOwner(request, named, { riskNumber: named.riskNumbers[0]!, displayName: 'Sam Analyst' });
+    await openResponseRoundOn(request, named);
+    try {
+      await signInAs(page, 'Second Security Analyst');
+      const risk = main(page).getByRole('link', { name: named.riskNumbers[0]!, exact: true });
+      const analystPage = `/app/review/assessments/${named.documentId}`;
+      await page.goto('/app/my-risks');
+      await risk.click();
+      await expect(page).toHaveURL((url) => url.pathname === analystPage && url.hash === '#your-decisions');
+      await expect(main(page).getByText(named.assessmentNumber).first()).toBeVisible();
+      await page.goto('/app/my-risks');
+      await main(page).getByRole('link', { name: named.assessmentNumber, exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === analystPage && url.hash === '');
+      await expect(main(page).getByText(named.assessmentNumber).first()).toBeVisible();
+    } finally {
+      await closeResponseRoundOn(request, named);
+    }
+  });
+
+  /* 17 D-28: My risk assessments is every actor's, so an analyst who takes part reaches it from the sidebar and quick find. */
+  test('Sam, named the risk owner, finds the assessment from the sidebar and quick find, on the analyst page', async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const named = await createRiskTableAssessment(request, { risks: 1, add: 1, title: `My assessments named analyst ${Date.now().toString(36)}`, withdrawDraftRisks: true });
+    await nameRiskOwner(request, named, { riskNumber: named.riskNumbers[0]!, displayName: 'Sam Analyst' });
+    await openResponseRoundOn(request, named);
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signInAs(page, 'Second Security Analyst');
+      const analystPage = `/app/review/assessments/${named.documentId}`;
+      const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
+      const ownWork = navigation.getByRole('button', { name: /^My own work\b/ });
+      // Straight after sign-in the sidebar may not have hydrated, so a lost press is pressed again (TE-04).
+      await expect(async () => {
+        if ((await ownWork.getAttribute('aria-expanded')) !== 'true') await ownWork.click({ timeout: 2_000 });
+        await expect(ownWork).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      // The count says Sam's response is awaited, and opens the list it counts.
+      await navigation.getByRole('link', { name: /^My risk assessments, \d+ needs? you$/ }).click();
+      await expect(page).toHaveURL(/\/app\/assessments\?awaiting=me$/);
+      await main(page).getByRole('link', { name: named.assessmentNumber, exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === analystPage);
+
+      await page.goto('/app');
+      const control = page.getByRole('banner', { includeHidden: true }).getByRole('button', { name: /^Search\b/, includeHidden: true });
+      await expect(async () => {
+        if ((await control.getAttribute('aria-expanded')) !== 'true') await control.click();
+        await expect(control).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+      }).toPass();
+      const dialog = page.getByRole('dialog', { name: 'Search' });
+      await dialog.getByRole('combobox', { name: 'Search by number or title' }).pressSequentially(named.assessmentNumber);
+      await dialog.getByRole('group', { name: /^My risk assessments\b/ }).getByRole('option', { name: new RegExp(`^${named.assessmentNumber} · `) }).click();
+      await expect(page).toHaveURL((url) => url.pathname === analystPage);
+      await expect(main(page).getByText(named.assessmentNumber).first()).toBeVisible();
+    } finally {
+      await closeResponseRoundOn(request, named);
+    }
+  });
+
+  /* The v2.0 milestone audit (W6, W7): an analyst's own request opens its assessment where they can read it. */
+  test('Sam, who raised the request, opens the assessment before release from My requests and from the request', async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const title = `Raised by an analyst ${Date.now().toString(36)}`;
+    const own = await createRiskTableAssessment(request, { risks: 1, add: 1, requestor: 'Sam', title, withdrawDraftRisks: true });
+    await openResponseRoundOn(request, own);
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signInAs(page, 'Second Security Analyst');
+      const analystPage = `/app/review/assessments/${own.documentId}`;
+      const myRequests = `/app/requests?q=${encodeURIComponent(title)}`;
+      await page.goto(myRequests);
+      await main(page).getByRole('link', { name: 'Respond to round 1.' }).click();
+      await expect(page).toHaveURL((url) => url.pathname === analystPage && url.hash === '#your-response');
+      await expect(main(page).getByText(own.assessmentNumber).first()).toBeVisible();
+
+      await page.goto(myRequests);
+      await main(page).getByRole('link', { name: /^RAR-/ }).click();
+      await expect(page).toHaveURL(/\/app\/requests\/[^/?]+$/);
+      const requestPage = page.url();
+      for (const name of [own.assessmentNumber, /^Open identified risks/, /^Open controls/]) {
+        await page.goto(requestPage);
+        await main(page).getByRole('link', { name }).click();
+        await expect(page).toHaveURL((url) => url.pathname === analystPage);
+        await expect(main(page).getByText(own.assessmentNumber).first()).toBeVisible();
+      }
+    } finally {
+      await closeResponseRoundOn(request, own);
+    }
+  });
+
+  test('Sam, who raised the request, opens the questionnaire in review and reads the next step as its Requestor', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const title = `Raised by an analyst, in review ${Date.now().toString(36)}`;
+    const questionnaireId = await questionnaireInReview(request, title, 'Sam');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInAs(page, 'Second Security Analyst');
+    await page.goto(`/app/requests?q=${encodeURIComponent(title)}`);
+    await main(page).getByRole('link', { name: /^RAR-/ }).click();
+    await expect(page).toHaveURL(/\/app\/requests\/[^/?]+$/);
+    await expect(main(page).getByText('Bob Doe is checking your questionnaire before sending it to you.').filter({ visible: true })).toHaveCount(1);
+    await expect(main(page).getByText('Review and release the questionnaire.')).toHaveCount(0);
+    await main(page).locator(`a[href$="/questionnaires/${questionnaireId}"]`).click();
+    await expect(page).toHaveURL((url) => url.pathname === `/app/review/questionnaires/${questionnaireId}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  });
+
   test('on Jane’s page, Skip to risks is the first skip link and focuses Identified risks', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInAs(page, 'Requestor');
@@ -1664,6 +1772,7 @@ test.describe('phones', () => {
   test.describe.configure({ mode: 'serial' });
   let fixture: RiskTableAssessment;
   let roundOpened = false;
+  const toaster = (page: Page) => page.locator('[data-sonner-toaster]');
   const sheetOf = (page: Page, riskNumber: string) => page.getByRole('dialog', { name: riskNumber, exact: true });
 
   test.beforeAll(async ({ request }) => {
@@ -1721,6 +1830,38 @@ test.describe('phones', () => {
     await page.waitForTimeout(1_000);
     await expect(page.getByRole('dialog', { name: /^Paste \d+ rows? by \d+ columns?$/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Apply paste' })).toHaveCount(0);
+  });
+
+  test('at 375 × 812 Discard new risk closes the Add risk sheet, and its Undo brings back what was typed (16 D-17)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await signInAs(page, 'Security Analyst');
+    await page.goto(risksPath(fixture.documentId));
+    const cards = main(page).getByRole('list', { name: 'Risks' }).getByRole('listitem');
+    await expect(cards).toHaveCount(3);
+    const more = main(page).getByRole('button', { name: 'More', exact: true });
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Add risk' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add risk' });
+    const typed = `Typed on a phone ${Date.now().toString(36)}.`;
+    await sheet.getByRole('textbox', { name: 'Risk statement' }).fill(typed);
+    await sheet.getByRole('button', { name: 'Discard new risk' }).click();
+
+    await expect(sheet).toHaveCount(0);
+    await expect(more).toBeFocused();
+    const discarded = toaster(page).locator('[data-sonner-toast]').filter({ hasText: 'New risk discarded.' });
+    await discarded.getByRole('button', { name: 'Undo' }).click();
+    await expect(sheet.getByRole('textbox', { name: 'Risk statement' })).toHaveValue(typed);
+    await expect(sheet.getByRole('textbox', { name: 'Issue statement' })).toBeFocused();
+    await expect(discarded).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, 'the reopened Add risk sheet at 375 × 812');
+
+    // An untouched form closes with no toast, and nothing was ever sent.
+    await sheet.getByRole('textbox', { name: 'Risk statement' }).fill('');
+    await sheet.getByRole('button', { name: 'Discard new risk' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(discarded).toHaveCount(0);
+    await page.reload();
+    await expect(cards).toHaveCount(3);
   });
 
   test('at 375 × 812 Jane’s participant page shows only its cards, with no Show as table', async ({ page, request }) => {

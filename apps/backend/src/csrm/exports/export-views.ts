@@ -69,7 +69,7 @@ import {
   type MyRiskAssessmentQuery,
   type MyRiskAssessmentViewer,
 } from "../../api/csrm-assessment/services/assessment-participation-repository";
-import type { AssessmentStage } from "../../api/csrm-assessment/services/assessment-participation";
+import type { AssessmentStage, ParticipantPart } from "../../api/csrm-assessment/services/assessment-participation";
 import { isActiveRisk } from "../active-risk";
 import type { AdministrationKind } from "../../api/csrm-administration/services/administration-config";
 import {
@@ -953,13 +953,21 @@ const MY_RISK_ASSESSMENTS_EXTRACTORS: Readonly<Record<string, (row: AssessmentLi
 });
 
 /*
- * The viewer's part as the list writes it (17-UI-SPEC "Parts"): `Requestor`, `Risk owner · {k} {risk|risks}`, or both
- * joined by the middle dot.
+ * The viewer's parts as the list writes them (17-UI-SPEC "Parts"; 17.1-UI-SPEC §11.1; 17.2 ruling 7): `Requestor`, `Risk
+ * owner · {k} {risk|risks}` and `Executive approver · {k} {risk|risks}`, joined by the middle dot.
  */
 function yourPartText(row: AssessmentListExportRow): string | null {
   if (!Array.isArray(row.parts) || row.parts.length === 0) return null;
-  const count = typeof row.ownRiskCount === "number" ? row.ownRiskCount : 0;
-  return row.parts.map((part) => (part === "requestor" ? "Requestor" : `Risk owner · ${count} ${count === 1 ? "risk" : "risks"}`)).join(" · ");
+  const counted = (label: string, value: unknown) => {
+    const count = typeof value === "number" ? value : 0;
+    return `${label} · ${count} ${count === 1 ? "risk" : "risks"}`;
+  };
+  const texts: Readonly<Record<ParticipantPart, () => string>> = {
+    requestor: () => "Requestor",
+    "risk-owner": () => counted("Risk owner", row.ownRiskCount),
+    "executive-approver": () => counted("Executive approver", row.executiveApproverRiskCount),
+  };
+  return (row.parts as readonly ParticipantPart[]).map((part) => texts[part]()).join(" · ");
 }
 
 /** An instant as ISO text, whether the store returned a string or a Date. */
@@ -1264,7 +1272,12 @@ const REFERENCE_FILTER_LABELS: Readonly<Record<string, string>> = Object.freeze(
   containsPersonalData: "Contains personal data",
   containsLegalData: "Contains legal data",
   containsCreditCardData: "Contains credit card data",
+  // 22 review R MD-01: the Risk Types list's Show filter, as the page names it.
+  status: "Show",
 });
+
+/* The Risk Types status filter's words, as the page's Show control names them (22 review R MD-01). */
+const REFERENCE_STATUS_WORDS: Readonly<Record<string, string>> = Object.freeze({ active: "Active", retired: "Retired" });
 
 function referenceFilters(query: AdministrationExportQuery): Array<readonly [string, string | boolean]> {
   return Object.keys(REFERENCE_FILTER_LABELS).flatMap((key) => {
@@ -1309,7 +1322,10 @@ export function referenceListExportView(strapi: unknown, kind: AdministrationKin
       const label = sortLabel(field ?? "");
       return {
         search: query.q === "" ? null : query.q,
-        filters: referenceFilters(query).map(([key, value]) => ({ label: REFERENCE_FILTER_LABELS[key]!, value: typeof value === "boolean" ? (value ? "Yes" : "No") : value })),
+        filters: referenceFilters(query).map(([key, value]) => ({
+          label: REFERENCE_FILTER_LABELS[key]!,
+          value: typeof value === "boolean" ? (value ? "Yes" : "No") : key === "status" ? REFERENCE_STATUS_WORDS[value] ?? value : value,
+        })),
         sort: label ? { label, direction: direction === "desc" ? "descending" : "ascending" } : null,
       };
     },

@@ -40,7 +40,7 @@ test.beforeAll(async () => {
     }
     if (url.pathname === '/api/v1/lms/writing_submissions/counts') {
       if (mode === 'error') { json({ error: { status: 503 } }, 503); return true; }
-      json({ data: mode === 'empty' ? { submitted: 0, unreleased: 0, released: 0 } : { submitted: 3, unreleased: 2, released: 1 } }); return true;
+      json({ data: mode === 'empty' ? { submitted: 0, unreleased: 0, released: 0, toMark: 0, readyToPublish: 0 } : { submitted: 3, unreleased: 2, released: 1, toMark: 1, readyToPublish: 1 } }); return true;
     }
     if (url.pathname === '/api/v1/lms/writing_submissions') {
       if (mode === 'error') { json({ error: { status: 503 } }, 503); return true; }

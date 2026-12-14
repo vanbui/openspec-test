@@ -63,8 +63,9 @@ test("gradebook, Student page, insights and Tutor homework reads are Tutor-only 
       submissionStatus: "SUBMITTED", submittedAt: "2026-03-09T00:00:00.000Z", published: false } });
     const meta = strapi.db.metadata.get(SUBMISSION as UID.ContentType);
     const column = (name: string) => (meta.attributes[name] as unknown as { columnName: string }).columnName;
+    // Dates, not ISO strings: PostgreSQL drops the offset of a raw string, so it reads back shifted outside UTC.
     await strapi.db.getConnection(meta.tableName).where(column("documentId"), published.documentId).update({ [column("published")]: true,
-      [column("releasedAt")]: "2026-03-11T00:00:00.000Z", [column("markedAt")]: "2026-03-10T00:00:00.000Z", [column("finalScore")]: 4 });
+      [column("releasedAt")]: new Date("2026-03-11T00:00:00.000Z"), [column("markedAt")]: new Date("2026-03-10T00:00:00.000Z"), [column("finalScore")]: 4 });
     await docs(SUBMISSION).create({ data: { student: extra.documentId, writingHomework: homework.documentId, submissionText: "Workspace private draft",
       submissionStatus: "DRAFT", published: false } });
     const attempt = await docs(ATTEMPT).create({ data: { student: one.documentId, onlineTest: online.documentId, attemptSource: "ONLINE", attemptStatus: "SUBMITTED",

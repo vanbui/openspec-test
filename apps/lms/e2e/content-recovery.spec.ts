@@ -61,19 +61,23 @@ test('Retry appears for an outage and never for a refusal', async ({ page }) => 
   await signIn(page, 'student-one', '/classes');
   for (const [status, retryable] of [[503, true], [500, true], [403, false], [404, false]] as const) {
     detailStatus = status;
-    await page.goto(`/materials/${materialId}?classId=${seed.classA}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Material unavailable' })).toBeVisible();
+    const response = await page.goto(`/materials/${materialId}?classId=${seed.classA}`);
+    // QA-06: a refusal is the uniform 404 page; an outage keeps the material's own recovery and Retry.
+    expect(response?.status()).toBe(retryable ? 200 : 404);
+    await expect(page.getByRole('heading', { level: 1, name: retryable ? 'Material unavailable' : 'Page unavailable' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry material' })).toHaveCount(retryable ? 1 : 0);
-    await expect(page.getByRole('link', { name: 'View my classes' })).toBeVisible();
+    await expect(page.getByRole('link', { name: retryable ? 'View my classes' : 'Return to your dashboard' })).toBeVisible();
   }
 });
 
 test('a Tutor on Student-only URLs is pointed back to their class or to Marking, never to enrolment', async ({ page }) => {
   await signIn(page, 'tutor', '/classes');
+  // P17-19: a Tutor now reads class materials through the API, so a material this fixture refuses is the uniform
+  // 404 (QA-06), not a Student-only recovery.
   await page.goto(`/materials/${materialId}?classId=${seed.classA}`);
-  await expect(page.getByRole('link', { name: 'Return to class' })).toHaveAttribute('href', `/classes/${seed.classA}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Page unavailable' })).toBeVisible();
   await page.goto(`/announcements/${announcementId}?classId=${seed.classA}`);
-  await expect(page.getByRole('link', { name: 'Return to class' })).toHaveAttribute('href', `/classes/${seed.classA}`);
+  await expect(page.getByRole('link', { name: 'View my classes' })).toHaveAttribute('href', '/classes');
   await page.goto(`/homework/${homeworkId}`);
   await expect(page.getByText('This page is for Students.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open marking' })).toHaveAttribute('href', '/marking');
@@ -82,5 +86,4 @@ test('a Tutor on Student-only URLs is pointed back to their class or to Marking,
     expect(await page.locator('main').textContent()).not.toMatch(/enrol|not available to you/i);
     await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
   }
-  expect(state.requests.filter(request => request.actor === 'tutor' && request.path.startsWith(`/api/v1/lms/materials/${materialId}`))).toEqual([]);
 });

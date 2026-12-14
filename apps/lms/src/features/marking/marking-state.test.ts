@@ -8,8 +8,8 @@ describe('reviewed marking state', () => {
   it('starts with no preselected rubric, keeps incomplete subtotal separate from exact zero', () => {
     const state = initialMarkingState(row);
     expect(state.draft.tutorRubric).toEqual([]);
-    expect(rubricScore(criteria, [])).toEqual({ valid: true, complete: false, total: 0 });
-    expect(rubricScore(criteria, [{ criterionId, points: 0 }])).toEqual({ valid: true, complete: true, total: 0 });
+    expect(rubricScore(criteria, [])).toEqual({ valid: true, complete: false, total: 0, maximum: 2 });
+    expect(rubricScore(criteria, [{ criterionId, points: 0 }])).toEqual({ valid: true, complete: true, total: 0, maximum: 2 });
     expect(saveSnapshot(row, 'scope', state.draft)).not.toHaveProperty('finalScore');
     expect(saveSnapshot(row, 'scope', selectTier(state.draft, criterionId, 0))).toHaveProperty('finalScore', 0);
   });
@@ -42,8 +42,8 @@ describe('reviewed marking state', () => {
   });
   it('describes rubric selections by criterion name without record identifiers', () => {
     const named = [{ documentId: criterionId, name: 'Ideas', tiers: [{ points: 0 }, { points: 2, description: 'Clear ideas' }] }];
-    expect(rubricLines(named, [{ criterionId, points: 2 }])).toEqual(['Ideas: 2 points (Clear ideas)']);
-    expect(rubricLines(criteria, [{ criterionId, points: 0 }])).toEqual(['Criterion 1: 0 points']);
+    expect(rubricLines(named, [{ criterionId, points: 2 }])).toEqual(['Ideas: 2 out of 2 (Clear ideas)']);
+    expect(rubricLines(criteria, [{ criterionId, points: 0 }])).toEqual(['Criterion 1: 0 out of 2']);
     expect(rubricLines(named, null)).toEqual([]);
   });
 });

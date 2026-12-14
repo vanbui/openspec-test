@@ -2,11 +2,11 @@ import 'server-only';
 import { cache } from 'react';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { responseFailure, type Result } from '@/features/shell/result';
-import { createTestService, testIdentity, type TestIdentity } from './test-service';
-import { documentIdSchema, resultResponseSchema, startBodySchema } from './test-schema';
-import { materializeBodySchema, materializeResponseSchema, resultInputSchema, validResult, type ResultInput, type TestResult } from './result-schema';
+import { testIdentity, type TestIdentity } from './test-service';
+import { documentIdSchema, resultResponseSchema, startBodySchema, submissionOriginSchema, submitBodySchema, submitResponseSchema, type SubmissionOrigin } from './test-schema';
+import { materializeBodySchema, materializeResponseSchema, resultInputSchema, testResult, validResult, type ResultInput, type TestResult } from './result-schema';
 export const resultOperations = {
-  detail: 'GET:/api/v1/lms/online_tests/{testId}', result: 'GET:/api/v1/lms/online_tests/{testId}/result',
+  result: 'GET:/api/v1/lms/online_tests/{testId}/result',
   submit: 'POST:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit', materialize: 'POST:/api/v1/lms/question_sets/materialize',
 };
 export type Outcome<T> = Result<T> | { status: 'conflict' };
@@ -19,42 +19,45 @@ export function createResultService(options: LmsServerClientOptions, identity: (
     const actor = await identity();
     return actor && (!scope || actor.scope === scope) && operations.every(operation => actor.operations.includes(operation)) ? actor : undefined;
   }
+  /** P16-10: the own submitted result is self-contained; no player definition or Tutor preview is read with it. */
   async function read(testId: string, attemptId?: string, scope?: string): Promise<Outcome<TestResult>> {
     if (!documentIdSchema.safeParse(testId).success || (attemptId !== undefined && !documentIdSchema.safeParse(attemptId).success)) return { status: 'not-found' };
-    const actor = await permitted(scope, [resultOperations.detail, resultOperations.result]);
+    const actor = await permitted(scope, [resultOperations.result]);
     if (!actor) return { status: 'refused' };
-    const definition = await createTestService(options, identity).detail(testId);
-    if (definition.status !== 'available') return definition;
     try {
       const response = await client().GET('/v1/lms/online_tests/{testId}/result', { params: { path: { testId } } });
       const refused = failure(response.response); if (refused) return refused;
       const parsed = resultResponseSchema.safeParse(response.data);
-      if (!parsed.success || (attemptId && parsed.data.data.documentId !== attemptId) || !validResult(definition.data, parsed.data.data)) return malformed;
-      if (!await permitted(actor.scope, [resultOperations.detail, resultOperations.result])) return { status: 'refused' };
-      return { status: 'available', data: { definition: definition.data, result: parsed.data.data } };
+      if (!parsed.success || parsed.data.data.definition.documentId !== testId || (attemptId && parsed.data.data.documentId !== attemptId) || !validResult(parsed.data.data.definition, parsed.data.data)) return malformed;
+      if (!await permitted(actor.scope, [resultOperations.result])) return { status: 'refused' };
+      return { status: 'available', data: testResult(parsed.data.data) };
     } catch (error) { return caught(error); }
   }
   async function bound(raw: ResultInput, operation: string) {
     const input = resultInputSchema.safeParse(raw);
     if (!input.success) return undefined;
-    return await permitted(input.data.scope, [resultOperations.detail, resultOperations.result, operation]) ? input.data : undefined;
+    return await permitted(input.data.scope, [resultOperations.result, operation]) ? input.data : undefined;
   }
   return {
     read,
-    async submit(raw: ResultInput): Promise<Outcome<{ documentId: string }>> {
-      if (!resultInputSchema.safeParse(raw).success) return malformed;
+    /**
+     * Submits once with its origin: EXPLICIT for the Student's own submit, TIMER_EXPIRED only from the timer path. The
+     * server decides whether the timer claim is true and keeps the first stored origin; this layer never claims it.
+     */
+    async submit(raw: ResultInput, rawOrigin: SubmissionOrigin = 'EXPLICIT'): Promise<Outcome<{ documentId: string }>> {
+      const origin = submissionOriginSchema.safeParse(rawOrigin);
+      if (!resultInputSchema.safeParse(raw).success || !origin.success) return malformed;
       const input = await bound(raw, resultOperations.submit); if (!input) return { status: 'refused' };
       const existing = await read(input.testId, input.attemptId, input.scope);
       if (existing.status === 'available') return { status: 'available', data: { documentId: existing.data.result.documentId } };
       if (existing.status !== 'refused') return existing;
-      const definition = await createTestService(options, identity).detail(input.testId); if (definition.status !== 'available') return definition;
       if (!await bound(input, resultOperations.submit)) return { status: 'refused' };
       let outcome: Outcome<{ documentId: string }>;
       try {
-        const response = await client().POST('/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit', { params: { path: { testId: input.testId, attemptId: input.attemptId } }, body: startBodySchema.parse({ data: {} }) });
+        const response = await client().POST('/v1/lms/online_tests/{testId}/attempts/{attemptId}/submit', { params: { path: { testId: input.testId, attemptId: input.attemptId } }, body: submitBodySchema.parse({ data: { submissionOrigin: origin.data } }) });
         const refused = failure(response.response);
-        const parsed = resultResponseSchema.safeParse(response.data);
-        outcome = refused ?? (parsed.success && parsed.data.data.documentId === input.attemptId && validResult(definition.data, parsed.data.data) ? { status: 'available', data: { documentId: input.attemptId } } : malformed);
+        const parsed = submitResponseSchema.safeParse(response.data);
+        outcome = refused ?? (parsed.success && parsed.data.data.documentId === input.attemptId ? { status: 'available', data: { documentId: input.attemptId } } : malformed);
       } catch (error) { outcome = caught(error); }
       if (!await bound(input, resultOperations.submit)) return { status: 'refused' };
       if (outcome.status === 'available') return outcome;
@@ -66,6 +69,7 @@ export function createResultService(options: LmsServerClientOptions, identity: (
       }
       return outcome;
     },
+    /** The optional historical repair (UI16-20): explicit, never on a result read, and confirmed only by its response. */
     async materialize(raw: ResultInput): Promise<Outcome<{ documentId: string }>> {
       if (!resultInputSchema.safeParse(raw).success) return malformed;
       const input = await bound(raw, resultOperations.materialize); if (!input) return { status: 'refused' };

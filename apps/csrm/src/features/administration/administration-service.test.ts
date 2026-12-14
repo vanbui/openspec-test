@@ -526,3 +526,96 @@ describe('Phase 6 Administration OpenAPI contract', () => {
     }
   });
 });
+
+/*
+ * 22-18 (D-02, D-06, D-36): the Risk Type form's control options come through the Administration list read, which the
+ * Admin and Security Analysts both hold. The bare picker read (`GET /v1/controls`) is the analysts' risk work, which the
+ * Admin does not hold, so the Admin's Risk Type pages were refused before any form drew. Each saved selection beyond the
+ * first page is read on its own, so it still reads by its label.
+ */
+describe('the Risk Type form’s applicable-control options (22-18)', () => {
+  const control = (documentId: string, controlNumber: string, name: string) => ({
+    documentId, controlNumber, name, description: null, controlType: null, controlReference: null, framework: 'Framework', frameworkVersion: null, frameworkSource: null,
+  });
+  const listed = (records: ReturnType<typeof control>[]) => ({
+    data: { data: records, meta: { pagination: { page: 1, pageSize: 100, pageCount: 1, total: records.length } } },
+    response: { status: 200 },
+  });
+
+  it('reads the first page by number through the Administration list query, never the bare picker read', async () => {
+    get.mockResolvedValueOnce(listed([control('control-2', 'AC-2', 'Account management'), control('control-1', 'AC-1', 'Access control')]));
+    const service = await import('./administration-service');
+
+    const result = await service.listApplicableControlOptions();
+    expect(result).toEqual({ data: [{ documentId: 'control-1', label: 'AC-1 · Access control' }, { documentId: 'control-2', label: 'AC-2 · Account management' }], error: null });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('/v1/controls', { params: { query: expect.objectContaining({ sort: 'controlNumber:asc', page: 1, pageSize: 100 }) } });
+  });
+
+  it('reads each saved selection beyond the first page on its own, and gives a deleted one no option', async () => {
+    get
+      .mockResolvedValueOnce(listed([control('control-1', 'AC-1', 'Access control')]))
+      .mockResolvedValueOnce({ data: { data: control('control-9', 'ZZ-9', 'Far control') }, response: { status: 200 } })
+      .mockResolvedValueOnce({ data: undefined, error: { error: { status: 404 } }, response: { status: 404 } });
+    normalizeTransportError.mockReturnValueOnce({ data: null, error: { status: 404, message: 'Not found' } });
+    const service = await import('./administration-service');
+
+    const result = await service.listApplicableControlOptions(['control-1', 'control-9', 'control-gone']);
+    expect(result).toEqual({ data: [{ documentId: 'control-1', label: 'AC-1 · Access control' }, { documentId: 'control-9', label: 'ZZ-9 · Far control' }], error: null });
+    expect(get).toHaveBeenNthCalledWith(2, '/v1/controls/{controlId}', { params: { path: { controlId: 'control-9' } } });
+    expect(get).toHaveBeenNthCalledWith(3, '/v1/controls/{controlId}', { params: { path: { controlId: 'control-gone' } } });
+  });
+
+  it('fails the read when the list or a saved selection’s read fails, so no saved control reads Control not found', async () => {
+    get.mockResolvedValueOnce({ data: undefined, error: { error: { status: 403 } }, response: { status: 403 } });
+    normalizeTransportError.mockReturnValueOnce({ data: null, error: { status: 403, message: 'Forbidden' } });
+    const service = await import('./administration-service');
+    await expect(service.listApplicableControlOptions(['control-1'])).resolves.toEqual({ data: null, error: { status: 403, message: 'Forbidden' } });
+
+    get
+      .mockResolvedValueOnce(listed([control('control-1', 'AC-1', 'Access control')]))
+      .mockResolvedValueOnce({ data: undefined, error: { error: { status: 503 } }, response: { status: 503 } });
+    normalizeTransportError.mockReturnValueOnce({ data: null, error: { status: 503, message: 'Unavailable' } });
+    await expect(service.listApplicableControlOptions(['control-9'])).resolves.toEqual({ data: null, error: { status: 503, message: 'Unavailable' } });
+  });
+});
+
+/*
+ * Phase 22 (22-22; D-18; 22-09's operations): the Admin's retire and reinstate, each an empty POST, and the Risk Type
+ * list's status filter, which the list's Show control reads. The actions answer only what crossed the transport.
+ */
+describe('Risk Type retirement through Strapi (22-22)', () => {
+  const retired = { data: { documentId: 'type-b', name: 'Legacy', description: null, applicableControls: [], isActive: false } };
+
+  it('retires and reinstates with an empty body, and the actions revalidate the list and the record', async () => {
+    post.mockResolvedValueOnce({ data: retired, response: { status: 200 } })
+      .mockResolvedValueOnce({ data: { data: { ...retired.data, isActive: true } }, response: { status: 200 } });
+    const actions = await import('./administration-actions');
+
+    expect(await actions.retireRiskTypeAction({ documentId: 'type-b' })).toEqual({ ok: true, data: retired.data });
+    expect(post).toHaveBeenLastCalledWith('/v1/risk_types/{riskTypeId}/retire', { params: { path: { riskTypeId: 'type-b' } }, body: {} });
+    expect(await actions.reinstateRiskTypeAction({ documentId: 'type-b' })).toEqual({ ok: true, data: { ...retired.data, isActive: true } });
+    expect(post).toHaveBeenLastCalledWith('/v1/risk_types/{riskTypeId}/reinstate', { params: { path: { riskTypeId: 'type-b' } }, body: {} });
+    expect(revalidatePath).toHaveBeenCalledWith('/app/admin/risk-types');
+    expect(revalidatePath).toHaveBeenCalledWith('/app/admin/risk-types/type-b');
+  });
+
+  it('answers a refusal with its status and reason only, and refuses a malformed id before any request', async () => {
+    post.mockResolvedValueOnce({ error: { error: { status: 403 } }, response: { status: 403 } });
+    normalizeTransportError.mockReturnValueOnce({ data: null, error: { kind: 'http', status: 403 } });
+    const actions = await import('./administration-actions');
+    expect(await actions.retireRiskTypeAction({ documentId: 'type-b' })).toEqual({ ok: false, status: 403 });
+    expect(await actions.reinstateRiskTypeAction({ documentId: 'not an id' })).toEqual({ ok: false, status: 400 });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('reads the list with the status the Show control names', async () => {
+    get.mockResolvedValue({ data: { data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, statusCounts: { active: 12, retired: 1 } } }, response: { status: 200 } });
+    const service = await import('./administration-service');
+    const { parseAdministrationQuery } = await import('./administration-schema');
+    const result = await service.listRiskTypes(parseAdministrationQuery('risk-types', {}), 'retired');
+    expect(result.data?.meta.statusCounts).toEqual({ active: 12, retired: 1 });
+    expect(get).toHaveBeenLastCalledWith('/v1/risk_types', { params: { query: { q: '', sort: 'name:asc', page: 1, pageSize: 25, status: 'retired' } } });
+  });
+});

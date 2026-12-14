@@ -462,15 +462,16 @@ test("a second human analyst on the request may name executive approvers; Jane, 
 });
 
 /*
- * Phase 17.1 code review BA-01: naming is human-only on every path, not only on the batch. The service identity holds
- * the risk update and the risk create (its v1 edits), so the field is refused, not the route: any `executiveApprover`
- * in the body, `null` included, is 403 in the batch's own sentence, and nothing is written. Its other edits still pass.
+ * Phase 17.1 code review BA-01: naming is human-only on every path, not only on the batch. 22-16 (Phase 22 D-09): the
+ * service identity no longer holds the risk update or the risk create, so the route refuses it by grant, as it refuses
+ * the birthright-only agent: any body, `executiveApprover` in it or not, is 403 and nothing is written. The field's own
+ * refusal stays in the update and create handlers as defence in depth.
  */
-test("the service identity is refused executive approver naming on the risk update and the risk create, null included, in the batch's sentence, and nothing changes; its other risk edits still pass (BA-01; D-15, D-59)", async () => {
+test("the service identity is refused the risk update and the risk create by grant, naming an executive approver or not, and nothing changes (BA-01; D-15, D-59; Phase 22 D-09)", async () => {
   const h = await harnessPromise;
   const { assessmentId, riskId } = await fixture(h);
   const named = await fixture(h, { risk: { executiveApprover: h.users.executiveApprover } });
-  const sentence = "CSRM executive approver naming requires a human Security Analyst.";
+  const fieldSentence = "CSRM executive approver naming requires a human Security Analyst.";
   for (const identity of [h.identities.serviceAnalystAgent, h.identities.analystAgent]) {
     const acts: Array<[string, string, string, () => Promise<Reply>]> = [
       ["UPDATE_NAMES", assessmentId, riskId, () => send(h, identity, "PATCH", riskPath(riskId), { executiveApprover: h.users.owner })],
@@ -483,16 +484,18 @@ test("the service identity is refused executive approver naming on the risk upda
       const before = [await persistence(h, targetAssessment), await riskCount(h, targetAssessment), await approverOf(h, targetRisk)];
       const reply = await act();
       assert.equal(reply.status, 403, `${identity} ${label}: ${reply.status} ${reply.text}`);
-      // The birthright-only "agent" is refused by grant at the policy; the service identity holds the grant, so the field's own refusal answers it.
-      if (identity === h.identities.serviceAnalystAgent) assert.equal((JSON.parse(reply.text) as { error?: { message?: unknown } }).error?.message, sentence, `${identity} ${label}_SENTENCE`);
+      // 22-16 (D-09): both are refused by grant at the policy, before the field's own refusal is reached.
+      assert.notEqual((JSON.parse(reply.text) as { error?: { message?: unknown } }).error?.message, fieldSentence, `${identity} ${label}_SENTENCE`);
       assert.deepEqual([await persistence(h, targetAssessment), await riskCount(h, targetAssessment), await approverOf(h, targetRisk)], before, `${identity} ${label}_WROTE`);
     }
   }
   assert.equal(await approverOf(h, riskId), null, "THE_AGENT_NAMED_AN_APPROVER");
   assert.equal(await approverOf(h, named.riskId), h.users.executiveApprover, "THE_AGENT_CLEARED_THE_APPROVER");
-  // The field is refused, not the route: the agent's other edits on the risk update and the risk create still pass.
-  assert.equal((await send(h, h.identities.serviceAnalystAgent, "PATCH", riskPath(riskId), { riskStatement: "The agent rewrites the risk." })).status, 200, "AGENT_UPDATE_WITHOUT_THE_FIELD");
-  assert.equal((await send(h, h.identities.serviceAnalystAgent, "POST", createPath(assessmentId), { riskStatement: "A risk the agent adds" })).status, 201, "AGENT_CREATE_WITHOUT_THE_FIELD");
+  // 22-16 (D-09): the route is refused too, so the agent's other edits on the risk update and the risk create are 403 with nothing written.
+  const plainBefore = [await persistence(h, assessmentId), await riskCount(h, assessmentId)];
+  assert.equal((await send(h, h.identities.serviceAnalystAgent, "PATCH", riskPath(riskId), { riskStatement: "The agent rewrites the risk." })).status, 403, "AGENT_UPDATE_WITHOUT_THE_FIELD");
+  assert.equal((await send(h, h.identities.serviceAnalystAgent, "POST", createPath(assessmentId), { riskStatement: "A risk the agent adds" })).status, 403, "AGENT_CREATE_WITHOUT_THE_FIELD");
+  assert.deepEqual([await persistence(h, assessmentId), await riskCount(h, assessmentId)], plainBefore, "AGENT_PLAIN_EDITS_WROTE");
   // A human Security Analyst still names on both paths.
   assert.equal((await send(h, h.identities.analyst, "PATCH", riskPath(riskId), { executiveApprover: h.users.owner })).status, 200, "HUMAN_UPDATE_NAMES");
   assert.equal(await approverOf(h, riskId), h.users.owner, "HUMAN_UPDATE_DID_NOT_NAME");

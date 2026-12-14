@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   resolveE2eRequestorHomePartial: vi.fn(),
   refresh: vi.fn(),
   listMyRisks: vi.fn(),
+  listRoleHolders: vi.fn(),
+  listConfigurationChanges: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -51,6 +53,7 @@ vi.mock('@/features/assessments/assessment-service', () => ({
   listAnalystAssessments: mocks.listAnalystAssessments,
 }));
 vi.mock('@/features/my-risks/my-risks-service', () => ({ listMyRisks: mocks.listMyRisks }));
+vi.mock('@/features/access-review/access-review-service', () => ({ listRoleHolders: mocks.listRoleHolders, listConfigurationChanges: mocks.listConfigurationChanges }));
 vi.mock('@/features/acceptance/acceptance-service', () => ({ listAcceptanceRounds: mocks.listAcceptanceRounds }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
@@ -1102,5 +1105,55 @@ describe('Requestor Home: treatments and reviews in Needs your action (Phase 20)
     const needs = section('Needs your action');
     expect(within(needs).queryByRole('link', { name: /My risks and treatments/ })).toBeNull();
     expect(within(needs).queryByText(/Treatment · /)).toBeNull();
+  });
+});
+
+/* Phase 22 (22-19 Task 3; D-24; 22-UI-SPEC §3): the Admin's Administration section, read only with access-review:read. */
+describe('Requestor Home: the Admin’s Administration section', () => {
+  const admin = new Set(['access-review:read'] as const);
+  const pagination = (total: number) => ({ page: 1, pageSize: 10, pageCount: Math.ceil(total / 10), total });
+  const change = {
+    id: 'change-1', createdAt: '2026-12-01T03:15:00.000Z', area: 'configuration', subjectType: 'setting', subjectRef: 'risk-appetite',
+    subjectLabel: 'Risk appetite', subjectExists: true, action: 'updated', fields: [], reason: null,
+    changedBy: { kind: 'person', documentId: 'user-avery', displayName: 'Avery Quinn' }, batchId: null,
+  };
+
+  beforeEach(() => {
+    mocks.listRoleHolders.mockResolvedValue({ data: { data: { roles: [], people: [], recordingStartedAt: '2026-12-01T00:00:00.000Z' }, meta: { pagination: pagination(2) } }, error: null });
+    mocks.listConfigurationChanges.mockResolvedValue({ data: { data: [change], meta: { pagination: pagination(1), unreadable: 0 } }, error: null });
+  });
+
+  async function renderAdminHome(granted: ReadonlySet<string> = admin) {
+    const content = await RequestorHomeContent({ searchParams: Promise.resolve({}), granted: granted as never });
+    return render(<TimeZoneProvider zone="Australia/Sydney">{content}</TimeZoneProvider>);
+  }
+
+  it('reads the review notes’ total and the newest change only for the Admin', async () => {
+    await getRequestorHome(admin as never);
+    expect(mocks.listRoleHolders).toHaveBeenCalledWith(expect.objectContaining({ notes: 'any', page: 1, pageSize: 10 }));
+    expect(mocks.listConfigurationChanges).toHaveBeenCalledWith({ page: 1, pageSize: 10 });
+  });
+
+  it('renders Administration after Needs your action', async () => {
+    await renderAdminHome();
+    const needs = section('Needs your action');
+    const administration = section('Administration');
+    expect(needs.compareDocumentPosition(administration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(administration).getByRole('link', { name: /^2 review notes/ })).toHaveAttribute('href', '/app/admin/role-holders?notes=any');
+    expect(within(administration).getByRole('link', { name: /^Last change .+ by Avery Quinn/ })).toHaveAttribute('href', '/app/admin/change-log');
+  });
+
+  it('fails the section alone when a read fails', async () => {
+    mocks.listRoleHolders.mockResolvedValue({ data: null, error: { status: 500 } });
+    await renderAdminHome();
+    expect(within(section('Administration')).getByRole('heading', { name: 'We couldn’t load the administration summary' })).toBeInTheDocument();
+    expect(section('Needs your action')).toBeInTheDocument();
+  });
+
+  it('shows a Requestor no Administration section and makes neither read', async () => {
+    await renderAdminHome(new Set());
+    expect(screen.queryByRole('region', { name: 'Administration' })).not.toBeInTheDocument();
+    expect(mocks.listRoleHolders).not.toHaveBeenCalled();
+    expect(mocks.listConfigurationChanges).not.toHaveBeenCalled();
   });
 });

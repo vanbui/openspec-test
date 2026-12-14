@@ -283,8 +283,8 @@ describe('the Payroll Manager development role (D-67)', () => {
  * acts as an executive approver is a per-risk naming that Strapi enforces, never a development grant.
  */
 describe('the Chief Operating Officer development role (D-61)', () => {
-  it('is the sixth and last development role, after Payroll Manager', () => {
-    expect(developmentRoles).toEqual([
+  it('is the sixth development role, after Payroll Manager', () => {
+    expect(developmentRoles.slice(0, 6)).toEqual([
       'Requestor',
       'Secondary Requestor',
       'Security Analyst',
@@ -321,5 +321,53 @@ describe('the Chief Operating Officer development role (D-61)', () => {
 
     await getSessionAdapter().setDevelopmentRole('Chief Operating Officer');
     expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Chief Operating Officer', expect.objectContaining({ httpOnly: true }));
+  });
+});
+
+/*
+ * Phase 22 (D-26, D-05): the Admin to sign in as, Avery Quinn, for development and E2E only (22-04 seeds her in Strapi
+ * with the Admin role and the Requestor birthright). The persona holds the Requestor's capabilities and, from 22-18, the
+ * Admin's own; the Admin holds no analyst grant (decision 1).
+ */
+describe('the Admin development role (D-26)', () => {
+  it('is the seventh and last development role, after Chief Operating Officer', () => {
+    expect(developmentRoles).toEqual([
+      'Requestor',
+      'Secondary Requestor',
+      'Security Analyst',
+      'Second Security Analyst',
+      'Payroll Manager',
+      'Chief Operating Officer',
+      'Admin',
+    ]);
+    expect(parseDevelopmentRole('Admin')).toBe('Admin');
+  });
+
+  it('names Avery Quinn as the development identity, and Morgan Lee keeps Chief Operating Officer', () => {
+    expect(developmentFixtureIdentityForRole('Admin')).toBe('avery.quinn@idambox.com');
+    expect(developmentFixtureIdentityForRole('Chief Operating Officer')).toBe('morgan.lee@idambox.com');
+  });
+
+  it('is granted the Requestor capabilities and the Admin’s, and no analyst grant (D-05; 22-18)', async () => {
+    const admin = await new DevelopmentCapabilityAdapter('Admin').granted();
+    const requestor = await new DevelopmentCapabilityAdapter('Requestor').granted();
+
+    for (const capability of requestor) expect(admin.has(capability), capability).toBe(true);
+    expect(admin.has('reference-data:manage')).toBe(true);
+    expect(admin.has('assessment:review')).toBe(false);
+    expect(admin.has('risk:manage')).toBe(false);
+  });
+
+  it('reads and mints the session cookie for the persona under next dev', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    mocks.cookieStore.get.mockReturnValue({ name: cookieName, value: 'Admin' });
+
+    await expect(getSessionAdapter().current()).resolves.toEqual({
+      displayName: 'Development user',
+      developmentRole: 'Admin',
+    });
+
+    await getSessionAdapter().setDevelopmentRole('Admin');
+    expect(mocks.cookieStore.set).toHaveBeenCalledWith(cookieName, 'Admin', expect.objectContaining({ httpOnly: true }));
   });
 });

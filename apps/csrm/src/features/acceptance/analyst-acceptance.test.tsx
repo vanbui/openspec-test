@@ -56,7 +56,7 @@ const sam = { documentId: 'sam-id', displayName: 'Sam Reyes' };
 const riley = { documentId: 'riley-id', displayName: 'Riley Chen' };
 const jane = { documentId: 'jane-id', displayName: 'Jane Doe' };
 const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: bob, message: 'Please decide by Friday.', closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
-const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false };
+const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false };
 
 function decide(id: string, riskId: string, choice: 'Accept' | 'Treat'): RiskDecisionView {
   return {
@@ -133,6 +133,22 @@ describe('the analyst form of the acceptance round panel (§5.1)', () => {
     expect(onShowAwaiting).toHaveBeenCalledTimes(1);
     expect(within(section).queryByRole('button', { name: 'Release and close' })).not.toBeInTheDocument();
     expect(within(section).getByRole('button', { name: 'Recall round 1' })).toBeInTheDocument();
+  });
+
+  /* 22-30 (D-11; 22-UI-SPEC §6.7): a round whose criteria differ from the configuration in force says which it follows. */
+  it('says the round follows the criteria as they stood when it opened, only when they differ from the current ones', () => {
+    const criteria = { takenAt: '2026-11-10T01:00:00.000Z', scaleVersion: 1, appetiteVersion: 2, reviewPolicyVersion: 1 };
+    const view = render(<AcceptanceRoundPanel {...props({ round: { ...openSummary(1), criteria, criteriaDifferFromCurrent: true } })} />);
+    const line = screen.getByText(/^This round follows the risk criteria as they stood when it opened on /);
+    expect(line).toHaveTextContent(/^This round follows the risk criteria as they stood when it opened on .*10 Nov 2026.*\. The next submission uses the current criteria\.$/);
+    expect(line).toHaveClass('text-xs');
+    view.unmount();
+
+    const same = render(<AcceptanceRoundPanel {...props({ round: { ...openSummary(1), criteria, criteriaDifferFromCurrent: false } })} />);
+    expect(screen.queryByText(/^This round follows the risk criteria/)).toBeNull();
+    same.unmount();
+    render(<AcceptanceRoundPanel {...props()} />);
+    expect(screen.queryByText(/^This round follows the risk criteria/)).toBeNull();
   });
 
   it('tells another analyst who recalls or releases, and offers them neither', () => {

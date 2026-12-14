@@ -372,7 +372,11 @@ test("the Admin stops sharing a view, which is its owner's personal view again a
   await refused(h, "RESTORE_TWICE", () => restoreSharing(h, admin, id, { undoOf: unsharedId }), 409, "SHARED_VIEW_CHANGED");
 });
 
-test("the Admin's transfer has an exact Undo back to the inactive former owner, and an Undo naming an older change row or another person is refused (D-20; T-22-33)", async () => {
+/*
+ * Phase 22 review (22-REVIEW-BACKEND LW-03): the Undo re-checks the former owner's eligibility, as the forward transfer
+ * does, so it never hands a shared view back to someone who has since left or lost the Security Analyst Role.
+ */
+test("the Admin's transfer has an exact Undo back to the former owner while they may own the view; an Undo to an inactive former owner is VIEW_OWNER_NOT_ELIGIBLE, and one naming an older change row or another person is refused (D-20; T-22-33; 22 review LW-03)", async () => {
   const h = await harnessPromise;
   const admin = h.identities.admin;
   const leaver = await freshAnalyst(h, "returned");
@@ -388,10 +392,14 @@ test("the Admin's transfer has an exact Undo back to the inactive former owner, 
 
   await refused(h, "UNDO_TO_ANOTHER_PERSON", () => transfer(h, admin, id, { ownerId: h.users.owner, undoOf: first }), 409, "SHARED_VIEW_CHANGED");
   await refused(h, "UNDO_WITH_BOTH", () => transfer(h, admin, id, { ownerId: leaver.id, undoOf: first, expectedUpdatedAt: dataOf(moved, "MOVED").updatedAt }), 400, "SAVED_VIEW_INVALID");
+  // The former owner is inactive, so the forward transfer's own rule refuses handing the view back.
+  await refused(h, "UNDO_TO_AN_INACTIVE_FORMER_OWNER", () => transfer(h, admin, id, { ownerId: leaver.id, undoOf: first }), 409, "VIEW_OWNER_NOT_ELIGIBLE");
+  // Active again, the former owner may own it, and the Undo is exact.
+  await h.setUserAccountStatusFixture(leaver.id, "active");
   const undone = await transfer(h, admin, id, { ownerId: leaver.id, undoOf: first });
   assert.equal(undone.status, 200, `UNDO_STATUS ${JSON.stringify(undone.body).slice(0, 400)}`);
-  assert.deepEqual(dataOf(undone, "UNDO").owner, { documentId: leaver.id, displayName: leaver.displayName, accountStatus: "inactive", holdsSecurityAnalyst: true }, "UNDONE_OWNER");
-  assert.equal(dataOf(undone, "UNDO").ownerNeedsReplacing, true, "UNDONE_OWNER_NEEDS_REPLACING");
+  assert.deepEqual(dataOf(undone, "UNDO").owner, { documentId: leaver.id, displayName: leaver.displayName, accountStatus: "active", holdsSecurityAnalyst: true }, "UNDONE_OWNER");
+  assert.equal(dataOf(undone, "UNDO").ownerNeedsReplacing, false, "UNDONE_OWNER_NEEDS_NO_REPLACING");
   const stored = await storedView(h, id);
   assert.equal(stored?.owner, leaver.id, "STORED_OWNER_AFTER_UNDO");
   assert.equal(stored?.visibility, "analysts", "UNDO_UNSHARED");

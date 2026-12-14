@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { documentIdSchema, type TestDefinition } from './test-schema';
 export const snapshotSchema = z.array(z.strictObject({ questionId: documentIdSchema, selectedOptionIndices: z.array(z.number().int().min(0).max(99)).max(100).refine(indices => new Set(indices).size === indices.length) })).max(1000);
 export type AnswerSnapshot = z.infer<typeof snapshotSchema>;
-export function validSnapshot(definition: TestDefinition, snapshot: AnswerSnapshot, complete = true): boolean {
+export function validSnapshot(definition: Pick<TestDefinition, 'questions'>, snapshot: AnswerSnapshot, complete = true): boolean {
   return snapshotSchema.safeParse(snapshot).success && (!complete || snapshot.length === definition.questions.length)
     && new Set(snapshot.map(answer => answer.questionId)).size === snapshot.length
     && snapshot.every(answer => {

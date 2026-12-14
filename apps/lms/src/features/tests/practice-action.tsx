@@ -28,9 +28,11 @@ export function PracticeAction({ input }: { input: ResultInput }) {
     catch { setOutcome({ status: 'unavailable', reason: 'network' }); }
     finally { busy.current = false; setPending(false); }
   }
-  return <section aria-label="Add test to practice" className="space-y-3"><Button disabled={pending || !retryAllowed || Date.now() < retryAt} onClick={() => { void add(); }}>Add questions to practice</Button>
-    {pending && <LiveMessage>Adding questions…</LiveMessage>}
-    {outcome?.status === 'available' && <LiveMessage>Questions added to your practice. <Link href="/practice" className="lms-inline-link" prefetch={false}>Open practice</Link></LiveMessage>}
-    {outcome && outcome.status !== 'available' && <LiveMessage urgent>{outcome.status === 'conflict' ? 'Practice could not be added in the current attempt state.' : testFailureMessage(outcome)} Adding questions is not confirmed. Retrying this action is safe.</LiveMessage>}
+  // UI16-20: an optional, explicit repair for older tests. Submitting already adds missed questions, so nothing here
+  // claims a repair is needed, and success is shown only after the server acknowledges the request.
+  return <section aria-label="Add missed questions" className="space-y-3"><p>Missed questions are added to your practice when you submit. For an older test, you can add them here.</p><Button disabled={pending || !retryAllowed || Date.now() < retryAt} onClick={() => { void add(); }}>{outcome && outcome.status !== 'available' ? 'Retry practice questions' : 'Add missed questions'}</Button>
+    {pending && <LiveMessage>Preparing practice…</LiveMessage>}
+    {outcome?.status === 'available' && <LiveMessage>Your missed questions are ready to practise. <Link href="/practice" className="lms-inline-link" prefetch={false}>Open practice</Link></LiveMessage>}
+    {outcome && outcome.status !== 'available' && <LiveMessage urgent>{outcome.status === 'expired' || outcome.status === 'rate-limited' ? `${testFailureMessage(outcome)} ` : ''}We couldn't prepare your practice questions. Please try again.</LiveMessage>}
   </section>;
 }

@@ -14,7 +14,9 @@ vi.mock('@/components/ui/success-toast', () => ({ successToast: assignmentMocks.
 vi.mock('sonner', () => ({ toast: { error: assignmentMocks.toastError } }));
 /* X-67: the Division and Business unit suggestion fields ask the values in use through the request's Server Action. */
 const suggestRequestFieldValuesAction = vi.hoisted(() => vi.fn(async (): Promise<readonly string[]> => ['Finance', 'Facilities']));
-vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction }));
+/* 22-30 (D-19): the fields read the Admin's lists through it too; no list (null) is the field as before. */
+const loadRequestListsAction = vi.hoisted(() => vi.fn(async (): Promise<readonly unknown[] | null> => null));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction, loadRequestListsAction }));
 /* 18-03: the lists' column chooser loads through next/dynamic, the App Router's as the app bundles it. */
 vi.mock('next/dynamic', async () => {
   const appDynamic = await import('next/dist/shared/lib/app-dynamic') as unknown as { default: { default?: unknown } | unknown };
@@ -1289,6 +1291,31 @@ describe('the review queue’s type and inventory filters (20-21)', () => {
     await user.type(screen.getByRole('textbox', { name: 'Division' }), 'F');
     await user.click(await screen.findByRole('option', { name: 'Finance' }));
     expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?division=Finance&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+  });
+
+  /* 22-30 (D-19; 22-UI-SPEC §7.4; rulings 26 and 33): the queue's Division offers the Admin's lists, then values not on them. */
+  it('offers the Admin’s lists in Division, retired ones after, and the recorded values not on the list (22-30)', async () => {
+    navigationMocks.replace.mockClear();
+    const user = userEvent.setup();
+    loadRequestListsAction.mockResolvedValue([
+      { id: 'div-fin', label: 'Finance', isActive: true, businessUnits: [] },
+      { id: 'div-old', label: 'Facilities', isActive: false, businessUnits: [] },
+    ]);
+    try {
+      render(<AssessmentRequestList query={defaults} requests={[assessmentRequest]} viewer={viewer} />);
+      const division = screen.getByRole('textbox', { name: 'Division' });
+      await user.click(division);
+      const list = await screen.findByRole('listbox', { name: 'Division' });
+      expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Finance', 'Facilities (retired)']);
+      suggestRequestFieldValuesAction.mockResolvedValueOnce(['Field Ops']);
+      await user.type(division, 'f');
+      const offList = await screen.findByRole('group', { name: 'Not on the list' });
+      await user.click(within(offList).getByRole('option', { name: 'Field Ops' }));
+      expect(navigationMocks.replace).toHaveBeenLastCalledWith('/app/review/assessments?division=Field+Ops&sort=submittedDate%3Adesc&pageSize=25', { scroll: false });
+    } finally {
+      loadRequestListsAction.mockReset();
+      loadRequestListsAction.mockResolvedValue(null);
+    }
   });
 
   it('picks an Information system and an Information asset from their record pickers', async () => {

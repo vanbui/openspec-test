@@ -113,8 +113,11 @@ test("for every open stage and band, the queue's total equals the queue ageing f
   // Not recorded alone is every open request whose stage began before the history (21-06 executor decision 1).
   assert.equal(await repository.count({ ...open, ageBand: "not-recorded" }, []), ageing.predatingOpen, "NOT_RECORDED_IS_PREDATING_OPEN");
   assert.equal(ageing.predatingOpen, 2, "TWO_REQUESTS_BEFORE_THE_HISTORY");
-  const bobsRows = ageing.yours.rows.reduce((sum, row) => sum + row.total, 0);
-  assert.equal(await repository.count({ ...open, ageBand: "not-recorded", assignee: "me", viewerId: bobId }, []), ageing.yours.total - bobsRows, "BOB'S_NOT_RECORDED");
+  // 22-23 Task 4 (LW-06): each table serves its Not recorded count, the queue's not-recorded list for the same assignee.
+  assert.equal(await repository.count({ ...open, ageBand: "not-recorded" }, []), ageing.team.notRecorded, "TEAM_NOT_RECORDED_IS_NOT_ITS_LIST");
+  assert.equal(ageing.team.notRecorded, ageing.predatingOpen, "PREDATING_OPEN_IS_NOT_THE_TEAM'S_NOT_RECORDED");
+  assert.equal(await repository.count({ ...open, ageBand: "not-recorded", assignee: "me", viewerId: bobId }, []), ageing.yours.notRecorded, "BOB'S_NOT_RECORDED");
+  assert.equal(ageing.yours.notRecorded, 1, "BOB'S_ONE_REQUEST_BEFORE_THE_HISTORY");
   assert.equal(await repository.count(open, []), ageing.team.total, "OPEN_IS_THE_TEAM_TOTAL");
   assert.equal(ageing.team.total, 9, "DRAFTS_AND_RELEASED_NOT_COUNTED");
 
@@ -181,14 +184,14 @@ test("over HTTP, stage=rework&ageBand=over-10 lists exactly the old rework reque
     assert.equal(ids.includes(draft) || ids.includes(returned), false, `DRAFT_LISTED_IN_${stage}`);
   }
 
-  // Maya is refused the queue as before (403); the service identity keeps exactly the queue read it held before this plan
-  // (the analyst agent's read, Phase 12), the new filters included, and gains no operation.
+  // Maya is refused the queue as before (403). Since Phase 22 D-09 (22-16) the service identity holds no explicit grant,
+  // so it is refused the queue too, the new filters included, and lists nothing.
   const maya = await read("filters[queue]=open&filters[stage]=rework", harness.identities.otherRequestor);
   assert.equal(maya.status, 403, "QUEUE_NOT_REFUSED_TO_MAYA");
   const unfiltered = await read("filters[queue]=open", harness.identities.serviceAnalystAgent);
   const service = await read("filters[queue]=open&filters[stage]=rework", harness.identities.serviceAnalystAgent);
-  assert.deepEqual([unfiltered.status, service.status], [200, 200], "SERVICE_IDENTITY_QUEUE_READ_CHANGED");
-  assert.deepEqual(service.body.data.map((item) => String(item.documentId)).sort(), [longest, fresh].sort(), "SERVICE_IDENTITY_STAGE_FILTER");
+  assert.deepEqual([unfiltered.status, service.status], [403, 403], "SERVICE_IDENTITY_QUEUE_NOT_REFUSED");
+  for (const refused of [unfiltered, service]) assert.equal(refused.body.data ?? null, null, "SERVICE_IDENTITY_QUEUE_LISTED");
 });
 
 test("every malformed stage, age band, queue or sort value is refused 400 LIST_FILTER_INVALID (ruling 13)", async () => {

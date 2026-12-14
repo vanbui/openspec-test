@@ -174,3 +174,113 @@ describe('SuggestionField choice (WA-12)', () => {
     expect(onChoose).toHaveBeenCalledTimes(2);
   });
 });
+
+/*
+ * Phase 22 (22-30; D-19; 22-UI-SPEC §7.4; rulings 26 and 33): with the Admin's lists, the field opens on the list's
+ * entries, active then retired, and typing adds the recorded values not on the list. The filter keeps one value.
+ */
+describe('SuggestionField with the Admin’s lists (22-30)', () => {
+  const divisions = [
+    { label: 'Technology', isActive: true, businessUnits: [{ label: 'Platforms', isActive: true }, { label: 'Mainframe', isActive: false }] },
+    { label: 'Finance', isActive: true, businessUnits: [{ label: 'Payroll', isActive: true }] },
+    { label: 'Legacy', isActive: false, businessUnits: [] },
+  ];
+
+  function ListsHarness({ division, field = 'division', initial = '', load, onChoose, suggest }: {
+    division?: string;
+    field?: 'division' | 'businessUnit';
+    initial?: string;
+    load: () => Promise<typeof divisions | null>;
+    onChoose?: (value: string) => void;
+    suggest: (input: { field: 'division' | 'businessUnit'; q: string }) => Promise<readonly string[]>;
+  }) {
+    const [value, setValue] = useState(initial);
+    const label = field === 'division' ? 'Division' : 'Business unit';
+    return (
+      <>
+        <SuggestionField field={field} id={field} label={label} lists={{ load, division }} onChange={setValue} {...(onChoose ? { onChoose } : {})} suggest={suggest} value={value} />
+        <output data-testid="value">{value}</output>
+      </>
+    );
+  }
+
+  it('opens empty on the active entries, then the retired ones, loading the lists once', async () => {
+    const user = userEvent.setup();
+    const load = vi.fn().mockResolvedValue(divisions);
+    const suggest = vi.fn().mockResolvedValue([]);
+    render(<ListsHarness load={load} suggest={suggest} />);
+    const input = screen.getByRole('textbox', { name: 'Division' });
+    await user.click(input);
+    const list = await screen.findByRole('listbox', { name: 'Division' });
+    expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Technology', 'Finance', 'Legacy (retired)']);
+    expect(screen.queryByText('Not on the list')).toBeNull();
+    expect(suggest).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await user.click(input);
+    await screen.findByRole('listbox', { name: 'Division' });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('narrows on typing and adds the recorded values not on the list, then commits one value', async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    const suggest = vi.fn().mockResolvedValue(['Technology', 'Old Ops']);
+    render(<ListsHarness load={vi.fn().mockResolvedValue(divisions)} onChoose={onChoose} suggest={suggest} />);
+    const input = screen.getByRole('textbox', { name: 'Division' });
+    await user.click(input);
+    await screen.findByRole('listbox', { name: 'Division' });
+    await user.type(input, 'o');
+    const group = await screen.findByRole('group', { name: 'Not on the list' });
+    expect(suggest).toHaveBeenCalledWith({ field: 'division', q: 'o' });
+    expect(within(group).getAllByRole('option').map((option) => option.textContent)).toEqual(['Old Ops']);
+    const list = screen.getByRole('listbox', { name: 'Division' });
+    expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Technology', 'Old Ops']);
+    await user.click(within(group).getByRole('option', { name: 'Old Ops' }));
+    expect(onChoose).toHaveBeenLastCalledWith('Old Ops');
+    expect(screen.getByTestId('value')).toHaveTextContent('Old Ops');
+    expect(screen.queryByRole('listbox', { name: 'Division' })).toBeNull();
+  });
+
+  it('commits a retired entry by its own name, with the arrows and Enter', async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    render(<ListsHarness load={vi.fn().mockResolvedValue(divisions)} onChoose={onChoose} suggest={vi.fn().mockResolvedValue([])} />);
+    await user.click(screen.getByRole('textbox', { name: 'Division' }));
+    await screen.findByRole('listbox', { name: 'Division' });
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+    expect(onChoose).toHaveBeenLastCalledWith('Legacy');
+  });
+
+  it('shows a committed value from the address that no entry names under Not on the list', async () => {
+    const user = userEvent.setup();
+    render(<ListsHarness initial="Old Ops" load={vi.fn().mockResolvedValue(divisions)} suggest={vi.fn().mockResolvedValue([])} />);
+    await user.click(screen.getByRole('textbox', { name: 'Division' }));
+    const group = await screen.findByRole('group', { name: 'Not on the list' });
+    expect(within(group).getAllByRole('option').map((option) => option.textContent)).toEqual(['Old Ops']);
+  });
+
+  it('lists the chosen division’s units, else every division’s units under its label', async () => {
+    const user = userEvent.setup();
+    const view = render(<ListsHarness division="Technology" field="businessUnit" load={vi.fn().mockResolvedValue(divisions)} suggest={vi.fn().mockResolvedValue([])} />);
+    await user.click(screen.getByRole('textbox', { name: 'Business unit' }));
+    const chosen = await screen.findByRole('listbox', { name: 'Business unit' });
+    expect(within(chosen).getAllByRole('option').map((option) => option.textContent)).toEqual(['Platforms', 'Mainframe (retired)']);
+    view.unmount();
+
+    render(<ListsHarness field="businessUnit" load={vi.fn().mockResolvedValue(divisions)} suggest={vi.fn().mockResolvedValue([])} />);
+    await user.click(screen.getByRole('textbox', { name: 'Business unit' }));
+    await screen.findByRole('listbox', { name: 'Business unit' });
+    expect(within(screen.getByRole('group', { name: 'Technology' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Platforms', 'Mainframe (retired)']);
+    expect(within(screen.getByRole('group', { name: 'Finance' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Payroll']);
+  });
+
+  it('behaves as before when the lists cannot be read', async () => {
+    const user = userEvent.setup();
+    render(<ListsHarness load={vi.fn().mockResolvedValue(null)} suggest={vi.fn().mockResolvedValue(['Finance'])} />);
+    const input = screen.getByRole('textbox', { name: 'Division' });
+    await user.click(input);
+    await user.type(input, 'f');
+    const list = await screen.findByRole('listbox', { name: 'In use' });
+    expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Finance']);
+  });
+});

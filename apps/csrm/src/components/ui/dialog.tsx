@@ -145,7 +145,19 @@ function DialogDescription({
   )
 }
 
+/*
+ * The direction's three dialog sizes from 768px (docs/design/csrm-design-direction.md §4 Dialogs: 480px confirm,
+ * 640px form, 800px complex), named once so a dialog states its size rather than restating a width inline. The
+ * content's own default is the confirm size.
+ */
+const dialogSizeClassName = {
+  confirm: "sm:max-w-[480px]",
+  form: "sm:max-w-[640px]",
+  complex: "sm:max-w-[800px]",
+} as const
+
 export {
+  dialogSizeClassName,
   Dialog,
   DialogClose,
   DialogContent,

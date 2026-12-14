@@ -57,8 +57,8 @@ export function registerModuleAdminGuard(host: Core.Strapi, translate: (error: u
   host.db.lifecycles.subscribe({ models: Object.keys(host.contentTypes).filter(relevant),
     beforeCreate: lifecycle, beforeUpdate: lifecycle, beforeDelete: lifecycle,
     beforeCreateMany: lifecycle, beforeUpdateMany: lifecycle, beforeDeleteMany: lifecycle });
-  const manager = host.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
+  const manager = host.db.entityManager as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  if (manager) for (const method of ["attachRelations", "updateRelations", "deleteRelations"]) {
     const original = manager[method];
     manager[method] = async function (uid, id, data, ...rest) {
       await safe(String(uid), { id }, data, method === "deleteRelations");

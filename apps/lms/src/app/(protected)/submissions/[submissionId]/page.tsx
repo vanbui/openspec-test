@@ -1,26 +1,23 @@
-import { RequiredMedia } from '@/features/media/required-media';
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { StatePanel } from '@/features/shell/state-panel';
+import { ExpiredState } from '@/features/shell/states';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
-import { ReleasedFeedbackView } from '@/features/writing/released-feedback-view';
 import { createSubmissionService } from '@/features/writing/submission-service';
-import { getHomeworkPage } from '@/features/writing/writing-service';
-import { HomeworkDetailView } from '@/features/writing/writing-view';
-import { WritingEditor } from '@/features/writing/writing-editor';
 import { PageHeader } from '@/components/page/page-header';
 
+/**
+ * R5: an old submission link resolves ownership and the admitted homework relation first, then redirects to the one
+ * canonical homework page. The destination comes from the reauthorised read, never from the URL or a query label.
+ */
 export default async function SubmissionPage({ params }: { params: Promise<{ submissionId: string }> }) {
   const { submissionId } = await params;
-  const model = await createSubmissionService({ baseUrl: process.env.LMS_API_BASE_URL }).load(submissionId);
-  if (!model) return <section className="grid gap-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current="Your submission" />} title="Writing submission" />
-    <p>This writing is not available to you. Reload to check your access.</p></section>;
-  const result = await getHomeworkPage(model.writing.homeworkId);
+  const read = await createSubmissionService({ baseUrl: process.env.LMS_API_BASE_URL }).read(submissionId);
   async function retry() { 'use server'; return <SubmissionPage params={Promise.resolve({ submissionId })} />; }
-  if (result.status === 'available' && model.writing.submissionStatus === 'SUBMITTED') return <RequiredMedia key={model.scope} ids={result.data.promptImage ? [result.data.promptImage.documentId ?? "missing"] : []}><div className="grid min-w-0 gap-8">
-    <HomeworkDetailView result={result} retry={retry} scope={model.scope} onSubmissionPage />
-    <ReleasedFeedbackView writing={model.writing} feedback={model.feedback} />
-  </div></RequiredMedia>;
-  return <RequiredMedia key={model.scope} ids={result.status === 'available' && result.data.promptImage ? [result.data.promptImage.documentId ?? "missing"] : []}><div className="grid min-w-0 gap-8 lg:grid-cols-2">
-    <HomeworkDetailView result={result} retry={retry} scope={model.scope} onSubmissionPage />
-    {result.status === 'available' && result.data.promptText?.trim() && (!result.data.promptImage || !!result.data.promptImage.documentId)
-      && <WritingEditor key={`${model.scope}:${submissionId}`} homeworkId={model.writing.homeworkId} scope={model.scope} initial={model.writing} />}
-  </div></RequiredMedia>;
+  // QA-06: another Student's writing and a missing one are the same 404, decided before anything streams.
+  if (read.status === 'not-found') notFound();
+  if (read.status === 'expired') return <ExpiredState message="Your session has ended. Sign in again to continue." action={<Link className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/submissions/${submissionId}`)}`}>Sign in again</Link>} />;
+  if (read.status !== 'available') return <section className="grid gap-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/homework', label: 'Homework' }]} current="Your writing" />} title="Your writing" />
+    <StatePanel message="We couldn't load homework. Please try again." retry={retry} retryLabel="Retry homework" /></section>;
+  redirect(`/homework/${read.data.writing.homeworkId}`);
 }

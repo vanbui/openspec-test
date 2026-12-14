@@ -38,6 +38,7 @@ export default async function MyRisksPage({ searchParams }: MyRisksPageProps) {
       <MyRisksList
         exportAction={exportMyRisksAction}
         items={result.data?.items ?? []}
+        opensAnalystPage={can('assessment:review', granted)}
         pagination={pagination}
         query={query}
         today={today}

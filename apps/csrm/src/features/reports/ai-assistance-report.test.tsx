@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 // Phase 21 (21-17; X-73): the report page's print note reads the viewer's zone from the zone cookie.
 vi.mock('@/lib/time/viewer-time-zone', () => ({ readViewerTimeZone: async () => 'Australia/Sydney' }));
-vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []) }));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async () => []), loadRequestListsAction: vi.fn(async () => null) }));
 vi.mock('next/navigation', () => ({
   notFound: mocks.notFound,
   usePathname: () => '/app/reports/ai-assistance',

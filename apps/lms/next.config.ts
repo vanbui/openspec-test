@@ -35,6 +35,8 @@ for (const directory of [appRoot, join(appRoot, '.tmp'), join(appRoot, distDir)]
 preparePdfResources(appRoot);
 const config: NextConfig = {
   reactStrictMode: true,
+  // Allow a 2 MiB CSV plus the action envelope; the import service enforces the file bound.
+  experimental: { serverActions: { bodySizeLimit: '3mb' } },
   logging: { incomingRequests: { ignore: [/^\/exam(?:\/|$)/] } },
   async headers() {
     return [{ source: '/exam/:path*', headers: [

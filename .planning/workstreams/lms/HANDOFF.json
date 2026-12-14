@@ -1,0 +1,93 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-06T05:53:37Z",
+  "workstream": "lms",
+  "phase": "21",
+  "phase_name": "Admin web portal and enrolment lifecycle",
+  "phase_dir": ".planning/workstreams/lms/phases/21-admin-web-portal-and-enrolment-lifecycle",
+  "plan": 1,
+  "task": 3,
+  "total_tasks": 3,
+  "status": "paused",
+  "completed_tasks": [
+    {
+      "id": 1,
+      "name": "Closed operation ledger and strict schemas",
+      "status": "implemented_static_verified",
+      "commit": null,
+      "host_verification": "pending"
+    },
+    {
+      "id": 2,
+      "name": "Additive catalogues and explicit Administrator branch",
+      "status": "implemented_static_verified",
+      "commit": null,
+      "host_verification": "pending"
+    }
+  ],
+  "remaining_tasks": [
+    {
+      "id": 3,
+      "name": "Safe enrolment collection tracer and refusal proof",
+      "status": "not_started",
+      "progress": "Partial edits reverted at pause; restart from the task beginning."
+    }
+  ],
+  "blockers": [
+    {
+      "description": "No sockets or network in executor; host integration/API/performance evidence pending",
+      "type": "external",
+      "workaround": "Run exact commands in the SUMMARY on the host."
+    }
+  ],
+  "async_jobs": [],
+  "background_processes_started": [],
+  "human_actions_pending": [
+    {
+      "action": "Review uncommitted changes and obtain host verification",
+      "context": ".planning/workstreams/lms/phases/21-admin-web-portal-and-enrolment-lifecycle/21-01-SUMMARY.md",
+      "blocking": true
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "Execute only plan 21-01 and stop; no commits or later plans",
+      "rationale": "Explicit operator scope",
+      "phase": "21"
+    },
+    {
+      "decision": "All 49 operations remain pending; Task 3 partial work removed",
+      "rationale": "Task 3 lacked complete tests at the requested pause",
+      "phase": "21"
+    }
+  ],
+  "uncommitted_files": [
+    " M .planning/workstreams/lms/HANDOFF.json",
+    " M .planning/workstreams/lms/STATE.md",
+    " M apps/backend/src/bootstrap/idambox-lms-role-function-api-catalogue.json",
+    " M apps/backend/src/bootstrap/seed-lms-data.ts",
+    " M apps/backend/src/lms/enrolment/approve.ts",
+    " M apps/backend/src/lms/http/schemas.ts",
+    " M apps/backend/src/lms/scope/membership.ts",
+    " M apps/backend/src/lms/scope/operations.ts",
+    " M apps/backend/src/lms/scope/predicates.ts",
+    " M apps/backend/src/lms/scope/projection.ts",
+    " M apps/backend/src/platform/effective-grants.ts",
+    " M apps/backend/src/policies/lms-record-scope.ts",
+    " M apps/backend/tests/lms-domain-seeds.integration.test.ts",
+    " M apps/backend/tests/lms-effective-grants.integration.test.ts",
+    " M apps/backend/tests/lms-endpoints-contract.integration.test.ts",
+    " M apps/backend/tests/lms-record-scope.integration.test.ts",
+    " M apps/backend/tests/lms-record-scope.unit.test.ts",
+    " M apps/lms/src/lib/api/generated/schema.d.ts",
+    " M docs/migration/lms/idambox-lms-role-function-api-catalogue.draft.json",
+    " M docs/references/specification.json",
+    " M scripts/lms/check-phase4-contract.mjs",
+    " M scripts/lms/check-phase4-contract.test.mjs",
+    "?? .planning/workstreams/lms/phases/21-admin-web-portal-and-enrolment-lifecycle/.continue-here.md",
+    "?? .planning/workstreams/lms/phases/21-admin-web-portal-and-enrolment-lifecycle/21-01-SUMMARY.md",
+    "?? scripts/lms/phase21-contract.mjs"
+  ],
+  "next_action": "Read the phase handoff and SUMMARY, inspect the diff and resume Task 3 of 21-01 only.",
+  "context_notes": "Tasks 1\u20132 statically verified; host checks pending; plan/phase incomplete. Source inputs remain read-only. No network synchronization was possible. Post-rollback reconciliation: checker 139 passed, staged 49 pending/zero served, backend source and test compilation passed, diff whitespace check passed. No background check remains."
+}

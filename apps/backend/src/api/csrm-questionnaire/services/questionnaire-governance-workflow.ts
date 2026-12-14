@@ -26,7 +26,7 @@ import {
   type QuestionnaireAnswerType,
   type QuestionnaireDefinitionQuestion,
 } from "./questionnaire-definition";
-import { appendGovernanceEvent, GovernanceLogError, questionTextSnapshot } from "./questionnaire-governance-log";
+import { appendGovernanceEvent, GovernanceLogError, INTERNAL_GOVERNANCE_EVENT_KINDS, questionTextSnapshot } from "./questionnaire-governance-log";
 import { parseRevertReason } from "../../csrm-assessment-request/services/revert-reason";
 import { ASSESSMENT_STAGE_REQUEST_STATUSES, parseAnswerEnvelope, type AnswerEnvelope } from "./questionnaire-workflow";
 import { projectAnalystRevision, projectQuestionnaire } from "./questionnaire-scope";
@@ -505,7 +505,10 @@ function resultForGovernance(questionnaire: RecordValue, clearedAnswers: Array<{
     ...projectQuestionnaire(questionnaire),
     // Governance is analyst-only, so its result carries the D-16 change count the analyst read does.
     revision: projectAnalystRevision(questionnaire),
-    events: Array.isArray(questionnaire.governanceLog) ? questionnaire.governanceLog : [],
+    // 22-25 (G-20; 22-14 Pitfall 4): an internal entry (started-without-ai) is never projected, here as on every read.
+    events: Array.isArray(questionnaire.governanceLog)
+      ? questionnaire.governanceLog.filter((event: unknown) => !(typeof event === "object" && event !== null && INTERNAL_GOVERNANCE_EVENT_KINDS.has(String((event as RecordValue).kind))))
+      : [],
     ...(clearedAnswers.length ? { clearedAnswers } : {}),
   };
 }

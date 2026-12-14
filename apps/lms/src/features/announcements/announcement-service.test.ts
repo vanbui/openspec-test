@@ -59,3 +59,32 @@ it('strips delivery URLs and rejects a malformed attachment without keeping a pa
   expect(JSON.stringify(result)).not.toMatch(/downloadUrl|private.invalid/);
   expect(await service({ documentId: '../file' }).detail(id, classId)).toEqual({ status: 'unavailable', reason: 'malformed' });
 });
+
+describe('all your classes (R9)', () => {
+  const choiceA = { classId: 'a'.repeat(24), title: 'Class A' }, choiceB = { classId: 'd'.repeat(24), title: 'Class B' };
+  const notice = (key: string, startDate?: string, title = `Notice ${key}`) => ({ documentId: key.repeat(24), title, targetAudience: 'STUDENTS' as const, ...(startDate ? { startDate } : {}) });
+  it('merges per-class inventories with the admitted class, newest window first, a shared notice under its first class', async () => {
+    const { mergeClassInventories } = await import('./announcement-service');
+    const merged = mergeClassInventories([
+      { choice: choiceA, rows: [notice('e', '2026-01-01T00:00:00Z'), notice('f')] },
+      { choice: choiceB, rows: [notice('g', '2026-03-01T00:00:00Z'), notice('e', '2026-01-01T00:00:00Z')] },
+    ]);
+    expect(merged.map(row => [row.announcement.documentId[0], row.className])).toEqual([['g', 'Class B'], ['e', 'Class A'], ['f', 'Class A']]);
+  });
+  it('pages locally without a page-one total claim and refuses a page beyond the end', async () => {
+    const { pageOf } = await import('./announcement-service');
+    const rows = Array.from({ length: 27 }, (_, index) => index);
+    expect(pageOf(rows, 1)).toMatchObject({ page: 1, pageCount: 2 }); expect(pageOf(rows, 2)?.rows).toEqual([25, 26]);
+    expect(pageOf(rows, 3)).toBeUndefined(); expect(pageOf([], 1)).toEqual({ rows: [], page: 1, pageCount: 1 });
+  });
+  it('accepts only an optional class id and a page', async () => {
+    const { announcementsPageQuerySchema } = await import('./announcement-service');
+    expect(announcementsPageQuerySchema.safeParse({}).success).toBe(true);
+    expect(announcementsPageQuerySchema.safeParse({ classId: 'a'.repeat(24), page: '2' }).success).toBe(true);
+    for (const query of [{ classId: 'bad' }, { classId: ['a'.repeat(24)] }, { className: 'Injected' }, { page: '0' }]) expect(announcementsPageQuerySchema.safeParse(query).success).toBe(false);
+  });
+  it('returns the list total so every page can be read to completion', async () => {
+    const fetch = vi.fn(async (_r: Request) => Response.json(payload()));
+    expect(await createAnnouncementService(options(fetch), actor).list(classId)).toMatchObject({ status: 'available', data: { total: 1, pageCount: 1 } });
+  });
+});

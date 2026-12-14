@@ -1,6 +1,8 @@
 import type { Database } from "@strapi/database";
 
 import { activeRiskSql } from "../../../csrm/active-risk";
+import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
+import { isException, RISK_RATINGS } from "../../../csrm/risk-scale";
 import { normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { literalContains } from "../../csrm-assessment-request/services/review-queue-repository";
 import {
@@ -11,6 +13,7 @@ import {
   PARTICIPANT_PARTS,
   pendingAcceptanceActOf,
   participationFactsFrom,
+  type RoundExceptionRatings,
   participationOf,
   whereViewerParticipates,
   type AssessmentStage,
@@ -170,7 +173,7 @@ type Link = { table: string; from: string; to: string };
 type SqlNames = {
   rounds: string;
   roundAssessment: Link;
-  roundColumns: { kind: string; number: string; openedAt: string; closedAt: string };
+  roundColumns: { kind: string; number: string; openedAt: string; closedAt: string; criteria: string };
   responses: string;
   responseRound: Link;
   responseResponder: Link;
@@ -204,7 +207,7 @@ function resolveSqlNames(metadata: Metadata): SqlNames {
   return {
     rounds: identifier(model(ROUND_UID).tableName, ROUND_UID),
     roundAssessment: link(ROUND_UID, "assessment"),
-    roundColumns: { kind: column(ROUND_UID, "kind"), number: column(ROUND_UID, "number"), openedAt: column(ROUND_UID, "openedAt"), closedAt: column(ROUND_UID, "closedAt") },
+    roundColumns: { kind: column(ROUND_UID, "kind"), number: column(ROUND_UID, "number"), openedAt: column(ROUND_UID, "openedAt"), closedAt: column(ROUND_UID, "closedAt"), criteria: column(ROUND_UID, "criteria") },
     responses: identifier(model(RESPONSE_UID).tableName, RESPONSE_UID),
     responseRound: link(RESPONSE_UID, "round"),
     responseResponder: link(RESPONSE_UID, "responder"),
@@ -554,13 +557,42 @@ const NO_PENDING_ACTS: PendingAcceptanceActs = Object.freeze({ decide: 0, approv
  * row id, by the same SQL predicate as `filters[awaiting]=decision` (assessment-participation.ts's pendingAcceptanceActOf),
  * in one grouped read per act, so an item counts acts exactly when that filter lists it. An assessment with none is absent.
  */
+/**
+ * Phase 22 (D-11, D-14; 22 verification gap 1): the ratings the open acceptance round of each of `ids` makes the executive
+ * approver's exception under the criteria it recorded at submission (criteriaFor: a round before Phase 22 reads the code
+ * defaults; an unreadable snapshot fails the read closed, 22-07 decision 4), keyed by assessment row id.
+ */
+async function loadRoundExceptionRatings(s: RepositoryStrapi, ids: readonly number[]): Promise<RoundExceptionRatings> {
+  const { rounds, roundAssessment: link, roundColumns: column } = resolveSqlNames(s.db.metadata);
+  const rows = await s.db.connection.queryBuilder().from(`${rounds} as ro`)
+    .join(`${link.table} as rol`, `rol.${link.from}`, "ro.id")
+    .whereIn(`rol.${link.to}`, [...ids])
+    .where(`ro.${column.kind}`, "acceptance")
+    .whereNull(`ro.${column.closedAt}`)
+    .select(`rol.${link.to} as assessment_id`, `ro.${column.criteria} as criteria`) as RecordValue[];
+  const exceptions = new Map<number, readonly (typeof RISK_RATINGS)[number][]>();
+  for (const row of rows) {
+    const assessmentId = wholeNumber(row.assessment_id);
+    if (assessmentId === null) continue;
+    // SQLite stores the JSON column as text; PostgreSQL answers it parsed. Text that is not JSON is refused by criteriaFor.
+    let criteria: unknown = row.criteria ?? null;
+    if (typeof criteria === "string") {
+      try { criteria = JSON.parse(criteria); } catch { /* left as text: criteriaFor refuses it */ }
+    }
+    const appetite = criteriaAppetite(criteriaFor({ criteria }));
+    exceptions.set(assessmentId, Object.freeze(RISK_RATINGS.filter((rating) => isException(rating, appetite))));
+  }
+  return exceptions;
+}
+
 export async function loadPendingAcceptanceActs(strapi: unknown, assessmentRowIds: readonly unknown[], viewerRowId: number): Promise<Map<number, PendingAcceptanceActs>> {
   const s = repositoryStrapi(strapi);
   const ids = [...new Set(assessmentRowIds.filter((id): id is number => Number.isSafeInteger(id) && (id as number) > 0))];
   const acts = new Map<number, PendingAcceptanceActs>();
   if (ids.length === 0) return acts;
+  const exceptions = await loadRoundExceptionRatings(s, ids);
   for (const act of ["decide", "approve"] as const) {
-    const query = pendingAcceptanceActOf(s.db.connection.queryBuilder(), { assessmentIdColumn: "pa_ra.csrm_assessment_id", actor: { rowId: viewerRowId }, act });
+    const query = pendingAcceptanceActOf(s.db.connection.queryBuilder(), { assessmentIdColumn: "pa_ra.csrm_assessment_id", actor: { rowId: viewerRowId }, act, exceptions });
     const rows = await query.whereIn("pa_ra.csrm_assessment_id", ids)
       .clearSelect()
       .select("pa_ra.csrm_assessment_id as assessment_id")
@@ -575,7 +607,7 @@ export async function loadPendingAcceptanceActs(strapi: unknown, assessmentRowId
       acts.set(assessmentId, Object.freeze({ ...before, [act]: total }));
     }
   }
-  for (const [assessmentId, count] of await loadPendingRedecideCounts(s, ids, viewerRowId)) {
+  for (const [assessmentId, count] of await loadPendingRedecideCounts(s, ids, viewerRowId, exceptions)) {
     const before = acts.get(assessmentId) ?? NO_PENDING_ACTS;
     acts.set(assessmentId, Object.freeze({ ...before, redecide: count }));
   }
@@ -587,9 +619,9 @@ export async function loadPendingAcceptanceActs(strapi: unknown, assessmentRowId
  * open acceptance round (the same predicate as their pending decide acts), how many hold a void row that voided an act
  * of the viewer's, so they decide again: one read for the risks, then the acceptance module's two decision row reads.
  */
-async function loadPendingRedecideCounts(s: ReturnType<typeof repositoryStrapi>, ids: readonly number[], viewerRowId: number): Promise<Map<number, number>> {
+async function loadPendingRedecideCounts(s: ReturnType<typeof repositoryStrapi>, ids: readonly number[], viewerRowId: number, exceptions: RoundExceptionRatings): Promise<Map<number, number>> {
   const counts = new Map<number, number>();
-  const query = pendingAcceptanceActOf(s.db.connection.queryBuilder(), { assessmentIdColumn: "pa_ra.csrm_assessment_id", actor: { rowId: viewerRowId }, act: "decide" });
+  const query = pendingAcceptanceActOf(s.db.connection.queryBuilder(), { assessmentIdColumn: "pa_ra.csrm_assessment_id", actor: { rowId: viewerRowId }, act: "decide", exceptions });
   const pending = await query.whereIn("pa_ra.csrm_assessment_id", [...ids])
     .clearSelect()
     .distinct("pa_ra.csrm_assessment_id as assessment_id", "pa_r.document_id as risk_id") as RecordValue[];

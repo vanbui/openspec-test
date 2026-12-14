@@ -894,6 +894,26 @@ describe('sending back and the returned round on the participant page (17.2-13)'
     expect(document.body).not.toHaveTextContent(/recalled/i);
   });
 
+  /* The v2.0 milestone audit (W10): the return's notification opens #acceptance-round, and the participant page holds the round as your-decisions. */
+  it('lands the return notification’s #acceptance-round here', async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    window.history.replaceState(null, '', '#acceptance-round');
+    try {
+      page([participantRisk({ viewerActs: [] })], awaitingDetail({
+        parts: ['requestor'], ownRiskIds: [], viewerPendingActCount: 0, acceptanceRound: returnedRound, latestRoundOutcome: outcome('Riley Chen'),
+        ...acts({ allowed: false, reason: 'ACCEPTANCE_ROUND_NOT_OPEN', ownOpenPointCount: 0 }),
+      }, { stage: 'with-security-analyst' }));
+      const panel = await screen.findByRole('region', { name: 'Acceptance round 1 returned' });
+      await waitFor(() => expect(panel).toHaveFocus());
+      expect(scrolled).toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   /* 17.2-PLAN-CHECK ruling 43 (WC-11's form): the earlier-round line's inline send-back message is isolated in bdi. */
   it('isolates the send-back message inline in the earlier-round line in bdi, on both readers, keeping the line’s words', async () => {
     page([participantRisk({ viewerActs: [] })], awaitingDetail({

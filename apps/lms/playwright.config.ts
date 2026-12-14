@@ -32,9 +32,9 @@ const theme = process.env.IDAMBOX_LMS_THEME ?? 'edbright';
 // Default production smoke; explicit auth modes use isolated protocol/actor fixtures.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: realBackend ? ['**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/private-media.spec.ts', '**/exam-link.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts'] : undefined,
+  testMatch: realBackend ? ['**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/private-media.spec.ts', '**/exam-link.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts', '**/admin-enrolment-decisions.spec.ts', '**/admin-enrolment-lifecycle.spec.ts', '**/admin-people-family.spec.ts', '**/admin-classes.spec.ts', '**/admin-timetable.spec.ts', '**/admin-placement.spec.ts', '**/admin-import-preview.spec.ts', '**/admin-import-commit.spec.ts', '**/admin-audit.spec.ts', '**/admin-exports.spec.ts', '**/admin-export-production.spec.ts'] : undefined,
   // e2e/*.test.ts are Vitest checks of the E2E inventory (09-02), never Playwright tests.
-  testIgnore: realBackend ? ['**/*.test.ts'] : ['**/*.test.ts', '**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts'],
+  testIgnore: realBackend ? ['**/*.test.ts'] : ['**/*.test.ts', '**/student-real-backend.spec.ts', '**/tutor-real-backend.spec.ts', '**/milestone-journey.spec.ts', '**/performance.spec.ts', '**/admin-enrolment-decisions.spec.ts', '**/admin-enrolment-lifecycle.spec.ts', '**/admin-people-family.spec.ts', '**/admin-classes.spec.ts', '**/admin-timetable.spec.ts', '**/admin-placement.spec.ts', '**/admin-import-preview.spec.ts', '**/admin-import-commit.spec.ts', '**/admin-audit.spec.ts', '**/admin-exports.spec.ts', '**/admin-export-production.spec.ts'],
   globalSetup: authMode === 'oidc' && !realBackend ? './e2e/harness.ts' : undefined,
   outputDir: '.tmp/test-results',
   workers: 1,

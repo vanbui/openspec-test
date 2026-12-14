@@ -1,21 +1,22 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import type { InsightsOutcome } from './tutor-test-service';
 import type { ScoreSummary, CohortRow } from './tutor-test-schema';
 import { PageHeader } from '@/components/page/page-header';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 import { EmptyState, FailureNotice, LiveMessage } from '@/features/shell/states';
+import { knowledgePointLabel } from '@/features/progress/progress-model';
 
 type Section<T> = { outcome?: InsightsOutcome<T>; previous?: T; pending: boolean };
-type Props = { testId: string; scope: string; denied?: 'refused' | 'expired'; loadScore: () => Promise<InsightsOutcome<ScoreSummary>>; loadCohort: () => Promise<InsightsOutcome<CohortRow[]>> };
+type Props = { testId: string; scope: string; denied?: 'refused' | 'expired'; title?: string; className?: string; named?: ReactNode; loadScore: () => Promise<InsightsOutcome<ScoreSummary>>; loadCohort: () => Promise<InsightsOutcome<CohortRow[]>> };
 const percent = (value: number | null) => value === null ? 'Unavailable' : `${value}%`;
 export function InsightsView(props: Props) {
   // Remount before painting another scope, including when the router reuses this component.
   return <InsightsSession key={`${props.scope}:${props.testId}`} {...props} />;
 }
-function InsightsSession({ testId, scope, denied, loadScore, loadCohort }: Props) {
+function InsightsSession({ testId, scope, denied, title, className, named, loadScore, loadCohort }: Props) {
   const [blocked, setBlocked] = useState(denied);
   const [now, setNow] = useState(() => Date.now());
   const blockedRef = useRef(!!denied);
@@ -68,14 +69,17 @@ function InsightsSession({ testId, scope, denied, loadScore, loadCohort }: Props
     window.addEventListener('storage', storage); window.addEventListener('pagehide', hide);
     return () => { versions.current.score++; versions.current.cohort++; channel?.close(); window.removeEventListener('storage', storage); window.removeEventListener('pagehide', hide); };
   }, [read, refuse]);
-  if (blocked) return <section className="space-y-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test insights" />} title="Test insights unavailable" /><FailureNotice message={blocked === 'expired' ? 'Your session has ended. Sign in again to continue.' : 'Return to your classes to choose an available test.'}><div className="lms-recovery-actions">{blocked === 'expired' && <Link prefetch={false} className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/insights`)}`}>Sign in again</Link>}<Link prefetch={false} className="lms-inline-link" href="/classes">View my classes</Link></div></FailureNotice></section>;
+  if (blocked) return <section className="space-y-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My classes' }]} current="Test insights" />} title="Test insights unavailable" /><FailureNotice message={blocked === 'expired' ? 'Your session has ended. Sign in again to continue.' : 'Return to your classes to choose an available test.'}><div className="lms-recovery-actions">{blocked === 'expired' && <Link prefetch={false} className="lms-inline-link" href={`/sign-in?returnTo=${encodeURIComponent(`/tests/${testId}/insights`)}`}>Sign in again</Link>}<Link prefetch={false} className="lms-inline-link" href="/classes">View my classes</Link></div></FailureNotice></section>;
   const status = <T,>(state: Section<T>, name: string) => <>
     {state.pending && <LiveMessage>Loading {name}…</LiveMessage>}
     {state.previous !== undefined && (state.pending || state.outcome?.status !== 'available') && <LiveMessage>Previous evidence. This view changed. Refresh it to see the latest available information.</LiveMessage>}
     {!state.pending && state.outcome?.status !== 'available' && <LiveMessage urgent>{name === 'score statistics' ? 'Score statistics could not be loaded.' : 'Knowledge point evidence could not be loaded.'}</LiveMessage>}
   </>;
   return <section aria-label="Test insights" className="min-w-0 space-y-6 wrap-anywhere">
-    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test insights" />} title="Test insights" />
+    {/* TUT-13 (UI17-17): the test is named in the heading, with its class; the earlier sections follow the named ones. */}
+    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My classes' }]} current="Test insights" />} title={title?.trim() || 'Test insights'} />
+    {title ? <p className="lms-metadata">Test insights{className ? ` · ${className}` : ''}</p> : null}
+    {named}
     <p>Evidence from submitted module-test attempts by current Students in this test&apos;s linked class.</p>
     <Button variant="outline" onClick={() => { void read('score'); void read('cohort'); }}>Refresh test insights</Button>
     <section aria-labelledby="score-heading" aria-busy={score.pending} className="space-y-4">
@@ -94,7 +98,7 @@ function InsightsSession({ testId, scope, denied, loadScore, loadCohort }: Props
       <table aria-describedby="cohort-help" className="w-full table-fixed border-collapse text-left lms-metadata">
         <caption className="text-left font-medium">Knowledge point evidence from the linked class</caption>
         <thead><tr>{['Knowledge point', 'Correct', 'Total', 'Mastery (%)'].map(label => <th className="border-b border-border p-1 align-top" scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{cohort.previous?.map((row, index) => <tr key={row.knowledgePointId}><th scope="row" className="border-b border-border p-1 font-normal"><span>Knowledge point name unavailable</span><span className="block">Row {index + 1}</span><span className="block">Knowledge point ID: {row.knowledgePointId}</span></th><td className="border-b border-border p-1">{row.correct}</td><td className="border-b border-border p-1">{row.total}</td><td className="border-b border-border p-1">{row.total === 0 ? 'No answer evidence yet' : row.mastery === null ? 'Unavailable' : `${Math.round(row.mastery * 100)}%`}</td></tr>)}</tbody>
+        <tbody>{cohort.previous?.map(row => <tr key={row.knowledgePointId}><th scope="row" className="border-b border-border p-1 font-normal break-words">{knowledgePointLabel(row.knowledgePoint)}</th><td className="border-b border-border p-1">{row.correct}</td><td className="border-b border-border p-1">{row.total}</td><td className="border-b border-border p-1">{row.total === 0 ? 'No answer evidence yet' : row.mastery === null ? 'Unavailable' : `${Math.round(row.mastery * 100)}%`}</td></tr>)}</tbody>
       </table>
       {cohort.previous?.length === 0 && <EmptyState message="No knowledge point evidence yet." />}
       <Button variant="outline" disabled={cohort.pending || (cohort.outcome?.status === 'rate-limited' && (cohort.outcome.retryAt ?? 0) > now)} onClick={() => void read('cohort', true)}>Retry knowledge point evidence</Button>

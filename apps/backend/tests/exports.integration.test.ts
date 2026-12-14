@@ -1802,13 +1802,14 @@ const ROUND_STAGES = new Set(["response", "rework", "acceptance"]);
 
 type CycleSlowest = { requestNumber: string; title: string; assessmentNumber: string | null; round: { kind: string; number: number } | null; durationDays: number; leftAt: string };
 type CycleStage = { stage: string; medianDays: number | null; p90Days: number | null; sampleSize: number; slowest: CycleSlowest[] };
-type CycleAgeingTable = { rows: Array<{ stage: string; bands: Record<string, number>; total: number }>; total: number };
+type CycleAgeingTable = { rows: Array<{ stage: string; bands: Record<string, number>; total: number }>; total: number; notRecorded: number };
 
 function cycleTimesSheets(report: ReportFigures): ExpectedSheet[] {
   const stages = report.stages as CycleStage[];
   const rounds = report.rounds as Array<{ measure: string; median: number | null; p90: number | null; sampleSize: number }>;
   const team = (report.queueAgeing as { team: CycleAgeingTable }).team;
-  const recorded = team.rows.reduce((sum, row) => sum + row.total, 0);
+  // 22-23 Task 4 (LW-06): the Not recorded row is the served count, absent at 0, never the total less the rows.
+  assert.ok(Number.isInteger(team.notRecorded) && team.notRecorded >= 0, "CYCLE_TIMES_NOT_RECORDED_NOT_SERVED");
   const roundLabel = (round: CycleSlowest["round"]) => (round === null ? null : `${round.kind === "acceptance" ? "Acceptance" : "Response"} round ${round.number}`);
   return [
     { name: sheetName("Time in each stage"), rows: [["Stage", "Median (days)", "90th percentile (days)", "Episodes"],
@@ -1826,7 +1827,7 @@ function cycleTimesSheets(report: ReportFigures): ExpectedSheet[] {
       ...rounds.map((round) => [CYCLE_ROUND_LABELS[round.measure], round.median, round.p90, round.sampleSize])] },
     { name: sheetName("Queue ageing"), rows: [["Stage", "0 to 2 days", "3 to 5 days", "6 to 10 days", "Over 10 working days", "Not recorded", "Total"],
       ...team.rows.map((row) => [CYCLE_STAGE_LABELS[row.stage], ...CYCLE_BANDS.map((band) => row.bands[band]), row.total]),
-      ...(team.total > recorded ? [["Not recorded", 0, 0, 0, 0, team.total - recorded, team.total - recorded]] : [])] },
+      ...(team.notRecorded > 0 ? [["Not recorded", 0, 0, 0, 0, team.notRecorded, team.notRecorded]] : [])] },
   ];
 }
 

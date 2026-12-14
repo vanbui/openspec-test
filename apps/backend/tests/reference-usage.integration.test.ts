@@ -182,16 +182,20 @@ test("the administration lists carry each row's usage, equal to its usage read, 
   assert.ok(released >= 1 && released < await total(`/api/v1/risks?state=open&system=${relations.informationSystem}`), "ADMIN_LIST_FIXTURE_HOLDS_NO_RISK_UNDER_ASSESSMENT");
   assert.equal(reread?.usage?.openRisks, released, "ADMIN_LIST_OPEN_RISKS_NOT_THE_RELEASED_OPEN_REGISTER");
 
-  // 20-review BX-05 (F-W8): the Requestor's selector and the agent's picker, as the web calls them, answer rows and no usage.
+  // 20-review BX-05 (F-W8): the Requestor's selector and the analyst's picker, as the web calls them, answer rows and no usage.
   const selector = await read("/api/v1/information_systems?q=&page=1&pageSize=25", harness.identities.owner);
   assert.equal(selector.status, 200, `SELECTOR_STATUS ${JSON.stringify(selector.body).slice(0, 200)}`);
   assert.ok(Array.isArray(selector.body.data) && (selector.body.data as unknown[]).length >= 1, "SELECTOR_HAS_NO_ROWS");
   assert.ok(!JSON.stringify(selector.body).includes('"usage"'), "SELECTOR_CARRIES_USAGE");
-  // The agent's picker is the bare read (listControls with no query); any query is the Administration list's.
-  const picker = await read("/api/v1/controls", harness.identities.serviceAnalystAgent);
+  // The picker is the bare read (listControls with no query); any query is the Administration list's. 22-16 (Phase 22
+  // D-09): the service agent holds no explicit grant, so it reads the picker no longer; the human analyst does.
+  const picker = await read("/api/v1/controls", harness.identities.analyst);
   assert.equal(picker.status, 200, `PICKER_STATUS ${JSON.stringify(picker.body).slice(0, 200)}`);
   assert.ok(Array.isArray(picker.body.data) && (picker.body.data as unknown[]).length >= 1, "PICKER_HAS_NO_ROWS");
   assert.ok(!JSON.stringify(picker.body).includes('"usage"'), "PICKER_CARRIES_USAGE");
+  const agentPicker = await read("/api/v1/controls", harness.identities.serviceAnalystAgent);
+  assert.equal(agentPicker.status, 403, `AGENT_PICKER_STATUS ${JSON.stringify(agentPicker.body).slice(0, 200)}`);
+  assert.equal(agentPicker.body.data ?? null, null, "AGENT_PICKER_DISCLOSED_ROWS");
 });
 
 /*

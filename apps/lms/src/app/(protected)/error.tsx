@@ -1,5 +1,6 @@
 'use client';
 
+import { formatRetryTime } from '@/features/shell/result';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -17,7 +18,7 @@ export function AccessRecovery({ refused = false, retryAt, rateLimited = false, 
   useEffect(() => {
     if (retryAt === undefined) return;
     setPermitted(Date.now() >= retryAt);
-    setTime(new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(retryAt));
+    setTime(formatRetryTime(retryAt));
     const timer = window.setInterval(() => { if (Date.now() >= retryAt) { setPermitted(true); window.clearInterval(timer); } }, 1000);
     return () => window.clearInterval(timer);
   }, [retryAt]);
@@ -25,7 +26,7 @@ export function AccessRecovery({ refused = false, retryAt, rateLimited = false, 
     <CircleAlert className="lms-state-icon" aria-hidden="true" />
     {refused ? <><PageHeader title="Access unavailable" /><p>Your account does not have access to this page. If you expected access, contact your learning centre.</p></>
       : <p>{rateLimited ? retryAt === undefined ? 'Please wait a moment, then try again.' : 'Please wait before trying again.' : 'We couldn’t check your LMS access. Please try again.'}</p>}
-    {retryAt !== undefined && !permitted && <LiveMessage>Try again after {time || new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(retryAt) + ' UTC'}</LiveMessage>}
+    {retryAt !== undefined && !permitted && <LiveMessage>Try again after {time || formatRetryTime(retryAt)}</LiveMessage>}
     <div className="lms-recovery-actions">{refused && dashboardAllowed && <Link className="lms-inline-link" href="/dashboard">Return to dashboard</Link>}{!refused && permitted && <Button variant="outline" onClick={() => router.refresh()}>{rateLimited ? 'Retry page' : 'Retry access'}</Button>}<SignOutControl /></div>
   </Alert>;
 }

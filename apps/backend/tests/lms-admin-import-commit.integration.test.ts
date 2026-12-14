@@ -6,7 +6,7 @@ import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime"
 import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import { auditActor } from "./helpers/lms-admin-admission";
 import { importDomainCounts } from "./helpers/lms-import-domain-counts";
-import { assertLmsWireSchema, bootLmsEndpointRuntime, createLmsMatrixFixtures } from "./helpers/lms-endpoint-runtime";
+import { assertLmsWireSchema, bootLmsEndpointRuntime, createLmsMatrixFixtures, privateStorageEnvironment } from "./helpers/lms-endpoint-runtime";
 
 const PREVIEW = "api::lms-import-preview.lms-import-preview", EVENT = "api::lms-event-log.lms-event-log";
 const POST = "POST:/api/v1/lms/admin/imports/preview", COMMIT = "POST:/api/v1/lms/admin/imports/{previewId}/commit";
@@ -306,7 +306,7 @@ bothEngines("Students and families commit atomically with fresh eligibility", as
 });
 
 bothEngines("commit HTTP closes input, protects ownership and replays after committed admission", async (dialect, t) => {
-  const runtime = await bootLmsEndpointRuntime("import_commit_http", {}, { dialect });
+  const runtime = await bootLmsEndpointRuntime("import_commit_http", privateStorageEnvironment(t), { dialect });
   const f = await createLmsMatrixFixtures(runtime, t), host = runtime.strapi;
   const load = (name: string) => require(path.join(host.dirs.dist.root, `src/${name}.js`));
   const actor = await auditActor(host, f.adminActors.one.documentId, { context: load("lms/audit/admin-context"), gate: load("platform/function-api-gate"), scope: load("policies/lms-record-scope") }, POST);

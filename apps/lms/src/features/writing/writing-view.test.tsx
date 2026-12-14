@@ -77,3 +77,38 @@ describe('writing discovery presentation', () => {
     expect(screen.queryByText('You have no writing homework yet')).toBeNull();
   });
 });
+
+describe('R5 canonical homework (16-09)', () => {
+  const base = { documentId: id, title: 'Own homework', promptText: 'Write about rivers.' };
+  const parse = (data: Record<string, unknown>) => homeworkResponseSchema.parse({ data: { ...base, ...data } }).data;
+  it('keeps the rubric open with its validated total, and shows C15 rather than inventing one', () => {
+    const valid = parse({ criteria: [{ documentId: 'c'.repeat(24), name: 'Ideas', tiers: [{ points: 0, description: 'Start' }, { points: 3, description: 'Clear' }] }, { documentId: 'd'.repeat(24), name: 'Grammar', tiers: [{ points: 2, description: 'Accurate' }] }] });
+    const { container, unmount } = render(<HomeworkDetailView result={{ status: 'available', data: valid }} retry={retry} />);
+    expect(screen.getByRole('region', { name: 'Marking rubric' })).toHaveTextContent('Total: 5 marks');
+    expect(container.querySelector('details')).toBeNull();
+    unmount();
+    const repeated = parse({ criteria: [{ documentId: 'c'.repeat(24), name: 'Ideas', tiers: [{ points: 1, description: 'A' }, { points: 1, description: 'B' }] }] });
+    render(<HomeworkDetailView result={{ status: 'available', data: repeated }} retry={retry} />);
+    expect(screen.getByRole('region', { name: 'Marking rubric' })).toHaveTextContent('Total marks unavailable');
+    expect(screen.getByText("Some marking details aren't available right now.")).toBeInTheDocument();
+  });
+  it('summarises own status first with one jump to the current writing action or the published feedback', () => {
+    const homework = parse({});
+    const { unmount } = render(<HomeworkDetailView result={{ status: 'available', data: homework }} retry={retry} own={{ status: 'none' }} work={<p>Editor</p>} />);
+    expect(screen.getByText('Not started')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Write your answer' })).toHaveAttribute('href', '#write');
+    unmount();
+    const writing = { documentId: 's'.repeat(24), homeworkId: id, submissionText: 'Mine.', submissionStatus: 'SUBMITTED' as const };
+    render(<HomeworkDetailView result={{ status: 'available', data: homework }} retry={retry}
+      own={{ status: 'available', writing, feedback: { status: 'released', releasedAt: '2026-11-12T13:00:00Z', rubric: [] } }} submitted={<p>Feedback</p>} />);
+    expect(screen.getByText('Feedback ready')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Read feedback' })).toHaveAttribute('href', '#feedback');
+    expect(screen.queryByRole('link', { name: 'Write your answer' })).toBeNull();
+  });
+  it('shows C5 with Retry homework, and no writing action, when the prompt is unavailable', () => {
+    render(<HomeworkDetailView result={{ status: 'available', data: parse({ promptText: '  ' }) }} retry={retry} own={{ status: 'none' }} />);
+    expect(screen.getByText("Your writing task isn't available right now. Please try again.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry homework' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Write your answer' })).toBeNull();
+  });
+});

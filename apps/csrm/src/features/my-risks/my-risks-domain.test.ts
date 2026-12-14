@@ -58,6 +58,11 @@ describe('the my-risks words', () => {
     expect(myRiskHref({ id: 'risk 1', destination: 'owner-page', assessment: { id: 'a-1', assessmentNumber: null } })).toBe('/app/my-risks/risk%201');
     expect(myRiskHref({ id: 'risk-2', destination: 'decision-view', assessment: { id: 'a-2', assessmentNumber: null } })).toBe('/app/assessments/a-2#your-decisions');
   });
+
+  it('opens a risk before release on the analyst page for a viewer who may review assessments, and a released one on its owner page', () => {
+    expect(myRiskHref({ id: 'risk-2', destination: 'decision-view', assessment: { id: 'a 2', assessmentNumber: null } }, true)).toBe('/app/review/assessments/a%202#your-decisions');
+    expect(myRiskHref({ id: 'risk 1', destination: 'owner-page', assessment: { id: 'a-1', assessmentNumber: null } }, true)).toBe('/app/my-risks/risk%201');
+  });
 });
 
 describe('the my-risks query', () => {

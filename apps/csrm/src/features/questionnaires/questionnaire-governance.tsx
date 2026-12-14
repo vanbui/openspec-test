@@ -20,6 +20,7 @@ import {
 import { AnsweredQuestionNote } from '../questionnaire-ai/answered-question-note';
 import { releaseGateLine } from '../questionnaire-ai/questionnaire-ai-domain';
 import { RecordLink } from '@/components/csrm/record-link';
+import { EmptyState } from '@/components/states/states';
 import { orderQuestionnaire } from './questionnaire-domain';
 import { placeInNewSection, placeInSection, sectionChoices, type QuestionPlacement, type SectionChoice } from './questionnaire-placement';
 import type { QuestionnaireDefinition, QuestionnaireQuestion } from './questionnaire-schema';
@@ -389,6 +390,8 @@ export function QuestionnaireGovernance({ questionnaire, definition, placements,
       <div className="grid gap-3">
         <div className="flex items-center justify-between gap-2"><h3 className="font-medium">Question editor</h3><Button className="max-md:min-h-11" data-governance-control={EDITOR_ADD} data-print="hidden" disabled={formOpen} onClick={() => open({ kind: 'editor' })} size="sm" type="button"><Plus aria-hidden="true" />Add question</Button></div>
         {activeForm?.kind === 'editor' ? questionForm(4, 'Add question', blankDraft(sections.at(-1)?.key ?? NEW_SECTION)) : null}
+        {/* 22-UI-SPEC §11.2 (D-23): an empty questionnaire, such as one started without AI, says what to add; Add question above adds it. */}
+        {definition.length === 0 && !activeForm ? <EmptyState density="compact" description="Add the questions the Requestor will answer." headingLevel="h4" title="No questions yet" /> : null}
         {/*
           * The single list of questions on the analyst review page (D-32): grouped under a heading per section in
           * definition order, one row per question in question order, each with its answer type, required flag and,

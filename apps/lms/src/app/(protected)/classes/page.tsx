@@ -13,5 +13,5 @@ async function Content({ query }: { query: RouteQuery }) {
 }
 export default async function ClassesPage({ searchParams }: { searchParams: Promise<RouteQuery> }) {
   const query = await searchParams;
-  return <><PageHeader title="My Classes" headingTabIndex={-1} /><Suspense fallback={<ClassesSkeleton />}><Content query={query} /></Suspense></>;
+  return <><PageHeader title="My classes" headingTabIndex={-1} /><Suspense fallback={<ClassesSkeleton />}><Content query={query} /></Suspense></>;
 }

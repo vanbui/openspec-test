@@ -282,7 +282,7 @@ describe('setAttachmentAiInputAction (D-30; family P)', () => {
     mocks.setRequestAttachmentAiInput.mockResolvedValue({ data: null, error: { message: 'Conflict', status: 409, reason: 'AI_CLASSIFICATION_ABOVE_CEILING' } });
     await expect(setAttachmentAiInputAction({ requestId: 'req-1', attachmentId: 'att-1', included: true, classification: 'Restricted', ceiling: 'Internal' })).resolves.toMatchObject({
       ok: false, kind: 'blocked',
-      message: 'Files can’t be included in the AI inputs: this request’s information is classified Restricted, above the Internal limit the AI provider is approved for.',
+      message: 'Files can’t be included in the AI inputs: this request’s information is classified Restricted, above the Internal limit the AI provider is approved for. The Admin sets this limit in the AI data policy.',
     });
   });
 

@@ -130,9 +130,9 @@ export function ControlDeliverySheet({ implementation, onClose, riskId, riskNumb
           </SheetHeader>
 
           <dl className="grid gap-4 sm:grid-cols-2">
-            <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Control</dt><dd className="break-words text-body text-foreground-secondary">{label}</dd></div>
-            <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Control owner</dt><dd className="text-body text-foreground-secondary">{implementation.controlOwner?.displayName?.trim() || 'Not recorded'}</dd></div>
-            <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Implementation due date</dt><dd className="text-body text-foreground-secondary tabular-nums">{implementation.implementationDueDate ? formatTreatmentDate(implementation.implementationDueDate) : 'Not recorded'}</dd></div>
+            <div className="grid min-w-0 gap-1 sm:col-span-2"><dt className="text-sm font-medium text-foreground">Control</dt><dd className="break-words text-sm text-foreground-secondary">{label}</dd></div>
+            <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Control owner</dt><dd className="text-sm text-foreground-secondary">{implementation.controlOwner?.displayName?.trim() || 'Not recorded'}</dd></div>
+            <div className="grid min-w-0 gap-1"><dt className="text-sm font-medium text-foreground">Implementation due date</dt><dd className="text-sm text-foreground-secondary tabular-nums">{implementation.implementationDueDate ? formatTreatmentDate(implementation.implementationDueDate) : 'Not recorded'}</dd></div>
           </dl>
 
           {moves.length > 0 ? (

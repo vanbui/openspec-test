@@ -116,13 +116,13 @@ export function EvidenceSection({ accepting, closedLine = true, evidence: initia
 
   return (
     <div className="grid gap-4">
-      <p className="text-body text-foreground-secondary">Files that show the treatment’s progress or completion. Each file is checked for malware before anyone can download it.</p>
+      <p className="text-sm text-foreground-secondary">Files that show the treatment’s progress or completion. Each file is checked for malware before anyone can download it.</p>
       {message ? <Alert role="alert" variant="destructive"><AlertDescription>{message}</AlertDescription></Alert> : null}
       <NotAddedFiles files={refused} />
       {shown.length === 0 ? (
         accepting
-          ? <div className="grid gap-1"><p className="text-body font-medium text-foreground">No evidence yet</p><p className="text-body text-foreground-secondary">Add files such as test results, change records or screenshots.</p></div>
-          : <p className="text-body font-medium text-foreground">No evidence</p>
+          ? <div className="grid gap-1"><p className="text-sm font-medium text-foreground">No evidence yet</p><p className="text-sm text-foreground-secondary">Add files such as test results, change records or screenshots.</p></div>
+          : <p className="text-sm font-medium text-foreground">No evidence</p>
       ) : (
         <Table data-slot="evidence-list">
           <TableHeader>
@@ -140,7 +140,7 @@ export function EvidenceSection({ accepting, closedLine = true, evidence: initia
                       ? <Button className="h-auto p-0" onClick={() => download(file)} type="button" variant="link">{file.fileName}</Button>
                       : (
                         <div className="grid justify-items-start gap-1">
-                          <span className="text-body text-foreground">{file.fileName}</span>
+                          <span className="text-sm text-foreground">{file.fileName}</span>
                           <AttachmentStatusBadge value={state} />
                           {line ? <p className="text-xs text-foreground-secondary">{line}</p> : null}
                         </div>
@@ -163,7 +163,7 @@ export function EvidenceSection({ accepting, closedLine = true, evidence: initia
       {accepting ? (
         <FileField disabled={pending} hint={fileFieldHint(room)} label="Add evidence" onFiles={add} />
       ) : closedLine ? (
-        <p className="flex items-center gap-2 text-caption text-foreground-secondary"><LockIcon aria-hidden="true" className="size-4" />Evidence closed when this risk was closed. It stays here as part of the record.</p>
+        <p className="flex items-center gap-2 text-xs text-foreground-secondary"><LockIcon aria-hidden="true" className="size-4" />Evidence closed when this risk was closed. It stays here as part of the record.</p>
       ) : null}
     </div>
   );

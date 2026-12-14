@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { ConflictReason } from '@/lib/api/conflict-reasons';
-import { refusalMessage, requestConflictMessage } from '@/lib/api/refusal-copy';
+import { refusalMessage, requestConflictMessage, requestListFieldRefusal } from '@/lib/api/refusal-copy';
 import {
   requestDraftSchema,
   requestSubmitSchema,
@@ -12,7 +12,8 @@ import {
   type RequestMutationResult,
 } from './request-schema';
 import { createRequest, revertRequestToDraft, submitRequest, updateRequest, type RequestRevertResult } from './request-service';
-import { listRequestFieldSuggestions, searchInformationAssets, searchInformationSystems } from './request-service';
+import { getRequestFormMetadata, listRequestFieldSuggestions, searchInformationAssets, searchInformationSystems } from './request-service';
+import type { RequestFormDivision } from './request-list-choices';
 import { z } from 'zod';
 
 export type RequestActionResult =
@@ -33,8 +34,11 @@ function validationFailure(error: { flatten: () => { fieldErrors: Record<string,
  * A request conflict (409) reads its family's sentence for a revert (UI-SPEC §10.2 A) and the §10.3 sentence
  * for a create, edit or submit, which also saves the request's fields. Other statuses keep their messages.
  */
-function serviceFailure(error: { status?: number; reason?: ConflictReason }, operation: 'save' | 'revert' = 'save'): RequestActionResult {
+function serviceFailure(error: { status?: number; reason?: ConflictReason }, operation: 'save' | 'revert' = 'save', sent: { division?: string; businessUnit?: string } = {}): RequestActionResult {
   const { status, reason } = error;
+  /* Phase 22 (22-29; §12 AA2): a division or business unit not on the Admin's lists is worded at its field. */
+  const listRefusal = status === 400 && operation === 'save' ? requestListFieldRefusal(reason, sent) : null;
+  if (listRefusal) return { ok: false, fieldErrors: { [listRefusal.field]: [listRefusal.message] } };
   if (status === 400) {
     return { ok: false, formError: 'The request could not be saved. Check the fields and try again.' };
   }
@@ -114,7 +118,7 @@ export async function createRequestAction(input: unknown, options?: RequestSaveO
   if (!parsed.success) return validationFailure(parsed.error);
 
   const result = await createRequest(parsed.data);
-  if (result.error !== null) return serviceFailure(result.error);
+  if (result.error !== null) return serviceFailure(result.error, 'save', parsed.data);
   if (staysOnPage(options)) return { ok: true, data: result.data };
 
   revalidateRequestPages();
@@ -127,7 +131,7 @@ export async function updateRequestAction(input: unknown, options?: RequestSaveO
 
   const { documentId, ...fields } = parsed.data;
   const result = await updateRequest(documentId, fields);
-  if (result.error !== null) return serviceFailure(result.error);
+  if (result.error !== null) return serviceFailure(result.error, 'save', fields);
   if (staysOnPage(options)) return { ok: true, data: result.data };
 
   revalidateRequestPages(result.data.documentId);
@@ -140,7 +144,7 @@ export async function submitRequestAction(input: unknown): Promise<RequestAction
 
   const { documentId, ...fields } = parsed.data;
   const result = await submitRequest(documentId, fields);
-  if (result.error !== null) return serviceFailure(result.error);
+  if (result.error !== null) return serviceFailure(result.error, 'save', fields);
 
   revalidateRequestPages(result.data.documentId);
   return { ok: true, data: result.data };
@@ -149,12 +153,24 @@ export async function submitRequestAction(input: unknown): Promise<RequestAction
 const suggestionInputSchema = z.object({ field: z.enum(['division', 'businessUnit']), q: z.string().trim().min(1).max(100) }).strict();
 
 /**
- * Phase 20 (20-20; D-22; X-67): the values in use for the request form's suggestion fields. A bad input, a refusal or a
- * failure is no suggestion: the field keeps what is typed and shows no list.
+ * Phase 20 (20-20; D-22; X-67): the values in use for the analysts' Division and Business unit filters (the request form
+ * chooses from the Admin's lists since 22-29). A bad input, a refusal or a failure is no suggestion: the field keeps
+ * what is typed and shows no list.
  */
 export async function suggestRequestFieldValuesAction(input: unknown): Promise<readonly string[]> {
   const parsed = suggestionInputSchema.safeParse(input);
   if (!parsed.success) return [];
   const result = await listRequestFieldSuggestions(parsed.data.field, parsed.data.q);
   return result.error === null ? result.data : [];
+}
+
+/**
+ * Phase 22 (22-30; D-19; 22-UI-SPEC §7.4; rulings 26 and 33): the Admin's division and business unit lists for the
+ * analysts' Division and Business unit filters, read once when a filter field first opens (22-10's form metadata read,
+ * active entries in list order then retired ones). A refusal or a failure is no list: the field offers the values in
+ * use as before.
+ */
+export async function loadRequestListsAction(): Promise<readonly RequestFormDivision[] | null> {
+  const result = await getRequestFormMetadata();
+  return result.error === null ? result.data : null;
 }

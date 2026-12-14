@@ -61,10 +61,12 @@ export function cycleTimesReportFixture(period: 6 | 12 = 6) {
           { stage: 'drafting' as const, bands: { ...zeroBands, '3-5': 2, 'over-10': 2 }, total: 4 },
         ],
         total: 10,
+        notRecorded: 2,
       },
       yours: {
         rows: [{ stage: 'drafting' as const, bands: { ...zeroBands, '3-5': 1 }, total: 1 }],
         total: 1,
+        notRecorded: 0,
       },
     },
   };
@@ -80,7 +82,7 @@ export function emptyCycleTimesReportFixture() {
     stages: report.stages.map((entry) => ({ ...entry, medianDays: null, p90Days: null, sampleSize: 0, truncated: false, slowest: [] })),
     rounds: report.rounds.map((entry) => ({ ...entry, median: null, p90: null, sampleSize: 0 })),
     acceptanceRoundOutcomes: { any: 0, recalled: 0, returned: 0 },
-    queueAgeing: { team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } },
+    queueAgeing: { team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } },
   };
 }
 

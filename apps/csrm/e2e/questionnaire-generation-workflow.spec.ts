@@ -72,8 +72,8 @@ test('Security Analyst generates, replaces, and reviews a contextual questionnai
   await page.getByRole('textbox', { name: 'Request title' }).fill(title);
   await page.getByRole('textbox', { name: 'Description' }).fill('A bounded request used to verify the questionnaire generation journey.');
   await page.getByRole('combobox', { name: 'Assessment type' }).selectOption('Project');
-  await page.getByRole('textbox', { name: 'Division' }).fill('Digital Services');
-  await page.getByRole('textbox', { name: 'Business unit' }).fill('Customer Platforms');
+  await page.getByRole('combobox', { name: 'Division' }).selectOption('Digital Services');
+  await page.getByRole('combobox', { name: 'Business unit' }).selectOption('Customer Platforms');
   await page.getByRole('textbox', { name: 'Business purpose' }).fill('Verify generated questionnaire review.');
   await page.getByRole('combobox', { name: 'Business criticality' }).selectOption('High');
   await chooseRelation(page, 'Information systems');

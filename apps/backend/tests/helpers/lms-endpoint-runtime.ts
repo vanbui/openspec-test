@@ -431,7 +431,21 @@ export async function assertLmsRefusal(runtime: EndpointRuntime, request: LmsMat
   }
 }
 
+/** A private storage directory of the test's own: the matrix fixture stores a real file whatever the caller's environment holds. */
+export function privateStorageEnvironment(t: import("node:test").TestContext): Record<string, string> {
+  const parent = path.join(backendDir, ".tmp");
+  fs.mkdirSync(parent, { recursive: true });
+  const directory = fs.mkdtempSync(path.join(parent, "lms-fixture-storage-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  return { IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: directory };
+}
+
+/** A fixture that fails closes its runtime: callers have no handle to close yet, and a live one keeps the file running forever. */
 export async function createLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:test").TestContext) {
+  try { return await buildLmsMatrixFixtures(runtime, t); } catch (error) { await runtime.close(); throw error; }
+}
+
+async function buildLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:test").TestContext) {
   const { strapi } = runtime;
   const USER = "api::idambox-user.idambox-user", CLASS = "api::lms-class.lms-class";
   const MODULE = "api::lms-module.lms-module", HOMEWORK = "api::lms-writing-homework.lms-writing-homework";

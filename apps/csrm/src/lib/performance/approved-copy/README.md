@@ -13,6 +13,7 @@ archiving or moving the csrm phase directories (`/gsd-cleanup`) cannot break it.
 | `18-UI-SPEC.md` | `phases/18-risk-table-and-spreadsheet-interoperability/18-UI-SPEC.md` | `444b5dba` (2026-11-22, pilot amendments 19 and 20, execution rulings E-10 and E-11) |
 | `20-UI-SPEC.md` | `phases/20-oversight-registers-and-post-release-tracking/20-UI-SPEC.md` | 2026-12-02, the commit `docs(20-review): items 2, 3, 9 and 13 …` (the worker amendments after the code review, the pilot's rulings; it also carries ruling P20-E6's §6.1 note) |
 | `21-UI-SPEC.md` | `phases/21-management-dashboards-and-metrics/21-UI-SPEC.md` | 2026-12-05, the commit `fix(21-17): name the trend's now link from its visible text …` (pilot amendments 12 to 14, approved at P21-E10; items 1 to 11 at `c3977132`, 21-01's G-6 checkpoint) |
+| `22-UI-SPEC.md` | `phases/22-admin-role-and-configurable-lists/22-UI-SPEC.md` | 2026-12-13, the commit `docs(22): UI-SPEC amendments after verification …` (the review disposition's UI 10, amendments 1 to 4; pilot amendments 1 to 11 at `5cf5c919`, P22-E2) |
 
 Phase 18 (18-05; 18-UI-SPEC pilot amendment 7) checks in `18-UI-SPEC.md` with the first Phase 18 route title, the Risks
 route's `{assessment number} risks | IdamBox CSRM`, in the commit of the code that ships it.
@@ -59,3 +60,8 @@ outcome and statistics words of `features/reports/metrics-format.ts` and `metric
 that ships them. From that commit the guard reads it as `phase21Contract`, whose strings join the approved set. The trend
 tile module, the trend chart and the risk matrix join `guardedFiles` with the 21-04 tasks that add them. A later plan that
 changes the phase record refreshes this copy in the commit of the code that ships the change, as the Phase 18 paragraphs do.
+
+Phase 22 (22-18; D-W1) checks in `22-UI-SPEC.md` with the first Phase 22 copy the web shows, the reference-data permission
+states and the read-only list description, in the commit that pins them. From that commit the guard reads it as
+`phase22Contract`, whose strings join the approved set. Later Phase 22 plans that ship copy refresh it from the phase record
+in the same commit, as Phase 18's amendment 7 rule asks.

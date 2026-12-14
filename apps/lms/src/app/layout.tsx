@@ -4,14 +4,13 @@ import { compiledTheme } from '@/lib/theme/build-theme';
 import '@lms-theme.css';
 import './globals.css';
 import { ValidationConfig } from '@/lib/validation/client-config';
-import bprotonIcon from '@/lib/theme/bproton-icon.png';
 
-// CSRM's app/icon.png, linked only in BProton builds: Next's icon file convention
-// cannot vary by theme, and EdBright has no icon of its own yet.
+// QA-06 (LUAT-057): both themes serve the IdamBox product icon as /favicon.ico (public/favicon.ico wraps
+// lib/theme/bproton-icon.png). EdBright has no icon of its own yet.
 export const metadata: Metadata = {
   title: 'IdamBox LMS',
   description: 'IdamBox learning workspace',
-  ...(compiledTheme() === 'bproton' ? { icons: { icon: { url: bprotonIcon.src, type: 'image/png' } } } : {}),
+  icons: { icon: { url: '/favicon.ico', type: 'image/x-icon' } },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

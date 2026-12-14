@@ -6,7 +6,7 @@ import { createMarkingService } from './marking-service';
 import { markingCapability } from '@/features/access/route-registry';
 const access = { displayName: 'Synthetic Tutor', functions: [{ name: 'Marking', menuPath: markingCapability.menuPath }], operations: [markingCapability.operation] };
 const admitted = async () => ({ status: 'available' as const, access });
-const counts = { submitted: 1001, unreleased: 1000, released: 1 };
+const counts = { submitted: 1001, unreleased: 1000, released: 1, toMark: 990, readyToPublish: 10 };
 const options = { baseUrl: 'https://strapi.test/api', getCredentials: async () => ({ authorization: 'Bearer fixture' }) };
 describe('Tutor submission counts', () => {
   it('keeps full totals and zero, sharing reads only within one caller-owned service', async () => {
@@ -19,7 +19,7 @@ describe('Tutor submission counts', () => {
     expect(requests[0].cache).toBe('no-store');
     expect(requests[0].headers.get('cache-control')).toBe('private, no-store');
     expect(requests[0].headers.get('authorization')).toBe('Bearer fixture');
-    expect(await createMarkingService({ ...options, fetch: async () => Response.json({ data: { submitted: 0, unreleased: 0, released: 0 } }) }, admitted)()).toEqual({ status: 'available', data: { submitted: 0, unreleased: 0, released: 0 } });
+    expect(await createMarkingService({ ...options, fetch: async () => Response.json({ data: { submitted: 0, unreleased: 0, released: 0, toMark: 0, readyToPublish: 0 } }) }, admitted)()).toEqual({ status: 'available', data: { submitted: 0, unreleased: 0, released: 0, toMark: 0, readyToPublish: 0 } });
   });
   it('passes only an opaque class scope and never reads the mixed list', async () => {
     const fetch = vi.fn(async (request: Request) => { expect(request.url).toBe(`https://strapi.test/api/v1/lms/writing_submissions/counts?classId=${'a'.repeat(24)}`); return Response.json({ data: counts }); });
@@ -50,12 +50,12 @@ describe('Tutor submission counts', () => {
     expect(result.status).toBe(status); expect(fetch).not.toHaveBeenCalled();
   });
   it('isolates counts and credentials across two request-owned services', async () => {
-    const fetch = async (request: Request) => Response.json({ data: request.headers.get('authorization') === 'Bearer one' ? counts : { submitted: 5, unreleased: 0, released: 5 } });
+    const fetch = async (request: Request) => Response.json({ data: request.headers.get('authorization') === 'Bearer one' ? counts : { submitted: 5, unreleased: 0, released: 5, toMark: 0, readyToPublish: 0 } });
     const one = createMarkingService({ ...options, fetch, getCredentials: async () => ({ authorization: 'Bearer one' }) }, admitted);
     const two = createMarkingService({ ...options, fetch, getCredentials: async () => ({ authorization: 'Bearer two' }) }, admitted);
     const [first, second] = await Promise.all([one(), two()]);
     expect(first).toEqual({ status: 'available', data: counts });
-    expect(second).toEqual({ status: 'available', data: { submitted: 5, unreleased: 0, released: 5 } });
+    expect(second).toEqual({ status: 'available', data: { submitted: 5, unreleased: 0, released: 5, toMark: 0, readyToPublish: 0 } });
   });
   it('rejects prototype query keys and private response envelopes', async () => {
     const fetch = vi.fn(async () => Response.json({ data: counts, private: 'secret' }));
@@ -75,13 +75,13 @@ describe('Tutor submission counts', () => {
 import { createMarkingQueueService } from './marking-service';
 const queueAccess = { ...access, operations: [...access.operations, 'GET:/api/v1/lms/writing_submissions'] };
 const queueAdmission = async () => ({ status: 'available' as const, access: queueAccess });
-const queueRow = { documentId: 's'.repeat(24), student: { documentId: 'p'.repeat(24), displayName: 'Learner' }, writingHomework: { documentId: 'h'.repeat(24), title: 'Story' }, submissionStatus: 'SUBMITTED' };
+const queueRow = { documentId: 's'.repeat(24), student: { documentId: 'p'.repeat(24), displayName: 'Learner' }, writingHomework: { documentId: 'h'.repeat(24), title: 'Story' }, submissionStatus: 'SUBMITTED', lmsClass: { documentId: 'a'.repeat(24), name: 'Class A' } };
 const queueBody = (data: unknown[] = [queueRow], total = 1, page = 1, pageSize = 25) => ({ data, meta: { pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } } });
 describe('approved Tutor queue', () => {
   it('sends the literal opt-in and bounded server page, independently of counts', async () => {
     const fetch = vi.fn(async (request: Request) => {
       const url = new URL(request.url);
-      expect(Object.fromEntries(url.searchParams)).toEqual({ queue: 'awaiting-marking', page: '1', pageSize: '25', classId: 'a'.repeat(24) });
+      expect(Object.fromEntries(url.searchParams)).toEqual({ queue: 'to-mark', sort: 'submitted-asc', page: '1', pageSize: '25', classId: 'a'.repeat(24) });
       expect(request.cache).toBe('no-store');
       return Response.json(queueBody());
     });
@@ -98,7 +98,7 @@ describe('approved Tutor queue', () => {
     { data: [queueRow] }, queueBody([], 1), queueBody([queueRow], 2), queueBody([queueRow], 1, 2),
     queueBody([{ ...queueRow, student: undefined }]), queueBody([{ ...queueRow, submissionStatus: 'DRAFT' }]),
     queueBody([{ ...queueRow, published: true, releasedAt: '2026-11-13T00:00:00Z' }]),
-    queueBody([queueRow, queueRow], 2), queueBody([queueRow, { ...queueRow, documentId: 'a'.repeat(24) }], 2),
+    queueBody([queueRow, queueRow], 2), queueBody([{ ...queueRow, markedAt: '2026-11-13T00:00:00Z' }]), queueBody([{ ...queueRow, lmsClass: undefined }]),
     { ...queueBody(), private: 'secret' },
   ])('rejects the whole malformed page without filtering: %j', async body => {
     expect(await createMarkingQueueService({ ...options, fetch: async () => Response.json(body) }, queueAdmission)()).toEqual({ status: 'unavailable', reason: 'malformed' });

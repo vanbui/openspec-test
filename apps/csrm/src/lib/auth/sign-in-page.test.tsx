@@ -65,7 +65,7 @@ describe('the sign-in page when the development session is available', () => {
     vi.stubEnv('NODE_ENV', 'development');
   });
 
-  it('offers the six fixture identities, Second Security Analyst after Security Analyst (D-31, UI-D26), then Payroll Manager (D-67) and Chief Operating Officer last (D-61)', async () => {
+  it('offers the seven fixture identities, Second Security Analyst after Security Analyst (D-31, UI-D26), then Payroll Manager (D-67), Chief Operating Officer (D-61) and Admin last (D-26)', async () => {
     await renderSignIn({ returnTo: '/app/requests' });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Development sign-in' })).toBeInTheDocument();
@@ -76,7 +76,12 @@ describe('the sign-in page when the development session is available', () => {
       'Continue as Second Security Analyst',
       'Continue as Payroll Manager',
       'Continue as Chief Operating Officer',
+      'Continue as Admin',
     ]);
+    const admin = screen.getByRole('button', { name: 'Continue as Admin' });
+    expect(admin).toHaveAttribute('name', 'role');
+    expect(admin).toHaveAttribute('value', 'Admin');
+    expect(admin.className).toBe(screen.getByRole('button', { name: 'Continue as Chief Operating Officer' }).className);
     const approver = screen.getByRole('button', { name: 'Continue as Chief Operating Officer' });
     expect(approver).toHaveAttribute('name', 'role');
     expect(approver).toHaveAttribute('value', 'Chief Operating Officer');

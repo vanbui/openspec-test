@@ -22,7 +22,7 @@ export const mathPrompt = String.raw`Explain \(a^2+b^2=c^2\). A pencil costs $5.
 [unsafe](javascript:alert(1))
 
 [Safe reference](https://example.com/reference)`;
-export type WritingScenario = 'math' | 'normal' | 'empty' | 'many' | 'long' | 'slow' | 'malformed' | 'refused' | 'missing' | 'expired' | 'rate-limited' | 'failure' | 'media' | 'partial' | 'membership-unavailable' | 'new-draft' | 'save-slow' | 'save-failure' | 'lost-create' | 'lost-submit' | 'submit-failure' | 'save-expired' | 'submit-expired' | 'private-image' | 'private-image-failure';
+export type WritingScenario = 'math' | 'normal' | 'no-prompt' | 'empty' | 'many' | 'long' | 'slow' | 'malformed' | 'refused' | 'missing' | 'expired' | 'rate-limited' | 'failure' | 'media' | 'partial' | 'membership-unavailable' | 'new-draft' | 'save-slow' | 'save-failure' | 'lost-create' | 'lost-submit' | 'submit-failure' | 'save-expired' | 'submit-expired' | 'private-image' | 'private-image-failure';
 type FixtureSubmission = { documentId: string; submissionText: string; submissionStatus: 'DRAFT' | 'SUBMITTED'; writingHomework: { documentId: string }; submittedAt?: string };
 export const releaseFixture = { state: 'unreleased' as 'unreleased' | 'released' | 'partial' | 'malformed', feedback: 'Reviewed fixture feedback', correction: '<script>Reviewed fixture correction</script>', advisory: 'Private fixture advisory' };
 export const writingState: { scenario: WritingScenario; submissions: Record<string, FixtureSubmission[]>; writes: { method: string; body: unknown }[] } = { scenario: 'normal', submissions: {}, writes: [] };
@@ -32,21 +32,28 @@ const studentClass: Record<string, string | undefined> = {
   tutor: undefined, 'tutor-analyst': undefined, 'no-enrolment': undefined,
 };
 export const practiceState = {
-  scenario: 'normal' as 'normal' | 'empty' | 'no-subjects' | 'failure' | 'malformed' | 'lost-answer' | 'rate-limited' | 'multiple' | 'long' | 'media' | 'refused' | 'slow-answer' | 'private-image' | 'private-image-failure',
+  scenario: 'normal' as 'normal' | 'empty-bank' | 'topics-failure' | 'nothing-due' | 'selection-failure' | 'empty' | 'no-subjects' | 'failure' | 'malformed' | 'lost-answer' | 'rate-limited' | 'multiple' | 'long' | 'media' | 'refused' | 'slow-answer' | 'private-image' | 'private-image-failure',
   writes: [] as unknown[], attempts: new Map<string, { body: string; data: components['schemas']['LmsQuestionAttemptSafe'] }>(),
+  selections: [] as unknown[], reads: [] as string[],
 };
 export const onlineTestA = 't'.repeat(24), onlineTestB = 'b'.repeat(24), coldTestId = 'c'.repeat(24);
 export const onlineTestState = {
-  scenario: 'normal' as 'normal' | 'empty' | 'many' | 'lost-start' | 'slow-start' | 'submitted' | 'refused' | 'expired' | 'missing' | 'rate-limited' | 'failure' | 'malformed' | 'incomplete' | 'unknown-status' | 'multiple' | 'long-test' | 'expired-attempt' | 'slow-save' | 'lost-save' | 'save-conflict' | 'malformed-save' | 'lost-submit' | 'unconfirmed-submit' | 'session-submit' | 'slow-submit' | 'malformed-result' | 'partial-result' | 'untimed',
-  materialized: new Set<string>(), practiceWrites: [] as unknown[],
+  scenario: 'normal' as 'normal' | 'missed' | 'empty' | 'many' | 'lost-start' | 'slow-start' | 'submitted' | 'refused' | 'expired' | 'missing' | 'rate-limited' | 'failure' | 'malformed' | 'incomplete' | 'unknown-status' | 'multiple' | 'long-test' | 'expired-attempt' | 'slow-save' | 'lost-save' | 'save-conflict' | 'malformed-save' | 'lost-submit' | 'unconfirmed-submit' | 'session-submit' | 'slow-submit' | 'malformed-result' | 'partial-result' | 'untimed' | 'result-closed' | 'result-no-topics',
+  materialized: new Set<string>(), practiceWrites: [] as unknown[], origins: new Map<string, 'EXPLICIT' | 'TIMER_EXPIRED'>(),
   writes: [] as unknown[], attempts: new Map<string, { documentId: string; attemptStatus: 'IN_PROGRESS' | 'SUBMITTED'; startedAt: string; elapsedSeconds: number; answers: { question: { documentId: string }; selectedOptionIndices: number[] }[] }>(),
 };
 function testDefinition(documentId: string) {
   return { documentId, title: documentId === coldTestId ? 'Cold assigned test' : 'Own assigned test', testType: 'MODULE' as const, deliveryMode: 'ONLINE' as const, ...(onlineTestState.scenario === 'untimed' ? {} : { durationSeconds: 600 }),
     startDate: '2026-11-01T09:00:00Z', dueDate: '2026-11-30T09:00:00Z', passages: [],
-    questions: [{ documentId: 'q'.repeat(24), body: 'Unrendered question body', answerMode: 'SINGLE' as const, options: [{ text: 'One' }, { text: 'Two' }] }],
+    questions: [{ documentId: 'q'.repeat(24), body: 'Unrendered question body', points: 1, answerMode: 'SINGLE' as const, options: [{ text: 'One' }, { text: 'Two' }] }],
   };
 }
+/** Phase 16 plan 10: a closed test's own result, with fractional points, a wrong and an unanswered answer and topics. */
+export const closedResultQuestions = [
+  { documentId: 'q'.repeat(24), body: 'Closed question one', points: 1.5, answerMode: 'SINGLE' as const, options: [{ text: 'One' }, { text: 'Two' }] },
+  { documentId: 'w'.repeat(24), body: 'Closed question two', points: 2.5, answerMode: 'SINGLE' as const, options: [{ text: 'Three' }, { text: 'Four' }] },
+  { documentId: 'u'.repeat(24), body: 'Closed question three', points: 1, answerMode: 'SINGLE' as const, options: [{ text: 'Five' }, { text: 'Six' }] },
+];
 export const materialA = 'd'.repeat(24), materialB = 'e'.repeat(24), materialFile = 'g'.repeat(24), materialFileB = 'z'.repeat(24);
 export const recordingA = 'r'.repeat(24), recordingB = 'n'.repeat(24), videoA = 'v'.repeat(24), videoB = 'o'.repeat(24);
 export const playbackState = { scenario: 'normal' as 'normal' | 'long' | 'pending' | 'refused' | 'expired' | 'revoked' | 'malformed' | 'unsafe' | 'failure' };
@@ -54,8 +61,8 @@ export const mediaState = { scenario: 'normal' as 'normal' | 'cap' | 'scan' | 'c
 export const announcementA = 'x'.repeat(24);
 export const announcementB = 'y'.repeat(24);
 export const announcementFile = 'f'.repeat(24);
-export const announcementState = { scenario: 'normal' as 'normal' | 'empty' | 'many' | 'long' | 'refused' | 'expired' | 'rate-limited' | 'malformed' | 'failure' | 'revoked' | 'membership-failure' | 'image' | 'image-cap' | 'image-failure' | 'image-refused' | 'image-malformed' | 'no-count' };
-export const progressState = { scenario: 'normal' as 'normal' | 'empty' | 'partial' | 'malformed' | 'refused' | 'long' | 'metadata-failure' };
+export const announcementState = { scenario: 'normal' as 'normal' | 'links' | 'empty' | 'many' | 'long' | 'refused' | 'expired' | 'rate-limited' | 'malformed' | 'failure' | 'revoked' | 'membership-failure' | 'image' | 'image-cap' | 'image-failure' | 'image-refused' | 'image-malformed' | 'no-count' };
+export const progressState = { scenario: 'normal' as 'normal' | 'empty' | 'partial' | 'malformed' | 'refused' | 'long' | 'metadata-failure' | 'ranked' | 'mastery-failure' };
 export const progressLevel = 'm'.repeat(24);
 export const practiceSubjectA = 'j'.repeat(24);
 export const practiceSubjectB = 'k'.repeat(24);
@@ -135,31 +142,52 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
       if (mode === 'slow-save') await new Promise(resolve => setTimeout(resolve, 1500));
       json({ data: mode === 'malformed-save' ? { ...attempt, answers: [] } : { ...attempt, answers } }); return true;
     }
-    const submitted = () => {
+    const graded = () => {
       const attempt = onlineTestState.attempts.get(key);
-      return { documentId: attempt?.documentId ?? 'a'.repeat(24), attemptStatus: 'SUBMITTED', startedAt: attempt?.startedAt ?? '2026-11-13T09:00:00Z', submittedAt: '2026-11-13T09:01:00Z', elapsedSeconds: 60,
-        answers: attempt?.answers ?? [],
+      const base = { documentId: attempt?.documentId ?? 'a'.repeat(24), attemptStatus: 'SUBMITTED', startedAt: attempt?.startedAt ?? '2026-11-13T09:00:00Z', submittedAt: '2026-11-13T09:01:00Z', elapsedSeconds: 60 };
+      if (mode === 'result-closed' || mode === 'result-no-topics') {
+        const topics = mode === 'result-closed';
+        return { ...base, score: 30, answers: [{ question: { documentId: 'q'.repeat(24) }, selectedOptionIndices: [0] }, { question: { documentId: 'w'.repeat(24) }, selectedOptionIndices: [0] }, { question: { documentId: 'u'.repeat(24) }, selectedOptionIndices: [] }],
+          analysis: [
+            { questionId: 'q'.repeat(24), selectedOptionIndices: [0], correctOptionIndices: [0], isCorrect: true, pointsAwarded: 1.5, explanation: 'Released server explanation', knowledgePoints: [] },
+            { questionId: 'w'.repeat(24), selectedOptionIndices: [0], correctOptionIndices: [1], isCorrect: false, pointsAwarded: 0, explanation: null, knowledgePoints: topics ? [{ documentId: 'n'.repeat(24), code: 'MA5-F1', title: 'Adding fractions' }, { code: 'RAW-CODE' }] : [] },
+            { questionId: 'u'.repeat(24), selectedOptionIndices: [], correctOptionIndices: [0], isCorrect: false, pointsAwarded: 0, knowledgePoints: topics ? [{ documentId: 'n'.repeat(24), code: 'MA5-F1', title: 'Adding fractions' }] : [] },
+          ] };
+      }
+      return { ...base, answers: attempt?.answers ?? [],
         ...(mode === 'partial-result' ? { score: undefined } : { score: 0, analysis: [{ questionId: 'q'.repeat(24), selectedOptionIndices: attempt?.answers.find(a => a.question.documentId === 'q'.repeat(24))?.selectedOptionIndices ?? [], correctOptionIndices: [0], isCorrect: false, pointsAwarded: 0, explanation: 'Released server explanation', knowledgePoints: [{ code: 'KP1', title: 'Released knowledge point' }] }] }),
       };
+    };
+    // Approved item 5: the own result carries its own definition, subject-level and stored origin; the submit response does not.
+    const submitted = () => {
+      const closed = mode === 'result-closed' || mode === 'result-no-topics';
+      const definition = closed ? { ...testDefinition(target), title: 'Closed own test', endDate: '2026-11-10T09:00:00Z', questions: closedResultQuestions } : testDefinition(target);
+      return { ...graded(), definition, subjectLevel: { documentId: 'l'.repeat(24), displayName: 'Year 5 Mathematics', subject: { documentId: practiceSubjectA, name: 'Mathematics' }, level: { documentId: progressLevel, name: 'Year 5' } },
+        submissionOrigin: closed ? 'TIMER_EXPIRED' : onlineTestState.origins.get(key) ?? 'UNKNOWN' };
     };
     if (request.method === 'POST' && parts[8] === 'submit') {
       const attempt = onlineTestState.attempts.get(key);
       if (!attempt || attempt.documentId !== parts[7]) { json({}, 404); return true; }
       let raw = ''; for await (const chunk of request) raw += String(chunk);
       const body: unknown = JSON.parse(raw); onlineTestState.writes.push(body);
-      if (JSON.stringify(body) !== JSON.stringify({ data: {} })) { json({}, 400); return true; }
+      // lms-phase-16-student-clarity item 5: the submit body carries only the validated origin.
+      const origin = (body as { data?: { submissionOrigin?: unknown } }).data?.submissionOrigin;
+      if (JSON.stringify(Object.keys((body as { data?: object }).data ?? {})) !== JSON.stringify(['submissionOrigin']) || (origin !== 'EXPLICIT' && origin !== 'TIMER_EXPIRED')) { json({}, 400); return true; }
+      onlineTestState.origins.set(key, origin);
       if (mode === 'unconfirmed-submit') { response.destroy(); return true; }
       attempt.attemptStatus = 'SUBMITTED';
       if (mode === 'lost-submit') { response.destroy(); return true; }
       if (mode === 'session-submit') { json({}, 401); return true; }
       if (mode === 'slow-submit') await new Promise(resolve => setTimeout(resolve, 1500));
-      json({ data: submitted() }); return true;
+      json({ data: graded() }); return true;
     }
     if (request.method !== 'GET') { json({}, 405); return true; }
     if (parts[6] === 'result') {
-      if (!['submitted', 'partial-result', 'malformed-result'].includes(mode) && onlineTestState.attempts.get(key)?.attemptStatus !== 'SUBMITTED') { json({}, 403); return true; }
+      if (!['submitted', 'partial-result', 'malformed-result', 'result-closed', 'result-no-topics'].includes(mode) && onlineTestState.attempts.get(key)?.attemptStatus !== 'SUBMITTED') { json({}, 403); return true; }
       json({ data: mode === 'malformed-result' ? { ...submitted(), analysis: [{ questionId: 'z'.repeat(24), isCorrect: true }] } : submitted() }); return true;
     }
+    // A closed test's player definition is refused; its own result stays readable (P16-10).
+    if (target && (mode === 'result-closed' || mode === 'result-no-topics')) { json({}, 403); return true; }
     if (target) {
       const data = testDefinition(target);
       if (mode === 'multiple' || mode === 'long-test') {
@@ -170,13 +198,26 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     }
     const page = Number(url.searchParams.get('page') ?? 1), pageSize = Number(url.searchParams.get('pageSize') ?? 25);
     const all = mode === 'empty' ? [] : mode === 'many' ? Array.from({ length: 101 }, (_, index) => testDefinition(index === 100 ? coldTestId : String(index + 1).padStart(24, 'x'))) : [testDefinition(id)];
-    json({ data: all.slice((page - 1) * pageSize, page * pageSize), meta: { pagination: { page, pageSize, total: all.length, pageCount: Math.ceil(all.length / pageSize) } } }); return true;
+    // lms-phase-16-student-clarity item 1: each row carries the caller's own state, from this fixture's attempts.
+    const own = (testId: string) => { const attempt = onlineTestState.attempts.get(actor + ':' + testId);
+      return attempt?.attemptStatus === 'SUBMITTED' ? { state: 'SUBMITTED', attemptId: attempt.documentId, score: 0, submittedAt: '2026-11-13T09:01:00Z' }
+        : attempt ? { state: 'IN_PROGRESS', attemptId: attempt.documentId } : mode === 'submitted' && testId === id ? { state: 'SUBMITTED', attemptId: 'a'.repeat(24), score: 0, submittedAt: '2026-11-13T09:01:00Z' } : mode === 'missed' && testId === id ? { state: 'MISSED' } : { state: 'NOT_STARTED' }; };
+    json({ data: all.slice((page - 1) * pageSize, page * pageSize).map(row => ({ ...row, ownAttempt: own(row.documentId) })), meta: { pagination: { page, pageSize, total: all.length, pageCount: Math.ceil(all.length / pageSize) } } }); return true;
   }
   if (url.pathname === '/api/v1/lms/question_sets/materialize') {
     let raw = ''; for await (const chunk of request) raw += String(chunk);
-    const body = JSON.parse(raw) as { data?: { attemptId?: string } }; onlineTestState.practiceWrites.push(body);
+    const body = JSON.parse(raw) as { data?: { attemptId?: string; subjectLevelId?: string; knowledgePointId?: string } };
+    // lms-phase-16-student-clarity item 2 shape B: an explicit bank selection for the caller's enrolled subject-level.
+    if (body.data?.subjectLevelId) {
+      practiceState.selections.push(body);
+      const own = ownClass === seed.classA ? 'l'.repeat(24) : 'g'.repeat(24);
+      if (request.method !== 'POST' || body.data.subjectLevelId !== own) { json({}, 403); return true; }
+      if (practiceState.scenario === 'selection-failure') { json({}, 503); return true; }
+      json({ data: { ...ownedPracticeSets(actor)[0], subjectLevel: { ...ownedPracticeSets(actor)[0].subjectLevel, documentId: own } } }); return true;
+    }
+    onlineTestState.practiceWrites.push(body);
     const attempt = [...onlineTestState.attempts].find(([key, attempt]) => key.startsWith(actor + ':') && attempt.documentId === body.data?.attemptId)?.[1];
-    if (request.method !== 'POST' || (!attempt && onlineTestState.scenario !== 'submitted') || (attempt && attempt.attemptStatus !== 'SUBMITTED')) { json({}, 403); return true; }
+    if (request.method !== 'POST' || (!attempt && !['submitted', 'result-closed', 'result-no-topics'].includes(onlineTestState.scenario)) || (attempt && attempt.attemptStatus !== 'SUBMITTED')) { json({}, 403); return true; }
     onlineTestState.materialized.add(actor);
     json({ data: ownedPracticeSets(actor)[0] }); return true;
   }
@@ -197,7 +238,7 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     json({ data: { documentId: mode === 'malformed' ? 'bad' : id, title: `${recording ? 'Own class recording' : 'Own homework video'}${mode === 'long' ? ' complete lesson title'.repeat(60) : ''}`, description: 'Private video description', uploadDate: '2026-11-01T09:00:00Z', uploadStatus: mode === 'pending' ? 'PENDING' : 'READY', ...(mode === 'pending' ? {} : { playbackUrl: mode === 'unsafe' ? 'https://untrusted.example/video.mp4' : 'https://vod.vimeocdn.com/local-fixture.wav' }) } }); return true;
   }
   if (url.pathname === '/api/v1/lms/modules' && ownClass && url.searchParams.get('classId') === ownClass) {
-    json({ data: [{ documentId: 'm'.repeat(24), title: 'Own lesson', moduleType: 'LESSON', classRecordings: [{ documentId: ownClass === seed.classA ? recordingA : recordingB, title: 'Open class recording' }], homeworkVideos: [{ documentId: ownClass === seed.classA ? videoA : videoB, title: 'Open homework video' }], onlineTests: [{ documentId: ownClass === seed.classA ? onlineTestA : onlineTestB, title: 'Open online test' }] }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } }); return true;
+    json({ data: [{ documentId: 'm'.repeat(24), title: 'Own lesson', moduleType: 'LESSON', materials: [{ documentId: ownClass === seed.classA ? materialA : materialB, title: 'Reading guide' }], classRecordings: [{ documentId: ownClass === seed.classA ? recordingA : recordingB, title: 'Open class recording' }], homeworkVideos: [{ documentId: ownClass === seed.classA ? videoA : videoB, title: 'Open homework video' }], onlineTests: [{ documentId: ownClass === seed.classA ? onlineTestA : onlineTestB, title: 'Open online test' }], writingHomeworks: [{ documentId: ownId, title: ownClass === seed.classB ? 'Second own homework' : 'First own homework' }] }], meta: { pagination: { page: Number(url.searchParams.get('page') ?? 1), pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 1, total: 1 } } }); return true;
   }
   if (url.pathname.startsWith('/api/v1/lms/materials') || [materialFile, materialFileB].some(file => url.pathname === `/api/v1/lms/files/${file}`)) {
     const mode = mediaState.scenario;
@@ -242,7 +283,7 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     const classId = url.searchParams.get('classId');
     if (classId !== ownClass) { json({ private: 'foreign announcement secret' }, 403); return true; }
     const id = ownClass === seed.classA ? announcementA : announcementB;
-    const row = (documentId = id, index?: number) => ({ documentId, title: `${ownClass === seed.classA ? 'First' : 'Second'} class notice${index === undefined ? '' : ' ' + index}`, body: mode === 'long' ? 'Complete announcement instructions. '.repeat(250) : '<script>Plain class instructions</script> [unsafe](javascript:alert(1))', targetAudience: 'STUDENTS', startDate: '2026-01-01T00:00:00Z', ...(mode.startsWith('image') ? { image: { documentId: announcementFile, name: 'Private attachment', mime: 'image/png', downloadUrl: `/api/v1/lms/files/${announcementFile}` } } : {}) });
+    const row = (documentId = id, index?: number) => ({ documentId, title: `${ownClass === seed.classA ? 'First' : 'Second'} class notice${index === undefined ? '' : ' ' + index}`, body: mode === 'long' ? 'Complete announcement instructions. '.repeat(250) : mode === 'links' ? 'Read [the timetable](https://example.com/term). Also see https://example.org/info.\n[unsafe](javascript:alert(1)) or mailto:tutor@example.com' : '<script>Plain class instructions</script> [unsafe](javascript:alert(1))', targetAudience: 'STUDENTS', startDate: '2026-01-01T00:00:00Z', ...(mode.startsWith('image') ? { image: { documentId: announcementFile, name: 'Private attachment', mime: 'image/png', downloadUrl: `/api/v1/lms/files/${announcementFile}` } } : {}) });
     if (url.pathname === '/api/v1/lms/announcements') {
       if (![...url.searchParams.keys()].every(key => ['classId', 'page', 'pageSize'].includes(key))) { json({}, 400); return true; }
       const page = Number(url.searchParams.get('page') ?? 1), pageSize = Number(url.searchParams.get('pageSize') ?? 25), total = mode === 'empty' ? 0 : mode === 'many' ? 27 : 1;
@@ -263,14 +304,38 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     const empty = progressState.scenario === 'empty' || (from && Date.parse(from) > Date.parse(date)) || (to && Date.parse(to) < Date.parse(date)) || (url.searchParams.has('subjectId') && url.searchParams.get('subjectId') !== subjectId) || (url.searchParams.has('levelId') && url.searchParams.get('levelId') !== progressLevel);
     if (url.pathname.endsWith('score_trend')) {
       if (progressState.scenario === 'partial') { json({}, 503); return true; }
-      json({ data: empty ? [] : [{ date, score: actor === 'student-one' ? 75 : 25, totalPoints: 10 }, { date, score: 0, totalPoints: 10 }, { date, score: null, totalPoints: 0 }] } satisfies components['schemas']['LmsGetScoreTrendResponse']); return true;
+      // lms-phase-16-student-clarity item 4: each point names its test and the enrolled class's subject-level.
+      const level = { documentId: 'l'.repeat(24), displayName: 'Mathematics Level 1', subject: { documentId: subjectId, name: 'Mathematics' }, level: { documentId: progressLevel, name: 'Level 1' } };
+      const named = (index: number, score: number | null, totalPoints: number) => ({ date, score, totalPoints, test: { documentId: String(index).padStart(24, 'n'), title: `Trend test ${index}` }, subjectLevel: level });
+      if (progressState.scenario === 'ranked' && !empty) {
+        const english = { documentId: 'g'.repeat(24), displayName: 'English Level 1', subject: { documentId: 't'.repeat(24), name: 'English' }, level: { documentId: progressLevel, name: 'Level 1' } };
+        const row = (key: string, title: string, at: string, score: number | null, totalPoints: number | null, subjectLevel = level) => ({ date: at, score, totalPoints, test: { documentId: key.repeat(24), title }, subjectLevel });
+        json({ data: [row('b', 'Same-time quiz B', date, 80, 10), row('c', 'Unscored check', '2026-11-12T10:00:00Z', null, null), row('a', 'Same-time quiz A', date, 60, 10), row('d', 'Reading check', date, 70, 5, english)] }); return true;
+      }
+      json({ data: empty ? [] : [named(1, actor === 'student-one' ? 75 : 25, 10), named(2, 0, 10), named(3, null, 0)] } satisfies components['schemas']['LmsGetScoreTrendResponse']); return true;
     }
     if (url.pathname.endsWith('mastery')) {
       if (progressState.scenario === 'malformed') { json({ data: [{ knowledgePointId: 'z'.repeat(24), mastery: 75, private: 'foreign aggregate secret' }] }); return true; }
-      json({ data: empty ? [] : [{ knowledgePointId: 'n'.repeat(24), correct: 3, total: 4, mastery: 0.75 }, { knowledgePointId: 'o'.repeat(24), correct: 0, total: 2, mastery: 0 }, { knowledgePointId: 'p'.repeat(24), correct: 0, total: 0, mastery: null }] } satisfies components['schemas']['LmsGetMasteryResponse']); return true;
+      if (progressState.scenario === 'mastery-failure') { json({}, 503); return true; }
+      if (progressState.scenario === 'ranked' && !empty) {
+        const topic = (key: string, title: string, code: string | null, correct: number, total: number) => ({ knowledgePointId: key.repeat(24), knowledgePoint: { title, code, subject: { documentId: subjectId, name: 'Mathematics' } }, correct, total, mastery: total ? correct / total : null });
+        json({ data: [topic('n', 'Adding fractions', 'MA5-F1', 5, 5), topic('o', 'Place value', 'MA5-N2', 0, 4), topic('q', '', 'RAW', 0, 2), topic('r', 'Rounding', null, 0, 1), topic('s', 'Decimals', null, 1, 3), topic('u', 'Shapes', null, 3, 4), topic('p', 'Main idea', null, 0, 0)] }); return true;
+      }
+      json({ data: empty ? [] : [{ knowledgePointId: 'n'.repeat(24), knowledgePoint: { title: 'Adding fractions', code: 'MA5-F1', subject: { documentId: 's'.repeat(24), name: 'Mathematics' } }, correct: 3, total: 4, mastery: 0.75 }, { knowledgePointId: 'o'.repeat(24), knowledgePoint: { title: 'Place value', code: 'MA5-N2', subject: { documentId: 's'.repeat(24), name: 'Mathematics' } }, correct: 0, total: 2, mastery: 0 }, { knowledgePointId: 'p'.repeat(24), knowledgePoint: { title: 'Main idea', code: null, subject: { documentId: 't'.repeat(24), name: 'English' } }, correct: 0, total: 0, mastery: null }] } satisfies components['schemas']['LmsGetMasteryResponse']); return true;
     }
     if (url.pathname.endsWith('subject_level_stats')) { json({ data: { subjectId, levelId: progressLevel, count: empty ? 0 : 2, meanScore: empty ? null : actor === 'student-one' ? 37.5 : 12.5 } } satisfies components['schemas']['LmsGetSubjectLevelStatsResponse']); return true; }
     json({}, 404); return true;
+  }
+  // Item 2 shape A: the topic catalogue for the caller's own subject-level, zero-question topics included.
+  if (url.pathname.startsWith('/api/v1/lms/practice/') && url.pathname.endsWith('/topics')) {
+    const subjectId = url.pathname.split('/')[5];
+    const own = ownClass === seed.classA ? { subject: practiceSubjectA, level: progressLevel, subjectLevel: 'l'.repeat(24), name: 'Mathematics', levelName: 'Year 5' } : { subject: practiceSubjectB, level: 'e'.repeat(24), subjectLevel: 'g'.repeat(24), name: 'English', levelName: 'Year 6' };
+    if (request.method !== 'GET' || !ownClass || subjectId !== own.subject || url.searchParams.get('levelId') !== own.level) { json({}, 404); return true; }
+    if (practiceState.scenario === 'topics-failure') { json({}, 503); return true; }
+    const subjectLevel = { documentId: own.subjectLevel, displayName: `${own.levelName} ${own.name}`, subject: { documentId: own.subject, name: own.name }, level: { documentId: own.level, name: own.levelName } };
+    const rows = [{ knowledgePointId: 'n'.repeat(24), title: 'Adding fractions', code: 'MA5-F1', subjectLevel, questionCount: practiceState.scenario === 'empty-bank' ? 0 : 3 }, { knowledgePointId: 'o'.repeat(24), title: 'Place value', code: null, subjectLevel, questionCount: 0 }];
+    const page = Number(url.searchParams.get('page') ?? 1), pageSize = Number(url.searchParams.get('pageSize') ?? 25);
+    json({ data: rows.slice((page - 1) * pageSize, page * pageSize), meta: { pagination: { page, pageSize, pageCount: Math.ceil(rows.length / pageSize), total: rows.length } } }); return true;
   }
   if (/^\/api\/v1\/lms\/practice\/[^/]+\/attempts$/.test(url.pathname)) {
     if (request.method !== 'POST') { json({}, 405); return true; }
@@ -286,7 +351,7 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     if (practiceState.scenario === 'failure') { json({}, 503); return true; }
     const prior = practiceState.attempts.get(body.data.requestId);
     if (prior && prior.body !== JSON.stringify(body)) { json({}, 409); return true; }
-    const data = prior?.data ?? { documentId: String(practiceState.attempts.size + 1).padStart(24, 'a'), isCorrect: body.data.selectedOptionIndices.join(',') === '0', attemptedAt: '2026-11-12T09:00:00Z', selectedOptionIndices: body.data.selectedOptionIndices, selectedOptionTexts: body.data.selectedOptionIndices.map(index => item.question?.options?.[index]?.text ?? '') };
+    const data = prior?.data ?? { documentId: String(practiceState.attempts.size + 1).padStart(24, 'a'), isCorrect: body.data.selectedOptionIndices.join(',') === '0', attemptedAt: '2026-11-12T09:00:00Z', selectedOptionIndices: body.data.selectedOptionIndices, selectedOptionTexts: body.data.selectedOptionIndices.map(index => item.question?.options?.[index]?.text ?? ''), explanation: 'Two plus two makes four.' };
     practiceState.attempts.set(body.data.requestId, { body: JSON.stringify(body), data });
     if (practiceState.scenario === 'lost-answer') { response.destroy(); return true; }
     if (practiceState.scenario === 'slow-answer') await new Promise(resolve => setTimeout(resolve, 1500));
@@ -299,6 +364,9 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     if (practiceState.scenario === 'refused') { json({}, 403); return true; }
     if (practiceState.scenario === 'failure') { json({}, 503); return true; }
     const sets = ownedPracticeSets(actor);
+    if (url.pathname.includes('/practice/')) practiceState.reads.push(url.search);
+    // Item 2 shape C: nothing is due, while every selected item stays reachable with review=all.
+    if (practiceState.scenario === 'nothing-due' && url.pathname.includes('/practice/') && url.searchParams.get('review') !== 'all') { json({ data: [], meta: { pagination: { page: 1, pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 0, total: 0 } } }); return true; }
     if (url.pathname.includes('/practice/') && url.pathname.split('/').pop() !== sets[0].subjectLevel?.subject?.documentId) {
       json({}, 404); return true;
     }
@@ -321,7 +389,9 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
   if (url.pathname.startsWith('/api/v1/lms/writing_submissions')) {
     const id = url.pathname.split('/')[5];
     const target = owned.find(row => row.documentId === id);
-    if (request.method === 'GET') { json(target ? { data: { ...target, ...(releaseFixture.state === 'released' ? { releasedAt: '2026-11-12T13:00:00Z', finalScore: 0, tutorFeedback: releaseFixture.feedback, tutorCorrection: releaseFixture.correction, tutorRubric: [{ criterionId: 'c'.repeat(24), points: 0 }] } : releaseFixture.state === 'partial' ? { releasedAt: '2026-11-12T13:00:00Z', finalScore: null } : releaseFixture.state === 'malformed' ? { releasedAt: 'invalid', tutorFeedback: releaseFixture.feedback } : {}) } } : {}, target ? 200 : 404); return true; }
+    if (request.method === 'GET') { json(target ? { data: { ...target, ...(releaseFixture.state === 'released' ? { releasedAt: '2026-11-12T13:00:00Z', finalScore: 0, tutorFeedback: releaseFixture.feedback, tutorCorrection: releaseFixture.correction, tutorRubric: [{ criterionId: 'c'.repeat(24), points: 0 }],
+      // The published read carries the homework's rubric, so the Student sees the score out of its maximum (STU-14).
+      writingHomework: { ...target.writingHomework, criteria: [{ documentId: 'c'.repeat(24), name: 'Reasoning', tiers: [{ points: 0, description: 'Begin here' }, { points: 5, description: 'Complete explanation' }] }] } } : releaseFixture.state === 'partial' ? { releasedAt: '2026-11-12T13:00:00Z', finalScore: null } : releaseFixture.state === 'malformed' ? { releasedAt: 'invalid', tutorFeedback: releaseFixture.feedback } : {}) } } : {}, target ? 200 : 404); return true; }
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString()) as { data: { homeworkId?: string; submissionText?: string } };
@@ -347,8 +417,8 @@ const extension: JourneyExtension = async ({ actor, url, request, response, json
     }
     json({ data: target }); return true;
   }
-  const row = (id = ownId, index?: number) => ({ documentId: id, title: scenario === 'long' ? 'A complete long homework title '.repeat(25).trim() : `${ownClass === seed.classA ? 'First' : 'Second'} own homework${index === undefined ? '' : ` ${index + 1}`}`, promptText: scenario === 'math' ? mathPrompt : scenario === 'long' ? longPrompt : 'Explain your own reasoning.\nInclude every supplied step.',
-    ...(scenario === 'partial' ? {} : { dueDate: '2026-12-01T09:00:00Z', criteria: [{ name: 'Reasoning', description: 'Show all steps.', tiers: [{ points: 0, description: 'Begin here' }, { points: 5, description: 'Complete explanation' }] }] }),
+  const row = (id = ownId, index?: number) => ({ documentId: id, title: scenario === 'long' ? 'A complete long homework title '.repeat(25).trim() : `${ownClass === seed.classA ? 'First' : 'Second'} own homework${index === undefined ? '' : ` ${index + 1}`}`, promptText: scenario === 'no-prompt' ? '' : scenario === 'math' ? mathPrompt : scenario === 'long' ? longPrompt : 'Explain your own reasoning.\nInclude every supplied step.',
+    ...(scenario === 'partial' ? {} : { dueDate: '2026-12-01T09:00:00Z', criteria: [{ documentId: 'c'.repeat(24), name: 'Reasoning', description: 'Show all steps.', tiers: [{ points: 0, description: 'Begin here' }, { points: 5, description: 'Complete explanation' }] }] }),
     ...(['private-image', 'private-image-failure'].includes(scenario) ? { promptImage: { documentId: 'w'.repeat(24), name: 'Writing prompt illustration', downloadUrl: 'https://untrusted.example/private.png' } } : {}),
     ...(scenario === 'media' ? { promptImage: { documentId: 'p'.repeat(24), downloadUrl: '/private/never-render' } } : {}),
     submissions: [...owned.map(submission => ({ ...submission, writingHomework: { documentId: id }, submissionText: 'private essay not for discovery' })), ...(actor === 'tutor-student' ? [{ documentId: 't'.repeat(24), student: { documentId: 'f'.repeat(24) }, submissionText: 'foreign essay secret', aiDraftFeedback: 'private advisory secret' }] : [])],
@@ -380,6 +450,6 @@ export function useStudentFixture() {
     if (!journeyEnabled) throw new Error('Writing journeys require LMS_E2E_AUTH_MODE=oidc LMS_E2E_JOURNEY_FIXTURE=1; critical tests must not skip.');
     server = await startApiFixture(extension);
   });
-  test.beforeEach(() => { closureState.prefix = ''; closureState.mode = 'normal'; closureState.revoked = false; closureState.hold = undefined; onlineTestState.scenario = 'normal'; onlineTestState.writes = []; onlineTestState.attempts.clear(); onlineTestState.materialized.clear(); onlineTestState.practiceWrites = []; playbackState.scenario = 'normal'; mediaState.scenario = 'normal'; announcementState.scenario = 'normal'; progressState.scenario = 'normal'; practiceState.scenario = 'normal'; practiceState.writes = []; practiceState.attempts.clear(); releaseFixture.state = 'unreleased'; writingState.scenario = 'normal'; writingState.submissions = {}; writingState.writes = []; state.requests = []; state.disabled.clear(); state.appDisabled = false; });
+  test.beforeEach(() => { closureState.prefix = ''; closureState.mode = 'normal'; closureState.revoked = false; closureState.hold = undefined; onlineTestState.scenario = 'normal'; onlineTestState.writes = []; onlineTestState.attempts.clear(); onlineTestState.origins.clear(); onlineTestState.materialized.clear(); onlineTestState.practiceWrites = []; playbackState.scenario = 'normal'; mediaState.scenario = 'normal'; announcementState.scenario = 'normal'; progressState.scenario = 'normal'; practiceState.scenario = 'normal'; practiceState.writes = []; practiceState.selections = []; practiceState.reads = []; practiceState.attempts.clear(); releaseFixture.state = 'unreleased'; writingState.scenario = 'normal'; writingState.submissions = {}; writingState.writes = []; state.requests = []; state.disabled.clear(); state.appDisabled = false; });
   test.afterAll(async () => { if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve())); });
 }

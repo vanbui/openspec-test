@@ -18,16 +18,17 @@ test('targeted class discovery preserves context, dates and escaped content', as
   await expect(page.getByRole('region', { name: 'Announcement body' })).toHaveText('<script>Plain class instructions</script> [unsafe](javascript:alert(1))');
   // The page header's breadcrumb is navigation, not announcement content (P14-02).
   await expect(page.locator('article script, article img, article a:not(nav[aria-label="Breadcrumb"] a)')).toHaveCount(0);
-  await expect(page.getByRole('article')).toContainText('1 Jan 2026, 12:00 am');
+  // Plan 16-13 (R10): no window dates, audience or other internal metadata on the detail.
+  await expect(page.getByRole('article')).not.toContainText('1 Jan 2026'); await expect(page.getByRole('article')).not.toContainText('Audience');
   expect(reads().every(request => new URL(request.path, 'http://fixture.invalid').searchParams.get('classId') === seed.classA && request.bearer && !request.bridge)).toBe(true);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   const navigation = await openNavigation(page);
-  await expect(navigation.getByRole('link', { name: 'My Classes', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
+  await expect(navigation.getByRole('link', { name: 'My classes', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
 });
 test('targeted reads separate two Students and refuse foreign direct URLs', async ({ page }) => {
   await signIn(page, 'student-two', detail(announcementB, seed.classB));
   await expect(page.getByRole('heading', { name: 'Second class notice', exact: true })).toBeVisible();
-  await page.goto(detail()); await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
+  await page.goto(detail()); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0); expect(await page.content()).not.toContain('foreign announcement secret');
 });
 for (const actor of ['no-enrolment', 'tutor', 'tutor-analyst'] as const) test(`targeted Student admission refuses ${actor}`, async ({ page }) => {
@@ -35,12 +36,15 @@ for (const actor of ['no-enrolment', 'tutor', 'tutor-analyst'] as const) test(`t
 });
 test('targeted enrolled Tutor opens only their Student class', async ({ page }) => {
   await signIn(page, 'tutor-student', detail(announcementB, seed.classB)); await expect(page.getByRole('heading', { name: 'Second class notice', exact: true })).toBeVisible();
-  await page.goto(detail()); await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
+  await page.goto(detail()); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
 });
 for (const mode of ['refused', 'expired', 'malformed', 'revoked', 'membership-failure', 'rate-limited', 'failure'] as const) test(`targeted ${mode} removes sensitive detail and never becomes an empty feed`, async ({ page }) => {
   await signIn(page, 'student-one', detail()); await expect(page.getByRole('heading', { name: 'First class notice', exact: true })).toBeVisible();
-  announcementState.scenario = mode; await page.getByRole('button', { name: 'Refresh announcement', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
+  // Plan 16-13: no successful Refresh control remains; a fresh visit rechecks admission.
+  await expect(page.getByRole('button', { name: 'Refresh announcement', exact: true })).toHaveCount(0);
+  announcementState.scenario = mode; await page.reload();
+  // QA-06: a refusal is the uniform 404 page; other failures keep the announcement's own recovery.
+  await expect(page.getByRole('heading', { name: mode === 'refused' ? 'Page unavailable' : 'Announcement unavailable' })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0); expect(await page.content()).not.toContain('foreign announcement secret');
   await expect(page.getByText('No announcements are available for this class yet.', { exact: true })).toHaveCount(0);
 });
@@ -57,7 +61,7 @@ test('targeted absent counts never infer a total and invalid filters refuse', as
   announcementState.scenario = 'no-count'; await signIn(page, 'student-one', `/classes/${seed.classA}`);
   await expect(page.getByRole('region', { name: 'Announcements', exact: true })).toContainText('First class notice');
   await expect(page.getByRole('navigation', { name: 'Announcement pages' })).toHaveCount(0);
-  await page.goto(detail(announcementA, seed.classB)); await expect(page.getByRole('heading', { name: 'Announcement unavailable' })).toBeVisible();
+  await page.goto(detail(announcementA, seed.classB)); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
 });
 test('targeted private image uses ephemeral bytes with no browser backend request', async ({ page }) => {
   announcementState.scenario = 'image'; const backend: string[] = [];
@@ -78,7 +82,7 @@ test('targeted long text reflows at 320px and keyboard reaches return link', asy
   announcementState.scenario = 'long'; await signIn(page, 'student-one', detail()); await expect(page.getByRole('region', { name: 'Announcement body' })).toContainText('Complete announcement instructions.');
   await page.setViewportSize({ width: 320, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const link = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Class', exact: true }); await link.focus(); await expect(link).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(`/classes/${seed.classA}`);
+  const link = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: seed.names[seed.classA], exact: true }); await link.focus(); await expect(link).toBeFocused(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(`/classes/${seed.classA}`);
 });
 
 test('targeted wrong-application credentials expose no announcement or file', async ({ page, context }) => {
@@ -103,13 +107,14 @@ test('private image announcement keeps decoded content on a visibility change an
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'authjs.session' })));
   await expect(page.getByRole('alert').filter({ hasText: 'This announcement is not available to you.' })).toBeVisible(); await expect(page.getByRole('article')).toHaveCount(0);
 });
-test.describe('local time (P14-04)', () => {
-  test.use({ timezoneId: 'Australia/Sydney' });
-  test('announcement dates follow the viewer’s zone, not UTC', async ({ page }) => {
+test.describe('centre time (STU-13)', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('announcement dates use the centre’s time whatever the viewer’s zone, with no UTC label', async ({ page }) => {
     await signIn(page, 'student-one', detail());
     await expect(page.getByRole('heading', { name: 'First class notice', exact: true })).toBeVisible();
     // 2026-01-01T00:00Z is 11:00 am on 1 Jan in Sydney (daylight time).
-    await expect(page.getByRole('article')).toContainText('1 Jan 2026, 11:00 am');
+    // Plan 16-13 (R10): no window dates, audience or other internal metadata on the detail.
+  await expect(page.getByRole('article')).not.toContainText('1 Jan 2026'); await expect(page.getByRole('article')).not.toContainText('Audience');
     await expect(page.getByRole('article')).not.toContainText('UTC');
   });
 });

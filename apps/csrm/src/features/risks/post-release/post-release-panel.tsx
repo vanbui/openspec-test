@@ -116,7 +116,7 @@ export function PostReleasePanel({ detail, evidence, notes, riskScale = null, se
               viewerIsTreatmentOwner={false}
             />
           ) : treatmentSectionOf(detail.treatmentAction, tracking.applicable) === 'accepted' ? (
-            <p className="text-body text-foreground-secondary">This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.</p>
+            <p className="text-sm text-foreground-secondary">This risk was accepted, so it has no treatment to track. Its acceptance is reviewed below.</p>
           ) : null}
           {treated && notes !== null ? (
             <Subsection title="Progress notes">
@@ -170,11 +170,11 @@ export function PostReleasePanel({ detail, evidence, notes, riskScale = null, se
         <div className="grid gap-3" data-slot="residual-review">
           {residual?.reviewedAt ? (
             <>
-              <p className="text-body text-foreground">Last reviewed by {name(residual.reviewedBy, 'A Security Analyst')} · <LocalInstant style="date" value={residual.reviewedAt} /></p>
-              {residual.rationale ? <p className="whitespace-pre-wrap break-words text-body text-foreground-secondary">{residual.rationale}</p> : null}
+              <p className="text-sm text-foreground">Last reviewed by {name(residual.reviewedBy, 'A Security Analyst')} · <LocalInstant style="date" value={residual.reviewedAt} /></p>
+              {residual.rationale ? <p className="whitespace-pre-wrap break-words text-sm text-foreground-secondary">{residual.rationale}</p> : null}
             </>
           ) : (
-            <p className="text-body text-foreground-secondary">Not reviewed since release</p>
+            <p className="text-sm text-foreground-secondary">Not reviewed since release</p>
           )}
           {mayReview ? <div><Button aria-haspopup="dialog" className="max-md:min-h-11" onClick={() => setReviewing(true)} ref={reviewRef} size="sm" type="button" variant="outline">Record residual review</Button></div> : null}
           {mayReview && reviewing ? <ResidualReviewSheet detail={detail} onClose={() => { setReviewing(false); requestAnimationFrame(() => reviewRef.current?.focus()); }} scale={riskScale} /> : null}

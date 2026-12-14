@@ -83,6 +83,46 @@
 
 ---
 
+## Milestone: v2.0 — LMS Tutoring Portal
+
+**Shipped:** 2026-12-13 (override closeout)
+**Phases:** 7 | **Plans:** 73, plus Phase 15's part 1 | **Sessions:** not counted in the planning records
+
+### What Was Built
+- Student clarity, a class-first Tutor workspace, and role navigation with Home pages that match the week.
+- Dated sessions, attendance, a Parent Role with linked children, family enrolment, and consent that gates AI-assisted marking.
+- The Admin web portal: 49 operations across the enrolment lifecycle, people, classes, timetable, placement, import, export and audit, with five sets of Strapi admin screens retired.
+
+### What Worked
+- Starting from a product-gap UAT gave every phase named findings to close.
+- Narrowing v2.0 to Phases 15 to 21 on 2026-12-06 let the milestone finish on a usable front desk.
+- Building a portal page, proving it on real Strapi, and only then retiring the Strapi admin page it replaced.
+- Running the full suites once at the close. They found two real app bugs that targeted checks had missed.
+
+### What Was Inefficient
+- The Enrolments page's strict schema refused period dates that the backend began serving in 21-14. Waitlist approval was broken from then until the close, because no later plan reran those specs.
+- Retiring admin actions broke the UAT fixture runner, and the audit page shipped with no link to it. Both were found only at the audit.
+- The full run took about 17 hours. A failed test setup left the app running and stalled the backend suite, and some test files exit 0 after failures.
+- Manual UAT was deferred again, as in v1.0. Phases 17 to 21 summaries carry no requirement lists, so the audit traced those by hand.
+
+### Patterns Established
+- An atomic action with its audit event and replay record in one transaction.
+- One ledger that reconciles approved operations with served routes and with the pages that use them.
+- Relation guards join Strapi's own transaction through one shared wrapper (`relation-transaction.ts`).
+
+### Key Lessons
+1. When a response gains a field, rerun the specs of every page that reads it. Strict client schemas turn an added field into an outage.
+2. When retiring a grant or route, search scripts and fixtures for it, not only the app.
+3. Reach new pages through the navigation in E2E, not by URL.
+4. Count passed and failed tests in the log. An exit code of 0 is not proof.
+5. Test database guards on PostgreSQL as well as SQLite, because they differ in which connection a guard uses.
+
+### Cost Observations
+- Model mix: not recorded.
+- Notable: the full backend suite is the longest part of a close. Plan it as an overnight run with a watchdog for stalled files.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -91,6 +131,7 @@
 |-----------|----------|--------|------------|
 | v1.0 | — | 9 | Measurement-first go/no-go; contract-gap approval batches; targeted validation from 2026-11-11 |
 | v1.1 | — | 5 | Audit-driven UI milestone; VERIFICATION per phase (first verified closeout); full suites once at the audit |
+| v2.0 | — | 7 | Scoped from a product-gap UAT and narrowed mid-way; contract approval gates per phase; full suites once at the close |
 
 ### Cumulative Quality
 
@@ -98,8 +139,11 @@
 |-----------|-------|----------|-------------------|
 | v1.0 | backend 7,104 (Phase 9 gate, both engines); LMS unit 1,332; LMS E2E journey 788 per theme | not measured | — |
 | v1.1 | LMS unit 1,547; LMS E2E fixture ~870 per theme; guard 66; real-backend 13 | not measured | 0 new runtime dependencies |
+| v2.0 | backend 9,717 (SQLite, first full run: 53 failures, then fixed or explained); LMS unit 2,563; LMS E2E OIDC 1,031 per theme; CSRM unit 10,590 | not measured | 0 new runtime dependencies |
 
 ### Top Lessons (Verified Across Milestones)
 
 1. Write phase verification at phase end. The `iam` v1.0 and `lms` v1.0 closes both needed an override because they lacked it, and `lms` v1.1, which wrote it, closed verified.
 2. Targeted validation needs a milestone-level full run to catch suites that no phase selected: real-backend specs in `lms` v1.1 (G-1), and other workstreams' stale suites in v1.0.
+3. A full run at the close finds what targeted checks miss: the enrolment page outage in `lms` v2.0, G-1 in v1.1, and the stale suites in v1.0.
+4. Deferred manual UAT accumulates. `lms` v1.0 and v2.0 both closed on an override with it outstanding.

@@ -367,3 +367,36 @@ describe('every editable kind has its editor (D-11; §2.4)', () => {
     expect(cellLine()).toHaveTextContent('You can’t edit Risk number in the table.');
   });
 });
+
+/*
+ * Phase 22 (22-22; D-18; 22-UI-SPEC §4.2; X-77): the table's Risk Type picker searches the active types only; a risk that
+ * holds a retired one reads `{name} (retired)` in its cell and as the picker's selected value, and Clear empties it.
+ */
+describe('a retired Risk Type in the table (22-22)', () => {
+  const riskTypes = [{ documentId: 'type-1', name: 'Access' }, { documentId: 'type-2', name: 'Resilience' }];
+  const heldRiskTypes = [{ documentId: 'type-legacy', name: 'Legacy' }];
+  const columns = riskTableColumns({ actor: 'analyst', released: false, lookups: { records: { 'type-1': 'Access', 'type-legacy': 'Legacy (retired)' } } });
+
+  it('reads the held type as retired, selected in the picker, and never offers it', async () => {
+    const user = userEvent.setup();
+    renderEditable([{ ...analystRisk(1), riskType: 'type-legacy' } as AnalystRiskDetail], { columns, riskTypes, heldRiskTypes });
+    expect(cellOf('RSK-0001', 'Risk type')).toHaveTextContent('Legacy (retired)');
+
+    await openEditor(user, 'RSK-0001', 'Risk type');
+    const picker = await screen.findByRole('combobox', { name: 'RSK-0001 · Risk type' });
+    expect(screen.getByText('Selected Risk Type: Legacy (retired)')).toBeInTheDocument();
+    await user.type(picker, 'Leg');
+    expect(await screen.findByText('No matching Risk Types. Try another name.')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Legacy/ })).toBeNull();
+  });
+
+  it('shows an active held type by its name, and Clear empties the cell', async () => {
+    const user = userEvent.setup();
+    renderEditable([{ ...analystRisk(1), riskType: 'type-1' } as AnalystRiskDetail], { columns, riskTypes, heldRiskTypes });
+    await openEditor(user, 'RSK-0001', 'Risk type');
+    await screen.findByRole('combobox', { name: 'RSK-0001 · Risk type' });
+    expect(screen.getByText('Selected Risk Type: Access')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear RSK-0001 · Risk type' }));
+    await waitFor(() => expect(cellOf('RSK-0001', 'Risk type')).not.toHaveTextContent('Access'));
+  });
+});

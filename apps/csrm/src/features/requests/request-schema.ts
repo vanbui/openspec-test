@@ -415,8 +415,28 @@ export function parseRequestInventoryPayload(payload: unknown): {
 
 /*
  * Phase 20 (20-20; D-22; the contract's RequestFieldSuggestionsResponse): up to eight distinct values in use, each 1 to
- * 200 characters, as Strapi scopes them to the viewer (a Requestor sees only values on their own requests).
+ * 200 characters, as Strapi scopes them to the viewer. Since 22-29 (D-19) only a human Security Analyst reads them.
  */
 export const requestFieldSuggestionsResponseSchema = z.object({
   data: z.array(z.string().min(1).max(200)).max(8),
+}).strict();
+
+/*
+ * Phase 22 (22-29; D-19; the contract's RequestFormMetadataResponse): the Admin's division and business unit lists the
+ * request form chooses from, bound exactly as the contract declares them. Active entries come first in list order, then
+ * retired ones by label.
+ */
+const requestFormListEntry = {
+  id: z.string().min(1).max(200),
+  label: z.string().min(1).max(100),
+  isActive: z.boolean(),
+};
+
+export const requestFormMetadataResponseSchema = z.object({
+  data: z.object({
+    divisions: z.array(z.object({
+      ...requestFormListEntry,
+      businessUnits: z.array(z.object(requestFormListEntry).strict()),
+    }).strict()),
+  }).strict(),
 }).strict();

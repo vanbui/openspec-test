@@ -45,7 +45,8 @@ function assessment(documentId: string, changes: { requestStatus?: string; reque
  * A fake Strapi: the Document Service records every findMany, and every knex read (the Risk summary aggregate, the round
  * read, the My list's id selection) is one chainable builder. The id selection (the only read that selects
  * `a.document_id`) returns `selectedIds`, as if the SQL predicate kept them all; every other read returns no rows. The
- * metadata names the rounds and responses links as Strapi resolves them.
+ * metadata names the rounds and responses links as Strapi resolves them. Phase 22 (gap 1, a74909ff1): the round's
+ * criteria snapshot column too, which the participation repository now resolves with the round's other columns.
  */
 function fakeStrapi(hydrated: readonly Doc[], selectedIds: readonly string[] = []) {
   const findMany: Doc[] = [];
@@ -67,7 +68,7 @@ function fakeStrapi(hydrated: readonly Doc[], selectedIds: readonly string[] = [
   const link = (name: string, from: string, to: string) => ({ joinTable: { name, joinColumn: { name: from }, inverseJoinColumn: { name: to } } });
   const metadata = {
     get: (uid: string) => (uid.includes("csrm-assessment-round")
-      ? { tableName: "csrm_assessment_rounds", attributes: { assessment: link("csrm_assessment_rounds_assessment_lnk", "csrm_assessment_round_id", "csrm_assessment_id"), kind: { columnName: "kind" }, number: { columnName: "number" }, openedAt: { columnName: "opened_at" }, closedAt: { columnName: "closed_at" } } }
+      ? { tableName: "csrm_assessment_rounds", attributes: { assessment: link("csrm_assessment_rounds_assessment_lnk", "csrm_assessment_round_id", "csrm_assessment_id"), kind: { columnName: "kind" }, number: { columnName: "number" }, openedAt: { columnName: "opened_at" }, closedAt: { columnName: "closed_at" }, criteria: { columnName: "criteria" } } }
       : { tableName: "csrm_round_responses", attributes: { round: link("csrm_round_responses_round_lnk", "csrm_round_response_id", "csrm_assessment_round_id"), responder: link("csrm_round_responses_responder_lnk", "csrm_round_response_id", "idambox_user_id"), status: { columnName: "status" } } }),
   };
   const strapi = {
@@ -139,6 +140,21 @@ test("the My risk assessments export writes an unreleased row's overall rating a
     assert.equal(extract.releasedAt(row(stage)), null, `UNRELEASED_${stage}_RELEASED_WRITTEN`);
   }
   assert.equal(extract.overallRating(row("released")), "High", "RELEASED_RATING_WITHHELD");
+});
+
+/*
+ * 17.1-UI-SPEC §11.1 and 17.2 ruling 7: Your part names each part and counts its own risks, in the list's words. The
+ * extractor knew two parts, so an executive approver exported as `Risk owner · 0 risks`.
+ */
+test("the My risk assessments export names the executive approver's part and counts its risks, as the list does", () => {
+  const extract = myRiskAssessmentsExportView(fakeStrapi([]).strapi).extractors as Readonly<Record<string, (row: never) => unknown>>;
+  const yourPart = (parts: readonly string[], counts: Doc) => extract.yourPart({ ...assessment("a1"), parts, ...counts } as never);
+  assert.equal(yourPart(["executive-approver"], { ownRiskCount: 0, executiveApproverRiskCount: 1 }), "Executive approver · 1 risk");
+  assert.equal(
+    yourPart(["requestor", "risk-owner", "executive-approver"], { ownRiskCount: 1, executiveApproverRiskCount: 2 }),
+    "Requestor · Risk owner · 1 risk · Executive approver · 2 risks",
+  );
+  assert.equal(yourPart(["requestor"], { ownRiskCount: 0, executiveApproverRiskCount: 0 }), "Requestor");
 });
 
 /*

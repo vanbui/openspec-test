@@ -26,6 +26,7 @@ import { generationRefusalMessage, servedReason } from './generation-refusal';
 import { InstructionField } from '../questionnaire-ai/instruction-field';
 import { hubProposalsLine, instructionTooLongLine, replaceOffer, type QuestionnaireAiProposalsView } from '../questionnaire-ai/questionnaire-ai-domain';
 import { HubProposalJob } from '../questionnaire-ai/hub-proposal-job';
+import { ManualStart } from '../generation/manual-start';
 import { writeSessionDraft } from '@/lib/session-drafts/session-drafts';
 
 /** The request's questionnaire generation job as the jobs read serves it: the job and whether this viewer may retry it (the job's own canRetry). */
@@ -427,6 +428,12 @@ export function QuestionnaireGenerationJob({
       {job?.status === 'failed' && job.failureCode === 'QUESTIONNAIRE_REPLACEMENT_NOT_ACKNOWLEDGED'
         ? (replacementRefused ? null : replace ? <AiPolicyGate action={replace} caption={false} policy={aiPolicy} /> : notReplaceableLine)
         : job?.status === 'failed' ? (job.canRetry ? <AiPolicyGate action={retryButton} caption={false} policy={aiPolicy} /> : idleAction) : null}
+      {/*
+        * 22-24 (G-20; D-22; X-80; 22-UI-SPEC §11.1): after the policy alert or the failed run's retry, the start without AI,
+        * from the served state alone. A job this card shows as live or completed is the card's own news, so the start
+        * waits for it to fail; Strapi refuses a start beside a running job in any case.
+        */}
+      {!job || job.status === 'failed' ? <ManualStart kind="questionnaire" policy={aiPolicy} recordId={requestId} state={aiPolicy?.manualStart.questionnaire} /> : null}
       {/* D-09 (UI-SPEC §3.3): a released questionnaire is never offered for replacement; say how to get there. */}
       {action === 'released' && (!job || job.status === 'failed') ? releasedHint : null}
       {action === 'exists' && (!job || job.status === 'failed') ? existsHint : null}

@@ -14,7 +14,7 @@ export function PreviewView({ outcome, testId, scope = '' }: { outcome: PreviewO
   const refresh = <AnnouncementRefresh action={`/tests/${testId}/preview`} label="Refresh test preview" retryAt={outcome.status === 'rate-limited' ? outcome.retryAt : undefined} />;
   if (outcome.status !== 'available') {
     const refused = ['refused', 'not-found', 'expired'].includes(outcome.status);
-    return <section aria-label="Test preview" className="space-y-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test preview" />} title={refused ? 'Test preview unavailable' : 'Test preview'} />
+    return <section aria-label="Test preview" className="space-y-4"><PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My classes' }]} current="Test preview" />} title={refused ? 'Test preview unavailable' : 'Test preview'} />
       <LiveMessage urgent={outcome.status !== 'loading'}>{outcome.status === 'loading' ? 'Loading test preview…' : outcome.status === 'expired' ? 'Your session has ended. Sign in again to continue.' : refused ? 'Return to your classes to choose an available test.' : outcome.status === 'conflict' ? 'This view changed. Refresh it to see the latest available information.' : outcome.status === 'rate-limited' ? 'Too many requests. Wait before refreshing this preview.' : 'Test preview could not be loaded. Try refreshing it.'}</LiveMessage>
       {outcome.status === 'loading' && <div aria-hidden="true" className="h-24 rounded-lg bg-muted motion-safe:animate-pulse" />}
       {outcome.status !== 'loading' && !refused && refresh}
@@ -24,7 +24,7 @@ export function PreviewView({ outcome, testId, scope = '' }: { outcome: PreviewO
   const preview = outcome.data;
   const groups = previewGroups(preview);
   return <div className="min-w-0 space-y-6"><AnnouncementContent key={`${scope}:${testId}`} title="Test preview unavailable" message="Return to your classes to choose an available test."><section aria-label="Test preview" className="min-w-0 space-y-6 wrap-anywhere">
-    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My Classes' }]} current="Test preview" />} title="Test preview" /><h2 className="lms-section-title">{preview.title?.trim() || 'Module test'}</h2>
+    <PageHeader breadcrumb={<Breadcrumb trail={[{ href: '/classes', label: 'My classes' }]} current="Test preview" />} title="Test preview" /><h2 className="lms-section-title">{preview.title?.trim() || 'Module test'}</h2>
     <p>Read-only Tutor preview — no attempt or progress is recorded.</p>
     {refresh}
     {!preview.questions.length && <EmptyState message="No questions are available in this test preview." detail="Return to your class or refresh this preview." />}

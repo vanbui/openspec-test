@@ -1,3 +1,5 @@
+
+import { centreDateText } from '@/lib/format';
 import 'server-only';
 import { z } from 'zod';
 import { getShellAccess } from '@/features/access/access-service';
@@ -18,12 +20,33 @@ export const announcementSchema = z.strictObject({
 });
 const listSchema = z.strictObject({ data: z.array(announcementSchema).max(25), meta: z.strictObject({ pagination: paginationSchema }).optional() });
 const detailSchema = z.strictObject({ data: announcementSchema });
-/** Supplied instants are shown in UTC; nothing is inferred when a date is absent. */
+/** Supplied instants use centre time; absent dates have no text. */
 export function announcementDate(value: string): string {
-  return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)) + ' UTC';
+  return centreDateText(value) ?? '';
 }
 export type Announcement = z.infer<typeof announcementSchema>;
-export type AnnouncementPage = { rows: Announcement[]; page: number; pageCount?: number };
+export type AnnouncementPage = { rows: Announcement[]; page: number; pageCount?: number; total?: number };
+/** R9: the list page's own query; a class filter is checked against the complete enrolled classes before any read. */
+export const announcementsPageQuerySchema = z.strictObject({ classId: documentIdSchema.optional(), page });
+export type ClassChoice = { classId: string; title: string };
+/** One announcement with the admitted class it was read from; never a class label from the URL. */
+export type ClassedAnnouncement = { announcement: Announcement; classId: string; className: string };
+const ALL_PAGE_SIZE = 25;
+/** All your classes: newest window start first, then title and id, so pages are stable. */
+export function orderAnnouncements(rows: readonly ClassedAnnouncement[]): ClassedAnnouncement[] {
+  const start = (row: ClassedAnnouncement) => row.announcement.startDate ? Date.parse(row.announcement.startDate) : -Infinity;
+  return [...rows].sort((a, b) => start(b) - start(a) || (a.announcement.title ?? '').localeCompare(b.announcement.title ?? '', 'en') || (a.announcement.documentId < b.announcement.documentId ? -1 : 1));
+}
+/** Merge per-class inventories; an announcement shared by two classes keeps the first admitted class. */
+export function mergeClassInventories(inventories: readonly { choice: ClassChoice; rows: readonly Announcement[] }[]): ClassedAnnouncement[] {
+  const seen = new Map<string, ClassedAnnouncement>();
+  for (const { choice, rows } of inventories) for (const announcement of rows) if (!seen.has(announcement.documentId)) seen.set(announcement.documentId, { announcement, classId: choice.classId, className: choice.title });
+  return orderAnnouncements([...seen.values()]);
+}
+export function pageOf<T>(rows: readonly T[], page: number, size = ALL_PAGE_SIZE): { rows: T[]; page: number; pageCount: number } | undefined {
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  return page > pageCount ? undefined : { rows: rows.slice((page - 1) * size, page * size), page, pageCount };
+}
 export async function announcementIdentity(): Promise<PrivateIdentity | undefined> {
   const shell = await getShellAccess();
   if (shell.status !== 'available' || !studentCapabilityEligible(shell.access, shell.membership, announcementCapability)) return undefined;
@@ -44,7 +67,7 @@ export function createAnnouncementService(options: LmsServerClientOptions, ident
         if (!parsed.success) return { status: 'unavailable', reason: 'malformed' };
         const { data: rows, meta } = parsed.data, p = meta?.pagination;
         if (new Set(rows.map(row => row.documentId)).size !== rows.length || (p && (p.page !== query.data.page || p.pageSize !== 25 || p.pageCount !== Math.ceil(p.total / 25) || rows.length !== Math.min(25, Math.max(0, p.total - (p.page - 1) * 25)))) || (query.data.page > 1 && rows.length === 0)) return { status: 'unavailable', reason: 'malformed' };
-        return { status: 'available', data: { rows, page: query.data.page, ...(p ? { pageCount: p.pageCount } : {}) } };
+        return { status: 'available', data: { rows, page: query.data.page, ...(p ? { pageCount: p.pageCount, total: p.total } : {}) } };
       } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
     },
     async detail(announcementId: string, classId: string): Promise<Result<{ announcement: Announcement; classId: string; scope: string }>> {

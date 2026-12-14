@@ -63,15 +63,20 @@ function parseDraftRecordLinks(value: Record<string, unknown>, allowed: Assessme
   if (value.informationAsset !== null && !asset) invalid();
   if (value.dataClassification !== (asset?.classification ?? null)) invalid();
 }
-function parseRisk(value: unknown, allowed: AssessmentContextAllowedSets | null, index: number): AssessmentRiskDraftProposal {
+/*
+ * `ratingsInForce` (a proposal being stored): each rating is the one the bands in force derive, and a proposed Accept is
+ * one the appetite in force allows. Without it (Phase 22 review HI-01: a Risk read back from a stored risk proposal
+ * envelope), each rating need only be a rating; those checks ran when the proposal was stored.
+ */
+function parseRisk(value: unknown, allowed: AssessmentContextAllowedSets | null, index: number, ratingsInForce = true): AssessmentRiskDraftProposal {
   if (!isRecord(value) || !hasExactKeys(value, RISK_KEYS) || value.proposalKey !== `risk-${index + 1}`) invalid();
   for (const key of STATEMENT_FIELDS) if (!boundedString(value[key])) invalid();
   for (const key of RISK_CATEGORY_FIELDS) if (!boundedString(value[key], RISK_CATEGORY_MAX_CHARACTERS)) invalid();
   parseDraftRecordLinks(value, allowed);
   if (!isLikelihood(value.inherentLikelihood) || !isLikelihood(value.residualLikelihood) || !isConsequence(value.highestInherentConsequence) || !isConsequence(value.highestResidualConsequence)) invalid();
-  if (!isRiskRating(value.inherentRating) || !isRiskRating(value.residualRating)
-    || value.inherentRating !== deriveRating(value.inherentLikelihood, value.highestInherentConsequence)
-    || value.residualRating !== deriveRating(value.residualLikelihood, value.highestResidualConsequence)) invalid();
+  if (!isRiskRating(value.inherentRating) || !isRiskRating(value.residualRating)) invalid();
+  if (ratingsInForce && (value.inherentRating !== deriveRating(value.inherentLikelihood, value.highestInherentConsequence)
+    || value.residualRating !== deriveRating(value.residualLikelihood, value.highestResidualConsequence))) invalid();
   if (value.treatmentAction !== "Accept" && value.treatmentAction !== "Treat") invalid();
   if (!isRecord(value.sources) || !hasExactKeys(value.sources, STATEMENT_FIELDS) || STATEMENT_FIELDS.some((key) => !sourceList((value.sources as Record<string, unknown>)[key], allowed))) invalid();
   if (!Array.isArray(value.uncitedClaims) || value.uncitedClaims.length > 5 || !value.uncitedClaims.every((claim) => boundedString(claim, 300))) invalid();
@@ -84,17 +89,19 @@ function parseRisk(value: unknown, allowed: AssessmentContextAllowedSets | null,
       || seen.has(suggestion.controlNumber)) invalid();
     seen.add(suggestion.controlNumber);
   }
-  if (value.treatmentAction === "Accept" && (!acceptProposalAllowed(value.residualRating) || value.suggestedControls.length > 0)) invalid();
+  if (value.treatmentAction === "Accept" && ((ratingsInForce && !acceptProposalAllowed(value.residualRating)) || value.suggestedControls.length > 0)) invalid();
   if (!Array.isArray(value.adjustments) || value.adjustments.length > 100 || !value.adjustments.every((item) => boundedString(item, 255))) invalid();
   return value as AssessmentRiskDraftProposal;
 }
 /**
  * One proposed Risk in the internal draft risk v2 shape, keyed `risk-{index + 1}` (Phase 16: a `risk-suggestions`
  * item holds one). With `allowed`, every record it names must be one the context offered, as in a draft; with null,
- * the shape, the derived ratings and the Accept rule are checked. Throws on anything malformed.
+ * the shape is checked. The derived ratings and the Accept rule are checked under the configuration in force with
+ * `ratingsInForce` (the default), and not for a stored proposal read back (22-REVIEW-BACKEND HI-01). Throws on
+ * anything malformed.
  */
-export function parseAssessmentRiskDraft(value: unknown, allowed: AssessmentContextAllowedSets | null, index: number): AssessmentRiskDraftProposal {
-  return parseRisk(value, allowed, index);
+export function parseAssessmentRiskDraft(value: unknown, allowed: AssessmentContextAllowedSets | null, index: number, options: { ratingsInForce?: boolean } = {}): AssessmentRiskDraftProposal {
+  return parseRisk(value, allowed, index, options.ratingsInForce ?? true);
 }
 export function parseAssessmentDraftProposal(value: unknown, allowed: AssessmentContextAllowedSets): AssessmentDraftProposal {
   if (!isRecord(value) || !hasExactKeys(value, PROPOSAL_KEYS) || value.schemaVersion !== 2) invalid();

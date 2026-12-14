@@ -41,6 +41,12 @@ export type CellEditorProps = {
   field?: string;
   /** A record picker's search: the served Risk Types, or the system, asset or control search (X-2). */
   recordSearch?: (input: RelationPickerSearchInput) => Promise<RelationPickerSearchResult>;
+  /**
+   * Phase 22 (22-22; D-18; X-77): the Risk Type the cell holds, by its served name, shown as the picker's selected value
+   * with Clear; `activeRecordIds` are the active types the picker offers, so a held type they lack reads retired.
+   */
+  selectedRecord?: { documentId: string; name: string } | null;
+  activeRecordIds?: readonly string[];
   /** Commits the editor's value; `label` is its display value when it differs from the value (a person's name). */
   onCommit: (value: string, move: CellEditorMove, label?: string | null) => void;
   /**

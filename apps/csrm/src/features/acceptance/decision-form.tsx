@@ -298,7 +298,7 @@ export function DecisionForm({ assessmentId, contest: contestContext = null, own
         </div>
       ) : revisable ? (
         <>
-        {standsFrom ? <p className="flex items-start gap-2 text-caption text-foreground"><CircleCheckBigIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />{standingDecisionLine(standsFrom)}</p> : null}
+        {standsFrom ? <p className="flex items-start gap-2 text-xs text-foreground"><CircleCheckBigIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />{standingDecisionLine(standsFrom)}</p> : null}
         <Button aria-label={`Revise decision on ${risk.riskNumber}`} className="h-auto min-h-8 justify-self-start whitespace-normal max-md:min-h-11" onClick={() => store.setEntry(risk.documentId, { values: prefill, prepared: false })} size="sm" type="button" variant="outline">Revise decision</Button>
         </>
       ) : prepared ? (

@@ -9,15 +9,18 @@
 
 import Link from 'next/link';
 import { Dialog as SheetPrimitive } from 'radix-ui';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { RiskEditor, type RiskEditorProps } from '@/features/assessments/risk-editor';
+import { successToast } from '@/components/ui/success-toast';
+import { toastAction } from '@/components/ui/toast-action';
+import { RiskEditor, type NewRiskDraft, type RiskEditorProps } from '@/features/assessments/risk-editor';
 import { ASSIGNED_ANALYST_NOT_ELIGIBLE } from '@/features/responses/response-domain';
-import { newRiskLeaveCopy } from '@/features/risk-curation/risk-curation-domain';
+import { discardToast, newRiskLeaveCopy } from '@/features/risk-curation/risk-curation-domain';
 import type { RiskSheetContext } from './risk-detail-sheet';
 import type { RiskTableColumn } from './risk-table-columns';
 import type { ResolvedView, RiskTableFilter, RiskTableViewRow, RiskTableViewState, SavedViewSummary } from './risk-table-view';
@@ -240,8 +243,19 @@ export function RiskPhoneMoreMenu({ onAdd, importHref = null, trigger }: { onAdd
 
 const unavailableSearch: RiskEditorProps['options']['searchSystems'] = async () => ({ ok: false, formError: 'The selection service is unavailable. Please try again later.' });
 
+/* The last discard's toast while it offers Undo. It outlives the sheet that raised it, so it is not the sheet's state. */
+let discardToastId: string | null = null;
+
 /** §11's `Add risk`: the Risk form in create mode, full screen, with its own Save; Strapi decides the write. */
-export function RiskAddSheetPanel({ context, onClose, onCreated }: { context: RiskSheetContext; onClose: () => void; onCreated: () => void }) {
+export function RiskAddSheetPanel({ context, draft = null, onClose, onCreated, onReopen }: {
+  context: RiskSheetContext;
+  /** What a discarded new risk held, when its Undo reopened the sheet. */
+  draft?: NewRiskDraft | null;
+  onClose: () => void;
+  onCreated: () => void;
+  /** The discard's Undo: open the sheet again from what was typed. */
+  onReopen: (draft: NewRiskDraft) => void;
+}) {
   const { assessment } = context;
   const assigned = assessment.releaseForResponse.assignedAnalyst?.documentId ?? null;
   const options: RiskEditorProps['options'] = {
@@ -257,6 +271,19 @@ export function RiskAddSheetPanel({ context, onClose, onCreated }: { context: Ri
   /* WR-11 (D-17; 16 §7): closing with a typed new risk asks with Phase 16's leave words, as the shell's links do. */
   const [holds, setHolds] = useState(false);
   const [asking, setAsking] = useState(false);
+  /* FE3-16: an open sheet withdraws an earlier discard's toast, whose Undo could no longer reopen what was discarded. */
+  useEffect(() => {
+    if (discardToastId !== null) toast.dismiss(discardToastId);
+    discardToastId = null;
+  }, []);
+  /*
+   * 16-UI-SPEC §7 (D-17, UI-D28): Discard new risk closes the sheet at once. A form that held input offers Undo, which
+   * reopens it with what was typed; an untouched one closes silently. Nothing is sent, so nothing is recorded.
+   */
+  const discard = (typed: NewRiskDraft | null) => {
+    onClose();
+    if (typed) discardToastId = successToast(discardToast(), { action: toastAction('Undo', () => onReopen(typed)) });
+  };
   return (
     <PhoneSheet holdClose={() => { if (holds) setAsking(true); return holds; }} onClose={onClose} slot="risk-add-sheet" title="Add risk">
       <ConfirmDialog
@@ -272,10 +299,11 @@ export function RiskAddSheetPanel({ context, onClose, onCreated }: { context: Ri
       />
       <RiskEditor
         assessmentId={assessment.documentId}
+        draft={draft ?? undefined}
         focusFirstField
         mode="create"
         onCreated={() => { onCreated(); onClose(); }}
-        onDiscard={onClose}
+        onDiscard={discard}
         onHoldsInput={setHolds}
         options={options}
         requestId={assessment.assessmentRequest.documentId}

@@ -106,7 +106,8 @@ export function readAiDataPolicyConfiguration(strapi: { config: { get: (key: str
 /**
  * The boot's one line naming the source (D-16) when the Admin has recorded a ceiling and the deployment sets another:
  * the Admin's applies and the variable is ignored. Null when no policy is recorded, no deployment value is set, or the
- * two agree. A recorded `null` ceiling reads as `none` (no classification approved).
+ * two agree. A recorded `null` ceiling reads as `none`: no ceiling, which refuses every run in production and admits
+ * every classification in development (`isDevelopmentRuntime`).
  */
 export function aiPolicySourceNotice(stored: DataClassification | null | undefined, deploymentCeiling: DataClassification | null): string | null {
   if (stored === undefined || deploymentCeiling === null || stored === deploymentCeiling) return null;

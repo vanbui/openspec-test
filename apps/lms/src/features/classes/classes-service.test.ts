@@ -28,14 +28,22 @@ describe('scoped classes', () => {
     expect(request.cache).toBe('no-store');
     expect(request.headers.get('cache-control')).toBe('private, no-store');
     expect(one).toEqual({ status: 'available', data: { stale: false, classes: [
-      { title: 'Maths', href: '/classes/' + id, subjectLevel: 'Not provided', period: 'Not provided', schedule: 'Monday' },
-      { title: 'Second', subjectLevel: 'Not provided', period: 'Not provided', schedule: 'Not provided' },
+      { title: 'Maths', href: '/classes/' + id, subjectLevel: 'Not provided', period: 'Not provided', schedule: 'Monday', past: false, dates: {} },
+      { title: 'Second', subjectLevel: 'Not provided', period: 'Not provided', schedule: 'Not provided', past: false, dates: {} },
     ] } });
     expect(JSON.stringify(one)).not.toMatch(/private|students|modules|documentId/);
   });
   it('uses supplied metadata and safe fallback titles without exposing identifiers', async () => {
     const result = await createClassesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data: [{ documentId: id, className: ' ', subjectLevel: { subject: { name: 'English' }, level: { name: 'Year 5' } }, academicPeriod: { name: 'Term 1' } }] }) })();
     expect(result).toMatchObject({ data: { classes: [{ title: 'Class details', subjectLevel: 'English · Year 5', period: 'Term 1' }] } });
+  });
+  it('marks a class whose term ended as past, keeping its dates for Home (P18-13)', async () => {
+    const result = await createClassesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data: [
+      { documentId: id, className: 'Old', academicPeriod: { name: 'Term 1', endDate: '2020-04-10T00:00:00.000Z' } },
+      { className: 'Current', startDate: '2020-01-01T00:00:00.000Z', academicPeriod: { name: 'Term 4', endDate: '2999-12-20T00:00:00.000Z' } },
+    ] }) })();
+    expect(result).toMatchObject({ data: { classes: [{ title: 'Old', past: true, dates: { periodEndDate: '2020-04-10T00:00:00.000Z' } },
+      { title: 'Current', past: false, dates: { startDate: '2020-01-01T00:00:00.000Z', periodEndDate: '2999-12-20T00:00:00.000Z' } }] } });
   });
   it.each([401, 403, 404, 429, 503])('preserves HTTP %s instead of empty success', async status => {
     const result = await createClassesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data: [row], error: 'private' }, { status }) })();
@@ -80,27 +88,27 @@ describe('dashboard consumer of scoped classes', () => {
       ...(profileAllowed ? [{ name: 'Profile', menuPath: 'Profile:Profile' }] : []),
     ], operations: ['GET:/api/v1/me/access', ...(classesAllowed ? ['GET:/api/v1/lms/classes'] : []), ...(profileAllowed ? ['GET:/api/v1/lms/me/profile'] : [])] },
   });
-  it('requests exactly six in API order, using access display name and grants independently of enrolment', async () => {
+  it('requests one bounded page of classes, using access display name and grants independently of enrolment', async () => {
     vi.mocked(getShellAccess).mockResolvedValue(shell(true, true));
     const getClasses = vi.spyOn(classesService, 'getClasses').mockResolvedValue({ status: 'available', data: { classes: [], stale: false } });
     try {
-      expect(await getDashboard()).toMatchObject({ status: 'available', data: { greeting: 'Welcome back, Learner', profileAllowed: true } });
-      expect(getClasses).toHaveBeenCalledExactlyOnceWith(1, 6);
+      expect(await getDashboard()).toMatchObject({ status: 'available', data: { greeting: 'Welcome back, Learner', intro: 'Here’s your week.', role: { student: false, tutor: false } } });
+      expect(getClasses).toHaveBeenCalledExactlyOnceWith(1, 25);
     } finally { getClasses.mockRestore(); }
   });
   it('does not request classes without a class grant or infer a display name from session identity', async () => {
     vi.mocked(getShellAccess).mockResolvedValue(shell(false, false, ' '));
     const getClasses = vi.spyOn(classesService, 'getClasses');
     try {
-      expect(await getDashboard()).toEqual({ status: 'available', data: { greeting: 'Welcome back', classes: undefined, profileAllowed: false, dashboardAllowed: true } });
+      expect(await getDashboard()).toEqual({ status: 'available', data: { greeting: 'Welcome back', intro: 'Here’s your week.', role: { student: false, tutor: false }, classes: undefined, dashboardAllowed: true } });
       expect(getClasses).not.toHaveBeenCalled();
     } finally { getClasses.mockRestore(); }
   });
-  it('preserves class failure as a section failure while retaining the greeting and granted profile link', async () => {
+  it('preserves class failure as a section failure while retaining the greeting', async () => {
     vi.mocked(getShellAccess).mockResolvedValue(shell(true, true));
     const getClasses = vi.spyOn(classesService, 'getClasses').mockResolvedValue({ status: 'refused' });
     try {
-      expect(await getDashboard()).toMatchObject({ status: 'available', data: { profileAllowed: true, classes: { status: 'refused' } } });
+      expect(await getDashboard()).toMatchObject({ status: 'available', data: { greeting: 'Welcome back, Learner', classes: { status: 'refused' } } });
     } finally { getClasses.mockRestore(); }
   });
   it('does not return private page data after class transport reports session expiry', async () => {
@@ -135,22 +143,22 @@ describe('class detail and module boundary', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain('Foreign secret');
   });
-  it('authorizes class before modules, preserves API order and strips nested content and identifiers', async () => {
+  it('authorizes class before modules, applies authored order and strips nested content and identifiers', async () => {
     const requests: Request[] = [];
     const fetch = vi.fn(async (request: Request) => {
       requests.push(request);
       if (request.url.includes('/classes/')) return Response.json({ data: { ...row, description: '<script>plain text</script>\nSecond paragraph', zoomLink: 'https://meeting.example.test/join' } });
       return Response.json({ data: [
         { documentId: 'b'.repeat(24), title: 'First in API', orderIndex: 10, moduleType: 'TEST', materials: [{ secret: 'nested private' }] },
-        { title: 'Second in API', orderIndex: 1, startDate: '2026-11-11T10:00:00Z' },
-      ] });
+        { documentId: 'c'.repeat(24), title: 'Second in API', orderIndex: 1, startDate: '2026-11-11T10:00:00Z' },
+      ], meta: { pagination: { page: 1, pageSize: 100, total: 2, pageCount: 1 } } });
     });
     const read = classesService.createClassDetailService({ ...options, fetch });
     const [one, two] = await Promise.all([read(id), read(id)]);
     expect(one).toBe(two);
-    expect(requests.map(r => r.url)).toEqual([baseUrl + '/v1/lms/classes/' + id, baseUrl + '/v1/lms/modules?page=1&pageSize=25&classId=' + id]);
+    expect(requests.map(r => r.url)).toEqual([baseUrl + '/v1/lms/classes/' + id, baseUrl + '/v1/lms/modules?classId=' + id + '&page=1&pageSize=100']);
     for (const request of requests) { expect(request.cache).toBe('no-store'); expect(request.headers.get('cache-control')).toBe('private, no-store'); }
-    expect(one).toMatchObject({ status: 'available', data: { description: '<script>plain text</script>\nSecond paragraph', meeting: 'https://meeting.example.test/join', modules: { data: { modules: [{ title: 'First in API', type: 'Test' }, { title: 'Second in API' }] } } } });
+    expect(one).toMatchObject({ status: 'available', data: { description: '<script>plain text</script>\nSecond paragraph', meeting: 'https://meeting.example.test/join', modules: { data: { modules: [{ title: 'Second in API' }, { title: 'First in API', type: 'Test' }] } } } });
     expect(JSON.stringify(one)).not.toMatch(/nested private|private student|private module|documentId|orderIndex|materials/);
   });
   it.each([403, 404, 429, 503])('preserves authorized header on module HTTP %s', async status => {
@@ -180,7 +188,7 @@ describe('class detail and module boundary', () => {
       const ownId = first ? id : otherId;
       if (request.url.includes('/classes/')) return request.url.endsWith(ownId) ? Response.json({ data: { documentId: ownId, className: first ? 'First own' : 'Second own' } }) : new Response(null, { status: 404 });
       expect(new URL(request.url).searchParams.get('classId')).toBe(ownId);
-      return Response.json({ data: [{ title: first ? 'First module' : 'Second module' }] });
+      return Response.json({ data: [{ documentId: 'm'.repeat(24), title: first ? 'First module' : 'Second module' }], meta: { pagination: { page: 1, pageSize: 100, total: 1, pageCount: 1 } } });
     };
     const one = classesService.createClassDetailService({ ...options, fetch });
     const two = classesService.createClassDetailService({ ...options, getCredentials: async () => ({ authorization: 'Bearer person-two' }), fetch });
@@ -193,20 +201,20 @@ describe('class detail and module boundary', () => {
 
 describe('module pagination and validation', () => {
   it('validates optional filter and bounded page before transport', async () => {
-    const fetch = vi.fn(async (_request: Request) => Response.json({ data: [] }));
+    const fetch = vi.fn(async (_request: Request) => Response.json({ data: [], meta: { pagination: { page: 1, pageSize: 100, total: 0, pageCount: 0 } } }));
     const read = classesService.createModulesService({ baseUrl, getCredentials, fetch });
     for (const query of [{ classId: '../private' }, { page: 0 }, { pageSize: 101 }, { page: 1.5 }]) expect(await read(query)).toEqual({ status: 'unavailable', reason: 'malformed' });
     expect(fetch).not.toHaveBeenCalled();
     expect(await read({ classId: id, page: 2, pageSize: 100 })).toMatchObject({ data: { modules: [], stale: true } });
-    expect(fetch.mock.calls[0]![0].url).toBe(baseUrl + '/v1/lms/modules?page=2&pageSize=100&classId=' + id);
+    expect(fetch.mock.calls[0]![0].url).toBe(baseUrl + '/v1/lms/modules?classId=' + id + '&page=1&pageSize=100');
   });
   it.each([{ data: null }, { data: [{ moduleType: 'UNKNOWN' }] }, { data: [{ startDate: 'invalid' }] }, { data: [], meta: { pagination: { page: 2, pageSize: 25, pageCount: 2, total: 26 } } }, { data: Array.from({ length: 26 }, () => ({})) }])('rejects malformed module success', async body => {
     expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json(body) })({ classId: id })).toEqual({ status: 'unavailable', reason: 'malformed' });
   });
   it('retains empty and one module as distinct successful results with optional-field copy', async () => {
-    for (const data of [[], [{}]]) {
-      const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data }) })({ classId: id });
-      expect(result).toMatchObject({ status: 'available', data: { stale: false, modules: data.map(() => ({ title: 'Not provided', description: 'No module description has been provided.', type: '', start: '', end: '' })) } });
+    for (const data of [[], [{ documentId: 'm'.repeat(24) }]]) {
+      const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data, meta: { pagination: { page: 1, pageSize: 100, total: data.length, pageCount: data.length ? 1 : 0 } } }) })({ classId: id });
+      expect(result).toMatchObject({ status: 'available', data: { stale: false, modules: data.map(() => ({ title: 'Not provided', description: '', type: '', start: '', end: '' })) } });
     }
   });
 });
@@ -280,16 +288,18 @@ describe('server route admission', () => {
   });
 });
 
+const modulePage = (data: unknown[]) => ({ data, meta: { pagination: { page: 1, pageSize: 100, total: data.length, pageCount: Math.ceil(data.length / 100) } } });
+
 it('retains validated parent and module identifiers for contextual discovery', async () => {
   const moduleId = 'm'.repeat(24);
-  const result = await classesService.createClassDetailService({ baseUrl, getCredentials, fetch: async request => Response.json(request.url.includes('/classes/') ? { data: row } : { data: [{ documentId: moduleId, title: 'Lesson' }] }) })(id);
+  const result = await classesService.createClassDetailService({ baseUrl, getCredentials, fetch: async request => Response.json(request.url.includes('/classes/') ? { data: row } : modulePage([{ documentId: moduleId, title: 'Lesson' }])) })(id);
   expect(result).toMatchObject({ data: { classId: id, modules: { data: { modules: [{ id: moduleId, classId: id }] } } } });
 });
 
 
 it('launches module test links and scoped media without private sources', async () => {
   const moduleId = 'm'.repeat(24), recordingId = 'r'.repeat(24), videoId = 'v'.repeat(24);
-  const fetch = async () => Response.json({ data: [{ documentId: moduleId, classRecordings: [{ documentId: recordingId, title: 'Lesson recording', playbackUrl: 'private-list-source' }], homeworkVideos: [{ documentId: videoId, title: 'Walkthrough' }], onlineTests: [{ documentId: 't'.repeat(24), title: 'Future test' }] }] });
+  const fetch = async () => Response.json(modulePage([{ documentId: moduleId, classRecordings: [{ documentId: recordingId, title: 'Lesson recording', playbackUrl: 'private-list-source' }], homeworkVideos: [{ documentId: videoId, title: 'Walkthrough' }], onlineTests: [{ documentId: 't'.repeat(24), title: 'Future test' }] }]));
   const scoped = await classesService.createModulesService({ baseUrl, getCredentials, fetch })({ classId: id });
   expect(scoped).toMatchObject({ data: { modules: [{ resources: [
     { title: 'Future test', href: `/tests/${'t'.repeat(24)}` },
@@ -297,22 +307,22 @@ it('launches module test links and scoped media without private sources', async 
     { title: 'Walkthrough', href: `/homework-videos/${videoId}?classId=${id}&moduleId=${moduleId}` },
   ] }] } });
   expect(JSON.stringify(scoped)).not.toMatch(/private-list-source/);
-  expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch })({})).toMatchObject({ data: { modules: [{ resources: [] }] } });
+  expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch })({})).toEqual({ status: 'unavailable', reason: 'malformed' });
 });
 
-it('labels Student-only material and homework items for a viewer without Student enrolment (P10-01/02)', async () => {
+it('links a Tutor to their class materials and the Tutor homework page (TUT-14, superseding P10-01/02)', async () => {
   const moduleId = 'm'.repeat(24), materialId = 'a'.repeat(24), homeworkId = 'h'.repeat(24), testId = 't'.repeat(24);
-  const fetch = async () => Response.json({ data: [{ documentId: moduleId,
+  const fetch = async () => Response.json(modulePage([{ documentId: moduleId,
     materials: [{ documentId: materialId, title: 'Reading guide' }, { documentId: 'b'.repeat(24), title: 'Reading guide' }],
     writingHomeworks: [{ documentId: homeworkId, title: 'Narrative été <b>' }],
-    onlineTests: [{ documentId: testId, title: 'Quiz' }] }] });
+    onlineTests: [{ documentId: testId, title: 'Quiz' }] }]));
   const tutor = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { studentTests: false, preview: true, insights: true, studentContent: false })({ classId: id });
   expect(tutor).toMatchObject({ data: { modules: [{ resources: [
     { kind: 'link', key: `insights:${testId}`, href: `/tests/${testId}/insights` },
     { kind: 'link', key: `preview:${testId}`, href: `/tests/${testId}/preview` },
-    { kind: 'note', key: `material:${materialId}`, title: 'Reading guide', note: classesService.studentOnlyMaterialNote },
-    { kind: 'note', key: `material:${'b'.repeat(24)}`, title: 'Reading guide', note: classesService.studentOnlyMaterialNote },
-    { kind: 'note', key: `homework:${homeworkId}`, title: 'Narrative été <b>', note: classesService.studentOnlyHomeworkNote },
+    { kind: 'link', key: `material:${materialId}`, title: 'Reading guide', href: `/materials/${materialId}?classId=${id}&moduleId=${moduleId}` },
+    { kind: 'link', key: `material:${'b'.repeat(24)}`, title: 'Reading guide', href: `/materials/${'b'.repeat(24)}?classId=${id}&moduleId=${moduleId}` },
+    { kind: 'link', key: `homework:${homeworkId}`, title: 'Narrative été <b>', href: `/classes/${id}/homework/${homeworkId}` },
   ] }] } });
   const student = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { studentTests: true, preview: false, studentContent: true })({ classId: id });
   expect(student).toMatchObject({ data: { modules: [{ resources: [
@@ -321,13 +331,13 @@ it('labels Student-only material and homework items for a viewer without Student
     { kind: 'link', href: `/materials/${'b'.repeat(24)}?classId=${id}&moduleId=${moduleId}` },
     { kind: 'link', href: `/homework/${homeworkId}` },
   ] }] } });
-  const empty = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json({ data: [{ documentId: moduleId }] }) }, { studentTests: false, preview: true, studentContent: false })({ classId: id });
+  const empty = await classesService.createModulesService({ baseUrl, getCredentials, fetch: async () => Response.json(modulePage([{ documentId: moduleId }])) }, { studentTests: false, preview: true, studentContent: false })({ classId: id });
   expect(empty).toMatchObject({ data: { modules: [{ resources: [] }] } });
 });
 
 it('offers only scoped Tutor previews without enrolment and preserves mixed-role Student links', async () => {
   const testId = 't'.repeat(24), moduleId = 'm'.repeat(24);
-  const fetch = vi.fn(async (_request: Request) => Response.json({ data: [{ documentId: moduleId, onlineTests: [{ documentId: testId, title: 'Synthetic test' }] }] }));
+  const fetch = vi.fn(async (_request: Request) => Response.json(modulePage([{ documentId: moduleId, onlineTests: [{ documentId: testId, title: 'Synthetic test' }] }])));
   for (const studentTests of [false, true]) {
     const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: true, studentTests })({ classId: id });
     expect(result).toMatchObject({ data: { modules: [{ resources: [
@@ -338,14 +348,16 @@ it('offers only scoped Tutor previews without enrolment and preserves mixed-role
   const denied = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: false, studentTests: false })({ classId: id });
   expect(denied).toMatchObject({ data: { modules: [{ resources: [] }] } });
   const unscoped = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: true, studentTests: false })({});
-  expect(unscoped).toMatchObject({ data: { modules: [{ resources: [] }] } });
+  expect(unscoped).toEqual({ status: 'unavailable', reason: 'malformed' });
   expect(fetch.mock.calls.every(([request]) => request.method === 'GET' && new URL(request.url).pathname === '/api/v1/lms/modules')).toBe(true);
 });
 
 it('resolves preview links from the current Function and operation independently of Student membership', async () => {
   const testId = 't'.repeat(24), moduleId = 'm'.repeat(24);
   const originalClient = clientModule.createLmsServerClient;
-  const fetch = vi.fn(async (request: Request) => Response.json(request.url.includes('/classes/') ? { data: row } : { data: [{ documentId: moduleId, onlineTests: [{ documentId: testId }] }] }));
+  // R2 joins each module test to the complete own-state test list (lms-phase-16-student-clarity item 1).
+  const tests = { data: [{ documentId: testId, testType: 'MODULE', deliveryMode: 'ONLINE', ownAttempt: { state: 'NOT_STARTED' } }], meta: { pagination: { page: 1, pageSize: 100, total: 1, pageCount: 1 } } };
+  const fetch = vi.fn(async (request: Request) => Response.json(request.url.includes('/classes/') ? { data: row } : request.url.includes('/online_tests') ? tests : modulePage([{ documentId: moduleId, onlineTests: [{ documentId: testId }] }])));
   const client = vi.spyOn(clientModule, 'createLmsServerClient').mockImplementation(options => originalClient({ ...options, baseUrl, getCredentials, fetch }));
   try {
     for (const enrolled of [false, true]) for (const functionGranted of [false, true]) for (const operationGranted of [false, true]) {
@@ -366,7 +378,7 @@ it('resolves preview links from the current Function and operation independently
       } else throw new Error('Expected authorized modules');
     }
     expect(isCurrentRoute(`/tests/${testId}/preview`, '/classes')).toBe(true);
-    expect(isCurrentRoute(`/tests/${testId}/preview`, '/tests')).toBe(false);
+    expect(isCurrentRoute(`/tests/${testId}/preview`, '/todo')).toBe(false);
     expect(isCurrentRoute(`/tests/${testId}/insights`, '/classes')).toBe(true);
     expect(isCurrentRoute(`/tests/${testId}/preview/extra`, '/classes')).toBe(false);
   } finally { client.mockRestore(); }
@@ -374,18 +386,18 @@ it('resolves preview links from the current Function and operation independently
 
 it('offers insights only for returned test identities inside current class/module scope', async () => {
   const testId = 't'.repeat(24), moduleId = 'm'.repeat(24);
-  const fetch = vi.fn(async (_request: Request) => Response.json({ data: [{ documentId: moduleId, onlineTests: [{ documentId: testId, title: 'Scoped evidence' }, { title: 'No identity' }] }] }));
+  const fetch = vi.fn(async (_request: Request) => Response.json(modulePage([{ documentId: moduleId, onlineTests: [{ documentId: testId, title: 'Scoped evidence' }, { title: 'No identity' }] }])));
   for (const insights of [false, true]) {
     const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: false, studentTests: false, insights })({ classId: id });
     expect(result).toMatchObject({ data: { modules: [{ resources: insights ? [{ title: 'Insights: Scoped evidence', href: `/tests/${testId}/insights` }] : [] }] } });
   }
-  expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: false, studentTests: false, insights: true })({})).toMatchObject({ data: { modules: [{ resources: [] }] } });
+  expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch }, { preview: false, studentTests: false, insights: true })({})).toEqual({ status: 'unavailable', reason: 'malformed' });
 });
 
 it('requires the insights Function and both current aggregate operations for class discovery without preview or enrolment', async () => {
   const testId = 't'.repeat(24);
   const originalClient = clientModule.createLmsServerClient;
-  const fetch = vi.fn(async (request: Request) => Response.json(request.url.includes('/classes/') ? { data: row } : { data: [{ documentId: 'm'.repeat(24), onlineTests: [{ documentId: testId }] }] }));
+  const fetch = vi.fn(async (request: Request) => Response.json(request.url.includes('/classes/') ? { data: row } : modulePage([{ documentId: 'm'.repeat(24), onlineTests: [{ documentId: testId }] }])));
   const client = vi.spyOn(clientModule, 'createLmsServerClient').mockImplementation(options => originalClient({ ...options, baseUrl, getCredentials, fetch }));
   try {
     for (const functionGranted of [false, true]) for (const grants of [[], ['GET:/api/v1/lms/online_tests/{testId}/score_stats'], ['GET:/api/v1/lms/online_tests/{testId}/kp_cohort'], ['GET:/api/v1/lms/online_tests/{testId}/score_stats', 'GET:/api/v1/lms/online_tests/{testId}/kp_cohort']]) {
@@ -398,4 +410,52 @@ it('requires the insights Function and both current aggregate operations for cla
       expect(result.data.modules.data.modules[0].resources.map(resource => resource.kind === 'link' ? resource.href : undefined)).toEqual(functionGranted && grants.length === 2 ? [`/tests/${testId}/insights`] : []);
     }
   } finally { client.mockRestore(); }
+});
+
+
+describe('complete authored module collection', () => {
+  const moduleId = (n: number) => n.toString(36).padStart(24, '0');
+  type Row = { documentId?: string; title?: string; orderIndex?: number };
+  const transport = (rows: Row[], change?: (body: { data: Row[]; meta: { pagination: { page: number; pageSize: number; pageCount: number; total: number } } }, page: number) => void) => vi.fn(async (request: Request) => {
+    const query = new URL(request.url).searchParams, page = Number(query.get('page')), pageSize = Number(query.get('pageSize'));
+    expect(query.get('classId')).toBe(id);
+    const body = { data: rows.slice((page - 1) * pageSize, page * pageSize), meta: { pagination: { page, pageSize, total: rows.length, pageCount: Math.ceil(rows.length / pageSize) } } };
+    change?.(body, page);
+    return Response.json(body);
+  });
+  it('sorts across backend pages before display paging, preserves zero, ties and missing order', async () => {
+    const rows: Row[] = Array.from({ length: 103 }, (_, n) => ({ documentId: moduleId(n), orderIndex: 20 }));
+    rows[100].orderIndex = 0; rows[101].orderIndex = 1; delete rows[102].orderIndex;
+    const fetch = transport(rows), read = classesService.createModulesService({ baseUrl, getCredentials, fetch });
+    const [first, second] = await Promise.all([read({ classId: id, pageSize: 2 }), read({ classId: id, page: 2, pageSize: 2 })]);
+    expect(first).toMatchObject({ data: { modules: [{ id: moduleId(100) }, { id: moduleId(101) }], pagination: { pageCount: 52, total: 103 } } });
+    expect(second).toMatchObject({ data: { modules: [{ id: moduleId(0) }, { id: moduleId(1) }] } });
+    expect(await read({ classId: id, page: 52, pageSize: 2 })).toMatchObject({ data: { modules: [{ id: moduleId(102) }] } });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([1000, 1001])('bounds a complete %s-record collection', async count => {
+    const fetch = transport(Array.from({ length: count }, (_, n) => ({ documentId: moduleId(n) })));
+    const result = await classesService.createModulesService({ baseUrl, getCredentials, fetch })({ classId: id });
+    expect(result.status).toBe(count === 1000 ? 'available' : 'unavailable');
+    expect(fetch).toHaveBeenCalledTimes(count === 1000 ? 10 : 1);
+  });
+  it.each(['duplicate', 'missing-id', 'total', 'pageCount', 'page', 'pageSize', 'short', 'no-pagination'] as const)('rejects %s instead of a misleading partial order', async mode => {
+    const fetch = transport(Array.from({ length: 101 }, (_, n) => ({ documentId: moduleId(n) })), (body, page) => {
+      if (page !== 2) return;
+      if (mode === 'duplicate') body.data[0].documentId = moduleId(0);
+      if (mode === 'missing-id') delete body.data[0].documentId;
+      if (mode === 'total') body.meta.pagination.total++;
+      if (mode === 'pageCount') body.meta.pagination.pageCount++;
+      if (mode === 'page') body.meta.pagination.page++;
+      if (mode === 'pageSize') body.meta.pagination.pageSize--;
+      if (mode === 'short') body.data = [];
+      if (mode === 'no-pagination') Reflect.deleteProperty(body, 'meta');
+    });
+    expect(await classesService.createModulesService({ baseUrl, getCredentials, fetch })({ classId: id })).toEqual({ status: 'unavailable', reason: 'malformed' });
+  });
+  it('retains the admitted class summary after an intermediate page fails', async () => {
+    const pages = transport(Array.from({ length: 101 }, (_, n) => ({ documentId: moduleId(n) })));
+    const fetch = async (request: Request) => request.url.includes('/classes/') ? Response.json({ data: row }) : new URL(request.url).searchParams.get('page') === '2' ? new Response(null, { status: 503 }) : pages(request);
+    expect(await classesService.createClassDetailService({ baseUrl, getCredentials, fetch })(id)).toMatchObject({ status: 'available', data: { summary: { title: 'Maths' }, modules: { status: 'unavailable', reason: 'service' } } });
+  });
 });

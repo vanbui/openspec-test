@@ -13,6 +13,7 @@ test.beforeAll(() => { if (!journeyEnabled) throw new Error('Public frame checks
 const surfaces = [
   { name: 'sign-in', path: '/sign-in', heading: 'Sign in' },
   { name: 'enrol', path: '/enrol', heading: 'Enrol at a learning centre' },
+  { name: 'privacy-notice', path: '/enrol/privacy', heading: "How we use and keep your family's information" },
   { name: 'exam', path: `/exam/${'x'.repeat(43)}`, heading: undefined },
   { name: 'not-found', path: '/this-page-does-not-exist', heading: 'Page not found' },
 ] as const;

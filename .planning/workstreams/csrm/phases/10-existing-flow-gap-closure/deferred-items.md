@@ -3,7 +3,7 @@
 ## Deferred Items
 
 - The direct dependency `@radix-ui/react-dialog` (1.1.15) in `apps/csrm/package.json` is no longer imported by any app source after plan 10-08
-  status: open
+  status: acknowledged
   **What:** 10-08 moved the mobile navigation sheet (`apps/csrm/src/components/shell/capability-navigation.tsx`) to the `radix-ui` build every other primitive uses, so the leave warning stacks above the sheet in one layer and focus stack. The older direct package now only adds a second Radix copy to the lockfile.
   **Where to resolve:** a dependency-hygiene change that removes it from `package.json` and refreshes `pnpm-lock.yaml`, with the full gate. 10-08 did not change dependencies (AGENTS.md: no dependency change without a concrete reason inside the plan's scope).
 
@@ -20,7 +20,7 @@
   **Where to resolve:** a seed-tooling change that excludes `csrm-control-titles.json` from the catalogue count (or validates it as the title file), with `scripts/verify-csrm-seed-runtime.mjs` checked the same way.
 
 - `ControlsAdministrationRecord` in `docs/references/specification.json` lists `updatedAt` as required, but Strapi's Controls projection and the web's closed `controlAdministrationRecordSchema` both omit it
-  status: open
+  status: acknowledged
   **What:** found in plan 10-23 (walkthrough fix 2) while checking every bound the Controls contract declares. The server and the web agree with each other, so nothing fails; the specification says more than either serves. Adding the field is an API change outside Phase 10's seven (D-03), and fix 2 checks only the string bounds.
   **Where to resolve:** an API-alignment change that either serves `updatedAt` on the Controls record (and adds it to the web parser and the contract parity guard, D-02) or drops it from the record's `required` list, with `api:check`.
 
@@ -31,13 +31,13 @@
   **Where to resolve:** a content pass over the rest of `pspf-release-2026.json`'s titles in `csrm-control-titles.json`, applying the same rule. List each replaced title under `supersededTitles`, so that a seeded start renames it and keeps an operator's edit, and pin the corrections in `control-titles.unit.test.ts`. The worksheet format is `p10-23-f3-title-review.md` (session scratchpad).
 
 - The Phase 7 fixtures RAR-E2E-P7-OVERDUE-001 (`under-review`) and RAR-E2E-P7-DUESOON-001 (`questionnaire-in-progress`) hold no questionnaire and no assessment, a state the workflow cannot reach, so their lifecycle stepper shows `Submitted` as the current step
-  status: open
+  status: acknowledged
   **What:** found in plan 10-23 (walkthrough fix 4). The workflow writes `questionnaire-in-progress` only when a Requestor saves an answer on a released questionnaire (`nextRequestStatusAfterDraft`, `questionnaire-workflow.ts`), and `under-review` only on an accepted assessment edit (`transitionForAcceptedEdit`, `assessment-workflow.ts`); the only questionnaire removal is a replacement, which needs `submitted`. The Phase 7 seed (`seed-analyst-insights.ts`, D-23) writes both statuses with no relations so that no request is `submitted`, and its test pins four requests, two assessments and no `submitted` request. Strapi's `projectRequestLifecycle` derives the step from relations alone, so both read as the Submitted step. Fix 4 keeps the analyst's Next action line to the actions the page offers (`analystRequestLifecycle`), so the line no longer names generation; the stepper still shows the served step beside an `Under review` or `Questionnaire in progress` badge.
   **Where to resolve:** a fixture change that gives the due-soon request a released questionnaire and the overdue request a questionnaire and an assessment, revising `analyst-insights-seed.integration.test.ts`'s pinned counts and checking every journey that counts requestor questionnaires or assessments; or a Strapi lifecycle change that reads the request status as well as the relations (an API behaviour change outside Phase 10's seven, D-03). The pilot schedules it; Phase 11 (UX-06 follow-up) is the candidate.
   **Pilot decision (2026-10-03, walkthrough round 2):** the pilot agreed to defer both fixtures; they stay as seeded until the route above is scheduled.
 
 - The vendored CPS 230 and CPS 234 control descriptions keep PDF-extraction leftovers
-  status: open
+  status: acknowledged
   **What:** found in the pilot's walkthrough round 2 of plan 10-23 (2026-10-03). The `statement` text in `apra-cps-230-2026.json` and `apra-cps-234-2019.json` keeps artefacts of the PDF extraction:
   - CPS-230-38 carries footnote 12 (`12 An entity may have a number of BCPs. …`) and the next heading (`Business continuity plan`);
   - CPS-230-22, CPS-230-51 and CPS-234-34 end with the following heading (`Operational risk management`, `Service provider agreements`, `APRA notification`), and CPS-234-34 also carries footnote 13;
@@ -46,22 +46,22 @@
   **Where to resolve:** Phase 22 (Admin-owned reference data), which owns curated reference text, or a quick task that adds a curated description overlay (as `csrm-control-titles.json` does for titles) with a guard test, leaving the vendored files as retrieved.
 
 - Title and summary columns on lists outside Phase 10 still force their tables wide at 1440
-  status: open
+  status: acknowledged
   **What:** found while checking fix 7 (B3) of plan 10-23 for the same gap. These DataTable columns hold long free text without the long-text option (direction §4 DataTable, X-3), so a long value stays on one line: `Title` in `request-table.tsx`, `assessment-list.tsx`, `questionnaire-list.tsx` and `questionnaire-review-list.tsx`; `Summary` in `assessment-list.tsx` and `released-assessment.tsx`. None is a Phase 10 list surface (UI-SPEC §16 covers the Administration lists, fixed in fix 7), and an overflowing table scrolls inside its labelled region (D-29), so no page overflows.
   **Where to resolve:** a list-polish change that sets `wrap: true` on each column and clamps its cell content to two lines, as the Administration lists and the Risk Register statement do, with a unit test per list and a 1440 width check in each list's journey.
 
 - Open question for the operator: is ISO/IEC 27001:2022 Annex A control 8.1 printed `User endpoint devices` or `User end point devices`?
-  status: open
+  status: acknowledged
   **What:** raised by the independent audit of all 386 control titles in plan 10-23 (Fix 3c, 2026-10-03). `csrm-control-titles.json` names Annex A 8.1 `User endpoint devices`, which matches ISO/IEC 27002:2022. The auditor recalls, without a copy to hand, that the Annex A table of ISO/IEC 27001:2022 prints `User end point devices`. The title file's `sources` note promises ISO's own spelling of the Annex A control names. All 93 Annex A names otherwise match, and the audit found no fault in them. The title is unchanged, because there is no licensed copy of the standard to check it against.
   **Where to resolve:** the operator checks 8.1 against a licensed copy of ISO/IEC 27001:2022 (Annex A, Table A.1). If the standard prints `User end point devices`, a content change sets that title, lists `User endpoint devices` under `supersededTitles` for `iso-iec-27001-2022-annex-a.json`, and updates `control-titles.unit.test.ts`, so a seeded start renames the seed-written name and keeps an operator's own. If it prints `User endpoint devices`, close this item with no change.
 
 - A waiting answer save sent on `pagehide` (reload, close, an external address) may never reach the server (code review IN-304)
-  status: open
+  status: acknowledged
   **What:** found by the Phase 10 code review (`10-REVIEW.md`, IN-304). The autosave hook sends a waiting save at once on `pagehide` and on unmount, as a Server Action request; the browser may cancel that request as the document unloads. A tab switch (`visibilitychange` to hidden) completes. UI-SPEC §6.2 says the save is sent at once, which holds, but it is not guaranteed to arrive. The leave guard's `beforeunload` warning (D-12) is the protection for reload, close and external navigation, so a Requestor is asked before leaving with a save waiting. The limit is recorded beside the hook (`use-answer-autosave.ts`) and next to UI-D11.
   **Where to resolve:** a save that survives unload needs a `keepalive` or `sendBeacon` endpoint. A web route would be a frontend API facade (AGENTS.md non-negotiable), so it needs a Strapi endpoint that accepts a beacon request with the session's authorisation, decided by the pilot as an API change in a later phase (no roadmap phase owns it yet). Until then this stays a recorded limit.
 
 - Assessment-side 409 refusals (assessment save, Risk save, release, and the assessment-draft start) still say "This assessment changed. Reload and try again." or a generic fallback, without a closed reason (verification warning W-1, code review WR-205 note)
-  status: open
+  status: acknowledged
   **What:** found by the Phase 10 verifier (`10-VERIFICATION.md`, W-1). D-22's closed reason codes cover the refusals the UAT met (requests, questionnaires, questionnaire generation; plans 10-06 and 10-07). The assessment workflow's 409s carry no reason, so `assessment-actions.ts` keeps its generic copy, and a refused draft start can only show the fallback sentence (lane 2 of the code review). UX-06's general rule (a refusal states its real reason) is therefore not yet met on the assessment side.
   **Where to resolve:** Phase 17.1 (review, peer approval and risk acceptance), whose numbered acceptance rounds lock analyst editing and add new assessment refusal states: extend D-22's closed list to the assessment workflow there (Strapi throw sites, the specification, the web parser and `refusal-copy.ts`), with the same proof as plan 10-06 (every code through the API, the three lists identical).
   **Pilot ruling (2026-10-03):** deferred to Phase 17.1. The dated note in `.planning/phases/17.1-review-peer-approval-and-risk-acceptance/17.1-CONTEXT.md` ("Carried from Phase 10") names the routes and the "changed, reload" copy. The item stays here, open, until Phase 17.1 closes it.

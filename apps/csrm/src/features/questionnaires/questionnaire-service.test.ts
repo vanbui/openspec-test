@@ -361,4 +361,10 @@ describe('the Requestor’s questionnaire reads carry no AI internals (CR-401)',
     const review = await service.getQuestionnaireGovernanceQuestions('questionnaire-1');
     expect(review.data?.definition[0]).toMatchObject({ questionKey: 'internet-facing', aiOrigin: 'generated', answered: true });
   });
+
+  it('reads a questionnaire started without AI, which has no questions yet, as an empty governance list (22-25; G-20)', async () => {
+    get.mockResolvedValueOnce({ data: { data: [] }, response: { status: 200 } });
+
+    await expect(service.getQuestionnaireGovernanceQuestions('questionnaire-1')).resolves.toEqual({ data: { definition: [], placements: [] }, error: null });
+  });
 });

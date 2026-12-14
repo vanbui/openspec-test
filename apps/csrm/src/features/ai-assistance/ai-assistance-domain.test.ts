@@ -21,14 +21,22 @@ describe('AI data policy presentation (12-UI-SPEC §11)', () => {
     expect(aiPolicyCaption(refused)).toBeNull();
     expect(aiPolicyRefusal(refused)).toEqual({
       title: 'AI generation isn’t available for this request',
-      description: 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.',
+      description: 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.',
     });
     expect(aiPolicyRefusal({ ...allowed, status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED' })?.description)
-      .toBe('The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.');
+      .toBe('The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.');
   });
 
-  it.each(['AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED', 'CONTEXT_TOO_LARGE'])('reads the %s job failure, ending in Contact your administrator.', (code) => {
-    expect(aiJobFailureCopy(code)).toMatch(/Contact your administrator\.$/);
+  /* 22-24 (ruling 27; 22-UI-SPEC pilot amendment 4): the policy codes point to the Admin's AI data policy. */
+  it.each(['AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED'])('reads the %s job failure, ending in the Admin’s AI data policy', (code) => {
+    expect(aiJobFailureCopy(code)).toMatch(/ The Admin sets this limit in the AI data policy\.$/);
+    expect(aiJobFailureCopy(code)).not.toContain('Contact your administrator.');
+  });
+
+  /* The unchanged context case: no policy sets that limit, so it keeps 12 §11.2's contact sentence. */
+  it('keeps Contact your administrator. on the CONTEXT_TOO_LARGE job failure', () => {
+    expect(aiJobFailureCopy('CONTEXT_TOO_LARGE')).toBe('This request holds more information than CSRM can send to the AI at once, so nothing was sent. Contact your administrator.');
+    expect(aiJobFailureCopy('CONTEXT_TOO_LARGE')).not.toContain('AI data policy');
   });
 
   it('leaves every other failure code to the card', () => {

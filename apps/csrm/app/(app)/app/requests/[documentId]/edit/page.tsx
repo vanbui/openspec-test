@@ -9,7 +9,7 @@ import { filesSectionFor } from '@/features/attachments/files-section';
 import { RequestForm } from '@/features/requests/request-form';
 import { toRequestFormValues } from '@/features/requests/request-form-values';
 import { canRequestorEdit } from '@/features/requests/request-domain';
-import { getRequest, hydrateInformationAssetSelections, hydrateInformationSystemSelections } from '@/features/requests/request-service';
+import { getRequest, getRequestFormMetadata, hydrateInformationAssetSelections, hydrateInformationSystemSelections } from '@/features/requests/request-service';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { recordRouteMetadata } from '@/lib/metadata/record-route-metadata';
 import { draftOwnerKey } from '@/lib/session-drafts/draft-owner-key';
@@ -56,10 +56,13 @@ export default async function EditRequestPage({ params }: EditRequestPageProps) 
    * (RESEARCH Pitfall 17).
    */
   const sessionAdapter = getSessionAdapter();
-  const [session, files] = await Promise.all([
+  const [session, files, lists] = await Promise.all([
     sessionAdapter.current(),
     request.attachments ? listRequestAttachments(request.documentId) : Promise.resolve(null),
+    /* 22-29 (D-19; 22-UI-SPEC §7.3): Division and Business unit choose from the Admin's lists. */
+    getRequestFormMetadata(),
   ]);
+  if (lists.error) return <><UnavailableEditHeader />{lists.error.status === 403 ? <PermissionDeniedState /> : <ErrorState />}</>;
   const ownerKey = session ? draftOwnerKey(session) : null;
 
   return (
@@ -68,6 +71,7 @@ export default async function EditRequestPage({ params }: EditRequestPageProps) 
       <RequestForm
         assets={assets.data ?? []}
         defaultValues={toRequestFormValues(request)}
+        divisions={lists.data}
         documentId={request.documentId}
         draftOwnerKey={ownerKey}
         files={filesSectionFor(request, files, { viewer: 'requestor', draftOwnerKey: ownerKey })}

@@ -12,7 +12,7 @@ import { runReminders } from "../src/csrm/reminders/reminder-run";
 import { grantCacheFor } from "../src/platform/grant-cache";
 import type { EmailContext, EmailResult, EmailTransport, ResolvedEmailMessage } from "../src/platform/mailer/contracts";
 import { createMailer } from "../src/platform/mailer/service";
-import { seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { seedAwaitingExecutiveAssessment, seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 20 (20-15; D-27, D-28 as amended 2026-11-23; ruling 4 (A); NOTIFY-02 criterion 2): reminder email through the
@@ -548,4 +548,28 @@ test("20-review: a delivery the Query Engine settles keeps the documentId, publi
   const to = await emailOf(h, f.treatmentOwner);
   const mine = (sent: typeof failing.sent) => sent.filter((entry) => entry.message.to === to && entry.message.text.includes(f.treatRiskId)).length;
   assert.deepEqual([mine(failing.sent), mine(succeeding.sent)], [1, 1], "NOT_ONE_FAILED_SEND_AND_ONE_RETRY");
+});
+
+/*
+ * The v2.0 milestone audit (W5; D-08 and D-17's analyst-participant exception): a decision waits before release, when the
+ * participant page reads as missing to a human Security Analyst, so their email opens the analyst page, as the in-app
+ * reminder does. Anyone else's still opens the participant page. Last in the file: it runs the reminders nine days ahead.
+ */
+test("W5: a decision-waiting email opens the analyst page for a human Security Analyst, and the participant page for anyone else", async () => {
+  const h = await harnessPromise;
+  const plain = await seedAwaitingExecutiveAssessment(h, { label: "email plain" });
+  const asAnalyst = await seedAwaitingExecutiveAssessment(h, { label: "email sam" });
+  await h.updateFixtureDocument("api::csrm-risk.csrm-risk", asAnalyst.riskId, { executiveApprover: h.users.secondAnalyst });
+  const since = Date.now();
+  await h.withBackendFixture((backend: Core.Strapi) => runReminders(backend, { now: new Date(Date.now() + 9 * 86_400_000), trigger: "test" }));
+  await h.emailSenderDrain();
+  const emails = await capturedSince(h, since);
+  const linkTo = async (userId: string, assessmentId: string) => {
+    const to = await emailOf(h, userId);
+    const mine = emails.filter((file) => file.to === to && String(file.text).includes(assessmentId));
+    assert.equal(mine.length, 1, `NOT_EXACTLY_ONE_DECISION_EMAIL_${userId}`);
+    return /http:\/\/127\.0\.0\.1:3000(\/\S+)/u.exec(String(mine[0].text))?.[1];
+  };
+  assert.equal(await linkTo(h.users.executiveApprover, plain.assessmentId), `/app/assessments/${plain.assessmentId}#your-decisions`, "PARTICIPANT_LINK");
+  assert.equal(await linkTo(h.users.secondAnalyst, asAnalyst.assessmentId), `/app/review/assessments/${asAnalyst.assessmentId}#your-decisions`, "ANALYST_LINK");
 });

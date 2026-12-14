@@ -5,8 +5,9 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
  * Phase 20 (20-12; D-22): division and business-unit suggestions, at most eight distinct trimmed values in use,
- * case-folded and alphabetical, containing q: every request but another person's draft for a human Security Analyst,
- * and only the caller's own requests for anyone else, so no Requestor learns of another's request.
+ * case-folded and alphabetical, containing q, from every request but another person's draft. Phase 22 (22-29; D-19)
+ * narrows the read to human Security Analysts: the request form chooses from the Admin's lists, so every other caller,
+ * the Requestors, the risk owner and the Admin among them, is 403, and no Requestor learns of another's request.
  */
 const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
@@ -18,7 +19,7 @@ async function suggest(query: string, identity?: string): Promise<{ status: numb
   return { status: response.status, data: body.data };
 }
 
-test("suggestions are distinct, trimmed, case-folded and alphabetical, scoped to the caller (Phase 20 D-22)", async () => {
+test("suggestions are distinct, trimmed, case-folded and alphabetical, and read by human Security Analysts alone (Phase 20 D-22; Phase 22 D-19)", async () => {
   const harness = await harnessPromise;
   const make = (number: string, requestor: "owner" | "otherRequestor", division: string, requestStatus = "submitted") =>
     harness.createAssessmentRequestFixture({ requestNumber: number, title: `Suggestion ${number}`, requestStatus, requestor, division } as never);
@@ -31,11 +32,13 @@ test("suggestions are distinct, trimmed, case-folded and alphabetical, scoped to
   const bob = await suggest("field=division&q=fiscal");
   assert.equal(bob.status, 200, "SUGGEST_ANALYST_STATUS");
   assert.deepEqual(bob.data, ["Fiscal Field Operations", "Fiscal Planning"], "SUGGEST_ANALYST_VALUES");
-  const jane = await suggest("field=division&q=fiscal", harness.identities.owner);
-  assert.equal(jane.status, 200, "SUGGEST_REQUESTOR_STATUS");
-  assert.deepEqual(jane.data, ["Fiscal Planning"], "SUGGEST_REQUESTOR_SEES_ANOTHERS_REQUEST");
-  const maya = await suggest("field=division&q=fiscal", harness.identities.otherRequestor);
-  assert.ok((maya.data as string[]).includes("Fiscal Secret Draft"), "SUGGEST_OWN_DRAFT_MISSING");
+  // 22-29 (D-19): Jane, Maya, the risk owner and the Admin are refused, and nothing is served to them.
+  for (const [label, identity] of [["JANE", harness.identities.owner], ["MAYA", harness.identities.otherRequestor],
+    ["RISK_OWNER", harness.identities.riskOwner], ["ADMIN", harness.identities.admin]] as const) {
+    const refused = await suggest("field=division&q=fiscal", identity);
+    assert.equal(refused.status, 403, `SUGGEST_${label}_NOT_REFUSED`);
+    assert.equal(Array.isArray(refused.data), false, `SUGGEST_${label}_SERVED_VALUES`);
+  }
 
   for (const query of ["field=division&q=", `field=division&q=${"x".repeat(101)}`, "field=title&q=a", "field=division&q=a&x=1", "q=a"]) {
     assert.equal((await suggest(query)).status, 400, `SUGGEST_ACCEPTED_${query.slice(0, 40)}`);

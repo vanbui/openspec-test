@@ -753,27 +753,35 @@ test("after a recall, a bulk save that changes risk A voids only A's decisions a
 });
 
 /*
- * The caller the analyst risk and control routes admit without the human Security Analyst role is the analyst grant's
- * automation identity (the matrix's serviceAgent, on the analystAndAgent rows): its edits are the agent's (ruling 9).
+ * Ruling 9 (F-B16) recorded the Security Analyst Agent's risk and control edits with source analyst-agent. 22-16 (Phase 22
+ * D-09): the agent holds no explicit grant any longer, so the analyst risk and control routes refuse it with nothing
+ * written; the analyst-agent source kind stays, because the history reader still names it for earlier rows. A human
+ * analyst's edits are still recorded with source analyst.
  */
-test("the Security Analyst Agent's risk and control edits are recorded with source analyst-agent; a human analyst's with analyst (ruling 9; F-B16)", async () => {
+test("the Security Analyst Agent is refused the risk and control edits with nothing written; a human analyst's are recorded with source analyst (ruling 9; F-B16; Phase 22 D-09)", async () => {
   const h = await harnessPromise;
-  const { riskA, riskB } = await tableFixture(h);
+  const { assessmentId, riskA, riskB } = await tableFixture(h);
   const control = await controlFixture(h, "AGENT");
   const implementation = await h.createRiskRegisterMitigationFixture(riskA, control, "Planned");
   const patch = (identity: string, path: string, body: Json) => h.request({ path, identity, init: { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } });
-  for (const [label, identity, riskId, source] of [["AGENT", h.identities.serviceAnalystAgent, riskA, "analyst-agent"], ["HUMAN", h.identities.analyst, riskB, "analyst"]] as const) {
-    const risk = await patch(identity, `/api/v1/risks/${encodeURIComponent(riskId)}`, { comments: `Edited by ${label}` });
-    assert.equal(risk.status, 200, `${label}_RISK_PATCH ${await risk.text()}`);
-    const rows = await h.riskHistoryRowsFixture(riskId);
-    assert.deepEqual([rows[rows.length - 1].kind, rows[rows.length - 1].sourceKind, rows[rows.length - 1].batchId ?? null], ["updated", source, null], `${label}_RISK_SOURCE`);
-  }
-  for (const [label, identity, evidence, source] of [["AGENT", h.identities.serviceAnalystAgent, "Agent evidence", "analyst-agent"], ["HUMAN", h.identities.analyst, "Human evidence", "analyst"]] as const) {
-    const updated = await patch(identity, `/api/v1/control_implementations/${encodeURIComponent(implementation)}`, { evidence });
-    assert.equal(updated.status, 200, `${label}_CONTROL_PATCH ${await updated.text()}`);
-    const rows = await h.riskHistoryRowsFixture(riskA);
-    assert.deepEqual([rows[rows.length - 1].kind, rows[rows.length - 1].sourceKind], ["control-implementation-updated", source], `${label}_CONTROL_SOURCE`);
-  }
+  const implementationRow = () => h.withBackendFixture(async (strapi) => (strapi as unknown as { db: { query: (uid: string) => { findOne: (query: Json) => Promise<unknown> } } })
+    .db.query("api::csrm-control-implementation.csrm-control-implementation").findOne({ where: { documentId: implementation } }));
+  const agentPersistence = () => h.snapshot([() => persisted(h, assessmentId, [riskA, riskB]), implementationRow]);
+  const before = await agentPersistence();
+  const agentRisk = await patch(h.identities.serviceAnalystAgent, `/api/v1/risks/${encodeURIComponent(riskA)}`, { comments: "Edited by AGENT" });
+  assert.equal(agentRisk.status, 403, `AGENT_RISK_PATCH ${await agentRisk.text()}`);
+  const agentControl = await patch(h.identities.serviceAnalystAgent, `/api/v1/control_implementations/${encodeURIComponent(implementation)}`, { evidence: "Agent evidence" });
+  assert.equal(agentControl.status, 403, `AGENT_CONTROL_PATCH ${await agentControl.text()}`);
+  assert.deepEqual(await agentPersistence(), before, "AGENT_EDIT_WROTE");
+
+  const risk = await patch(h.identities.analyst, `/api/v1/risks/${encodeURIComponent(riskB)}`, { comments: "Edited by HUMAN" });
+  assert.equal(risk.status, 200, `HUMAN_RISK_PATCH ${await risk.text()}`);
+  const riskRows = await h.riskHistoryRowsFixture(riskB);
+  assert.deepEqual([riskRows[riskRows.length - 1].kind, riskRows[riskRows.length - 1].sourceKind, riskRows[riskRows.length - 1].batchId ?? null], ["updated", "analyst", null], "HUMAN_RISK_SOURCE");
+  const updated = await patch(h.identities.analyst, `/api/v1/control_implementations/${encodeURIComponent(implementation)}`, { evidence: "Human evidence" });
+  assert.equal(updated.status, 200, `HUMAN_CONTROL_PATCH ${await updated.text()}`);
+  const rows = await h.riskHistoryRowsFixture(riskA);
+  assert.deepEqual([rows[rows.length - 1].kind, rows[rows.length - 1].sourceKind], ["control-implementation-updated", "analyst"], "HUMAN_CONTROL_SOURCE");
 });
 
 test("a stored row with an off-contract source or kind is served as unrecognised beside the others, with one warning naming no value or person (ruling 8; F-B15)", async () => {

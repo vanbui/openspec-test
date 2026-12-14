@@ -5,14 +5,13 @@ import { UsagePanel, UsagePanelSkeleton, type UsagePanelProps } from '@/componen
 import { notFound } from 'next/navigation';
 import { administrationKinds, getAdministrationConfig, type AdministrationKind } from '@/features/administration/administration-config';
 import { administrationDocumentIdSchema } from '@/features/administration/administration-schema';
-import { getAdministrationControl, getInformationAsset, getInformationSystem, getReferenceUsage, getRiskType } from '@/features/administration/administration-service';
+import { getAdministrationControl, getInformationAsset, getInformationSystem, getReferenceUsage, getRiskType, listApplicableControlOptions } from '@/features/administration/administration-service';
 import { AdministrationForm } from '@/features/administration/administration-form';
-import { AdministrationAccessDenied, AdministrationBreadcrumbs, AdministrationUnavailableState } from '@/features/administration/administration-workspace';
+import { AdministrationAccessDenied, AdministrationBreadcrumbs, AdministrationUnavailableState, RiskTypeStatusAction } from '@/features/administration/administration-workspace';
+import { StatusBadge } from '@/components/csrm/status-badge';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
-import { listControls } from '@/features/assessments/assessment-service';
 import { controlLabel } from '@/features/assessments/control-label';
-import { applicableControlOptions } from '@/features/administration/applicable-controls';
 import { searchActiveUsersAction } from '@/features/assessments/assessment-actions';
 
 type Props = { params: Promise<{ collection: string; documentId: string }> };
@@ -43,12 +42,13 @@ async function usagePanelProps(kind: AdministrationKind, recordId: string): Prom
   }
 }
 
-async function UsedIn({ documentId, kind }: { documentId: string; kind: AdministrationKind }) {
-  return <UsagePanel {...await usagePanelProps(kind, documentId)} />;
+/* 22-30 (D-06; UI-D12; 22-UI-SPEC §4.1): the Admin reads the figures plain; the lists they open are the analysts'. */
+async function UsedIn({ documentId, kind, plain }: { documentId: string; kind: AdministrationKind; plain: boolean }) {
+  return <UsagePanel {...await usagePanelProps(kind, documentId)} plain={plain} />;
 }
 
-function UsedInSection({ documentId, kind }: { documentId: string; kind: AdministrationKind }) {
-  return <div className="mt-8"><Suspense fallback={<UsagePanelSkeleton />}><UsedIn documentId={documentId} kind={kind} /></Suspense></div>;
+function UsedInSection({ documentId, kind, plain }: { documentId: string; kind: AdministrationKind; plain: boolean }) {
+  return <div className="mt-8"><Suspense fallback={<UsagePanelSkeleton />}><UsedIn documentId={documentId} kind={kind} plain={plain} /></Suspense></div>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -64,7 +64,9 @@ export default async function AdministrationRecordPage({ params }: Props) {
   const sessionAdapter = getSessionAdapter();
   const session = await sessionAdapter.current();
   const granted = session ? await sessionAdapter.capabilitiesFor(session).granted() : new Set<Capability>();
-  if (!can('administration:manage', granted)) return <AdministrationAccessDenied kind={knownKind} />;
+  if (!can('reference-data:read', granted)) return <AdministrationAccessDenied kind={knownKind} />;
+  // Phase 22 (22-18; D-06; 22-UI-SPEC §4.1): a reader sees the details with no Edit or Save; the Admin changes them.
+  const readOnly = !can('reference-data:manage', granted);
 
   if (!knownKind) notFound();
   const kind = knownKind;
@@ -76,26 +78,29 @@ export default async function AdministrationRecordPage({ params }: Props) {
     if (result.error?.status === 403) return <AdministrationAccessDenied kind={kind} />;
     if (result.error?.status === 404) return <AdministrationUnavailableState kind="controls" />;
     if (result.error || !result.data) return <AdministrationUnavailableState error kind="controls" />;
-    return <><AdministrationBreadcrumbs kind={kind} current={controlLabel(result.data)} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind="controls" mode="edit" updateAction={updateControlAction} /><UsedInSection documentId={documentId.data} kind={kind} /></>;
+    return <><AdministrationBreadcrumbs kind={kind} current={controlLabel(result.data)} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind="controls" mode="edit" readOnly={readOnly} updateAction={updateControlAction} /><UsedInSection documentId={documentId.data} kind={kind} plain={!readOnly} /></>;
   }
   if (kind === 'information-systems') {
     const result = await getInformationSystem(documentId.data);
     if (result.error?.status === 403) return <AdministrationAccessDenied kind={kind} />;
     if (result.error?.status === 404) return <AdministrationUnavailableState kind={kind} />;
     if (result.error || !result.data) return <AdministrationUnavailableState error kind={kind} />;
-    return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind={kind} mode="edit" searchOwners={searchActiveUsersAction} updateAction={updateInformationSystemAction} /><UsedInSection documentId={documentId.data} kind={kind} /></>;
+    return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind={kind} mode="edit" readOnly={readOnly} searchOwners={searchActiveUsersAction} updateAction={updateInformationSystemAction} /><UsedInSection documentId={documentId.data} kind={kind} plain={!readOnly} /></>;
   }
   if (kind === 'information-assets') {
     const result = await getInformationAsset(documentId.data);
     if (result.error?.status === 403) return <AdministrationAccessDenied kind={kind} />;
     if (result.error?.status === 404) return <AdministrationUnavailableState kind={kind} />;
     if (result.error || !result.data) return <AdministrationUnavailableState error kind={kind} />;
-    return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind={kind} mode="edit" updateAction={updateInformationAssetAction} /><UsedInSection documentId={documentId.data} kind={kind} /></>;
+    return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialValues={result.data} kind={kind} mode="edit" readOnly={readOnly} searchOwners={searchActiveUsersAction} updateAction={updateInformationAssetAction} /><UsedInSection documentId={documentId.data} kind={kind} plain={!readOnly} /></>;
   }
-  const [result, controls] = await Promise.all([getRiskType(documentId.data), listControls()]);
+  const result = await getRiskType(documentId.data);
   if (result.error?.status === 403) return <AdministrationAccessDenied kind={kind} />;
   if (result.error?.status === 404) return <AdministrationUnavailableState />;
   if (result.error || !result.data) return <AdministrationUnavailableState error />;
+  // The saved selections join the first options so each reads by its label, wherever it sits in the library (D-36),
+  // through the Administration list read the Admin and analysts both hold (22-18).
+  const controls = await listApplicableControlOptions(result.data.applicableControls ?? []);
   /*
    * WR-207: each saved applicable control is labelled from the library read. Without it every saved control
    * would read `Control not found` (D-36's wording for a control deleted from the library) and invite its
@@ -103,7 +108,11 @@ export default async function AdministrationRecordPage({ params }: Props) {
    */
   if (controls.error?.status === 403) return <AdministrationAccessDenied kind={kind} />;
   if (controls.error) return <AdministrationUnavailableState error />;
-  // The saved selections join the first options so each reads by its label, wherever it sits in the library (D-36).
-  const initialControlOptions = applicableControlOptions(controls.data ?? [], result.data.applicableControls ?? []);
-  return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialControlOptions={initialControlOptions} initialValues={result.data} kind={kind} mode="edit" searchControls={searchApplicableControlsAction} updateAction={updateRiskTypeAction} /><UsedInSection documentId={documentId.data} kind={kind} /></>;
+  const initialControlOptions = controls.data ?? [];
+  // Phase 22 (22-22; 22-UI-SPEC §4.1, §4.2): the Admin retires or reinstates the type here; a reader sees only its Retired badge.
+  const isActive = result.data.isActive !== false;
+  const statusAction = readOnly
+    ? (isActive ? undefined : <StatusBadge family="referenceEntry" value="retired" />)
+    : <RiskTypeStatusAction documentId={documentId.data} isActive={isActive} name={result.data.name} />;
+  return <><AdministrationBreadcrumbs kind={kind} current={result.data.name} /><AdministrationForm documentId={documentId.data} initialControlOptions={initialControlOptions} initialValues={result.data} kind={kind} mode="edit" readOnly={readOnly} searchControls={searchApplicableControlsAction} statusAction={statusAction} updateAction={updateRiskTypeAction} /><UsedInSection documentId={documentId.data} kind={kind} plain={!readOnly} /></>;
 }

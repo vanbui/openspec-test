@@ -602,6 +602,8 @@ test.describe('Sectioned navigation @journey', () => {
     for (const [path, heading] of [
       ['/app/requests', 'My requests'],
       ['/app/requests/new', 'New request'],
+      // 17 D-28: My risk assessments is every actor's, analysts included.
+      ['/app/assessments', 'My risk assessments'],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole('main').getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
@@ -609,7 +611,7 @@ test.describe('Sectioned navigation @journey', () => {
       await expect(navigation.getByRole('button', { name: navigationText('My own work') }), `UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: expanded on ${path}`).toHaveAttribute('aria-expanded', 'true');
       const own = navigation.getByRole('group', { name: 'My own work', exact: true });
       // Phase 20 (20-19; UI-D10): My own work holds the analyst's risks and treatments too.
-      await expect(own.getByRole('link')).toHaveText([navigationText('My requests'), 'New request', navigationText('My risks and treatments')]);
+      await expect(own.getByRole('link')).toHaveText([navigationText('My requests'), 'New request', navigationText('My risk assessments'), navigationText('My risks and treatments')]);
       await expect(own.getByRole('link', { name: navigationText(heading) }), `UX07_OWN_SECTION_OPENS_ON_ITS_ROUTE: ${heading} is current on ${path}`).toHaveAttribute('aria-current', 'page');
       await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
     }
@@ -690,15 +692,16 @@ test.describe('Sectioned navigation @journey', () => {
     expect(await navigationCount(drawer.getByRole('link', { name: navigationText('Requests') })), 'UX07_DRAWER_COUNTS: Requests').toBe(queueCount);
     expect(await navigationCount(drawer.getByRole('link', { name: navigationText('Alerts') })), 'UX07_DRAWER_COUNTS: Alerts').toBe(overdueCount);
 
-    // Opened, the count moves from the button to its items: My requests and (Phase 20, 20-19) My risks and treatments,
-    // whose figures sum to the collapsed button's.
+    // Opened, the count moves from the button to its items: My requests, My risk assessments (17 D-28) and (Phase 20,
+    // 20-19) My risks and treatments, whose figures sum to the collapsed button's.
     await drawerToggle.click();
     await expect(drawerToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(drawerToggle).toHaveAccessibleName('My own work');
     const opened = drawer.getByRole('group', { name: 'My own work', exact: true });
     const requestsCount = await shownCount(opened.getByRole('link', { name: navigationText('My requests') }));
     const risksCount = await shownCount(opened.getByRole('link', { name: navigationText('My risks and treatments') }));
-    expect(requestsCount + risksCount, 'UX07_DRAWER_COUNTS: the opened items’ counts sum to the collapsed button’s').toBe(ownCount);
+    const assessmentsCount = await shownCount(opened.getByRole('link', { name: navigationText('My risk assessments') }));
+    expect(requestsCount + assessmentsCount + risksCount, 'UX07_DRAWER_COUNTS: the opened items’ counts sum to the collapsed button’s').toBe(ownCount);
     if (requestsCount > 0) await expect(opened.getByRole('link', { name: navigationText('My requests') })).toHaveAccessibleName(`My requests, ${needsYourAction(requestsCount)}`);
   });
 

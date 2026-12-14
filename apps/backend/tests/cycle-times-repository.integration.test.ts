@@ -45,6 +45,29 @@ function nextNumber(prefix: string): string {
   return `REQ-CT-${prefix}-${String(numbering).padStart(3, "0")}`;
 }
 
+const AGEING_GAP_WARNING = "CSRM queue ageing does not add up";
+
+/**
+ * 22-23 Task 4 (LW-06; P22-E2 item 4): runs `read` with the application's `log.warn` recorded and restored after, and
+ * returns the queue ageing warnings it wrote, so a test sees whether a table that does not add up was logged.
+ */
+async function withAgeingWarnings<T>(harness: AuthorizationHttpHarness, read: () => Promise<T>): Promise<{ value: T; warnings: string[] }> {
+  const log = await harness.withBackendFixture(async (backend) => backend.log as unknown as { warn: (...args: unknown[]) => unknown });
+  const original = log.warn;
+  const warnings: string[] = [];
+  log.warn = (...args: unknown[]) => {
+    const line = args.map(String).join(" ");
+    if (line.includes(AGEING_GAP_WARNING)) warnings.push(line);
+    else return original.apply(log, args);
+    return undefined;
+  };
+  try {
+    return { value: await read(), warnings };
+  } finally {
+    log.warn = original;
+  }
+}
+
 /** One request with an `intake` row at `enteredAt` and the next stage at `leftAt`: one intake episode. */
 async function episodeRequest(harness: AuthorizationHttpHarness, input: {
   division: string;
@@ -67,7 +90,7 @@ test("before any stage row, the history line has no date and every open request 
   const division = "CT before history";
   await createInsightRequest(harness, { number: nextNumber(division), status: "submitted", division });
   const ageing = await (await repository(harness)).queueAgeing({ today: clock.today, viewerId: null, scope: { division } });
-  assert.deepEqual(ageing, { recordedFrom: null, predatingOpen: 1, team: { rows: [], total: 1 }, yours: { rows: [], total: 0 } }, "BEFORE_THE_HISTORY");
+  assert.deepEqual(ageing, { recordedFrom: null, predatingOpen: 1, team: { rows: [], total: 1, notRecorded: 1 }, yours: { rows: [], total: 0, notRecorded: 0 } }, "BEFORE_THE_HISTORY");
 });
 
 test("a stage's median and nearest-rank 90th percentile come from its recorded episodes, and its records are that sample slowest first", async () => {
@@ -382,7 +405,9 @@ test("queue ageing counts open requests by recorded stage and working-day band, 
 
   const cycleTimes = await repository(harness);
   const scope = { division };
-  const ageing = await cycleTimes.queueAgeing({ today: clock.today, viewerId: bobId, scope });
+  const { value: ageing, warnings } = await withAgeingWarnings(harness, () => cycleTimes.queueAgeing({ today: clock.today, viewerId: bobId, scope }));
+  // 22-23 Task 4 (LW-06): consistent data adds up, so nothing is logged.
+  assert.deepEqual(warnings, [], "CONSISTENT_AGEING_LOGGED");
   assert.deepEqual(Object.keys(ageing).sort(), ["predatingOpen", "recordedFrom", "team", "yours"], "QUEUE_AGEING_KEYS");
   const bands = (counts: Partial<Record<string, number>>) => ({ "0-2": 0, "3-5": 0, "6-10": 0, "over-10": 0, "not-recorded": 0, ...counts });
   assert.deepEqual(ageing.team, {
@@ -391,15 +416,19 @@ test("queue ageing counts open requests by recorded stage and working-day band, 
       { stage: "questionnaire", bands: bands({ "0-2": 2, "3-5": 3, "6-10": 2, "over-10": 1 }), total: 8 },
     ],
     total: 10,
+    notRecorded: 1,
   }, "TEAM_AGEING");
   assert.equal(ageing.predatingOpen, 1, "THE_REQUEST_BEFORE_THE_HISTORY_IS_NOT_RECORDED");
-  assert.equal(ageing.team.total - ageing.team.rows.reduce((sum, row) => sum + row.total, 0), ageing.predatingOpen, "NOT_RECORDED_IS_THE_REST_OF_THE_TOTAL");
+  // 22-23 Task 4 (LW-06): Not recorded is served, predatingOpen is the team's, and consistent data adds up.
+  assert.equal(ageing.predatingOpen, ageing.team.notRecorded, "PREDATING_OPEN_IS_NOT_THE_TEAM'S_NOT_RECORDED");
+  assert.equal(ageing.team.rows.reduce((sum, row) => sum + row.total, 0) + ageing.team.notRecorded, ageing.team.total, "CONSISTENT_AGEING_DOES_NOT_ADD_UP");
   assert.deepEqual(ageing.yours, {
     rows: [{ stage: "questionnaire", bands: bands({ "0-2": 1, "3-5": 1, "6-10": 1 }), total: 3 }],
     total: 4,
+    notRecorded: 1,
   }, "BOB'S_AGEING");
   const nobody = await cycleTimes.queueAgeing({ today: clock.today, viewerId: null, scope });
-  assert.deepEqual(nobody.yours, { rows: [], total: 0 }, "NO_VIEWER_IS_NOT_ALL_ZERO");
+  assert.deepEqual(nobody.yours, { rows: [], total: 0, notRecorded: 0 }, "NO_VIEWER_IS_NOT_ALL_ZERO");
   assert.deepEqual(nobody.team, ageing.team, "THE_TEAM_DEPENDS_ON_THE_VIEWER");
 
   // The team total is the review queue's open bucket over the same scope.
@@ -409,6 +438,13 @@ test("queue ageing counts open requests by recorded stage and working-day band, 
     return queue.createReviewQueueRepository(backend).count({ bucket: "open", statuses: collection.reviewQueueStatuses("open"), division }, []);
   });
   assert.equal(ageing.team.total, openCount, "THE_TEAM_TOTAL_IS_NOT_THE_OPEN_BUCKET");
+  const notRecordedCount = await harness.withBackendFixture(async (backend) => {
+    const queue = mountedModule<ReviewQueueModule>("api/csrm-assessment-request/services/review-queue-repository.js");
+    const collection = mountedModule<CollectionScopeModule>("api/csrm-assessment-request/services/collection-scope.js");
+    return queue.createReviewQueueRepository(backend, { now: () => clock.instant(0, 12) })
+      .count({ bucket: "open", statuses: collection.reviewQueueStatuses("open"), division, ageBand: "not-recorded" }, []);
+  });
+  assert.equal(ageing.team.notRecorded, notRecordedCount, "THE_TEAM_NOT_RECORDED_IS_NOT_ITS_LIST");
 
   // The history line: the earliest stage row's UTC date, from every recorded row.
   const earliest = await harness.withBackendFixture(async (backend) => {
@@ -425,4 +461,51 @@ test("queue ageing counts open requests by recorded stage and working-day band, 
     ageing,
     "CYCLE_TIMES_READS_ANOTHER_AGEING",
   );
+});
+
+/*
+ * 22-23 Task 4 (P22-E1 item 8; P22-E2 item 4; 21-REVIEW LW-06; D-26): an open request whose latest stage row is not an
+ * open stage (written directly here, as inconsistent data or an act that bypassed the recorder would leave it) is in the
+ * total, in no stage row and not in Not recorded. The read succeeds, every figure is served as counted and equals its
+ * list, the gap stays visible, and the read logs it once.
+ */
+test("an ageing table that does not add up shows its gap", async () => {
+  const harness = await harnessPromise;
+  const division = "CT ageing gap";
+  const bob = harness.users.analyst;
+  const bobId = await numericIdOf(harness, INSIGHT_FIXTURE_UIDS.user, bob);
+  const create = (status: string, assigned = false) => createInsightRequest(harness, { number: nextNumber(division), status, division, ...(assigned ? { assignedAnalyst: bob } : {}) });
+  // Today is Wednesday 18 November 2026.
+  const inQuestionnaire = await create("questionnaire-in-progress", true);
+  await writeInsightStageRows(harness, inQuestionnaire, [{ stage: "intake", at: clock.instant(-20, 9) }, { stage: "questionnaire", at: clock.instant(-1, 9) }]);
+  await create("submitted"); // before the history: Not recorded
+  const releasedRow = await create("under-review"); // open, but its latest stage row is released
+  await writeInsightStageRows(harness, releasedRow, [{ stage: "intake", at: clock.instant(-40, 9) }, { stage: "released", at: clock.instant(-10, 9) }]);
+
+  const cycleTimes = await repository(harness);
+  const { value: ageing, warnings } = await withAgeingWarnings(harness, () => cycleTimes.queueAgeing({ today: clock.today, viewerId: bobId, scope: { division } }));
+  assert.equal(ageing.team.total, 3, "THE_RELEASED_ROW_IS_NOT_IN_THE_TOTAL");
+  assert.deepEqual(ageing.team.rows.map((row) => [row.stage, row.total]), [["questionnaire", 1]], "THE_RELEASED_ROW_IS_IN_A_STAGE_ROW");
+  assert.equal(ageing.team.notRecorded, 1, "THE_RELEASED_ROW_IS_FOLDED_INTO_NOT_RECORDED");
+  assert.equal(ageing.predatingOpen, ageing.team.notRecorded, "PREDATING_OPEN_IS_NOT_THE_TEAM'S_NOT_RECORDED");
+  assert.ok(ageing.team.rows.reduce((sum, row) => sum + row.total, 0) + ageing.team.notRecorded < ageing.team.total, "THE_GAP_IS_HIDDEN");
+  // Bob's table holds only his consistent request, so the read logs the team's gap once.
+  assert.deepEqual(ageing.yours, { rows: [{ stage: "questionnaire", bands: { "0-2": 1, "3-5": 0, "6-10": 0, "over-10": 0, "not-recorded": 0 }, total: 1 }], total: 1, notRecorded: 0 }, "BOB'S_AGEING");
+  assert.deepEqual(warnings, ["CSRM queue ageing does not add up: 3 open, 1 in stage rows, 1 not recorded."], "THE_GAP_IS_NOT_LOGGED_ONCE");
+
+  // Each served figure equals the review queue's list for the same scope.
+  const counts = await harness.withBackendFixture(async (backend) => {
+    const queue = mountedModule<ReviewQueueModule>("api/csrm-assessment-request/services/review-queue-repository.js")
+      .createReviewQueueRepository(backend, { now: () => clock.instant(0, 12) });
+    const collection = mountedModule<CollectionScopeModule>("api/csrm-assessment-request/services/collection-scope.js");
+    const open = { bucket: "open" as const, statuses: collection.reviewQueueStatuses("open"), division };
+    return {
+      open: await queue.count(open, []),
+      notRecorded: await queue.count({ ...open, ageBand: "not-recorded" }, []),
+      questionnaire: await queue.count({ ...open, stage: "questionnaire" }, []),
+    };
+  });
+  assert.equal(ageing.team.total, counts.open, "THE_TOTAL_IS_NOT_ITS_LIST");
+  assert.equal(ageing.team.notRecorded, counts.notRecorded, "NOT_RECORDED_IS_NOT_ITS_LIST");
+  assert.equal(ageing.team.rows[0]?.total, counts.questionnaire, "THE_STAGE_ROW_IS_NOT_ITS_LIST");
 });

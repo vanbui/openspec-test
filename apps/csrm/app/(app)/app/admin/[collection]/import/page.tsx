@@ -33,7 +33,8 @@ export default async function AdministrationImportPage({ params }: Props) {
     ? await sessionAdapter.capabilitiesFor(session).granted()
     : new Set<Capability>();
 
-  if (!can('administration:manage', granted)) {
+  // Phase 22 (22-18; D-24; 22-UI-SPEC §2, §4.1): the import flow is the Admin's only.
+  if (!can('reference-data:read', granted)) {
     return <AdministrationAccessDenied kind={knownKind} />;
   }
 
@@ -41,6 +42,9 @@ export default async function AdministrationImportPage({ params }: Props) {
     notFound();
   }
   const kind = knownKind;
+  if (!can('reference-data:manage', granted)) {
+    return <AdministrationAccessDenied kind={kind} reason="change" />;
+  }
 
   return (<><AdministrationBreadcrumbs kind={kind} current="Import" /><CsvImportFlow
       kind={kind}

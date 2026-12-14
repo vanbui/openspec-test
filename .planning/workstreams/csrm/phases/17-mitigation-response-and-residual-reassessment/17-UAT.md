@@ -4,6 +4,10 @@ phase: 17-mitigation-response-and-residual-reassessment
 source: [17-VERIFICATION.md, 17-VALIDATION.md, 17-SECURITY.md, 17-UI-REVIEW.md, 17-REVIEW-DISPOSITION.md]
 started: "2026-11-08"
 updated: "2026-11-08"
+audit_acknowledged:
+  milestone: v2.0
+  at: 2026-12-15
+  gap_snapshot: "testing::scenarios=11"
 ---
 
 # Phase 17 human verification

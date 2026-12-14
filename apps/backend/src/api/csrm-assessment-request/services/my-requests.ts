@@ -88,7 +88,10 @@ const SORT_BY_VALUE: ReadonlyMap<string, MyRequestSort> = new Map(
 );
 const DEFAULT_SORT: MyRequestSort = Object.freeze({ field: "updatedAt", direction: "desc" });
 
-/** Each item is projected as its Requestor sees it, whatever explicit grants the caller also holds (T-11-27). */
+/**
+ * Each item is projected as its Requestor sees it, whatever explicit grants the caller also holds (T-11-27). Only the
+ * page an awaited response or decision opens follows a human Security Analyst's grant (`opensAnalystPage`, 17 D-27).
+ */
 const REQUESTOR_VIEW = Object.freeze({ csrmAuthorization: Object.freeze({ assessmentRequestActor: "requestor" }) });
 
 export type MyRequestsQuery = {
@@ -310,9 +313,9 @@ function isoInstant(value: unknown): string | null {
  * the Requestor (D-24). It never carries a Risk Assessment field (T-11-06, T-11-53). `responseRounds` is the request's
  * loadLifecycleRoundFacts answer, so the stage and holder follow an open response round (Phase 17 D-07, D-08).
  */
-export function projectMyRequest(document: RecordValue, today: string, responseRounds: LifecycleRoundFacts, unreadNotes = 0): RecordValue {
+export function projectMyRequest(document: RecordValue, today: string, responseRounds: LifecycleRoundFacts, unreadNotes = 0, opensAnalystPage = false): RecordValue {
   const { assignee } = projectRequestorAssignment(document.assignedAnalyst);
-  const lifecycle = projectRequestLifecycle(document, REQUESTOR_VIEW, { assigneeName: assignee?.displayName ?? null, responseRounds });
+  const lifecycle = projectRequestLifecycle(document, REQUESTOR_VIEW, { assigneeName: assignee?.displayName ?? null, responseRounds, opensAnalystPage });
   const relationships = projectRequestRelationships(document, REQUESTOR_VIEW);
   const relation = isRecord(relationships.questionnaire) ? relationships.questionnaire : {};
   const questionnaire = relation.availability === "available" && nonEmptyString(relation.documentId) && isRecord(document.questionnaire)
@@ -422,9 +425,9 @@ export function myRequestsReader(strapi: unknown, requestorId: number, query: Om
  */
 export async function listMyRequests(
   strapi: unknown,
-  input: { requestorId: number; query: MyRequestsQuery; today: string },
+  input: { requestorId: number; query: MyRequestsQuery; today: string; opensAnalystPage?: boolean },
 ): Promise<MyRequestList> {
-  const { requestorId, query, today } = input;
+  const { requestorId, query, today, opensAnalystPage = false } = input;
   const { connection, selected, hydrate, viewer } = myRequestsReader(strapi, requestorId, query);
 
   const row = await selected().countDistinct({ total: "r.id" }).first() as RecordValue | undefined;
@@ -446,6 +449,6 @@ export async function listMyRequests(
   const unread = await countUnreadNotesByRequest(connection, documentIds, viewer);
   // One batched read of the page's response rounds (Phase 17 D-07, D-08), never one per row.
   const rounds = await loadLifecycleRoundFacts(strapi, documentIds);
-  const data = found.map((document) => projectMyRequest(document, today, roundFactsOf(rounds, document.documentId), unread.get(String(document.documentId)) ?? 0));
+  const data = found.map((document) => projectMyRequest(document, today, roundFactsOf(rounds, document.documentId), unread.get(String(document.documentId)) ?? 0, opensAnalystPage));
   return { data, meta: { pagination } };
 }

@@ -142,6 +142,8 @@ const questionnaireQuestionListSchema = z.array(z.object({
   .pipe(questionnaireDefinitionSchema);
 
 const questionnaireQuestionsResponseSchema = z.object({ data: questionnaireQuestionListSchema });
+/** The analyst's read of a questionnaire that holds no question yet; the definition schema needs at least one. */
+const emptyQuestionListResponseSchema = z.object({ data: z.array(z.unknown()).length(0) });
 
 /*
  * CR-401 (D-23, 12-UI-SPEC §9.3): the Requestor sees no marker, provider, model, run or analyst name for the AI.
@@ -391,10 +393,13 @@ export async function getQuestionnaireGovernanceQuestions(documentId: string): P
     (client) => client.GET('/v1/questionnaires/{questionnaireId}/questions', {
       params: { path: { questionnaireId: documentIdSchema.parse(documentId) } },
     }),
-    (payload) => ({
-      definition: questionnaireQuestionsResponseSchema.parse(payload).data,
-      placements: questionnaireQuestionPlacementsResponseSchema.parse(payload).data,
-    }),
+    (payload) => (emptyQuestionListResponseSchema.safeParse(payload).success
+      // 22-25 (G-20; D-23): a questionnaire started without AI has no questions until the analyst adds the first.
+      ? { definition: [], placements: [] }
+      : {
+        definition: questionnaireQuestionsResponseSchema.parse(payload).data,
+        placements: questionnaireQuestionPlacementsResponseSchema.parse(payload).data,
+      }),
   );
 }
 

@@ -24,6 +24,8 @@ it('confirmation shows answered counts, keeps answering, then flushes before sub
   fireEvent.click(screen.getByRole('button', { name: 'Submit test' }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' })));
   expect(order).toEqual(['save', 'submit']); expect(push).toHaveBeenCalledWith(`/tests/${testDefinition.documentId}/result`);
+  // The Student's own confirmed submit is EXPLICIT.
+  expect(submit).toHaveBeenCalledWith({ testId: testDefinition.documentId, scope, attemptId }, 'EXPLICIT');
   expect(screen.queryByRole('timer')).toBeNull();
 });
 it('failed flush keeps choices available and never calls submit', async () => {
@@ -31,7 +33,7 @@ it('failed flush keeps choices available and never calls submit', async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Two' })); fireEvent.click(screen.getByRole('button', { name: 'Submit test' }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' })));
   expect(screen.getByRole('radio', { name: 'Two' })).toBeChecked(); expect(screen.getByRole('radio', { name: 'Two' })).toBeEnabled(); expect(submit).not.toHaveBeenCalled();
-  expect(within(screen.getByRole('region', { name: 'Online test player' })).getAllByRole('alert').some(node => node.textContent?.includes('Could not save your latest answers'))).toBe(true);
+  expect(within(screen.getByRole('region', { name: 'Online test player' })).getAllByRole('alert').some(node => node.textContent?.includes('We couldn’t save your latest answers'))).toBe(true);
 });
 it('expiry warns persistently about unsaved choices and only links after server acknowledgment', async () => {
   const submit = vi.fn(async () => submitted); const saveAction = vi.fn(save);
@@ -39,6 +41,8 @@ it('expiry warns persistently about unsaved choices and only links after server 
   fireEvent.click(screen.getByRole('radio', { name: 'Two' }));
   vi.setSystemTime(now + 600_000); await act(async () => fireEvent(window, new Event('focus')));
   expect(saveAction).not.toHaveBeenCalled(); expect(submit).toHaveBeenCalledOnce(); expect(push).not.toHaveBeenCalled();
+  // Only the timer path claims TIMER_EXPIRED; the server decides whether its deadline agrees.
+  expect(submit).toHaveBeenCalledWith({ testId: testDefinition.documentId, scope, attemptId }, 'TIMER_EXPIRED');
   expect(screen.getByRole('radio', { name: 'Two' })).toBeDisabled(); expect(screen.getByRole('link', { name: 'View your result' })).toHaveAttribute('href', `/tests/${testDefinition.documentId}/result`);
   expect(screen.getByText(/only server-accepted answers were submitted/)).toBeVisible();
 });
@@ -52,6 +56,7 @@ it('untimed submission respects Retry-After and only enables an explicit retry w
   const submit = vi.fn(async () => ({ status: 'rate-limited' as const, retryAt: now + 1000 }));
   render(<TestPlayer {...props} admission={{ ...admission, definition: { ...testDefinition, durationSeconds: undefined } }} saveAction={save} submitAction={submit} />);
   fireEvent.click(screen.getByRole('button', { name: 'Submit test' })); await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm submit' })));
-  expect(screen.getByRole('button', { name: 'Submit test' })).toBeDisabled();
-  await act(async () => vi.advanceTimersByTimeAsync(1000)); expect(screen.getByRole('button', { name: 'Submit test' })).toBeEnabled(); expect(submit).toHaveBeenCalledOnce();
+  // An unconfirmed submit offers Retry submission for the same attempt once Retry-After ends.
+  expect(screen.getByRole('button', { name: 'Retry submission' })).toBeDisabled();
+  await act(async () => vi.advanceTimersByTimeAsync(1000)); expect(screen.getByRole('button', { name: 'Retry submission' })).toBeEnabled(); expect(submit).toHaveBeenCalledOnce();
 });

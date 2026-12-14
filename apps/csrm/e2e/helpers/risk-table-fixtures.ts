@@ -88,7 +88,7 @@ async function readAssessment(api: APIRequestContext, assessmentId: string): Pro
  * Creates an assessment holding `risks` active risks and returns its documentId, number and risk numbers. `title` names
  * the request, so a run's records are told apart.
  */
-export async function createRiskTableAssessment(api: APIRequestContext, { risks, add, title, fields = {}, fieldsFor, withdrawDraftRisks = false }: {
+export async function createRiskTableAssessment(api: APIRequestContext, { risks, add, title, fields = {}, fieldsFor, requestor = 'Jane', withdrawDraftRisks = false }: {
   risks: number;
   /** Adds exactly this many risks, whatever the draft holds (18-14), in place of topping the assessment up to `risks`. */
   add?: number;
@@ -97,13 +97,15 @@ export async function createRiskTableAssessment(api: APIRequestContext, { risks,
   fields?: Record<string, string>;
   /** Fields one added risk takes by its 0-based place among the added ones, over `fields` (18-14: ratings, dates, causes). */
   fieldsFor?: (index: number) => Record<string, string>;
+  /** Who raises the request and answers its questionnaire; Sam is a Security Analyst with a request of their own. */
+  requestor?: 'Jane' | 'Sam';
   /**
    * Withdraws the draft's own risks once the added ones exist (18-13), so the table shows only risks whose values the
    * describe chose, in whatever order the read serves them. The assessment then holds `risks` minus the draft's.
    */
   withdrawDraftRisks?: boolean;
 }): Promise<RiskTableAssessment> {
-  // Jane raises and submits the request. No third party is involved, so the questionnaire asks nothing about one.
+  // The Requestor raises and submits the request. No third party is involved, so the questionnaire asks nothing about one.
   const draft = {
     title,
     description: 'Unsigned payment files could be altered before the bank receives them.',
@@ -115,9 +117,9 @@ export async function createRiskTableAssessment(api: APIRequestContext, { risks,
     thirdPartyInvolvement: false,
     regulatoryRequirements: 'Privacy Act 1988 obligations for employee bank details',
   };
-  const created = dataOf(await call(api, 'Jane', 'POST', '/csrm-assessment-requests', { data: draft }, 'Jane saves the request'));
+  const created = dataOf(await call(api, requestor, 'POST', '/csrm-assessment-requests', { data: draft }, `${requestor} saves the request`));
   const requestId = text(created.documentId, 'the request documentId');
-  await call(api, 'Jane', 'PUT', `/csrm-assessment-requests/${encodeURIComponent(requestId)}`, { data: { ...draft, requestStatus: 'submitted' } }, 'Jane submits the request');
+  await call(api, requestor, 'PUT', `/csrm-assessment-requests/${encodeURIComponent(requestId)}`, { data: { ...draft, requestStatus: 'submitted' } }, `${requestor} submits the request`);
 
   // Bob picks it up, generates the deterministic questionnaire and releases it.
   const bob = await personId(api, 'Bob', 'Bob Doe');
@@ -127,8 +129,8 @@ export async function createRiskTableAssessment(api: APIRequestContext, { risks,
   const questionnaireId = text((generated.questionnaire as Json | undefined)?.documentId, 'the questionnaire documentId');
   await call(api, 'Bob', 'POST', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/release`, undefined, 'Bob releases the questionnaire');
 
-  // Jane answers the deterministic questions (Phase 12's) and submits.
-  await call(api, 'Jane', 'PATCH', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/answers`, {
+  // The Requestor answers the deterministic questions (Phase 12's) and submits.
+  await call(api, requestor, 'PATCH', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/answers`, {
     answers: [
       { questionKey: 'security-objectives', value: 'Payment files must not be altered before the bank receives them.' },
       { questionKey: 'business-criticality', value: 'High' },
@@ -136,8 +138,8 @@ export async function createRiskTableAssessment(api: APIRequestContext, { risks,
       { questionKey: 'asset-protection', value: 'Access is limited to the payroll team; files move over an encrypted channel.' },
       { questionKey: 'recovery-tested', value: 'no' },
     ],
-  }, 'Jane answers the questionnaire');
-  await call(api, 'Jane', 'POST', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/submit`, undefined, 'Jane submits the questionnaire');
+  }, `${requestor} answers the questionnaire`);
+  await call(api, requestor, 'POST', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/submit`, undefined, `${requestor} submits the questionnaire`);
 
   // Bob generates the deterministic assessment draft.
   const drafting = dataOf(await call(api, 'Bob', 'POST', `/v1/questionnaires/${encodeURIComponent(questionnaireId)}/generate_assessment`, undefined, 'Bob generates the assessment draft'));
@@ -241,10 +243,10 @@ export async function openResponseRoundOn(api: APIRequestContext, fixture: RiskT
 
 /**
  * 18-18 (UAT-039's other half): a generated questionnaire in the analyst's review, not yet released, through the published
- * operations: Jane raises and submits a request, Bob picks it up and generates the deterministic questionnaire. Returns
+ * operations: Jane, or the named requestor, raises and submits a request, Bob picks it up and generates the deterministic questionnaire. Returns
  * its documentId, for Phase 10 D-04's in-place question form.
  */
-export async function questionnaireInReview(api: APIRequestContext, title: string): Promise<string> {
+export async function questionnaireInReview(api: APIRequestContext, title: string, requestor: 'Jane' | 'Sam' = 'Jane'): Promise<string> {
   const draft = {
     title,
     description: 'Payroll files move to the bank each fortnight.',
@@ -256,9 +258,9 @@ export async function questionnaireInReview(api: APIRequestContext, title: strin
     thirdPartyInvolvement: false,
     regulatoryRequirements: 'Privacy Act 1988 obligations for employee bank details',
   };
-  const created = dataOf(await call(api, 'Jane', 'POST', '/csrm-assessment-requests', { data: draft }, 'Jane saves the request'));
+  const created = dataOf(await call(api, requestor, 'POST', '/csrm-assessment-requests', { data: draft }, `${requestor} saves the request`));
   const requestId = text(created.documentId, 'the request documentId');
-  await call(api, 'Jane', 'PUT', `/csrm-assessment-requests/${encodeURIComponent(requestId)}`, { data: { ...draft, requestStatus: 'submitted' } }, 'Jane submits the request');
+  await call(api, requestor, 'PUT', `/csrm-assessment-requests/${encodeURIComponent(requestId)}`, { data: { ...draft, requestStatus: 'submitted' } }, `${requestor} submits the request`);
   const bob = await personId(api, 'Bob', 'Bob Doe');
   await call(api, 'Bob', 'PUT', `/v1/assessment_requests/${encodeURIComponent(requestId)}/assignee`, { data: { analyst: bob, expectedAnalyst: null } }, 'Bob picks up the request');
   const generation = dataOf(await call(api, 'Bob', 'POST', `/v1/assessment_requests/${encodeURIComponent(requestId)}/generate_questionnaire`, {}, 'Bob generates the questionnaire'));

@@ -1,3 +1,5 @@
+
+import { centreDateText } from '@/lib/format';
 import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
@@ -93,5 +95,5 @@ export function homeworkPagination(model: WritingList) {
   return { ...pagination, previous: pagination.previous ? pagination.previous + suffix : undefined, next: pagination.next ? pagination.next + suffix : undefined };
 }
 export function homeworkDate(value: string | undefined) {
-  return value ? `${new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value))} UTC` : undefined;
+  return centreDateText(value);
 }

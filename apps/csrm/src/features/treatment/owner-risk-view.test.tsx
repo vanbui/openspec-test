@@ -226,3 +226,80 @@ describe('the owner read parser (22-09)', () => {
     ]) expect(() => riskPostReleaseShape.decisionReview.parse(hostile)).toThrow();
   });
 });
+
+/*
+ * Phase 22 (22-22; ruling 12; 22-UI-SPEC pilot amendment 2, follow-up item 6): the owner page's Risk details gain the
+ * risk's category, Risk Type (a retired one marked) and mitigation controls, from 22-09's owner read. No analyst-only
+ * fact renders.
+ */
+describe('the owner page’s category, Risk Type and controls (22-22; follow-up item 6)', () => {
+  const controls: OwnerRiskDetail['mitigationControls'] = [
+    { id: 'impl-1', control: { id: 'control-1', label: 'A.5.15 Access control' }, controlOwner: { documentId: 'jane', displayName: 'Jane Doe' }, status: 'Planned', implementationDueDate: '2027-01-31', implementedDate: null },
+    { id: 'impl-2', control: { id: 'control-2', label: 'A.8.8 Technical vulnerabilities' }, controlOwner: null, status: null, implementationDueDate: null, implementedDate: '2026-10-02' },
+  ];
+  const details = () => within(screen.getByRole('region', { name: 'Risk details' }));
+  type Scope = { getAllByRole: (role: 'term') => HTMLElement[] };
+  const terms = (scope: Scope) => scope.getAllByRole('term').map((term) => term.textContent);
+  const valueOf = (scope: Scope, label: string) => scope.getAllByRole('term').find((term) => term.textContent === label)?.nextElementSibling?.textContent;
+
+  it('places Category and Risk Type after Impact and before Impacted system, then the controls after Executive approver', () => {
+    view(detail({ category: 'Operational', riskType: { id: 'type-1', name: 'Access control', isActive: true }, mitigationControls: controls }));
+    const listed = terms(details());
+    expect(listed.indexOf('Category')).toBe(listed.indexOf('Impact') + 1);
+    expect(listed.indexOf('Risk Type')).toBe(listed.indexOf('Impact') + 2);
+    expect(listed.indexOf('Impacted system')).toBe(listed.indexOf('Impact') + 3);
+    expect(valueOf(details(), 'Category')).toBe('Operational');
+    expect(valueOf(details(), 'Risk Type')).toBe('Access control');
+
+    const heading = details().getByRole('heading', { level: 3, name: 'Mitigation controls' });
+    expect(listed.indexOf('Executive approver')).toBeLessThan(listed.indexOf('Control'));
+    const groups = heading.parentElement!.querySelectorAll('dl');
+    expect(groups).toHaveLength(2);
+    const first = within(groups[0] as HTMLElement);
+    expect(terms(first)).toEqual(['Control', 'Control owner', 'Status', 'Implementation due', 'Implemented']);
+    expect(valueOf(first, 'Control')).toBe('A.5.15 Access control');
+    expect(valueOf(first, 'Control owner')).toBe('Jane Doe');
+    expect(valueOf(first, 'Status')).toBe('Planned');
+    expect(valueOf(first, 'Implementation due')).toBe('31 Jan 2027');
+    expect(valueOf(first, 'Implemented')).toBe('Not recorded');
+    const second = within(groups[1] as HTMLElement);
+    expect(valueOf(second, 'Control owner')).toBe('Not recorded');
+    expect(valueOf(second, 'Status')).toBe('Not recorded');
+    expect(valueOf(second, 'Implementation due')).toBe('Not recorded');
+    expect(valueOf(second, 'Implemented')).toBe('2 Oct 2026');
+    for (const analystOnly of ['Effectiveness', 'Control effectiveness', 'Evidence', 'Review date']) expect(details().queryByText(analystOnly)).toBeNull();
+  });
+
+  it('marks a retired Risk Type, and reads an absent category, Risk Type or control list as Not recorded', () => {
+    view(detail({ category: 'Operational', riskType: { id: 'type-1', name: 'Access control', isActive: false }, mitigationControls: controls }));
+    expect(valueOf(details(), 'Risk Type')).toBe('Access control (retired)');
+    expect(details().queryByText('Retired')).toBeNull();
+    cleanup();
+    view(detail());
+    expect(valueOf(details(), 'Category')).toBe('Not recorded');
+    expect(valueOf(details(), 'Risk Type')).toBe('Not recorded');
+    const heading = details().getByRole('heading', { level: 3, name: 'Mitigation controls' });
+    expect(heading.nextElementSibling?.textContent).toBe('Not recorded');
+  });
+
+  it('parses the owner read closed: an unknown field on the risk’s Risk Type or a control is refused', () => {
+    const { riskType, mitigationControls, category } = ownerRiskDetailSchema.shape;
+    expect(category.safeParse('Operational').success).toBe(true);
+    expect(riskType.safeParse({ id: 'type-1', name: 'Access control', isActive: false }).success).toBe(true);
+    expect(riskType.safeParse({ id: 'type-1', name: 'Access control', isActive: true, description: 'x' }).success).toBe(false);
+    expect(mitigationControls.safeParse(controls).success).toBe(true);
+    expect(mitigationControls.safeParse([{ ...controls[0], effectiveness: 'Effective' }]).success).toBe(false);
+  });
+});
+
+/* Phase 22 (22-22; follow-up item 7): the owner page draws `Earlier reviews ({k})` from its own read. */
+describe('the owner page’s earlier reviews (22-22; follow-up item 7)', () => {
+  it('draws the toggle from the owner read, and lists the earlier review once opened', () => {
+    const review = { date: '2026-12-03', state: 'due-soon' as const, outcome: null, opensOn: '2026-11-26', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner' as const, reviewerName: 'Riley Chen' };
+    const earlier = { outcome: 'confirmed' as const, exception: false, reviewer: { documentId: 'riley', displayName: 'Riley Chen' }, part: 'risk-owner' as const, reviewedAt: '2025-12-01T02:00:00.000Z', rationale: 'Still within appetite.' };
+    view(detail({ tracking: { ...tracking, applicable: false, tracked: false, dueState: 'not-tracked' }, decisionReview: { ...review, earlierReviews: [earlier], earlierReviewCount: 1 }, parts: ['risk-owner'], allowedActs: [] }, { treatmentAction: 'Accept', residualRating: 'Moderate', authority: moderateAuthority }));
+    const section = within(screen.getByRole('region', { name: 'Decision review' }));
+    fireEvent.click(section.getByRole('button', { name: 'Earlier reviews (1)' }));
+    expect(section.getByRole('listitem')).toHaveTextContent('Riley Chen · risk owner · 1 Dec 2025');
+  });
+});

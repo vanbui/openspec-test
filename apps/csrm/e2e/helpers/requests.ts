@@ -52,8 +52,8 @@ export async function createCompleteDraftRequest(page: Page, input: SubmittedReq
   await page.getByRole('textbox', { name: 'Request title' }).fill(input.title);
   await page.getByRole('textbox', { name: 'Description' }).fill(`Assessment requested for ${input.title}.`);
   await page.getByRole('combobox', { name: 'Assessment type' }).selectOption(input.assessmentType);
-  await page.getByRole('textbox', { name: 'Division' }).fill('Digital Services');
-  await page.getByRole('textbox', { name: 'Business unit' }).fill('Customer Platforms');
+  await page.getByRole('combobox', { name: 'Division' }).selectOption('Digital Services');
+  await page.getByRole('combobox', { name: 'Business unit' }).selectOption('Customer Platforms');
   await page.getByRole('textbox', { name: 'Business purpose' }).fill('Expand secure online customer services.');
   await page.getByRole('combobox', { name: 'Business criticality' }).selectOption(input.businessCriticality);
   await page.getByRole('checkbox', { name: 'Third-party involvement' }).check();

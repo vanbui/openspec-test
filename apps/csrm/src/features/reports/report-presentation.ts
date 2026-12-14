@@ -28,7 +28,6 @@ type RatingCounts = RiskExposureReport['byResidualRating'];
 type TreatmentStatusCounts = RiskExposureReport['residualByTreatmentStatus']['Critical'];
 type ExposedSystems = RiskExposureReport['exposedSystems'];
 type ThroughputMonth = AssessmentThroughputReport['released']['months'][number];
-type MedianDaysToRelease = AssessmentThroughputReport['medianDaysToRelease'];
 type RequestStatusCounts = AssessmentThroughputReport['requestsByStatus'];
 
 /** A link that opens the records a figure counts or a row header describes, named for what it opens (X-10). */
@@ -195,14 +194,21 @@ export function dueWithinWindowLabel(dueWindowDays: number): string {
 }
 
 /** What the median is computed over, or why there is none. A null median is never shown as zero. */
-function medianSupportingText(median: MedianDaysToRelease): string {
+/*
+ * 22-UI-SPEC pilot amendment 7: the throughput's median takes 21 §2.3's sample line, as its 90th percentile does, through
+ * the same helper: `Across {k} {release|releases}`, ` Newest 5,000 only.` when capped, then the submission-date line. The
+ * two statistics share one sample, so the percentile's fallback count is the median's. No median keeps its own line.
+ */
+function medianSupportingText(report: AssessmentThroughputReport): string {
+  const median = report.medianDaysToRelease;
   if (median.value === null) return 'No release in this period has a submission date.';
-  const count = formatReportCount(median.sampleSize);
-  const releases = median.sampleSize === 1 ? 'release' : 'releases';
-  // A capped sample is the newest releases in the period (D-03), and the line says so.
-  return median.truncated
-    ? `Across the ${count} most recent ${releases} with a submission date`
-    : `Across ${count} ${releases} with a submission date`;
+  return timeToReleaseSupportingText({
+    medianDays: median.value,
+    p90Days: report.p90DaysToRelease.value,
+    sampleSize: median.sampleSize,
+    truncated: median.truncated,
+    submissionFallbackCount: report.p90DaysToRelease.submissionFallbackCount,
+  });
 }
 
 /* ------------------------------------------------------------ cycle times (Phase 21, 21-08) */
@@ -393,7 +399,7 @@ function unscopedKpiTiles(report: Report, figures: ReportTileFigures): ReportKpi
           key: 'median-days-to-release',
           caption: 'Median days to release',
           value: report.medianDaysToRelease.value,
-          supportingText: medianSupportingText(report.medianDaysToRelease),
+          supportingText: medianSupportingText(report),
           href: releasedAssessmentsHref(report.periodStart, report.today),
         },
         throughputP90Tile(report),
@@ -894,8 +900,9 @@ function ageingTableView(table: AgeingTableFigures, yours: boolean, filters: Rep
     };
   });
   // 21-06 executor decision 1: a request whose stage began before the history has no recorded stage, so it sits in no
-  // stage row; the table's total less its rows is the Not recorded count, which the queue lists by its band alone.
-  const notRecorded = table.total - table.rows.reduce((sum, row) => sum + row.total, 0);
+  // stage row; the queue lists it by its band alone. 22-23 (LW-06): the count is served, the list's own predicate, never
+  // the total less the rows, so a table that does not add up is drawn as served and its gap stays visible.
+  const notRecorded = table.notRecorded;
   if (notRecorded > 0) {
     const label = ageBandLabel('not-recorded');
     rows.push({
@@ -1823,7 +1830,7 @@ export function zeroedReport(report: Report): Report {
         stages: report.stages.map((stage) => ({ ...stage, medianDays: null, p90Days: null, sampleSize: 0, truncated: false, slowest: [] })),
         rounds: report.rounds.map((round) => ({ ...round, median: null, p90: null, sampleSize: 0, truncated: false })),
         acceptanceRoundOutcomes: { any: 0, recalled: 0, returned: 0 },
-        queueAgeing: { team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } },
+        queueAgeing: { team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } },
       } satisfies CycleTimesReport;
     case 'risk-trend':
       // Zero months are data (07 §4.3): every month is kept at zero; an unavailable trend stays unavailable.

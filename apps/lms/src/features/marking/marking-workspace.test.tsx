@@ -24,7 +24,7 @@ describe('manual marking workspace', () => {
     expect(screen.getByRole('group', { name: 'Ideas' })).toBeVisible();
     expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Ideas' })).toHaveAccessibleDescription('Develop an idea');
-    expect(screen.getByText('Subtotal: 0 points · 0 of 1 criteria selected')).toBeVisible();
+    expect(screen.getByText('Subtotal: 0 out of 2 · 1 criterion still to mark')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'AI suggestions' })).toBeVisible();
     expect(screen.getByText('Suggestions are advisory. Review and adopt them before saving. Only publishing releases your marking.')).toBeVisible();
     // Opening the workspace reads status at most; it never requests suggestions.
@@ -54,7 +54,7 @@ describe('manual marking workspace', () => {
   it('derives an exact zero score and saves it without an arbitrary score input', async () => {
     vi.mocked(saveMarking).mockResolvedValue({ status: 'available', data: { ...ack(''), tutorRubric: [{ criterionId, points: 0 }], finalScore: 0 } });
     open(); fireEvent.click(screen.getByRole('radio', { name: /Beginning/ }));
-    expect(screen.getByText('Final score: 0 points')).toBeVisible();
+    expect(screen.getByText('Score: 0 out of 2')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save marking' }));
     await waitFor(() => expect(screen.getByText('Ready to review and publish')).toBeVisible());
     expect(saveMarking).toHaveBeenCalledWith(expect.objectContaining({ finalScore: 0 }));
@@ -210,7 +210,7 @@ describe('confirmed manual lifecycle', () => {
     openComplete(); await reviewPublish();
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getByText('Saved feedback')).toBeVisible();
-    expect(within(dialog).getByText('Final score: 0 points')).toBeVisible();
+    expect(within(dialog).getByText('Saved score: 0 out of 2')).toBeVisible();
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Keep reviewing' })).toHaveFocus());
     expect(publishMarking).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Publish marking' }));
@@ -506,14 +506,14 @@ describe('responsive marking ownership and focus', () => {
     await user.click(screen.getByRole('button', { name: 'Replace with suggestion' }));
     await waitFor(() => expect(focusTarget).toHaveFocus());
     expect(screen.getByRole('tab', { name: 'Marking' })).toHaveAttribute('aria-selected', 'true');
-    if (target === 'rubric') expect(screen.getByText('Final score: 2 points')).toBeVisible();
+    if (target === 'rubric') expect(screen.getByText('Score: 2 out of 2')).toBeVisible();
     else expect(focusTarget).toHaveValue(`Suggested ${target}.`);
     tab('AI');
     await user.click(screen.getByRole('button', { name: 'Undo adoption' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI suggestions' })).toHaveFocus());
     expect(screen.queryByRole('button', { name: 'Undo adoption' })).toBeNull();
     tab('Marking');
-    if (target === 'rubric') expect(screen.getByText('Final score: 0 points')).toBeVisible();
+    if (target === 'rubric') expect(screen.getByText('Score: 0 out of 2')).toBeVisible();
     else expect(focusTarget).toHaveValue(target === 'feedback' ? 'Existing feedback' : 'Existing correction');
     expect(requestMarkingFeedback).not.toHaveBeenCalled();
     expect(saveMarking).not.toHaveBeenCalled();

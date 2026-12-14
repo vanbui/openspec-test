@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test, { after } from "node:test";
 
 import { seedReleasedTrackedAssessment, startAuthorizationHttpHarness, type AuthorizationHttpHarness, type ReleasedTrackedAssessment } from "./helpers/strapi-http-harness";
@@ -99,6 +100,63 @@ test("Bob records a residual review through the one rating rule, and a rating be
   assert.deepEqual(dataOf(reviewed).exception, { isExempted: false, exemptionReviewDate: null }, "EXCEPTION_ENDED");
   assert.ok((await kinds(h, f.treatRiskId)).includes("residual-reviewed"), "ROW");
   expectRefusal(await send(h, h.identities.analyst, "POST", `/api/v1/risks/${f.treatRiskId}/residual_reviews`, { residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRatingRationale: "Stale", base }), 409, "TREATMENT_CHANGED", "STALE");
+});
+
+/*
+ * 22 verification gap 1 (P22-E3; D-14): the residual review ends a time-limited exception by the risk appetite in force,
+ * never by a fixed rating. The Admin may give High the executive approver's exception (the authority only has to be
+ * non-weakening), so a released High exception that a review keeps High stays an exception, and one the review takes to
+ * a rating whose authority is not the exception ends.
+ */
+const SETTING_UID = "api::csrm-configuration-setting.csrm-configuration-setting";
+const CHANGE_UID = "api::csrm-configuration-change.csrm-configuration-change";
+const backendDir = path.resolve(__dirname, "..", "..", "..");
+
+async function restoreConfiguration(h: Harness): Promise<void> {
+  await h.withBackendFixture(async (backend) => {
+    const rows = (uid: string) => (backend as unknown as { db: { query: (uid: string) => { deleteMany: (q: Json) => Promise<unknown> } } }).db.query(uid);
+    await rows(CHANGE_UID).deleteMany({ where: {} });
+    await rows(SETTING_UID).deleteMany({ where: {} });
+  });
+  (require(path.join(backendDir, "dist", "src", "csrm", "configuration", "configuration-store.js")) as { resetConfigurationStore: () => void }).resetConfigurationStore();
+}
+
+/** The Admin changes the risk appetite from its current read, with a reason. */
+async function changeAppetite(h: Harness, change: (bands: Json) => void): Promise<void> {
+  const settingPath = "/api/v1/configuration_settings/risk-appetite";
+  const read = await send(h, h.identities.admin, "GET", settingPath);
+  expectStatus(read, 200, "READ_APPETITE");
+  const current = dataOf(read);
+  const value = JSON.parse(JSON.stringify(current.value)) as Json;
+  change(value.bands as Json);
+  expectStatus(await send(h, h.identities.admin, "PUT", settingPath, { value, expectedVersion: current.version, reason: "Risk Committee 2026-12-13: High as an exception" }), 200, "CHANGE_APPETITE");
+}
+
+test("22 gap 1: under an appetite that gives High the executive approver's exception, a residual review that keeps High keeps the exception, and one to Moderate ends it (D-14; P22-E3)", async () => {
+  const h = await harnessPromise;
+  const f = await fixture(h);
+  const exemptUntil = "2027-06-30T00:00:00.000Z";
+  await setRisk(h, f.treatRiskId, { isExempted: true, exemptionReviewDate: exemptUntil });
+  const review = async (likelihood: string, consequence: string, rationale: string) => {
+    const before = await stored(h, RISK_UID, f.treatRiskId);
+    const base = { residualLikelihood: before.residualLikelihood ?? null, highestResidualConsequence: before.highestResidualConsequence ?? null, residualRating: before.residualRating ?? null };
+    const reply = await send(h, h.identities.analyst, "POST", `/api/v1/risks/${f.treatRiskId}/residual_reviews`, { residualLikelihood: likelihood, highestResidualConsequence: consequence, residualRatingRationale: rationale, base });
+    expectStatus(reply, 200, `REVIEW_${likelihood}_${consequence}`);
+    return reply;
+  };
+  try {
+    await changeAppetite(h, (bands) => { bands.High = { ...(bands.High as Json), authority: "executive-exception" }; });
+    const kept = await review("Likely", "Major", "Restore still untested; the exception stands.");
+    assert.equal((dataOf(kept).residual as Json).rating, "High", "STILL_HIGH");
+    assert.deepEqual(dataOf(kept).exception, { isExempted: true, exemptionReviewDate: exemptUntil }, "THE_HIGH_EXCEPTION_ENDED");
+    const storedKept = await stored(h, RISK_UID, f.treatRiskId);
+    assert.equal(storedKept.isExempted, true, "THE_STORED_HIGH_EXCEPTION_ENDED");
+    const lowered = await review("Possible", "Moderate", "Restore tested quarterly.");
+    assert.equal((dataOf(lowered).residual as Json).rating, "Moderate", "NOW_MODERATE");
+    assert.deepEqual(dataOf(lowered).exception, { isExempted: false, exemptionReviewDate: null }, "THE_MODERATE_REVIEW_KEPT_THE_EXCEPTION");
+  } finally {
+    await restoreConfiguration(h);
+  }
 });
 
 test("Bob records a Planned control's delivery as Implemented; another move is 409 CONTROL_DELIVERY_NOT_ALLOWED (D-16)", async () => {

@@ -59,7 +59,7 @@ test.beforeAll(async () => {
     }
     if (url.pathname === '/api/v1/lms/modules') {
       if (scenario === 'modules-failed') return json({ private: 'private material' }, 503);
-      return json({ data: [{ title: 'State module', description: 'Module summary', moduleType: 'LESSON' }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } });
+      return json({ data: [{ documentId: 'm'.repeat(24), title: 'State module', description: 'Module summary', moduleType: 'LESSON' }], meta: { pagination: { page: Number(url.searchParams.get('page') ?? 1), pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 1, total: 1 } } });
     }
     return json({}, 404);
   });
@@ -77,10 +77,12 @@ test.describe('shell state matrix', () => {
   test.skip(!journeyEnabled, 'Requires the isolated OIDC protocol and journey API fixtures.');
 
   for (const state of ['zero', 'normal', 'many'] as const) {
-    test(`classes ${state === 'normal' ? 'one' : state} state on dashboard and My Classes`, async ({ page }) => {
+    test(`classes ${state === 'normal' ? 'one' : state} state on dashboard and My classes`, async ({ page }) => {
       scenario = state; await signIn(page, 'student-one');
+      // Phase 18 (P18-20): Home lists up to 25 current classes in Your classes; Next class links to one of them as well.
+      const homeCards = page.getByRole('region', { name: 'Your classes' }).getByRole('link', { name: /State class/ });
+      await expect(homeCards).toHaveCount(state === 'zero' ? 0 : state === 'many' ? 25 : 1);
       const cards = page.getByRole('main').getByRole('link', { name: /State class/ });
-      await expect(cards).toHaveCount(state === 'zero' ? 0 : state === 'many' ? 6 : 1);
       if (state === 'zero') await expect(page.getByRole('heading', { name: 'No classes yet' })).toBeVisible();
       await page.goto('/classes');
       await expect(cards).toHaveCount(state === 'zero' ? 0 : state === 'many' ? 25 : 1);
@@ -180,7 +182,7 @@ test.describe('shell state matrix', () => {
     await expect(page.getByText('We couldn’t load your learner details. Please try again.')).toBeVisible();
     scenario = 'modules-failed'; await page.goto(`/classes/${classId}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('State class 1');
-    await expect(page.getByText('We couldn’t load module summaries. Please try again.')).toBeVisible();
+    await expect(page.getByText("We couldn't load your modules. Try again.")).toBeVisible();
     await expect(page.getByRole('heading', { name: 'No modules yet' })).toHaveCount(0);
     await expectPrivateFree(page);
   });
@@ -215,13 +217,13 @@ test.describe('shell state matrix', () => {
     await expect(page.getByRole('heading', { name: 'No classes yet' })).toHaveCount(0);
   });
 
-  test('unknown and malformed class identifiers read as Class unavailable', async ({ page }) => {
+  test('unknown and malformed class identifiers read as the uniform unavailable page (QA-06)', async ({ page }) => {
     await signIn(page, 'student-one');
     for (const id of ['e'.repeat(24), 'not-a-class']) {
-      await page.goto(`/classes/${id}`);
-      await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
-      await expect(page.getByText('This class is unavailable. Return to your classes to continue.')).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Back to classes' })).toBeVisible();
+      expect((await page.goto(`/classes/${id}`))?.status()).toBe(404);
+      await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
+      await expect(page.getByText("This page isn't available.", { exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'View my classes' })).toBeVisible();
     }
   });
 });

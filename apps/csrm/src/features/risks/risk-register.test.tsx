@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { searchAfterPause } from '@/test/debounced-search';
 import { PageHeader } from '@/components/shell/app-shell';
 import type { RiskPickerOption, RiskRegisterItem, RiskRegisterPayload, RiskRegisterQuery } from './risk-schema';
@@ -30,7 +30,9 @@ vi.mock('./risk-register-more-filters', async (importOriginal) => {
 });
 /* X-67: the Division and Business unit suggestion fields ask the values in use through the request's Server Action. */
 const suggestRequestFieldValuesAction = vi.hoisted(() => vi.fn(async (): Promise<readonly string[]> => ['Finance', 'Facilities']));
-vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction }));
+/* 22-30 (D-19): the fields read the Admin's lists through it too; no list (null) is the field as before. */
+const loadRequestListsAction = vi.hoisted(() => vi.fn(async (): Promise<readonly unknown[] | null> => null));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction, loadRequestListsAction }));
 vi.mock('@/features/saved-views/saved-views-actions', () => ({ createSavedViewAction: vi.fn(), updateSavedViewAction: vi.fn(), deleteSavedViewAction: vi.fn() }));
 /* WR-04: the views menu's toasts pass through, recorded, so a test can press the delete's Undo without a Toaster. */
 const successToastCalls = vi.hoisted(() => vi.fn());
@@ -245,6 +247,38 @@ describe('the register filters on demand (20-21)', () => {
     await user.type(within(again).getByRole('textbox', { name: 'Division' }), 'F');
     await user.click(await within(again).findByRole('option', { name: 'Finance' }));
     expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Finance&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
+  });
+
+  /* 22-30 (D-19; 22-UI-SPEC §7.4; rulings 26 and 33): the fields offer the Admin's lists, and the address keeps one value. */
+  it('offers the Admin’s lists in Division and Business unit, the chosen division’s units first, and keeps one value', async () => {
+    const user = userEvent.setup();
+    const lists = [
+      { id: 'div-tech', label: 'Technology', isActive: true, businessUnits: [{ id: 'bu-plat', label: 'Platforms', isActive: true }, { id: 'bu-main', label: 'Mainframe', isActive: false }] },
+      { id: 'div-fin', label: 'Finance', isActive: true, businessUnits: [{ id: 'bu-pay', label: 'Payroll', isActive: true }] },
+    ];
+    loadRequestListsAction.mockResolvedValue(lists);
+    onTestFinished(() => { loadRequestListsAction.mockReset(); loadRequestListsAction.mockResolvedValue(null); });
+
+    const view = renderRegister({ query: { ...query, division: 'Technology' } });
+    const dialog = await openMoreFilters(user);
+    await user.click(within(dialog).getByRole('textbox', { name: 'Business unit' }));
+    const units = await within(dialog).findByRole('listbox', { name: 'Business unit' });
+    expect(within(units).getAllByRole('option').map((option) => option.textContent)).toEqual(['Platforms', 'Mainframe (retired)']);
+    view.unmount();
+
+    replace.mockClear();
+    renderRegister();
+    const again = await openMoreFilters(user);
+    await user.click(within(again).getByRole('textbox', { name: 'Business unit' }));
+    await within(again).findByRole('listbox', { name: 'Business unit' });
+    expect(within(within(again).getByRole('group', { name: 'Technology' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Platforms', 'Mainframe (retired)']);
+    expect(within(within(again).getByRole('group', { name: 'Finance' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Payroll']);
+    await user.keyboard('{Escape}');
+
+    await user.click(within(again).getByRole('textbox', { name: 'Division' }));
+    const divisions = await within(again).findByRole('listbox', { name: 'Division' });
+    await user.click(within(divisions).getByRole('option', { name: 'Technology' }));
+    expect(replace).toHaveBeenLastCalledWith('/app/risks?division=Technology&sort=targetDate%3Aasc&pageSize=25', { scroll: false });
   });
 
   it('picks a Control and a Risk Type, chips naming the control by its number and the type by its name', async () => {

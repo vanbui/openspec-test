@@ -52,9 +52,10 @@ export function EnrolmentForm({ action, campuses, classes, classesTruncated = fa
   if (state.status === 'submitted') {
     return <div ref={noticeRef} tabIndex={-1} className="lms-enrol-done" role="status">
       <CircleCheck className="lms-state-icon" aria-hidden="true" />
-      <h2 className="lms-section-title">Thank you, your enrolment has been received</h2>
+      <h2 className="lms-section-title">{state.learner ? `We have received the enrolment for ${state.learner}` : 'We have received the enrolment'}</h2>
       <p>The learning centre will review it and contact you by email with the next steps.</p>
-      <Link className="lms-inline-link" href="/sign-in">Go to sign in</Link>
+      <p>Enrolling a brother or sister? Send a separate enrolment for each child. You can use the same email.</p>
+      <div className="flex flex-wrap gap-4"><a className="lms-inline-link" href="/enrol">Enrol another child</a><Link className="lms-inline-link" href="/sign-in">Go to sign in</Link></div>
     </div>;
   }
 

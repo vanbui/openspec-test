@@ -13,6 +13,7 @@
   the analyst the notes-aware sentence, or let the card show the served message for this code when notes are marked.
   Severity: low (the refusal is safe and nothing is sent; the analyst is pointed at an administrator rather than at the
   marks they can change).
+  status: acknowledged
 
 ## From the UI review disposition (2026-10-10, UI-06)
 
@@ -28,3 +29,4 @@
   (`IDENTITY-LIFECYCLE-BRIEF.md` I20). The attribute rule changes the shared `IdamBoxUser` schema, so it needs its own
   contract-gap record naming every workstream that reads it. Severity: low (data quality; no person is misnamed, a
   name is missing).
+  status: acknowledged

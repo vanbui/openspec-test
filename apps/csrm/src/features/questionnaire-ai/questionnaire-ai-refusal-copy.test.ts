@@ -108,8 +108,8 @@ describe('Q3, job failure codes', () => {
   });
 
   it('reads the policy codes with 12 §11.2, CONTEXT_TOO_LARGE with Q1’s sentence (the shared rule’s case c), and any other code with the served message', () => {
-    expect(aiProposalJobFailureCopy('AI_POLICY_NOT_CONFIGURED', 'served')).toBe('The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. Contact your administrator.');
-    expect(aiProposalJobFailureCopy('AI_CLASSIFICATION_ABOVE_CEILING', 'served')).toBe('This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. Contact your administrator.');
+    expect(aiProposalJobFailureCopy('AI_POLICY_NOT_CONFIGURED', 'served')).toBe('The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.');
+    expect(aiProposalJobFailureCopy('AI_CLASSIFICATION_ABOVE_CEILING', 'served')).toBe('This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.');
     expect(aiProposalJobFailureCopy('CONTEXT_TOO_LARGE', 'The request is too large for this operation.')).toBe('This questionnaire and its request hold more than CSRM can send to the AI at once, so nothing was sent. Contact your administrator.');
     expect(aiProposalJobFailureCopy('SOMETHING_NEW', 'The provider timed out.')).toBe('The provider timed out.');
     expect(aiProposalJobFailureCopy('constructor', null)).toBeNull();

@@ -155,6 +155,8 @@ test("Bob, the assignee, starts a questionnaire without AI after the Admin's cei
     section: { key: "payment", title: "Payment processing", order: 1 }, order: 1,
   });
   expectStatus(added, 200, "BOB_ADDS_A_QUESTION");
+  // 22-25 (G-20; 22-14 Pitfall 4): the governance result's events are a served projection too.
+  assert.equal(added.text.includes("started-without-ai"), false, "THE_GOVERNANCE_RESULT_CARRIES_THE_INTERNAL_KIND");
   expectStatus(await call(h, h.identities.analyst, "POST", questionnairePath(summary.documentId, "/release")), 200, "BOB_RELEASES");
   assert.equal((await h.getRequest(requestId))?.requestStatus, "submitted", "STILL_SUBMITTED_AT_RELEASE");
   const janeRead = await call(h, h.identities.owner, "GET", questionnairePath(summary.documentId));

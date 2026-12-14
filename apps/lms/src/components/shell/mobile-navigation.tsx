@@ -3,13 +3,16 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ClipboardCheck, ClipboardList, ChartNoAxesCombined, BookOpen, NotebookPen, House, Menu, Target, User, X } from 'lucide-react';
+import { GraduationCap, Award, History, CalendarDays, ClipboardCheck, ClipboardList, ChartNoAxesCombined, BookOpen, House, ListTodo, Menu, Target, UserCheck, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { isCurrentRoute, type NavigationEntry } from '@/features/access/route-registry';
+import { currentHref, navigationGroupLabels, type NavigationEntry, type NavigationGroup, type NavigationHref } from '@/features/access/route-registry';
 import { AccountMenu } from './account-menu';
 
-const icons = { '/marking': ClipboardCheck, '/tests': ClipboardList, '/progress': ChartNoAxesCombined, '/dashboard': House, '/classes': BookOpen, '/practice': Target, '/homework': NotebookPen, '/profile': User };
+const icons: Record<NavigationHref, typeof House> = { '/dashboard': House, '/children': Users, '/marking': ClipboardCheck, '/todo': ListTodo, '/results': Award, '/classes': BookOpen,
+  '/timetable': CalendarDays, '/attendance': UserCheck, '/practice': Target, '/progress': ChartNoAxesCombined, '/students': Users, '/teaching/tests': ClipboardList,
+  '/admin/data': ClipboardList, '/admin/audit': History, '/admin/placement': ClipboardCheck, '/admin/timetable': CalendarDays, '/admin/classes': GraduationCap, '/admin/people': Users, '/admin/enrolments': ClipboardList };
+const groupOrder: NavigationGroup[] = ['top', 'family', 'work', 'learn', 'teach', 'admin'];
 
 export function NavigationLinks({ entries, onNavigate, desktop = false }: { entries: NavigationEntry[]; onNavigate?: (href: string) => void; desktop?: boolean }) {
   const pathname = usePathname();
@@ -21,12 +24,24 @@ export function NavigationLinks({ entries, onNavigate, desktop = false }: { entr
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  return <nav aria-label="Main navigation"><ul className="lms-nav-list">{entries.map(entry => {
+  const current = (!desktop || desktopViewport) ? currentHref(pathname, entries) : undefined;
+  const link = (entry: NavigationEntry) => {
     const Icon = icons[entry.href];
-    return <li key={entry.href}><Link className="lms-nav-link" href={entry.href} aria-current={(!desktop || desktopViewport) && isCurrentRoute(pathname, entry.href) ? 'page' : undefined} onClick={() => onNavigate?.(entry.href)}>
+    return <li key={entry.href}><Link className="lms-nav-link" href={entry.href} aria-current={current === entry.href ? 'page' : undefined} onClick={() => onNavigate?.(entry.href)}>
       <Icon className="lms-icon" aria-hidden="true" />{entry.label}
     </Link></li>;
-  })}</ul></nav>;
+  };
+  const prefix = desktop ? 'sidebar' : 'drawer';
+  // One landmark; each section is a list labelled by its visible name (UI18-02). Empty sections are not drawn.
+  return <nav aria-label="Main navigation" className="lms-nav">{groupOrder.map(group => {
+    const items = entries.filter(entry => entry.group === group);
+    if (items.length === 0) return null;
+    if (group === 'top') return <ul key={group} className="lms-nav-list">{items.map(link)}</ul>;
+    return <div key={group} className="lms-nav-group">
+      <p id={`${prefix}-nav-${group}`} className="lms-nav-group-label">{navigationGroupLabels[group]}</p>
+      <ul className="lms-nav-list" aria-labelledby={`${prefix}-nav-${group}`}>{items.map(link)}</ul>
+    </div>;
+  })}</nav>;
 }
 
 function focus(node: HTMLElement) { node.tabIndex = -1; node.focus(); }
@@ -48,7 +63,7 @@ function focusHeading() {
   observer.observe(main, { childList: true, subtree: true });
 }
 
-export function MobileNavigation({ entries, brand, name, email }: { entries: NavigationEntry[]; brand: ReactNode; name: string; email?: string }) {
+export function MobileNavigation({ entries, brand, name, email, profileAllowed = false }: { entries: NavigationEntry[]; brand: ReactNode; name: string; email?: string; profileAllowed?: boolean }) {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
@@ -109,6 +124,6 @@ export function MobileNavigation({ entries, brand, name, email }: { entries: Nav
       </SheetContent>
     </Sheet>
     <div className="lms-mobile-brand">{brand}</div>
-    <div className="lms-account-control"><AccountMenu name={name} email={email} open={accountOpen} onOpenChange={value => { if (!open) setAccountOpen(value); }} disabled={open} /></div>
+    <div className="lms-account-control"><AccountMenu name={name} email={email} profileAllowed={profileAllowed} open={accountOpen} onOpenChange={value => { if (!open) setAccountOpen(value); }} disabled={open} /></div>
   </header>;
 }

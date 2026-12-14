@@ -17,7 +17,8 @@ export const NOTIFICATION_UID = "api::csrm-notification.csrm-notification" as co
 /**
  * The parts a recipient is told in (D-08): the values of Phase 13's `authorPart`, never the recipient's actor class, and
  * Phase 17's participant part `risk-owner` (D-57): a current owner of a non-withdrawn Risk of the assessment, and
- * Phase 17.1's `executive-approver` (D-54): the person named to approve or decide a High or Critical risk.
+ * Phase 17.1's `executive-approver` (D-54): the person named to approve or decide a risk whose residual rating the risk
+ * appetite gives an executive approver.
  */
 export const NOTIFICATION_PARTS = ["requestor", "security-analyst", "risk-owner", "executive-approver", "treatment-owner"] as const;
 

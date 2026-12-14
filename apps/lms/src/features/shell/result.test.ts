@@ -15,7 +15,7 @@ describe('safe section results', () => {
     expect(parseRetryAfter('0', now)).toBe(now);
     expect(parseRetryAfter('Wed, 11 Nov 2026 00:01:00 GMT', now)).toBe(now + 60000);
     expect(parseRetryAfter('Tue, 10 Nov 2026 00:00:00 GMT', now)).toBe(now);
-    expect(formatRetryTime(now)).toContain('UTC');
+    expect(formatRetryTime(now)).toBe('11 Nov 2026, 11:00 am');
   });
   it.each([[401, 'expired'], [403, 'refused'], [404, 'not-found'], [429, 'rate-limited'], [503, 'unavailable'], [204, 'unavailable']])('preserves %s as %s with no response body', (status, expected) => {
     expect(responseFailure(new Response(null, { status }), now)?.status).toBe(expected);

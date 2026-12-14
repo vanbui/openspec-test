@@ -117,6 +117,25 @@ const riskTypeListResponseSchema = listResponseOf(riskTypeSchema);
 const controlListResponseSchema = listResponseOf(controlSchema);
 const activeUserListResponseSchema = responseOf(z.array(activeUserSchema).max(20));
 const ratingSummaryResponseSchema = responseOf(assessmentRatingSummarySchema);
+/*
+ * 22-24 (G-20; D-22; 22-14's operations): what a start without AI created. The questionnaire start answers the generated
+ * questionnaire summary with no generation facts; the draft start its own closed response. Only the new record's id and
+ * number are read, so each is bounded as an id and a number always are (the contract leaves the summary unbounded).
+ */
+const manualQuestionnaireStartResponseSchema = responseOf(z.object({
+  documentId: documentIdSchema,
+  questionnaireNumber: z.string().trim().min(1).max(255),
+  title: z.string().max(70_000),
+  generatedDate: z.iso.datetime({ offset: true }).nullable(),
+  generatedBy: z.object({ documentId: z.string().max(70_000), displayName: z.string().max(70_000).nullable() }).strict().nullable(),
+}).strict());
+const manualAssessmentStartResponseSchema = responseOf(z.object({
+  documentId: z.string().min(1).max(255),
+  assessmentNumber: z.string().min(1).max(255),
+  assessmentStatus: z.literal('draft'),
+}).strict());
+/** The record a start without AI created: its id and its number. */
+export type ManualStartRecord = { documentId: string; recordNumber: string };
 
 /**
  * The response parsers the contract parity guard compares against
@@ -222,6 +241,9 @@ export const contractResponseParsers: readonly ContractResponseParser[] = [
     // risk text fields' 65,535 characters, as every risk form and the risk table's save bound it.
     narrowedPaths: ['data.documentId', 'data.riskNumber', 'data.riskStatement'],
   },
+  // 22-24 (G-20; D-22): the starts without AI. The summary's id and number are bounded as the job's completed questionnaire is.
+  { label: 'startQuestionnaireWithoutAi', component: 'ManualQuestionnaireStartResponse', parser: manualQuestionnaireStartResponseSchema, narrowedPaths: ['data.documentId', 'data.questionnaireNumber'] },
+  { label: 'startAssessmentWithoutAi', component: 'ManualAssessmentStartResponse', parser: manualAssessmentStartResponseSchema },
 ];
 
 export const responseParserModule = {
@@ -561,6 +583,30 @@ export async function retryQuestionnaireGenerationJob(jobId: string): Promise<Tr
   return request((client) => client.POST('/v1/questionnaire_generation_jobs/{jobId}/retry', {
     params: { path: { jobId: id(jobId) } },
   }), (payload) => questionnaireGenerationJobResponseSchema.parse(payload).data);
+}
+
+/*
+ * 22-24 (G-20; D-22, D-23): the request's assigned analyst starts its questionnaire, or its assessment draft, without AI.
+ * Strapi decides whether the start is available and who may make it (22-14); the body is {}.
+ */
+export async function startQuestionnaireWithoutAi(requestId: string): Promise<TransportResult<ManualStartRecord>> {
+  return request((client) => client.POST('/v1/assessment_requests/{requestId}/start_questionnaire_without_ai', {
+    params: { path: { requestId: id(requestId) } },
+    body: {},
+  }), (payload) => {
+    const { data } = manualQuestionnaireStartResponseSchema.parse(payload);
+    return { documentId: data.documentId, recordNumber: data.questionnaireNumber };
+  });
+}
+
+export async function startAssessmentWithoutAi(questionnaireId: string): Promise<TransportResult<ManualStartRecord>> {
+  return request((client) => client.POST('/v1/questionnaires/{questionnaireId}/start_assessment_without_ai', {
+    params: { path: { questionnaireId: id(questionnaireId) } },
+    body: {},
+  }), (payload) => {
+    const { data } = manualAssessmentStartResponseSchema.parse(payload);
+    return { documentId: data.documentId, recordNumber: data.assessmentNumber };
+  });
 }
 
 /** D-25: the request's current questionnaire generation and assessment draft jobs, each with this viewer's retry right. */

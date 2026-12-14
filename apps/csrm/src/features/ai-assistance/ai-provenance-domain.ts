@@ -26,10 +26,31 @@ export type AiGenerationFactsView = {
 
 /*
  * 22-15 (D-23; T-22-37): a record started without AI that no AI has generated since. It never wears the AI provenance
- * header: nobody generated it, so nothing in it reads as AI work. Its started-without-AI line is the X-80 card plan's.
+ * header: nobody generated it, so nothing in it reads as AI work. 22-24 (X-80; 22-UI-SPEC §11.3): it wears the header's
+ * manual variant instead, `Started without AI by {name} · {instant}` and its reason, with no AI part until an AI proposal
+ * is confirmed in it.
  */
 export function startedWithoutAi(generation: AiGenerationFactsView): boolean {
   return generation.manualStart != null && generation.generatedAt === null;
+}
+
+/** Why generation was refused or unavailable when a record was started without AI (22-14's closed reasons). */
+export type ManualStartReason = NonNullable<AiGenerationFactsView['manualStart']>['reason'];
+
+/*
+ * 22-UI-SPEC §11.2 and §11.3 (X-80): the served reason as one sentence, for the confirmation and the analyst's header.
+ * With the request's classification and the approved limit (the confirmation, from the served policy) the ceiling
+ * sentence names both; without them (the header, which is served the code alone) it names neither.
+ */
+export function manualStartReasonSentence(reason: ManualStartReason, policy?: { requestClassification: string; ceiling: string | null } | null): string {
+  if (reason === 'AI_CLASSIFICATION_ABOVE_CEILING') {
+    return policy?.ceiling
+      ? `AI generation isn’t available: this request’s information is classified ${policy.requestClassification}, above the ${policy.ceiling} limit.`
+      : 'AI generation isn’t available: this request’s information is classified above the limit the AI provider is approved for.';
+  }
+  if (reason === 'AI_POLICY_NOT_CONFIGURED') return 'AI generation isn’t available: no classification is approved for the AI provider.';
+  if (reason === 'CONTEXT_TOO_LARGE') return 'AI generation isn’t available: this request holds more information than CSRM can send to the AI at once.';
+  return reason === 'GENERATION_INTERRUPTED' ? 'The last generation was interrupted.' : 'The last generation failed.';
 }
 
 export type AiProvenanceReview =
@@ -62,10 +83,20 @@ export function assessmentProvenanceHeaderProps<R extends { documentId: string; 
   aiProvenance: ProvenanceCount;
   risks: readonly R[];
 }, riskHref: (risk: R) => string): AiProvenanceHeaderProps | null {
-  if (!detail.generation || startedWithoutAi(detail.generation)) return null;
+  if (!detail.generation) return null;
   const released = detail.assessmentStatus === 'approved' || detail.assessmentStatus === 'closed';
   const base = { kind: 'assessment' as const, generation: detail.generation, released };
   if (released) return { ...base, review: { kind: 'none' } };
+  if (startedWithoutAi(detail.generation)) {
+    /* X-80: no AI part until a confirmed AI proposal brought a run into the draft; then X-11's counts follow. */
+    const proposalRisks = detail.risks.filter((risk) => risk.aiProvenance);
+    if (!detail.aiProvenance && proposalRisks.length === 0) return { ...base, review: { kind: 'none' } };
+    const outstandingRisk = proposalRisks.find((risk) => (risk.aiProvenance?.outstanding ?? 0) > 0);
+    const detailsOutstanding = detail.aiProvenance?.outstanding ?? 0;
+    const outstanding = detailsOutstanding + proposalRisks.reduce((sum, risk) => sum + (risk.aiProvenance?.outstanding ?? 0), 0);
+    const firstDestination = detailsOutstanding > 0 ? '#assessment-details' : outstandingRisk ? riskHref(outstandingRisk) : null;
+    return { ...base, review: { kind: 'counts', outstanding, firstDestination } };
+  }
   /*
    * IN-301 (with CR-01): Strapi serves the run id from the assessment's own AI facts alone, which may be missing or
    * malformed while the Risks carry theirs. The record is untracked (generated before CSRM recorded runs) only when it
@@ -87,11 +118,13 @@ export function questionnaireProvenanceHeaderProps(input: {
   inAnalystReview: boolean;
   questions: readonly { aiOrigin?: QuestionAiOrigin | null }[];
 }): AiProvenanceHeaderProps | null {
-  if (!input.generation || startedWithoutAi(input.generation)) return null;
+  if (!input.generation) return null;
   const base = { kind: 'questionnaire' as const, generation: input.generation, released: !input.inAnalystReview };
   if (!input.inAnalystReview) return { ...base, review: { kind: 'none' } };
-  if (input.generation.runId === null) return { ...base, review: { kind: 'untracked' } };
   const count = (origin: string) => input.questions.filter((question) => question.aiOrigin === origin).length;
+  /* X-80: a questionnaire started without AI shows X-11's origin line and open proposals once a proposal is confirmed in it. */
+  if (startedWithoutAi(input.generation) && count('proposal-confirmed') + count('proposal-edited') === 0) return { ...base, review: { kind: 'none' } };
+  if (input.generation.runId === null && !startedWithoutAi(input.generation)) return { ...base, review: { kind: 'untracked' } };
   return {
     ...base,
     review: { kind: 'questionnaire-counts', generated: count('generated'), edited: count('generated-edited'), added: count('analyst-added'), fromProposals: count('proposal-confirmed') + count('proposal-edited') },

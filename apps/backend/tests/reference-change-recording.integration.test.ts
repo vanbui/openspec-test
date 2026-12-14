@@ -208,3 +208,38 @@ test("the Admin's API write is recorded once, by the operation; a script's write
   await backend.documents(CONTROL_UID).update({ documentId: controls.update, data: { description: `Script edit ${tag()}` } });
   assert.equal((await rowsFor(backend, controls.update)).length, scripted, "SCRIPT_WRITE_RECORDED");
 });
+
+/*
+ * Phase 22 review (22-REVIEW-BACKEND MD-01): a Control's subject label joins its number and its name, each up to 255
+ * characters, so it can reach 511 characters where the change row holds 255. The one writer bounds it as it bounds the
+ * actor's label, so a long Control is created, changed in the panel and deleted, each with its row.
+ */
+test("a Control whose number and name make a 511-character label is created, changed and deleted, each row's label bounded to 255 (22 review MD-01)", async () => {
+  const h = await harnessPromise;
+  const backend = await backendOf(h);
+  const controlNumber = `LONG-${tag()}-`.padEnd(255, "N");
+  const name = "A control whose name runs to the longest the parser accepts ".padEnd(255, "x");
+  const label = `${controlNumber} ${name}`;
+  assert.equal(label.length, 511, "THE_LABEL_IS_511_CHARACTERS");
+
+  const created = await h.request({
+    path: "/api/v1/controls",
+    identity: h.identities.admin,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ controlNumber, name, framework: "ISO/IEC 27001:2022" }) },
+  });
+  const body = await created.json() as { data?: Json };
+  assert.equal(created.status, 201, `ADMIN_CREATE_${created.status}: ${JSON.stringify(body).slice(0, 300)}`);
+  const documentId = String(body.data?.documentId ?? body.data?.id);
+  let rows = await rowsFor(backend, documentId);
+  assert.deepEqual(rows.map((row) => [row.action, row.subjectLabel]), [["created", label.slice(0, 255)]], "THE_CREATE_ROW");
+
+  await inAdminPanel(backend, () => backend.documents(CONTROL_UID).update({ documentId, data: { description: `Panel edit ${tag()}` } }));
+  rows = await rowsFor(backend, documentId);
+  assert.deepEqual(rows.map((row) => [row.action, row.subjectLabel]), [["created", label.slice(0, 255)], ["updated", label.slice(0, 255)]], "THE_PANEL_ROW");
+
+  // CSRM serves no Control delete (405), so the panel deletes it.
+  await inAdminPanel(backend, () => backend.documents(CONTROL_UID).delete({ documentId }));
+  rows = await rowsFor(backend, documentId);
+  assert.deepEqual(rows.map((row) => row.action), ["created", "updated", "deleted"], "THE_DELETE_ROW");
+  assert.ok(rows.every((row) => String(row.subjectLabel).length === 255), "EVERY_LABEL_BOUNDED");
+});

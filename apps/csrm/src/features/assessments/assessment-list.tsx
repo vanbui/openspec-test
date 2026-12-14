@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { nativeSelectClassName } from '@/components/csrm/native-select';
 import { SuggestionField, useFilterDraft } from '@/components/csrm/suggestion-field';
-import { suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
+import { loadRequestListsAction, suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
 import { RelationCombobox, type RelationSearch } from '@/features/risks/risk-relation-combobox';
 import { formatRequestDate, requestStatuses, type RequestStatus } from '@/features/requests/request-domain';
 import { QueuePickUpButton } from '@/features/request-assignment/queue-pick-up-button';
@@ -221,6 +221,7 @@ function hrefFor(pathname: string, next: Query, defaultQueue: ReviewQueue = 'req
 
 /* Division and Business unit commit on Enter or when focus leaves, so each typed letter does not reload the list (X-67). */
 /* Phase 20 review WA-08 and WA-12: the drafts follow the URL without a remount, and a value chosen from the list applies at once. */
+/* 22-30 (D-19; 22-UI-SPEC §7.4): both offer the Admin's lists, then values not on them; Business unit follows the committed division. */
 function ScopeFields({ onNavigate, query }: { onNavigate: (next: Query) => void; query: Query }) {
   const [division, setDivision] = useFilterDraft(query.division);
   const [businessUnit, setBusinessUnit] = useFilterDraft(query.businessUnit);
@@ -231,8 +232,8 @@ function ScopeFields({ onNavigate, query }: { onNavigate: (next: Query) => void;
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); commit(); };
   return (
     <form className="flex flex-col gap-2 sm:flex-row sm:items-start" onSubmit={submit}>
-      <SuggestionField className="sm:w-48" field="division" id={'queue' in query ? 'queue-filter-division' : 'assessments-filter-division'} label="Division" onBlur={() => commit()} onChange={setDivision} onChoose={(value) => commit({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
-      <SuggestionField className="sm:w-48" field="businessUnit" id={'queue' in query ? 'queue-filter-business-unit' : 'assessments-filter-business-unit'} label="Business unit" onBlur={() => commit()} onChange={setBusinessUnit} onChoose={(value) => commit({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
+      <SuggestionField className="sm:w-48" field="division" id={'queue' in query ? 'queue-filter-division' : 'assessments-filter-division'} label="Division" lists={{ load: loadRequestListsAction }} onBlur={() => commit()} onChange={setDivision} onChoose={(value) => commit({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
+      <SuggestionField className="sm:w-48" field="businessUnit" id={'queue' in query ? 'queue-filter-business-unit' : 'assessments-filter-business-unit'} label="Business unit" lists={{ load: loadRequestListsAction, division: query.division }} onBlur={() => commit()} onChange={setBusinessUnit} onChoose={(value) => commit({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
       <button className="sr-only" type="submit">Apply filters</button>
     </form>
   );

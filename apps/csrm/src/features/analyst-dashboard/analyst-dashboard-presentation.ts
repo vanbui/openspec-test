@@ -774,7 +774,7 @@ export function emptyAnalystDashboard(dueSoonWindowDays: number): AnalystDashboa
           unassigned: 0,
         },
       },
-      queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } } },
+      queueAgeing: { status: 'ready', data: { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } } },
       reviewsDue: { status: 'ready', data: { overdue: 0, dueSoon: 0, notConfirmed: 0, reviewerMissing: 0 } },
       riskExposure: { status: 'ready', data: { released: noRisks, releasedAccepted: noRisks, underAssessment: noRisks } },
       highCritical: { status: 'ready', data: { rows: [], total: 0, truncated: false } },

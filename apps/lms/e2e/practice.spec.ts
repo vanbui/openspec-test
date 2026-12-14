@@ -9,7 +9,7 @@ async function open(page: import('@playwright/test').Page) {
 }
 test('owned due question is a read-only ordered mathematical prompt with no prerelease answer', async ({ page }) => {
   await signIn(page, 'student-one', path);
-  await expect(page.getByRole('heading', { name: 'Question 1 of 2 on this page' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Question 1 of 2' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Question prompt' })).toContainText('Find');
   await expect(page.locator('.katex')).toBeVisible();
   await expect(page.getByText('Correct', { exact: true })).toHaveCount(0);
@@ -31,13 +31,13 @@ test('record answer waits for acknowledgment, prevents double click and focuses 
   expect(practiceState.writes).toHaveLength(1);
   expect(practiceState.writes[0]).toMatchObject({ data: { itemId: '1'.padStart(24, 'u') } });
   await page.getByRole('button', { name: 'Next question' }).click();
-  await expect(page.getByRole('heading', { name: 'Question 2 of 2 on this page' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Question 2 of 2' })).toBeFocused();
   practiceState.scenario = 'normal';
   await page.getByRole('radio', { name: '3', exact: true }).check();
   await page.getByRole('button', { name: 'Check answer', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Incorrect$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Next question' }).click();
-  await expect(page.getByRole('heading', { name: 'Practice complete — 2 answers recorded.' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Practice finished' })).toBeFocused();
   expect(practiceState.attempts.size).toBe(2);
 });
 test('retry after lost acknowledgment retains identical request and records once', async ({ page }) => {
@@ -46,7 +46,7 @@ test('retry after lost acknowledgment retains identical request and records once
   practiceState.scenario = 'lost-answer';
   await page.getByRole('button', { name: 'Check answer', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Retry answer' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Question 1 of 2 on this page' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Question 1 of 2' })).toBeVisible();
   expect(practiceState.attempts.size).toBe(1);
   practiceState.scenario = 'normal';
   await page.getByRole('button', { name: 'Retry answer' }).click();
@@ -70,7 +70,8 @@ test('rate limited retry cannot advance and waits for enabled recovery', async (
 for (const actor of ['student-two', 'tutor'] as const) {
   test(`${actor} cannot reach a foreign subject`, async ({ page }) => {
     await signIn(page, actor, path);
-    await expect(page.getByRole('heading', { name: 'Practice unavailable' })).toBeVisible();
+    // A subject outside the caller's current enrolment is the uniform boundary (R8).
+    await expect(page.getByRole('main')).toContainText("This page isn't available.");
     await expect(page.getByRole('region', { name: 'Question prompt' })).toHaveCount(0);
     expect(practiceState.writes).toEqual([]);
   });
@@ -90,15 +91,14 @@ test('revoked membership refuses a direct action and clears the visible question
   await expect(page.getByRole('region', { name: 'Question prompt' })).toHaveCount(0);
   expect(practiceState.attempts.size).toBe(0);
 });
-for (const scenario of ['empty', 'no-subjects', 'failure', 'malformed', 'media'] as const) {
+for (const scenario of ['empty', 'failure', 'malformed', 'media'] as const) {
   test(`${scenario} never becomes a false completion or leaks content`, async ({ page }) => {
     practiceState.scenario = scenario;
-    await signIn(page, 'student-one', scenario === 'no-subjects' ? '/practice' : path);
-    if (scenario === 'empty') await expect(page.getByText('No practice is due for this subject.', { exact: true })).toBeVisible();
-    else if (scenario === 'no-subjects') await expect(page.getByText('Practice is not available yet.', { exact: true })).toBeVisible();
+    await signIn(page, 'student-one', path);
+    if (scenario === 'empty') await expect(page.getByText('No questions due for review', { exact: true })).toBeVisible();
     else if (scenario === 'media') { await expect(page.getByRole('alert').filter({ hasText: 'Answering is blocked' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Check answer', exact: true })).toBeDisabled(); }
-    else await expect(page.getByRole('heading', { name: 'Practice unavailable' })).toBeVisible();
-    await expect(page.getByText(/Practice complete/)).toHaveCount(0);
+    else await expect(page.getByRole('main')).toContainText("We couldn't load your practice. Please try again.");
+    await expect(page.getByText(/Practice finished/)).toHaveCount(0);
     expect(await page.content()).not.toContain('private answer secret');
     expect(practiceState.writes).toEqual([]);
   });
@@ -121,10 +121,10 @@ test('keyboard multiple choices, accessible status and long mobile passage retai
   }
 });
 test('malformed deep link and query never read a question', async ({ page }) => {
-  for (const returnTo of ['/practice/invalid', `${path}?page=-1`]) {
+  for (const returnTo of ['/practice/invalid', `/practice/${'z'.repeat(24)}`]) {
     await signIn(page, 'student-one', path);
     await page.goto(returnTo);
-    await expect(page.getByRole('heading', { name: 'Practice unavailable' })).toBeVisible();
+    await expect(page.getByRole('main')).toContainText("This page isn't available.");
   }
   expect(practiceState.writes).toEqual([]);
 });
@@ -133,15 +133,15 @@ test('subject discovery and navigation require current Student membership', asyn
   await signIn(page, 'student-one', '/practice');
   const subject = page.getByRole('link', { name: 'Mathematics', exact: true });
   await expect(subject).toHaveAttribute('href', path);
-  await expect(page.getByText('Year 5 Mathematics', { exact: true })).toBeVisible();
+  await expect(page.getByText('Year 5', { exact: true })).toBeVisible();
   await expect(page.locator(`a[href="/practice/${practiceSubjectB}"]`)).toHaveCount(0);
   await subject.click();
-  await expect(page.getByRole('heading', { name: 'Question 1 of 2 on this page' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Question 1 of 2' })).toBeVisible();
   await expect((await openNavigation(page)).getByRole('link', { name: 'Practice', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
   await signIn(page, 'tutor', '/practice');
-  await expect(page.getByRole('heading', { name: 'Practice unavailable' })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText("This page isn't available.");
   const tutorNavigation = await openNavigation(page);
-  await expect(tutorNavigation.getByRole('link', { name: 'Dashboard', exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(tutorNavigation.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(tutorNavigation.getByRole('link', { name: 'Practice', exact: true })).toHaveCount(0);
 });
 

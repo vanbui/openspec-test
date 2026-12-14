@@ -4,6 +4,10 @@ phase: 19-csv-export-and-import-hardening
 source: [19-VERIFICATION.md, 19-VALIDATION.md, 19-SECURITY.md, 19-UI-REVIEW-DISPOSITION.md, 19-15-SUMMARY.md]
 started: "2026-10-17"
 updated: "2026-10-17"
+audit_acknowledged:
+  milestone: v2.0
+  at: 2026-12-15
+  gap_snapshot: "testing::scenarios=8"
 ---
 
 # Phase 19 human verification

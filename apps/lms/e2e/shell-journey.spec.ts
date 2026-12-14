@@ -30,7 +30,8 @@ test.describe('signed-in shell journeys', () => {
   test('Student signs in, refreshes, and reads dashboard, profile, classes and one class', async ({ page, context }) => {
     await signIn(page, 'student-one');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Welcome back');
-    await expect(page.getByRole('main').getByRole('link', { name: new RegExp(seed.names[seed.classA]!) })).toHaveCount(1);
+    // Phase 18: Next class links to the class too, so count the class list itself.
+    await expect(page.getByRole('region', { name: 'Your classes' }).getByRole('link', { name: new RegExp(seed.names[seed.classA]!) })).toHaveCount(1);
     await expect(page.getByRole('main')).not.toContainText(seed.names[seed.classB]!);
 
     // Every private read carried this person's LMS bearer, never the development bridge.
@@ -52,9 +53,9 @@ test.describe('signed-in shell journeys', () => {
     await expect(page.getByText('0400000000')).toBeVisible();
 
     const nav = await openNavigation(page);
-    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Profile']);
-    await expect(nav.locator('[aria-current="page"]')).toHaveText('Profile');
-    await nav.getByRole('link', { name: 'My Classes', exact: true }).click();
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'My classes']);
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+    await nav.getByRole('link', { name: 'My classes', exact: true }).click();
     await expect(page).toHaveURL(/\/classes$/);
     await openClass(page, seed.classA);
     // The browser never sees the private session or access token.
@@ -68,11 +69,12 @@ test.describe('signed-in shell journeys', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Welcome back');
     await expect(page.getByText('We couldn’t check your enrolment. Some navigation is unavailable.')).toHaveCount(0);
     const nav = await openNavigation(page);
-    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Profile']);
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'My classes']);
     if (await page.getByRole('button', { name: 'Close navigation' }).count()) await page.keyboard.press('Escape');
     await openClass(page, seed.classA);
-    await page.goto(`/classes/${seed.classB}`);
-    await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+    // QA-06 (Phase 15): a class the Tutor does not teach is the uniform document 404.
+    expect((await page.goto(`/classes/${seed.classB}`))?.status()).toBe(404);
+    await expect(page.getByText("This page isn't available.", { exact: true })).toBeVisible();
     await expect(page.getByRole('main')).not.toContainText(seed.names[seed.classB]!);
     expect(state.requests.every(request => request.actor === 'tutor')).toBe(true);
   });

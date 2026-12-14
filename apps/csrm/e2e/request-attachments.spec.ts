@@ -722,8 +722,8 @@ async function janeCreatesWithFiles(page: Page, title: string, names: readonly s
   await page.getByRole('textbox', { name: 'Request title' }).fill(title);
   await page.getByRole('textbox', { name: 'Description' }).fill('A hosted payroll service for the people team, replacing the on-premises system.');
   await page.getByRole('combobox', { name: 'Assessment type' }).selectOption('Project');
-  await page.getByRole('textbox', { name: 'Division' }).fill('Corporate Services');
-  await page.getByRole('textbox', { name: 'Business unit' }).fill('People and Culture');
+  await page.getByRole('combobox', { name: 'Division' }).selectOption('Corporate Services');
+  await page.getByRole('combobox', { name: 'Business unit' }).selectOption('People and Culture');
   await page.getByRole('textbox', { name: 'Business purpose' }).fill('Pay our people accurately and on time through a hosted payroll service.');
   await page.getByRole('combobox', { name: 'Business criticality' }).selectOption('High');
   await page.getByRole('checkbox', { name: 'Third-party involvement' }).check();

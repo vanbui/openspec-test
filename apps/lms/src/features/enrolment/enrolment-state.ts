@@ -4,7 +4,7 @@ import type { SubmitOutcome } from './enrolment-service';
 export type EnrolmentValues = Partial<Record<EnrolmentFieldName, string>>;
 export type EnrolmentState =
   | { status: 'idle' }
-  | { status: 'submitted' }
+  | { status: 'submitted'; learner: string }
   | { status: 'field-errors' | 'invalid' | 'rate-limited' | 'unavailable'; values: EnrolmentValues; errors?: Partial<Record<EnrolmentFieldName, string>> };
 
 /** Reads only the contract's fields from the posted form; other posted keys are ignored. */
@@ -33,5 +33,7 @@ export function validateEnrolment(values: EnrolmentValues):
 
 /** A submission's contact details never come back in the confirmation (uniform for duplicates). */
 export function stateForOutcome(outcome: SubmitOutcome, values: EnrolmentValues): EnrolmentState {
-  return outcome.status === 'submitted' ? { status: 'submitted' } : { status: outcome.status, values };
+  // ENR-06: the confirmation names the learner who was stored; each child is now kept as their own lead.
+  const learner = [values.firstName, values.lastName].map(part => part?.trim().replace(/\s+/g, ' ') ?? '').filter(Boolean).join(' ');
+  return outcome.status === 'submitted' ? { status: 'submitted', learner } : { status: outcome.status, values };
 }

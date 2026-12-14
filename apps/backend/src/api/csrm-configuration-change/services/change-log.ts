@@ -147,7 +147,8 @@ export async function writeConfigurationChanges(strapi: ChangeLogStrapi, entries
         area: entry.area,
         subjectType: entry.subjectType,
         subjectRef: entry.subjectRef,
-        subjectLabel: entry.subjectLabel,
+        // 22-REVIEW-BACKEND MD-01: bounded as the actor's label is (a Control's number and name can reach 511 characters).
+        subjectLabel: bounded(entry.subjectLabel),
         action: entry.action,
         changes: buildChangesEnvelope(entry.fields),
         reason: entry.reason ?? null,

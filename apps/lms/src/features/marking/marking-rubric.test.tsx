@@ -79,7 +79,7 @@ describe('marking rubric rows', () => {
     await user.keyboard('{/ArrowUp}');
     await user.tab();
     await user.keyboard(' ');
-    expect(screen.getByText('Final score: 0 points')).toBeVisible();
+    expect(screen.getByText('Score: 0 out of 2')).toBeVisible();
     expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(2);
   });
   it('keeps released rows disabled without inventing a selection', () => {

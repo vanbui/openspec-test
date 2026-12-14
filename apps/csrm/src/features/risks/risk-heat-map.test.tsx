@@ -115,6 +115,18 @@ describe('RiskRegisterHeatMap (21-13)', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('says why the heat map is not available: the served total over the 25,000 it counts (22-23; pilot amendment 6)', () => {
+    render(<RiskRegisterHeatMap chips={chips} heatMap={{ available: false, total: 31_204, scale }} query={query} />);
+
+    expect(screen.getByText('Not available')).toBeInTheDocument();
+    expect(screen.getByText('31,204 Risks match, and the heat map counts at most 25,000. Narrow the search or filters.')).toBeInTheDocument();
+  });
+
+  it('gives an available heat map no such line (22-23)', () => {
+    render(<RiskRegisterHeatMap chips={chips} heatMap={heatMap} query={query} />);
+    expect(screen.queryByText(/the heat map counts at most 25,000/)).not.toBeInTheDocument();
+  });
+
   it('shows the locked filtered empty state with Clear filters in place of the matrices when nothing matches', () => {
     const empty = { ...heatMap, total: 0, inherent: side({}, { likelihood: 0, consequence: 0, total: 0 }), residual: side({}, { likelihood: 0, consequence: 0, total: 0 }) };
     render(<RiskRegisterHeatMap chips={chips} heatMap={empty} query={query} />);

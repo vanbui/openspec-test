@@ -157,11 +157,19 @@ export function reviewByLabel(item: Pick<MyRiskItem, 'decisionReview'>): string 
   return date ? formatTreatmentDate(date) : null;
 }
 
+/**
+ * The row's assessment. The participant page reads as missing to a Security Analyst before release, so a viewer who may
+ * review assessments opens the analyst page, as My risk assessments does (17 D-27). Presentation only.
+ */
+export function myRiskAssessmentHref(assessment: MyRiskItem['assessment'], opensAnalystPage = false): string {
+  return `${opensAnalystPage ? '/app/review/assessments' : '/app/assessments'}/${encodeURIComponent(assessment.id)}`;
+}
+
 /** The row's one destination (UI-D4): the owner page once released, 17.1's decision view before. */
-export function myRiskHref(item: Pick<MyRiskItem, 'id' | 'destination' | 'assessment'>): string {
+export function myRiskHref(item: Pick<MyRiskItem, 'id' | 'destination' | 'assessment'>, opensAnalystPage = false): string {
   return item.destination === 'owner-page'
     ? `/app/my-risks/${encodeURIComponent(item.id)}`
-    : `/app/assessments/${encodeURIComponent(item.assessment.id)}#your-decisions`;
+    : `${myRiskAssessmentHref(item.assessment, opensAnalystPage)}#your-decisions`;
 }
 
 /* ---- The query (§2.1) ---- */

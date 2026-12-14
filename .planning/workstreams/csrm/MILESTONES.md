@@ -1,5 +1,39 @@
 # Milestones
 
+## v2.0 Assessment Lifecycle and Oversight (Shipped: 2026-12-15)
+
+**Delivered:** CSRM now covers the whole assessment lifecycle. Requests carry notes and files, the analyst steers and re-runs the AI, risk owners respond, accept or contest, and treatment is tracked after release. Managers have registers and metrics, and an Admin owns the reference data and configuration.
+
+**Phases completed:** 16 phases (10 to 22, 17.1, 17.2 and 19.1), 293 plans, 553 tasks
+**Timeline:** 2026-09-28 → 2026-12-15 (79 days)
+**Change size (committed):** `apps/csrm` 1,151 files, +278,152 / −17,092 lines since `130f34f47`. The backend and contract changed too, but their totals include LMS work.
+**Requirements:** 55/55 verified; 53 ticked. ADMIN-07 and ADMIN-08 wait on Phase 22's UAT. Audit `milestones/v2.0-MILESTONE-AUDIT.md`: status gaps_found, with its findings W5 to W10 fixed afterwards.
+
+**Key accomplishments:**
+- AI with visible provenance: the AI reads the whole request, marked notes and included files. Analysts steer questionnaire and risk proposals, and nothing moves on while a proposal is undecided.
+- Collaboration on a request: pick-up and assignment, attributed notes, scanned private attachments, and an in-app notification centre.
+- The full decision flow: mitigation responses from nominated risk owners, residual reassessment, explicit review, peer approval, risk acceptance, and contest points with rework rounds before release.
+- Spreadsheet-grade risk editing, with copy and paste both ways, and CSV and XLSX export and import throughout.
+- Oversight after release: registers by assessment type, treatment tracking with evidence and reminders, and management dashboards.
+- An Admin role that owns reference data, scales, appetite and the AI policy, with a change log and a role-holder review.
+- The product gap UAT's defects in v1.0 flows are closed, with one Home per role and quick find.
+
+**Closeout:** override_closeout, accepted by the operator on 2026-12-15. Phase directories stay in `phases/`.
+
+Known verification overrides: 33 newly acknowledged, 11 carried forward from a prior close (see STATE.md Deferred Items). A 34th open item was already fixed and is marked resolved.
+
+### Known Gaps
+
+- **ADMIN-07** (an Admin role owns reference data and product configuration, and Security Analysts keep read access) and **ADMIN-08** (the Admin sees who holds which CSRM role, and any role change is audited): verified 197/197 on automated evidence. 16 of Phase 22's 17 UAT checks are pending.
+- **Operator checks:** 69 pending in all: Phases 12 (3), 13 (3), 14 (6), 16 (7), 17 (11), 17.1 (3), 19 (8), 19.1 (8), 20 (4) and 22 (16). Phases 17.2, 18 and 21 list human checks in VERIFICATION.md but have no UAT file.
+- **Full suites not run on the W5 to W10 fixes** (`be797340b`). The last full run was at `60c6c7672`: web 11,132 passed; Strapi 9,644 passed, 1 failed (the `iam-write-discipline` time limit) and 107 skipped; browser 409 passed and 40 skipped. The fixes passed 747 related Strapi tests, 11,144 web unit tests and the related browser specs.
+- **Stale verification:** GSD marks the verification of Phases 10 to 16, 19 and 19.1 as stale, because source files they cover changed later. Those verifications were not rerun.
+- **Not checked:** CSRM on PostgreSQL (R-08-37, required before any PostgreSQL deployment), live AI output, real email delivery, live Keycloak and screen readers.
+
+**Known tech debt:** six Phase 20 review refactors have no phase, two routes have no user path, and 21 verified requirements are missing from SUMMARY files. See the audit for the full list.
+
+---
+
 ## v1.0 Controlled Cyber Risk Assessment Workflow (Shipped: 2026-09-26; closed: 2026-09-28)
 
 **Phases completed:** 19 phases, 170 plans, 235 tasks

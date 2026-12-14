@@ -107,7 +107,7 @@ export function RiskMatrixBody({ filters, report }: { filters: ReportScopeFilter
         <span>{line.scope}</span>
         <span className="font-medium tabular-nums text-foreground">{line.count}</span>
       </p>
-      <p className="text-body text-foreground-secondary">Not available</p>
+      <p className="text-sm text-foreground-secondary">Not available</p>
     </div>
   );
 }

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 
 export interface PageHeaderProps {
   title: string;
-  description: string;
+  /** Omitted when the page has no approved description for its viewer (P22-E7: a reader's reference detail). */
+  description?: string;
   /** Controls beside the title: links and buttons. They are interaction-only, so they do not print. */
   action?: ReactNode;
   /** Facts beside the title, such as a status badge or ratings. They are content, so they print. */
@@ -19,7 +20,7 @@ export function PageHeader({ title, description, action, status }: PageHeaderPro
     <div className="page-header">
       <div>
         <h1 className="text-heading-lg font-display">{title}</h1>
-        <p>{description}</p>
+        {description ? <p>{description}</p> : null}
       </div>
       {status}
       {action ? <div className="page-header-actions contents" data-print="hidden">{action}</div> : null}

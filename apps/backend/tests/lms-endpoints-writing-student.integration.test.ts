@@ -337,7 +337,7 @@ test("Writing reads filter before pagination and preserve release and nested pri
       const tutorDetail = await read(`/writing_homeworks/${homework.documentId}`, tutorToken);
       assert.equal("submissions" in tutorDetail.data, false);
       assert.equal((await list(`/writing_homeworks?classId=${classB.documentId}`, tutorToken)).meta.pagination.total, 0);
-      await strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } });
+      await seedMemberships(strapi, () => strapi.documents(CLASS).update({ documentId: classA.documentId, data: { tutors: { disconnect: [tutor.documentId] } } }));
       await refused(() => get(`/writing_submissions/${own.documentId}`, tutorToken));
       assert.deepEqual((await list("/writing_submissions", tutorToken)).data.map(row => row.documentId), [tutorOwn.documentId]);
     });

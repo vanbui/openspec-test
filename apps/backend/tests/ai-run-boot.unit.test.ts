@@ -14,6 +14,7 @@ import * as lmsRegister from "../src/lms/register";
 import * as lmsDatabaseInvariants from "../src/lms/model/database-invariants";
 import * as enrolmentBackfill from "../src/lms/enrolment/backfill";
 import * as lmsIndexes from "../src/bootstrap/ensure-lms-indexes";
+import * as configurationSettings from "../src/api/csrm-configuration-setting/services/configuration-settings";
 
 /*
  * WR-207: the boot wiring, driven through the application's own lifecycle with a fake Strapi, as
@@ -42,6 +43,9 @@ mock.method(lmsRegister, "registerLmsModel", () => undefined);
 mock.method(lmsDatabaseInvariants, "ensureLmsDatabaseInvariants", async () => undefined);
 mock.method(lmsIndexes, "ensureLmsIndexes", async () => undefined);
 mock.method(enrolmentBackfill, "backfillLmsEnrolments", async () => ({APPLICANT: 0, REJECTED: 0, ENROLLED: 0, REVIEW: 0, UNCHANGED: 0}));
+// Phase 22 (22-05; D-10): the Admin's committed settings load before the AI run sweep, proven against a real database by
+// configuration-store.integration, so this file stands the load in.
+mock.method(configurationSettings, "loadConfigurationStore", async () => undefined);
 
 const BOOT_ENV_KEYS = [
   "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "IDAMBOX_SEED_CORE", "IDAMBOX_SEED_CSRM", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN",

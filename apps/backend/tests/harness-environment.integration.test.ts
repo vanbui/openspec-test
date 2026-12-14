@@ -13,7 +13,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * "", because dotenv never overrides an existing key.
  *
  * This file never reads the developer's file. It points ENV_PATH at a scratch file of its own, holding a sentinel for
- * every key the harness clears and for the three it pins, and a canary key the harness never touches. The canary
+ * every key the harness clears and for those it pins, and a canary key the harness never touches. The canary
  * proves dotenv read the scratch file after the harness cleared its keys, so the test cannot pass because dotenv ran
  * earlier (each test file runs in its own process, and nothing it imports loads Strapi's configuration).
  */
@@ -45,6 +45,7 @@ const CLEARED = [
 const PINNED = {
   IDAMBOX_PRIVATE_STORAGE: "local",
   CSRM_ATTACHMENT_SCANNER: "development",
+  IDAMBOX_SEED_LMS: "false",
 } as const;
 
 const scratchDirectory = mkdtempSync(path.join(os.tmpdir(), "csrm-harness-environment-"));

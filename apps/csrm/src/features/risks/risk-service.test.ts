@@ -68,6 +68,8 @@ const detail = {
   // Phase 17.1 (D-52): no decision group under assessment.
   decision: null,
   tracking: null, decisionReview: null, residualReview: null, closure: null, allowedActs: [], withheldReason: null,
+  // 22 verification gap 1 (D-14): the appetite's served ratings, here the code defaults.
+  exceptionRatings: ['Critical'], executiveApproverRatings: ['High', 'Critical'],
 };
 
 describe('Risk Register generated-client boundary', () => {
@@ -110,7 +112,7 @@ describe('Risk Register generated-client boundary', () => {
       reviewDate: '2027-11-02', authority: 'risk-owner', residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [],
       voidCause: null, voidRoundNumber: null, recordedAt: '2026-11-02T03:00:00.000Z',
     };
-    const decision = { authority: { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false }, decisions: [row] };
+    const decision = { authority: { kind: 'risk-owner', reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false }, decisions: [row] };
     expect(parse({ data: { ...detail, parentLock: 'released', decision } })).toEqual({ ...detail, parentLock: 'released', decision });
     expect(parse({ data: { ...detail, decision: { authority: null, decisions: [] } } })).toEqual({ ...detail, decision: { authority: null, decisions: [] } });
     const { decision: _decision, ...withoutDecision } = detail;

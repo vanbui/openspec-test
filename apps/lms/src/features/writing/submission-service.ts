@@ -1,17 +1,19 @@
 import { createPrivateFileService } from '@/features/media/private-file-service';
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { cache } from 'react';
 import { getShellAccess } from '@/features/access/access-service';
 import { hasCapability, studentCapabilityEligible } from '@/features/access/route-registry';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { actionReloadPath, readPrivateToken } from '@/lib/auth/session-adapter';
 import { createWritingService, homeworkCapability } from './writing-service';
-import { documentIdSchema } from './writing-schema';
+import { documentIdSchema, type Homework } from './writing-schema';
 import { ownWritingResponseSchema, releasedFeedback, type ReleasedFeedback } from './released-feedback';
 import { draftInputSchema, type DraftInput, type OwnWriting, type WritingOutcome } from './editor-state';
 
 const responseSchema = ownWritingResponseSchema;
 const fail = (message = 'Draft not saved. Your writing is still on this page. Try saving again before leaving.'): WritingOutcome => ({ status: 'failed', message });
+export type SubmissionRead = { status: 'available'; data: { scope: string; writing: OwnWriting; feedback: ReleasedFeedback } } | { status: 'not-found' | 'expired' | 'unavailable' };
 const refused = (): WritingOutcome => ({ status: 'refused', message: 'This writing is not available to you. Reload to check your access.' });
 function editorFields(row: OwnWriting): OwnWriting {
   return { documentId: row.documentId, submissionText: row.submissionText, submissionStatus: row.submissionStatus, homeworkId: row.homeworkId, submittedAt: row.submittedAt };
@@ -66,11 +68,33 @@ export function createSubmissionService(options: LmsServerClientOptions, identit
     return parsed.success ? { ...row, feedback: releasedFeedback(parsed.data.data) } : undefined;
   }
   return {
-    async load(id: string): Promise<{ scope: string; writing: OwnWriting; feedback: ReleasedFeedback } | undefined> {
-      if (!documentIdSchema.safeParse(id).success) return undefined;
+    /**
+     * QA-06: a typed page read. Refused and missing are one outcome (the page answers 404); an ended session and an
+     * outage stay distinct, so they are never shown as a refusal.
+     */
+    async read(id: string): Promise<SubmissionRead> {
+      if (!documentIdSchema.safeParse(id).success) return { status: 'not-found' };
       const actor = await identity();
-      if (!actor || !actor.operations.includes(ops.read) || !actor.operations.includes('GET:/api/v1/lms/writing_homeworks/{homeworkId}')) return undefined;
-      try { const writing = await own(id); if (!writing) return undefined; const { feedback, ...editor } = writing; return { scope: actor.scope, writing: editor, feedback }; } catch { return undefined; }
+      if (!actor || !actor.operations.includes(ops.read) || !actor.operations.includes('GET:/api/v1/lms/writing_homeworks/{homeworkId}')) return { status: 'not-found' };
+      try {
+        const result = await client().GET('/v1/lms/writing_submissions/{submissionId}', { params: { path: { submissionId: id } } });
+        if (result.response.status === 401) return { status: 'expired' };
+        if (result.response.status === 403 || result.response.status === 404) return { status: 'not-found' };
+        if (!result.response.ok) return { status: 'unavailable' };
+        const row = project(result.data, undefined, id);
+        const parsed = responseSchema.safeParse(result.data);
+        if (!row || !parsed.success) return { status: 'unavailable' };
+        const parent = await homework(row.homeworkId);
+        if (parent.status === 'expired') return { status: 'expired' };
+        if (parent.status === 'refused' || parent.status === 'not-found') return { status: 'not-found' };
+        if (parent.status !== 'available') return { status: 'unavailable' };
+        if (!parent.data.submissions.some(link => link.documentId === id)) return { status: 'not-found' };
+        return { status: 'available', data: { scope: actor.scope, writing: row, feedback: releasedFeedback(parsed.data.data) } };
+      } catch (error) { return error instanceof Error && error.message === 'SESSION_EXPIRED' ? { status: 'expired' } : { status: 'unavailable' }; }
+    },
+    async load(id: string): Promise<{ scope: string; writing: OwnWriting; feedback: ReleasedFeedback } | undefined> {
+      const result = await this.read(id);
+      return result.status === 'available' ? result.data : undefined;
     },
     async mutate(raw: DraftInput, transition: 'save' | 'submit'): Promise<WritingOutcome> {
       const parsed = draftInputSchema.safeParse(raw);
@@ -128,3 +152,26 @@ export function createSubmissionService(options: LmsServerClientOptions, identit
     },
   };
 }
+
+export type OwnWritingResult = { status: 'none' } | { status: 'available'; writing: OwnWriting; feedback: ReleasedFeedback } | { status: 'unavailable' } | { status: 'expired' };
+
+/** The submission the canonical page shows: the own draft if there is one, otherwise the most recent submitted writing. */
+export function currentSubmissionId(homework: Pick<Homework, 'submissions'>): string | undefined {
+  const draft = homework.submissions.find(row => row.submissionStatus === 'DRAFT');
+  if (draft) return draft.documentId;
+  const at = (value: string | undefined) => { const parsed = value ? Date.parse(value) : Number.NaN; return Number.isFinite(parsed) ? parsed : -Infinity; };
+  return [...homework.submissions].sort((a, b) => at(b.submittedAt) - at(a.submittedAt))[0]?.documentId;
+}
+
+/**
+ * R5: the caller's own writing for an admitted homework, through the reauthorising own-submission read. A listed
+ * submission that can't be read is unavailable (editing is blocked), never an empty editor that could create a second.
+ */
+export const getOwnWriting = cache(async (homework: Homework): Promise<OwnWritingResult> => {
+  const id = currentSubmissionId(homework);
+  if (!id) return { status: 'none' };
+  const read = await createSubmissionService({ baseUrl: process.env.LMS_API_BASE_URL }).read(id);
+  if (read.status === 'expired') return { status: 'expired' };
+  if (read.status !== 'available' || read.data.writing.homeworkId !== homework.documentId) return { status: 'unavailable' };
+  return { status: 'available', writing: read.data.writing, feedback: read.data.feedback };
+});

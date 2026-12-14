@@ -81,7 +81,7 @@ if (!realBackendEnabled) {
     await expect.poll(() => page.evaluate(() => (window as unknown as { privateMediaRevoked: string[] }).privateMediaRevoked.length)).toBeGreaterThan(0);
   });
   test('private PDF foreign direct material and wrong-application credentials expose no content', async ({ page, context }) => {
-    await signIn(page, 'student-two'); await page.goto(path); await expect(page.getByRole('heading', { name: 'Material unavailable' })).toBeVisible();
+    await signIn(page, 'student-two'); await page.goto(path); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
     await expect(page.locator('section[aria-label="PDF page text"]')).toHaveCount(0);
     await signIn(page, 'student-one'); const session = await privateSession(context); await replaceSession(context, { ...session, accessToken: 'wrong-application-token', refreshToken: undefined });
     await page.goto(path); await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible(); await expect(page.locator('section[aria-label="PDF page text"]')).toHaveCount(0); expect(await page.content()).not.toContain('Authorized material description');
@@ -90,7 +90,8 @@ if (!realBackendEnabled) {
     await signIn(page, 'student-one'); await page.goto(path); await expect(page.locator('section[aria-label="PDF page text"]')).toContainText('Private material page 1');
     mediaState.scenario = scenario;
     await page.getByRole('button', { name: 'Reload material', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Material unavailable' })).toBeVisible();
+    // QA-06: a refusal is the uniform 404 page; other failures keep the material's own recovery.
+    await expect(page.getByRole('heading', { name: scenario === 'refused' || scenario === 'revoked' ? 'Page unavailable' : 'Material unavailable' })).toBeVisible();
     await expect(page.locator('section[aria-label="PDF page text"]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /^Open PDF/ })).toHaveCount(0); expect(await page.content()).not.toContain('foreign material secret');
   });
@@ -107,7 +108,7 @@ if (!realBackendEnabled) {
     mediaState.scenario = 'scan'; await signIn(page, 'student-one'); await page.goto(path);
     await expect(page.getByRole('alert').filter({ hasText: 'An accessible version of this document isn’t available yet' })).toBeVisible();
     await expect(page.locator('section[aria-label="PDF page text"]')).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Class', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: seed.names[seed.classA], exact: true })).toBeVisible();
   });
   test('private corrupt PDF has explicit retry and authorized fallback', async ({ page }) => {
     mediaState.scenario = 'corrupt'; await signIn(page, 'student-one'); await page.goto(path);

@@ -84,6 +84,7 @@ import type { ApproverMode, ApproverRisk } from '@/features/acceptance/acceptanc
 import { ContestMarker } from '@/features/contest-points/contest-marker';
 import { contestTargetCounts, contestTargetKeyOf, contestTargetLabels } from '@/features/contest-points/contest-marker-text';
 import type { LocalContestPoint } from '@/features/contest-points/contest-points-panel';
+import { retiredLabel, type RiskTypeChoice } from '@/features/lists/list-options';
 import type { ContestPreset, RaiseContestContext, RaiseEvent } from '@/features/contest-points/raise-contest-point';
 
 /* The route's loading skeleton renders on the server (17.2-PLAN-CHECK ruling 26); this module re-exports it. */
@@ -217,6 +218,11 @@ export type AssessmentEditorProps = {
   /** The assessment's served risk list items, read by the page when the assessment can no longer change (D-34). */
   riskListItems?: readonly AssessmentRiskListItem[];
   riskTypes?: readonly RiskType[];
+  /**
+   * 22 verification gap 8 (22-22; D-18; X-77): the retired Risk Types the risks hold, as the route reads them, so the
+   * Overview's `Compare with …` reads a held retired type as `{name} (retired)`, never as unset.
+   */
+  heldRiskTypes?: readonly RiskTypeChoice[];
   state?: AssessmentEditorState;
   /** The originating request's selected systems and assets, offered first in their pickers (D-30). */
   requestSystems?: readonly RequestRelationSummary[];
@@ -257,6 +263,7 @@ export type AssessmentEditorProps = {
 
 const noRisks: readonly EditableRisk[] = [];
 const noRiskTypes: readonly RiskType[] = [];
+const noHeldRiskTypes: readonly RiskTypeChoice[] = [];
 
 /** A control as its served summary names it (18-06's RiskControlSummary), as the card names it from its control. */
 const controlName = (control: { readonly title: string | null; readonly controlNumber: string | null }) => control.title?.trim() || control.controlNumber || 'Not recorded';
@@ -314,6 +321,7 @@ function PopulatedAssessmentEditor({
   provenance,
   risks: initialRisks = noRisks,
   riskTypes = noRiskTypes,
+  heldRiskTypes = noHeldRiskTypes,
   searchOwners = async () => ({ ok: false, formError: 'Owner search is unavailable. Please try again later.' }),
   viewer = null,
   viewerRaisedRequest = false,
@@ -754,7 +762,7 @@ function PopulatedAssessmentEditor({
   /* §10.1 (D-46): the eligible active Risks, for the section's whole-assessment control, counted from the served summary (D-27). */
   const residualEligibleCount = curatedRisks.filter((risk) => !risk.withdrawal && residualEligible(risk, (controlsByRisk.get(risk.documentId) ?? []).length)).length;
   const showsProposals = proposals !== undefined || proposalsError || viewerRaisedRequest;
-  const proposalRisks: ProposalRiskRef[] = curatedRisks.map((risk) => ({ id: risk.documentId, riskNumber: risk.riskNumber, withdrawn: Boolean(risk.withdrawal), values: proposalRiskValues(risk, riskTypes) }));
+  const proposalRisks: ProposalRiskRef[] = curatedRisks.map((risk) => ({ id: risk.documentId, riskNumber: risk.riskNumber, withdrawn: Boolean(risk.withdrawal), values: proposalRiskValues(risk, riskTypes, heldRiskTypes) }));
 
   const content = (
     <div className="grid min-w-0 gap-6">
@@ -1023,15 +1031,18 @@ function PopulatedAssessmentEditor({
 
 /*
  * The values `Compare with …` reads for a Risk on the page (16-UI-SPEC §3.3): its text fields as served, and its Risk Type
- * by name, as a proposed risk names it. Relations to people, systems and assets are not compared.
+ * by name, as a proposed risk names it; a held retired type as `{name} (retired)` (22 verification gap 8; X-77).
+ * Relations to people, systems and assets are not compared.
  */
-function proposalRiskValues(risk: EditableRisk, riskTypes: readonly RiskType[]): Readonly<Record<string, string | null>> {
+function proposalRiskValues(risk: EditableRisk, riskTypes: readonly RiskType[], heldRiskTypes: readonly RiskTypeChoice[]): Readonly<Record<string, string | null>> {
   const values: Record<string, string | null> = {};
   for (const field of riskWritableFields) {
     const value = risk[field];
     values[field] = typeof value === 'string' ? value : null;
   }
-  values.riskType = riskTypes.find((type) => type.documentId === risk.riskType)?.name ?? null;
+  const active = riskTypes.find((type) => type.documentId === risk.riskType);
+  const held = active ? undefined : heldRiskTypes.find((type) => type.documentId === risk.riskType);
+  values.riskType = active?.name ?? (held ? retiredLabel(held.name) : null);
   for (const field of ['riskOwner', 'treatmentOwner', 'informationSystemImpacted', 'informationAssetImpacted'] as const) delete values[field];
   return values;
 }

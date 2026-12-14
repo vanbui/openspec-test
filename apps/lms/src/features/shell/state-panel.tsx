@@ -41,7 +41,7 @@ export function StatePanel({ message, retryLabel, retry, rateLimited = false, re
   const [time, setTime] = useState(retryAt === undefined ? '' : formatRetryTime(retryAt));
   useEffect(() => {
     if (retryAt === undefined) { setPermitted(true); return; }
-    setTime(new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(retryAt));
+    setTime(formatRetryTime(retryAt));
     setPermitted(Date.now() >= retryAt);
     const timer = window.setInterval(() => {
       if (Date.now() >= retryAt) { setPermitted(true); window.clearInterval(timer); }

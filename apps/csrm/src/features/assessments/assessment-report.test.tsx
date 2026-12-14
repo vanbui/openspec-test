@@ -203,7 +203,7 @@ const reportDecision = (overrides: Partial<ReportDecisionRow> & Pick<ReportDecis
   authority: 'risk-owner', residualRating: 'Moderate', revision: 1, supersedesId: null, approvesId: null, voidsIds: [], voidCause: null,
   voidRoundNumber: null, recordedAt: '2026-11-02T03:00:00.000Z', ...overrides,
 });
-const reportAuthority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false };
+const reportAuthority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false };
 const acceptedBlock = { authority: reportAuthority, decisions: [reportDecision({ id: 'd-1' })] };
 const treatedBlock = {
   authority: reportAuthority,
@@ -230,7 +230,7 @@ describe('the report model’s decisions (17.1-12)', () => {
 
   it('words one exception in the singular, and prints no line and no group for a release before this flow', async () => {
     const { toAssessmentReportModel } = await loadModel();
-    const exception = { authority: { kind: 'executive-exception' as const, reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true }, decisions: [
+    const exception = { authority: { kind: 'executive-exception' as const, reviewIntervalMonths: 3, exception: true, executiveApproverRequired: true, treatmentExpected: true }, decisions: [
       reportDecision({ id: 'd-3', act: 'propose', authority: 'executive-exception', residualRating: 'Critical' }),
       reportDecision({ id: 'd-4', part: 'executive-approver', actor: { documentId: 'exec-1', displayName: 'Morgan Lee' }, authority: 'executive-exception', residualRating: 'Critical', reviewDate: '2027-02-01' }),
     ] };

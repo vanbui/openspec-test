@@ -10,6 +10,8 @@ import type { SaveInput } from '@/features/tests/test-service';
 import type { SaveOutcome } from '@/features/tests/autosave-queue';
 import { examScope, examSessionSchema, examSubmitSchema, examTokenSchema } from './exam-schema';
 
+import { boundedExamImage, validExamImage, type ExamImageBytes } from './exam-image-data';
+
 type Options = { baseUrl: string | undefined; fetch?: (request: Request) => Promise<Response>; clientAddress?: string };
 type Session = z.infer<typeof examSessionSchema>['data'];
 const malformed = { status: 'unavailable', reason: 'malformed' } as const;
@@ -21,7 +23,7 @@ export function createExamService(token: string, options: Options) {
     const api = createStrapiClient<paths>({ baseUrl: options.baseUrl, fetch: options.fetch, getHeaders: async () => undefined });
     api.use({ onRequest({ request }) {
       const path = new URL(request.url).pathname;
-      if (!/\/v1\/lms\/exam\/(session|attempt|attempt\/submit)$/.test(path) || new URL(request.url).search) throw new Error('Exam operation unavailable.');
+      if (!/\/v1\/lms\/exam\/(session|attempt|attempt\/submit|files\/[a-z0-9]{24})$/.test(path) || new URL(request.url).search) throw new Error('Exam operation unavailable.');
       const headers = new Headers(request.headers);
       for (const name of ['authorization', 'cookie', 'x-lms-dev-identity']) headers.delete(name);
       forwardClientAddress(headers, options.clientAddress);
@@ -50,6 +52,18 @@ export function createExamService(token: string, options: Options) {
   }
   return {
     session,
+    async image(fileId: unknown): Promise<Result<ExamImageBytes>> {
+      if (!examTokenSchema.safeParse(token).success || typeof fileId !== 'string' || !/^[a-z0-9]{24}$/.test(fileId)) return { status: 'not-found' };
+      try {
+        const api = client();
+        api.use({ onResponse: ({ response }) => boundedExamImage(response) });
+        const result = await api.GET('/v1/lms/exam/files/{fileId}', { params: { path: { fileId }, header: params.header }, parseAs: 'arrayBuffer' });
+        const failure = responseFailure(result.response); if (failure) return failure;
+        if (!(result.data instanceof ArrayBuffer)) return malformed;
+        const data = { bytes: new Uint8Array(result.data), mime: result.response.headers.get('content-type')?.trim().toLowerCase() ?? '' };
+        return validExamImage(data) ? { status: 'available', data } : malformed;
+      } catch { return malformed; }
+    },
     async start(): Promise<Result<PlayerAdmission>> {
       const current = await session(); if (current.status !== 'available') return current;
       try {

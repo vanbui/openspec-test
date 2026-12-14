@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/features/access/access-service', () => ({ getShellAccess: vi.fn() }));
 import { createPracticeService } from './practice-service';
-import { set, input, scope, acknowledgement, subjectId } from './practice-test-data';
+import { set, input, scope, acknowledgement, settledAcknowledgement, subjectId } from './practice-test-data';
 import { setsResponseSchema } from './practice-schema';
 const options = (fetch: (request: Request) => Promise<Response>) => ({ baseUrl: 'https://strapi.test/api', getCredentials: async () => ({ authorization: 'Bearer student' }), fetch });
 const identity = async () => ({ scope, operations: ['POST:/api/v1/lms/practice/{subjectId}/attempts'] });
@@ -51,7 +51,7 @@ describe('typed owned practice', () => {
     const bodies: unknown[] = [];
     const service = createPracticeService(options(async request => { bodies.push(await request.json()); if (bodies.length === 1) throw Error('lost'); return Response.json({ data: acknowledgement }, { status: 201 }); }), identity);
     expect((await service.answer(input)).status).toBe('unavailable');
-    expect(await service.answer(input)).toEqual({ status: 'available', data: acknowledgement });
+    expect(await service.answer(input)).toEqual({ status: 'available', data: settledAcknowledgement });
     expect(bodies).toEqual([{ data: input.answer }, { data: input.answer }]);
   });
   it('refuses replaced identity, missing membership and missing operation before mutation', async () => {
@@ -63,7 +63,7 @@ describe('typed owned practice', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
   it('rejects unacknowledged, conflicting and excessive mutation response fields', async () => {
-    for (const data of [{}, { ...acknowledgement, selectedOptionIndices: [1] }, { ...acknowledgement, explanation: 'secret' }]) {
+    for (const data of [{}, { ...acknowledgement, selectedOptionIndices: [1] }, (({ explanation: _explanation, ...rest }) => rest)(acknowledgement), { ...acknowledgement, explanation: 7 }]) {
       expect((await createPracticeService(options(async () => Response.json({ data })), identity).answer(input)).status).toBe('unavailable');
     }
   });

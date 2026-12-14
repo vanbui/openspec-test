@@ -15,8 +15,12 @@ export const dataClassificationValues = ['Public', 'Internal', 'Restricted', 'Cr
 export const systemSortValues = ['name:asc', 'name:desc', 'systemType:asc', 'systemType:desc', 'environment:asc', 'environment:desc', 'lifecycleState:asc', 'lifecycleState:desc', 'updatedAt:asc', 'updatedAt:desc'] as const;
 export const assetSortValues = ['name:asc', 'name:desc', 'dataClassification:asc', 'dataClassification:desc', 'type:asc', 'type:desc', 'updatedAt:asc', 'updatedAt:desc'] as const;
 
+/* Phase 22 (22-22; X-77): the Risk Types list's Show filter, as the list read and its export take it (22 review R MD-01). */
+export const riskTypeShowValues = ['active', 'retired'] as const;
+const RISK_TYPE_SHOW_LABELS: Readonly<Record<string, string>> = { active: 'Active', retired: 'Retired' };
+
 /** A reference list's query, as far as its filter chips read it. */
-type AdministrationChipQuery = Partial<Record<'q' | 'framework' | 'controlType' | 'environment' | 'deploymentModel' | 'lifecycleState' | 'internetFacing' | 'dataClassification' | 'containsPersonalData' | 'containsLegalData' | 'containsCreditCardData', string>>;
+type AdministrationChipQuery = Partial<Record<'q' | 'framework' | 'controlType' | 'environment' | 'deploymentModel' | 'lifecycleState' | 'internetFacing' | 'dataClassification' | 'containsPersonalData' | 'containsLegalData' | 'containsCreditCardData' | 'status', string>>;
 
 /**
  * The list's active search and filters as chips (`{ id, label, value }`), in the list's order: the table's chips, and
@@ -37,5 +41,6 @@ export function administrationFilterChips(query: AdministrationChipQuery): { id:
       const value = query[field];
       return value ? [{ id: field, label: field === 'containsPersonalData' ? 'Personal data' : field === 'containsLegalData' ? 'Legal data' : 'Credit-card data', value: yesNo(value) }] : [];
     }),
+    ...(query.status ? [{ id: 'status', label: 'Show', value: RISK_TYPE_SHOW_LABELS[query.status] ?? query.status }] : []),
   ];
 }

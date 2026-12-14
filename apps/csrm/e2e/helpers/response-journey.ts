@@ -78,8 +78,8 @@ export async function raiseRequestNamingSystem(jane: Page, input: { title: strin
   await jane.getByRole('textbox', { name: 'Request title' }).fill(input.title);
   await jane.getByRole('textbox', { name: 'Description' }).fill('Unsigned payment files could be altered before the bank receives them.');
   await jane.getByRole('combobox', { name: 'Assessment type' }).selectOption(input.assessmentType);
-  await jane.getByRole('textbox', { name: 'Division' }).fill('Corporate');
-  await jane.getByRole('textbox', { name: 'Business unit' }).fill('People and Finance');
+  await jane.getByRole('combobox', { name: 'Division' }).selectOption('Corporate');
+  await jane.getByRole('combobox', { name: 'Business unit' }).selectOption('People and Finance');
   await jane.getByRole('textbox', { name: 'Business purpose' }).fill('Pay employees accurately and on time.');
   await jane.getByRole('combobox', { name: 'Business criticality' }).selectOption('High');
   await jane.getByRole('checkbox', { name: 'Third-party involvement' }).check();
@@ -160,6 +160,8 @@ export async function generateDraft(bob: Page, requestId: string, label: string)
 export async function confirmAiValues(bob: Page): Promise<void> {
   const overview = bob.url();
   const confirmRemaining = bob.getByRole('button', { name: /^Confirm remaining \(\d+\)/ });
+  // count() does not wait, and a new draft always has details to confirm: wait until the page has drawn them.
+  await expect(confirmRemaining.first(), 'the draft’s AI-proposed details are ready to confirm').toBeVisible();
   for (let pass = 0; pass < 12 && await confirmRemaining.count() > 0; pass += 1) {
     const confirm = confirmRemaining.first();
     const name = String(await confirm.getAttribute('aria-label'));

@@ -19,6 +19,11 @@ async function transition(action: 'publish' | 'reset', input: unknown) {
 }
 export async function publishMarking(input: unknown) { return transition('publish', input); }
 export async function resetMarking(input: unknown) { return transition('reset', input); }
+export async function amendMarking(input: unknown) {
+  const result = await createMarkingWorkspaceService({ baseUrl: process.env.LMS_API_BASE_URL }).amend(input);
+  if (result.status === 'available') revalidatePath('/', 'layout');
+  return result;
+}
 
 export async function reauthorizeMarking(input: unknown) {
   return createMarkingWorkspaceService({ baseUrl: process.env.LMS_API_BASE_URL }).reauthorize(input);

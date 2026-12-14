@@ -690,8 +690,8 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       }
     },
     /*
-     * Phase 17.1 (D-15 to D-17, D-59; 17.1-06): "Set one executive approver for every High and Critical risk", one
-     * batch. The policy has required the human-analyst-only grant; the handler requires the analyst assessment scope and
+     * Phase 17.1 (D-15 to D-17, D-59; 17.1-06): "Set one executive approver for every risk that needs one" (22-UI-SPEC
+     * amendment 9: the risks the Admin's appetite gives one), one batch. The policy has required the human-analyst-only grant; the handler requires the analyst assessment scope and
      * takes the actor from the resolved IdamBox User; the service runs the request lock, the one editable guard and every
      * item rule. EXECUTIVE_APPROVER_NOT_ELIGIBLE names the Risk and why (ExecutiveApproverRefusalErrorResponse); every
      * other refusal is the safe message and, for a 409, its closed reason.

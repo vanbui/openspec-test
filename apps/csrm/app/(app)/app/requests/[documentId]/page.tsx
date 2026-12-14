@@ -9,7 +9,8 @@ import { listRequestAttachments } from '@/features/attachments/attachments-servi
 import { FilesSection, filesSectionFor, noteFilesFor } from '@/features/attachments/files-section';
 import { RequestWorkflowActions } from '@/features/requests/request-workflow-actions';
 import { RequestContextDetails } from '@/features/requests/request-context-details';
-import { getRequest } from '@/features/requests/request-service';
+import { requestAssessmentHref, requestorRequestLifecycle, requestQuestionnaireHref, type CsrmAssessmentRequest, type RequestLifecycle } from '@/features/requests/request-domain';
+import { getRequest, listMyRequests } from '@/features/requests/request-service';
 import { RequestLifecycleStepper } from '@/features/requests/request-lifecycle-stepper';
 import { RequestHub } from '@/features/requests/request-hub';
 import { NotesSection, notesAuthorNames } from '@/features/request-notes/notes-section';
@@ -25,6 +26,18 @@ const readRequest = cache(getRequest);
 
 export async function generateMetadata({ params }: RequestDetailPageProps): Promise<Metadata> {
   return recordRouteMetadata(readRequest((await params).documentId), 'Assessment Request | IdamBox CSRM', { refusedAsMissing: true });
+}
+
+/*
+ * A Security Analyst who raised this request reads the next step as its Requestor. My requests is the owner-scoped read
+ * that words it so; a request that isn't theirs, or a read that fails, keeps the served step.
+ */
+async function requestorLifecycle(request: CsrmAssessmentRequest): Promise<RequestLifecycle | undefined> {
+  const lifecycle = request.lifecycle;
+  if (lifecycle?.nextAction?.actor !== 'analyst') return lifecycle;
+  const mine = await listMyRequests({ q: request.requestNumber, status: undefined, holder: undefined, notes: undefined, sort: 'updatedAt:desc', page: 1, pageSize: 10 });
+  const own = mine.data?.items.find((item) => item.documentId === request.documentId);
+  return own ? requestorRequestLifecycle(lifecycle, own) : lifecycle;
 }
 
 /*
@@ -47,10 +60,11 @@ export default async function RequestDetailPage({ params }: RequestDetailPagePro
   if (!result.data) notFound();
   const request = result.data;
   const sessionAdapter = getSessionAdapter();
-  const [session, files] = await Promise.all([
+  const [session, files, lifecycle] = await Promise.all([
     sessionAdapter.current(),
     /* D-18: only a viewer the read gave a file summary may read the files; nothing is read for anyone else. */
     request.attachments ? listRequestAttachments(request.documentId) : Promise.resolve(null),
+    requestorLifecycle(request),
   ]);
   const ownerKey = session ? draftOwnerKey(session) : null;
   const filesSection = filesSectionFor(request, files, { viewer: 'requestor', draftOwnerKey: ownerKey });
@@ -59,16 +73,16 @@ export default async function RequestDetailPage({ params }: RequestDetailPagePro
   const granted = session ? await sessionAdapter.capabilitiesFor(session).granted() : new Set<Capability>();
   const relationships = request.relationships;
   const questionnaireHref = relationships?.questionnaire.availability === 'available' && can('assessment-request:read', granted)
-    ? `/app/questionnaires/${encodeURIComponent(relationships.questionnaire.documentId)}` : undefined;
+    ? requestQuestionnaireHref(relationships.questionnaire, can('assessment:review', granted)) : undefined;
   const assessmentHref = relationships?.assessment.availability === 'available' && can('assessment-request:read', granted)
-    ? `/app/assessments/${encodeURIComponent(relationships.assessment.documentId)}` : undefined;
+    ? requestAssessmentHref(request.requestStatus, relationships.assessment, can('assessment:review', granted)) : undefined;
 
   return (
     <>
       <PageHeader description={request.requestNumber} status={<StatusBadge status={request.requestStatus} />} title={request.title} />
       <div className="grid gap-6">
-        <RequestLifecycleStepper lifecycle={request.lifecycle} />
-        <RequestHub hrefs={{ questionnaire: questionnaireHref, assessment: assessmentHref }} lifecycle={request.lifecycle} request={request} />
+        <RequestLifecycleStepper lifecycle={lifecycle} />
+        <RequestHub hrefs={{ questionnaire: questionnaireHref, assessment: assessmentHref }} lifecycle={lifecycle} request={request} />
         {/*
           * The hub is a compact operational summary, not a replacement for the
           * record. A Requestor must still be able to read back the business

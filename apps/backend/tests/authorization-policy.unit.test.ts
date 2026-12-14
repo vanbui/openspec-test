@@ -1270,6 +1270,17 @@ const REFERENCE_DATA_CHANGES_REQUIRE_ADMIN = "CSRM reference data changes requir
 const REFERENCE_DATA_CHANGES_REFUSED_TO_AUTOMATION = "CSRM reference data changes are refused to automation identities.";
 const ADMINISTRATION_REQUIRES_ADMIN = "CSRM administration requires the Admin role.";
 const ADMINISTRATION_REFUSED_TO_AUTOMATION = "CSRM administration is refused to automation identities.";
+/*
+ * Phase 22 (22-14; D-02, D-22): the two starts without AI, human analyst work refused to automation in their own sentence
+ * and to a human outside the Security Analyst role in theirs. Written out here as literals, an oracle independent of the
+ * policy's MANUAL_START_OPERATIONS.
+ */
+const MANUAL_START_OPERATION_URLS: readonly string[] = [
+  "POST:/api/v1/assessment_requests/{requestId}/start_questionnaire_without_ai",
+  "POST:/api/v1/questionnaires/{questionnaireId}/start_assessment_without_ai",
+];
+const MANUAL_START_REFUSED_TO_AUTOMATION = "CSRM starting work without AI is refused to automation identities.";
+const MANUAL_START_REQUIRES_HUMAN = "CSRM starting work without AI requires a human Security Analyst.";
 
 /** The sentence the service identity is refused a SERVICE_IDENTITY_REFUSED_OPERATIONS member in: its family's own. */
 function serviceIdentityRefusal(operation: string): string {
@@ -1281,6 +1292,7 @@ function serviceIdentityRefusal(operation: string): string {
     return REFERENCE_DATA_MANAGE_OPERATION_URLS.includes(operation) || RISK_TYPE_RETIREMENT_OPERATION_URLS.includes(operation)
       ? REFERENCE_DATA_CHANGES_REFUSED_TO_AUTOMATION : ADMINISTRATION_REFUSED_TO_AUTOMATION;
   }
+  if (MANUAL_START_OPERATION_URLS.includes(operation)) return MANUAL_START_REFUSED_TO_AUTOMATION;
   if (operation === REQUEST_FIELD_SUGGESTIONS_OPERATION) return REQUEST_FIELD_SUGGESTIONS_REFUSED_TO_AUTOMATION;
   if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
   if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
@@ -1326,7 +1338,8 @@ test("Strapi refuses the service identity every SERVICE_IDENTITY_REFUSED_OPERATI
       if (NOTIFICATION_OPERATION_URLS.includes(operation) || operation === PEOPLE_SEARCH || RESPONSE_OPERATION_URLS.includes(operation)
         || CONTEST_POINT_OPERATION_URLS.includes(operation) || operation === ASSESSMENT_HISTORY_OPERATION
         || POST_RELEASE_TRACKING_OPERATION_URLS.includes(operation) || REFERENCE_USAGE_OPERATION_URLS.includes(operation) || operation === REQUEST_FIELD_SUGGESTIONS_OPERATION
-        || operation === REPORT_RECORDS_OPERATION || operation === RISK_HEAT_MAP_OPERATION || ADMIN_ONLY_OPERATIONS.has(operation)) {
+        || operation === REPORT_RECORDS_OPERATION || operation === RISK_HEAT_MAP_OPERATION || ADMIN_ONLY_OPERATIONS.has(operation)
+        || MANUAL_START_OPERATION_URLS.includes(operation)) {
         assert.ok(result.forbiddenMessages.every((message) => !/export/i.test(message)), `${label}_EXPORT_WORDING_${operation}`);
       }
     }
@@ -1423,6 +1436,7 @@ function humanAnalystRefusal(operation: string): string {
   if (POST_RELEASE_REVIEW_OPERATION_URLS.includes(operation)) return POST_RELEASE_REVIEW_REQUIRES_HUMAN;
   if (operation === REPORT_RECORDS_OPERATION) return ANALYST_INSIGHTS_REQUIRE_HUMAN;
   if (operation === RISK_HEAT_MAP_OPERATION) return RISK_REGISTER_ACCESS_DENIED;
+  if (MANUAL_START_OPERATION_URLS.includes(operation)) return MANUAL_START_REQUIRES_HUMAN;
   assert.ok(operation.split("?")[0].endsWith("/export"), `NO_FAMILY_SENTENCE_KNOWN_FOR_${operation}`);
   return ANALYST_EXPORT_REQUIRES_HUMAN;
 }
@@ -1444,7 +1458,8 @@ test("Strapi tells a human holding a human-only operation outside the Security A
     const birthright = await authorizeExport(requestor, { operation }, [operation, REGISTER_READ]);
     assert.deepEqual(birthright.forbiddenMessages, [expected], `BIRTHRIGHT_${operation}`);
   }
-  assert.deepEqual([...checked].sort(), [ANALYST_EXPORT_REQUIRES_HUMAN, POST_RELEASE_REVIEW_REQUIRES_HUMAN, ANALYST_INSIGHTS_REQUIRE_HUMAN, RISK_REGISTER_ACCESS_DENIED].sort(), "A_FAMILY_WAS_NOT_CHECKED");
+  assert.deepEqual([...checked].sort(), [ANALYST_EXPORT_REQUIRES_HUMAN, POST_RELEASE_REVIEW_REQUIRES_HUMAN, ANALYST_INSIGHTS_REQUIRE_HUMAN, RISK_REGISTER_ACCESS_DENIED,
+    MANUAL_START_REQUIRES_HUMAN].sort(), "A_FAMILY_WAS_NOT_CHECKED");
   // 22-04 (D-02, D-06): the reference exports and Used in reads left both sets; none of them is human-analyst-only now.
   for (const operation of [...REFERENCE_USAGE_OPERATION_URLS, ...REFERENCE_EXPORT_OPERATION_URLS]) {
     assert.ok(!HUMAN_ANALYST_ONLY_OPERATIONS.has(operation), `STILL_HUMAN_ANALYST_ONLY_${operation}`);

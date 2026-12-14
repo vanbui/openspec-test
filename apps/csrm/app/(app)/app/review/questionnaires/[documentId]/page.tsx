@@ -66,7 +66,9 @@ export default async function QuestionnaireReviewPage({ params }: QuestionnaireR
   ]);
   if (questionsResult.error?.status === 403) return <QuestionnaireReview state="permission" />;
   if (questionsResult.error) return <QuestionnaireReview state="error" />;
-  if (!questionsResult.data?.definition.length) return <QuestionnaireReview state="empty" />;
+  if (!questionsResult.data) return <QuestionnaireReview state="error" />;
+  // 22-25 (G-20): an unreleased questionnaire with no questions yet opens on its editor; a released one has nothing to show.
+  if (questionsResult.data.definition.length === 0 && questionnaireResult.data.release) return <QuestionnaireReview state="empty" />;
 
   const state = !questionnaireResult.data.release
     ? 'analyst-review'

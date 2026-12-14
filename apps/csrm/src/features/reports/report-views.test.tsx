@@ -10,7 +10,7 @@ import { installTestResizeObserver, stubHorizontalGeometry, TestResizeObserver }
 
 const navigation = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn() }));
 
-vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async (): Promise<readonly string[]> => []) }));
+vi.mock('@/features/requests/request-actions', () => ({ suggestRequestFieldValuesAction: vi.fn(async (): Promise<readonly string[]> => []), loadRequestListsAction: vi.fn(async () => null) }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/reports/assessment-throughput',
   useRouter: () => navigation,
@@ -921,7 +921,7 @@ describe('assessment-throughput report', () => {
     const periodReleases = '/app/review/assessments?status=approved&approvedFrom=2026-04-01&approvedTo=2026-09-24';
     expect(within(summary).getByRole('link', { name: 'Released in period 3 April 2026 to September 2026' })).toHaveAttribute('href', periodReleases);
     // The median's name says it is computed from the releases it opens.
-    expect(within(summary).getByRole('link', { name: 'Median days to release 20 Across 2 releases with a submission date' })).toHaveAttribute('href', periodReleases);
+    expect(within(summary).getByRole('link', { name: 'Median days to release 20 Across 2 releases' })).toHaveAttribute('href', periodReleases);
   });
 
   it('follows the median with the 90th percentile tile, Not available under ten releases with how many it needs, and never a link (21-16; X-71; F-B17)', () => {

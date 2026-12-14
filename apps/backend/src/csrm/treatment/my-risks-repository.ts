@@ -229,11 +229,13 @@ function releasedItemFacts(viewerDocumentId: string, facts: MyRiskFacts, parts: 
   const { loaded, risk: review } = facts;
   const state = treatmentTrackingStateOf(loaded, review, today);
   const tracking = { applicable: state.applicable, status: state.status, progress: state.progress, dueState: state.dueState, resolveDate: state.resolveDate };
-  const projected = decisionReviewDateAndState(loaded, review, completing, today);
-  const decisionReview = projected.state === "not-applicable" ? null : projected;
   const reviewer = isRiskRating(review.residualRating)
     ? decisionReviewers({ residualRating: review.residualRating, riskOwner: loaded.people.riskOwner, executiveApprover: loaded.people.executiveApprover, eligible: () => true })
     : null;
+  // 22 verification gap 3 (P22-E3; 20 §5): a rated risk nobody can review reads reviewer-missing, as its owner page and
+  // the register read it; an unrated one keeps its date's state (22-26 decision 1).
+  const projected = decisionReviewDateAndState(loaded, review, completing, today, reviewer?.missing ?? false);
+  const decisionReview = projected.state === "not-applicable" ? null : projected;
   let nextStep: string | null = null;
   let needsYou: NeedsYou = null;
   const reviews = decisionReview && reviewer?.allowed.includes(viewerDocumentId) && ["due-soon", "due", "overdue", "not-confirmed"].includes(decisionReview.state);

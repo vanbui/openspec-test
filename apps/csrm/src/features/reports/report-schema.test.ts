@@ -229,6 +229,10 @@ describe('report response parsers', () => {
       ['cycle-times', { ...cycleTimesReportFixture(6), history: { ...cycleTimesReportFixture(6).history, since: '2026-01-01' } }],
       ['cycle-times', { ...cycleTimesReportFixture(6), stages: [{ ...cycleTimesReportFixture(6).stages[0], mean: 1 }] }],
       ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, mine: cycleTimesReportFixture(6).queueAgeing.yours } }],
+      // 22-23 Task 4 (LW-06): each ageing table serves its Not recorded count, a whole number.
+      ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, team: { rows: cycleTimesReportFixture(6).queueAgeing.team.rows, total: cycleTimesReportFixture(6).queueAgeing.team.total } } }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, yours: { rows: cycleTimesReportFixture(6).queueAgeing.yours.rows, total: cycleTimesReportFixture(6).queueAgeing.yours.total } } }],
+      ['cycle-times', { ...cycleTimesReportFixture(6), queueAgeing: { ...cycleTimesReportFixture(6).queueAgeing, yours: { ...cycleTimesReportFixture(6).queueAgeing.yours, notRecorded: -1 } } }],
       // Phase 21 (21-11): the risk-trend report is closed at every level, and echoes no scope.
       ['risk-trend', { ...riskTrendReportFixture(12), extra: 1 }],
       ['risk-trend', { ...riskTrendReportFixture(12), scope: { assessmentType: null, division: null, businessUnit: null } }],

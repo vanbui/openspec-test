@@ -10,6 +10,7 @@ import { ContestStatusBadge } from '@/components/csrm/contest-status-badge';
 import { DetailSection } from '@/components/csrm/detail-section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LocalInstant } from '@/components/csrm/local-time';
+import { landOn, useHashLanding } from '@/components/csrm/use-hash-landing';
 import { ParticipationStatusBadge } from '@/components/csrm/participation-status-badge';
 import { Button } from '@/components/ui/button';
 import { successToast } from '@/components/ui/success-toast';
@@ -17,11 +18,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { toastAction } from '@/components/ui/toast-action';
 import { summarizeReleaseReadiness, type ReadinessLinks } from '@/features/assessments/release-readiness-summary';
 import { ResponseStageDialog } from '@/features/responses/response-dialog';
-import { riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
+import { riskCardId, riskSheetHref } from '@/features/risk-curation/risk-curation-domain';
+import { setExecutiveApproversAction } from '@/features/acceptance/acceptance-actions';
+import { APPROVER_NAMING_UNAVAILABLE } from '@/features/acceptance/acceptance-lines';
+import type { ReadinessFollows } from '@/features/assessments/assessment-schema';
+import { landsClosedRound } from '@/features/acceptance/acceptance-domain';
 import { returnedRoundLines } from '@/features/acceptance/returned-round-lines';
 import { openPointsLabel, ownOpenPointLine, panelFilterHref, pointHash } from '@/features/contest-points/contest-domain';
 import type { Participant } from '@/features/responses/response-domain';
-import { englishList } from '@/lib/copy/english';
+import { englishList, formatCount } from '@/lib/copy/english';
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '@/lib/session-drafts/session-drafts';
 
 import { markReviewedAction, setPeerApproverAction, submitFinalAssessmentAction, undoReviewAction } from './review-actions';
@@ -113,6 +118,50 @@ const rowClass = 'grid min-w-0 gap-1 rounded-md border border-border p-3';
 
 const stepHeadingId = (key: ReviewStep['key']) => `${REVIEW_PANEL_ID}-step-${key}`;
 
+/*
+ * Phase 22 (22-30; D-11; 22-UI-SPEC §6.7): an item a configuration change raised says, after its line, which setting it
+ * follows; `No executive approver needed` names the risks whose approver the current risk appetite no longer needs, each
+ * with Clear. Display only: Strapi serves the items and re-checks every requirement when the analyst submits.
+ */
+const FOLLOWS_SETTINGS: Readonly<Record<NonNullable<ReadinessFollows>, string>> = Object.freeze({
+  'risk-appetite': 'risk appetite',
+  'rating-bands': 'rating bands',
+  'peer-review': 'peer review setting',
+});
+const EXECUTIVE_APPROVER_NOT_NEEDED = 'executiveApproverNotNeeded';
+const followsCaption = (follows: NonNullable<ReadinessFollows>): string => `Follows the current ${FOLLOWS_SETTINGS[follows]}.`;
+const approverNotNeededLine = (riskNumbers: readonly string[]): string => riskNumbers.length === 1
+  ? `${riskNumbers[0]} names an executive approver the current risk appetite no longer needs.`
+  : `${formatCount(riskNumbers.length)} risks name an executive approver the current risk appetite no longer needs.`;
+const clearedApproverToast = (riskNumber: string): string => `Cleared the executive approver on ${riskNumber}.`;
+
+type Requirement = SubmissionReadiness['requirements'][number];
+/** A risk whose served readiness says its executive approver is no longer needed, with what Clear sends and Undo restores. */
+type ApproverNotNeeded = { requirement: Requirement; riskId: string; riskNumber: string; approver: ReviewPerson | null; follows: ReadinessFollows };
+
+/** The not-needed approver items the page can clear: those naming a risk the panel holds. */
+function approversNotNeeded(requirements: readonly Requirement[], risks: readonly ReviewPanelRisk[]): ApproverNotNeeded[] {
+  return requirements.flatMap((requirement) => {
+    if (requirement.scope !== 'risk' || requirement.key !== EXECUTIVE_APPROVER_NOT_NEEDED || requirement.state !== 'outstanding') return [];
+    const risk = risks.find((candidate) => riskCardId(candidate.documentId) === requirement.destination)
+      ?? risks.find((candidate) => candidate.riskNumber === requirement.riskNumber);
+    return risk ? [{ requirement, riskId: risk.documentId, riskNumber: requirement.riskNumber, approver: risk.executiveApprover, follows: requirement.follows ?? null }] : [];
+  });
+}
+
+/** The distinct settings the outstanding items followed, in served order (an item that follows none adds none). */
+function followedSettings(requirements: readonly Requirement[]): NonNullable<ReadinessFollows>[] {
+  const settings: NonNullable<ReadinessFollows>[] = [];
+  for (const requirement of requirements) {
+    if (requirement.state === 'outstanding' && requirement.follows && !settings.includes(requirement.follows)) settings.push(requirement.follows);
+  }
+  return settings;
+}
+
+function FollowsCaptions({ settings }: { settings: readonly NonNullable<ReadinessFollows>[] }) {
+  return settings.map((follows) => <p className="text-xs text-foreground-secondary" key={follows}>{followsCaption(follows)}</p>);
+}
+
 /** The review the panel shows: an act applied at once, until the page's next read replaces the served one it was applied to. */
 type ReviewOverlay = { review: AssessmentReviewState; base: AssessmentReviewState };
 
@@ -131,11 +180,21 @@ export function ReviewPanel(props: ReviewPanelProps) {
     risks: `/app/review/assessments/${encodeURIComponent(assessmentId)}/risks`,
   };
   const view = reviewStepStates({ review: shown, actions, submissionReadiness, acceptanceRound, assignedAnalystName, riskLinks });
-  const summary = summarizeReleaseReadiness(submissionReadiness, props.readinessLinks ?? {
+  /* §6.7: a cleared approver's item leaves the list at once; the page's next read no longer serves it. */
+  const [cleared, setCleared] = useState<ReadonlySet<string>>(() => new Set());
+  const notNeeded = approversNotNeeded(submissionReadiness.requirements, risks);
+  const notNeededShown = notNeeded.filter((item) => !cleared.has(item.riskId));
+  const notNeededRequirements = new Set(notNeeded.map((item) => item.requirement));
+  const listed = submissionReadiness.requirements.filter((requirement) => !notNeededRequirements.has(requirement));
+  const listedSummary = summarizeReleaseReadiness({ ready: submissionReadiness.ready, requirements: listed }, props.readinessLinks ?? {
     assessmentId,
     risks: risks.map((risk) => ({ documentId: risk.documentId, riskNumber: risk.riskNumber, withdrawal: risk.withdrawn ? true : null })),
     scale: null,
   });
+  const summary = { ...listedSummary, met: listedSummary.met + notNeeded.length - notNeededShown.length, total: listedSummary.total + notNeeded.length };
+  const followsOfItem = (key: string) => followedSettings(listed.filter((requirement) => requirement.scope === 'assessment' && requirement.key === key));
+  const followsOfRisk = (riskNumber: string) => followedSettings(listed.filter((requirement) => requirement.scope === 'risk' && requirement.riskNumber === riskNumber));
+  const notNeededFollows = followedSettings(notNeededShown.map((item) => item.requirement));
   const recalled = recalledRoundFacts(acceptanceRound);
   /* 17.2-UI-SPEC §6.3 (17.2-13; X-51; ruling 23): after a return, who sent the round back, when and why, and what is next. */
   const latest = acceptanceRound.latest;
@@ -149,6 +208,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
   };
 
   const apply = (next: AssessmentReviewState | null) => setOverlay(next === null ? null : { review: next, base: review });
+
+  /* An analyst who takes part opens a return's notification at `#acceptance-round`; this panel tells of the closed round. */
+  useHashLanding((id) => {
+    const heading = landsClosedRound(id) ? document.getElementById(REVIEW_PANEL_ID) : null;
+    if (heading) landOn(heading);
+  });
 
   const { focusHeading = false, onHeadingFocused } = props;
   useEffect(() => {
@@ -164,6 +229,50 @@ export function ReviewPanel(props: ReviewPanelProps) {
         ? { action: toastAction('Try again', retry) }
         : result.kind === 'blocked' ? { action: toastAction('Refresh page', () => router.refresh()) } : {}),
     });
+  }
+
+  const hideApprover = (riskId: string, hidden: boolean) => setCleared((before) => {
+    const next = new Set(before);
+    if (hidden) next.add(riskId);
+    else next.delete(riskId);
+    return next;
+  });
+
+  function sendApprover(item: ApproverNotNeeded, approverId: string | null, approverName: string | null) {
+    return setExecutiveApproversAction({
+      assessmentId,
+      requestId,
+      items: [{ riskId: item.riskId, approverId }],
+      approverName,
+      riskNumbers: { [item.riskId]: item.riskNumber },
+    }).catch(() => null);
+  }
+
+  /* §6.7 (X-14): Undo names the approver the clear replaced again; a refusal hides the item again with V2's copy. */
+  async function restoreApprover(item: ApproverNotNeeded, previousApproverId: string) {
+    hideApprover(item.riskId, false);
+    const name = item.approver?.documentId === previousApproverId ? item.approver.displayName : null;
+    const result = await sendApprover(item, previousApproverId, name);
+    if (!result?.ok) {
+      hideApprover(item.riskId, true);
+      refusedToast(result ?? { ok: false, kind: 'retryable', message: APPROVER_NAMING_UNAVAILABLE }, () => { void restoreApprover(item, previousApproverId); });
+      return;
+    }
+    router.refresh();
+  }
+
+  /* §6.7: Clear applies at once, confirms with Undo, or rolls back with V2's copy (`executiveApproverRefusal`). */
+  async function clearApprover(item: ApproverNotNeeded) {
+    hideApprover(item.riskId, true);
+    const result = await sendApprover(item, null, null);
+    if (!result?.ok) {
+      hideApprover(item.riskId, false);
+      refusedToast(result ?? { ok: false, kind: 'retryable', message: APPROVER_NAMING_UNAVAILABLE }, () => { void clearApprover(item); });
+      return;
+    }
+    const previous = result.data.applied.find((applied) => applied.riskId === item.riskId)?.previousApproverId ?? null;
+    successToast(clearedApproverToast(item.riskNumber), previous ? { action: toastAction('Undo', () => { void restoreApprover(item, previous); }) } : {});
+    router.refresh();
   }
 
   async function undo(reviewedAt: string) {
@@ -282,11 +391,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
           </div>
         ) : null}
         <p aria-atomic="true" aria-live="polite" className="text-sm font-medium tabular-nums" id={countId}>{readinessCountLine(summary)}</p>
-        {summary.outstandingAssessment.length + summary.outstandingRisks.length > 0 ? (
+        {summary.outstandingAssessment.length + summary.outstandingRisks.length + notNeededShown.length > 0 ? (
           <ul aria-labelledby={countId} className="grid gap-2 text-sm">
             {summary.outstandingAssessment.map((item) => (
               <li className={rowClass} key={item.key}>
                 {item.href ? <a className={linkClass} href={item.href}>{item.label}</a> : <span className="min-w-0 break-words">{item.label}</span>}
+                <FollowsCaptions settings={followsOfItem(item.key)} />
                 {/* 17.2-UI-SPEC §7 (17.2-13; D-12): the served item lists each open point, linked to its sheet. */}
                 {contestPointsOf(item.key).length > 0 ? (
                   <ul className="grid gap-1">
@@ -304,8 +414,24 @@ export function ReviewPanel(props: ReviewPanelProps) {
               <li className={rowClass} key={row.href}>
                 <a aria-describedby={`${countId}-risk-${index}`} className={linkClass} href={row.href}>{`${row.riskNumber}: ${row.outstanding.toLocaleString('en-AU')} outstanding`}</a>
                 <span className="break-words text-xs text-muted-foreground" id={`${countId}-risk-${index}`}>{englishList(row.missing)}</span>
+                <FollowsCaptions settings={followsOfRisk(row.riskNumber)} />
               </li>
             ))}
+            {notNeededShown.length > 0 ? (
+              <li className={rowClass}>
+                <span className="min-w-0 break-words font-medium">{notNeededShown[0]!.requirement.label}</span>
+                <p className="break-words tabular-nums">{approverNotNeededLine(notNeededShown.map((item) => item.riskNumber))}</p>
+                <ul className="grid gap-1">
+                  {notNeededShown.map((item) => (
+                    <li className="flex min-w-0 flex-wrap items-center gap-2" key={item.riskId}>
+                      {notNeededShown.length > 1 ? <span className="tabular-nums">{item.riskNumber}</span> : null}
+                      <Button aria-label={`Clear the executive approver on ${item.riskNumber}`} className="max-md:min-h-11" onClick={() => { void clearApprover(item); }} size="sm" type="button" variant="outline">Clear</Button>
+                    </li>
+                  ))}
+                </ul>
+                <FollowsCaptions settings={notNeededFollows} />
+              </li>
+            ) : null}
           </ul>
         ) : null}
         {recalled ? (

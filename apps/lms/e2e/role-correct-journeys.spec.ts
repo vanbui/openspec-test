@@ -49,12 +49,20 @@ test.beforeAll(async () => {
       ] } });
       return true;
     }
+    // lms-phase-16-student-clarity item 1: a Student's module test row joins the own-state test list by id.
+    if (url.pathname === '/api/v1/lms/online_tests' && student) {
+      const page = Number(url.searchParams.get('page') ?? 1), pageSize = Number(url.searchParams.get('pageSize') ?? 25);
+      const rows = page === 1 ? [{ documentId: id('t', 1), title: 'Quiz été', testType: 'MODULE', deliveryMode: 'ONLINE', ownAttempt: { state: 'NOT_STARTED' } }] : [];
+      json({ data: rows, meta: { pagination: { page, pageSize, pageCount: 1, total: 1 } } });
+      return true;
+    }
     if (url.pathname === '/api/v1/lms/modules') {
       const classId = url.searchParams.get('classId') ?? '';
       const owned = Object.values(own).some(value => value.classId === classId);
       if (!owned) return false;
-      const page = Number(url.searchParams.get('page') ?? 1);
-      json({ data: modulePage(classId, page), meta: { pagination: { page, pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 2, total: 2 } } });
+      const page = Number(url.searchParams.get('page') ?? 1), pageSize = Number(url.searchParams.get('pageSize') ?? 25);
+      const rows = [...modulePage(classId, 1), ...modulePage(classId, 2)];
+      json({ data: rows.slice((page - 1) * pageSize, page * pageSize), meta: { pagination: { page, pageSize, pageCount: Math.ceil(rows.length / pageSize), total: rows.length } } });
       return true;
     }
     return false;
@@ -65,13 +73,27 @@ test.beforeEach(async ({ request }) => { state.requests = []; state.disabled.cle
 
 /** The routes each role may be sent to from a class page. */
 const studentRoute = /^\/(?:tests\/[a-z0-9]{24}|materials\/[a-z0-9]{24}|recordings\/[a-z0-9]{24}|homework-videos\/[a-z0-9]{24}|homework\/[a-z0-9]{24})$/;
-const tutorRoute = /^\/(?:tests\/[a-z0-9]{24}\/(?:preview|insights)|recordings\/[a-z0-9]{24}|homework-videos\/[a-z0-9]{24})$/;
+// TUT-14 (Phase 17): Tutors also open their class materials and the Tutor homework page.
+const tutorRoute = /^\/(?:tests\/[a-z0-9]{24}\/(?:preview|insights)|materials\/[a-z0-9]{24}|recordings\/[a-z0-9]{24}|homework-videos\/[a-z0-9]{24}|classes\/[a-z0-9]{24}\/homework\/[a-z0-9]{24})$/;
 const deadEnds = /You are not enrolled|Learner details|not enrolled in a class/i;
+
+/** UI16-07: below 768px modules with nothing to do start closed; open each one as a reader would before reading rows. */
+async function openModules(page: Page) {
+  const section = page.locator('section[aria-labelledby="modules-title"]');
+  await expect(section.locator('[data-slot="secondary-details"]').first()).toBeAttached();
+  const closed = section.locator('[data-slot="secondary-details"]:not([open])');
+  await expect(async () => {
+    for (let left = await closed.count(); left > 0; left--) await closed.first().locator('summary').click();
+    await expect(closed).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+}
 
 async function ledger(page: Page, classId: string) {
   const items: { kind: 'link' | 'note'; text: string; href?: string; pageNumber: number }[] = [];
-  for (const pageNumber of [1, 2]) {
+  // Every module is collected and put in authored order before display paging (STU-15), so both fit on page 1.
+  for (const pageNumber of [1]) {
     await page.goto(`/classes/${classId}?page=${pageNumber}&pageSize=25`);
+    await openModules(page);
     const modules = page.getByRole('region', { name: 'Modules' }).or(page.locator('section[aria-labelledby="modules-title"]'));
     await expect(modules.getByRole('heading', { level: 3 }).first()).toBeVisible();
     for (const link of await modules.locator('ul ul li a').all()) items.push({ kind: 'link', text: (await link.textContent()) ?? '', href: (await link.getAttribute('href')) ?? '', pageNumber });
@@ -89,26 +111,20 @@ for (const actor of Object.keys(own) as Actor[]) {
     const { classId, role } = own[actor];
     await signIn(page, actor, '/classes');
     const items = await ledger(page, classId);
-    // Ledger: 1 test, 2 materials, 1 recording on page 1; 1 video and 1 homework on page 2.
+    // Ledger: 1 test, 2 materials and 1 recording in Week 1; 1 video and 1 homework in Week 2.
     const links = items.filter(item => item.kind === 'link'), notes = items.filter(item => item.kind === 'note');
     if (role === 'student') {
-      expect(links.map(item => item.text)).toEqual(['Quiz été', 'Reading guide', 'Reading guide', 'Lesson recording', 'Walkthrough', 'A small challenge']);
+      expect(links.map(item => item.text)).toEqual(['Start test', 'Reading guide', 'Reading guide', 'Lesson recording', 'Walkthrough', 'A small challenge']);
       expect(notes).toEqual([]);
     } else {
-      expect(links.map(item => item.text)).toEqual(['Insights: Quiz été', 'Preview: Quiz été', 'Lesson recording', 'Walkthrough']);
-      expect(notes.map(item => item.text)).toEqual([
-        'Reading guide Students open this from the class page.', 'Reading guide Students open this from the class page.',
-        'A small challenge Student homework. Review submissions from Marking.',
-      ]);
-      // A labelled non-link is plain text: no link, button or focus stop inside it.
-      await page.goto(`/classes/${classId}?page=1&pageSize=25`);
-      for (const note of await page.locator('[data-resource-note]').all()) {
-        expect(await note.locator('a, button, [tabindex]').count()).toBe(0);
-      }
-      await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+      // TUT-14 (superseding P10-01/02): every item is a link meant for the Tutor; none is a labelled non-link.
+      expect(links.map(item => item.text)).toEqual(['Insights: Quiz été', 'Preview: Quiz été', 'Reading guide', 'Reading guide', 'Lesson recording', 'Walkthrough', 'A small challenge']);
+      expect(notes).toEqual([]);
+      expect(links.find(item => item.text === 'A small challenge')?.href).toMatch(/^\/classes\/[a-z0-9]{24}\/homework\/[a-z0-9]{24}$/);
     }
     for (const item of links) {
       await page.goto(`/classes/${classId}?page=${item.pageNumber}&pageSize=25`);
+      await openModules(page);
       await page.locator(`section[aria-labelledby="modules-title"] a[href="${item.href}"]`).first().click();
       await page.waitForURL(url => url.pathname === new URL(item.href!, 'http://x').pathname);
       expect(new URL(page.url()).pathname).toMatch(role === 'student' ? studentRoute : tutorRoute);
@@ -116,8 +132,9 @@ for (const actor of Object.keys(own) as Actor[]) {
       if (role === 'tutor') expect(await page.locator('main').textContent()).not.toMatch(deadEnds);
     }
     if (role === 'tutor') {
-      // No Student-only list reads for a Tutor's class page sections.
-      expect(state.requests.filter(request => request.actor === actor && /\/lms\/(?:materials|announcements)(?:\?|$)/.test(request.path))).toEqual([]);
+      // A Tutor's class page reads its own class materials and announcements (TUT-14), and nothing of another class.
+      expect(state.requests.filter(request => request.actor === actor && /\/lms\/(?:materials|announcements)\?/.test(request.path)
+        && !request.path.includes(`classId=${classId}`))).toEqual([]);
     }
   });
 }
@@ -127,7 +144,8 @@ test('a Tutor class page and Profile are accessible, labelled and free of learne
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/classes/${seed.classA}`);
-    await expect(page.locator('[data-resource-note]').first()).toBeVisible();
+    await openModules(page);
+    await expect(page.locator('section[aria-labelledby="modules-title"] a').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`tutor-class-${width}.png`), fullPage: true });

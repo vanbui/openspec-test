@@ -2,7 +2,8 @@
  * Executive approvers (Phase 17.1 D-15 to D-17; docs/contract-gaps/phase-17.1-acceptance-rounds-and-decisions.md
  * "Executive Approvers").
  *
- * A High or Critical risk names the executive approver who approves or decides it with the risk owner (decision 8).
+ * A risk whose residual rating the risk appetite gives an executive approver (decision 8's High and Critical by default;
+ * the Admin's appetite since Phase 22, D-14) names the executive approver who approves or decides it with the risk owner.
  * Any human Security Analyst on the request names one, per risk through `executiveApprover` on the risk update and
  * create (risk-workflow.ts), or for many risks in one batch. Every write path that can set it passes the one validation
  * here, assertEligibleExecutiveApprover, inside the caller's locked transaction: the risk must need one (its residual
@@ -12,7 +13,7 @@
  * EXECUTIVE_APPROVER_NOT_ELIGIBLE with the risk and why. A person who is no user is `not-found`, the record's seventh
  * detail, which the predicate (it reads plain facts) cannot tell from an inactive one. The Requestor may be named.
  *
- * The batch, setExecutiveApprovers ("Set one executive approver for every High and Critical risk"; D-03 item 3), names
+ * The batch, setExecutiveApprovers ("Set one executive approver for every risk that needs one"; D-03 item 3), names
  * or clears the executive approver of 1 to 200 Risks of one editable assessment in one transaction, in the form of
  * Phase 17's owner nomination: Phase 13's request lock first, then the assessment serialisation and the one editable
  * guard; every item is checked before anything is written (a Risk that does not exist or belongs to another assessment

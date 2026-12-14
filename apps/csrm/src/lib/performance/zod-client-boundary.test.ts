@@ -168,6 +168,16 @@ const routesWithoutClientValidation = [
   // Phase 21 (21-10; X-72): the figure drill-down parses its address on the server; its table island imports types only.
   ['/app/reports/{reportKey}/records', '(app)/app/reports/[reportKey]/records'],
   ['/app/admin/controls', '(app)/app/admin/[collection]'],
+  // Phase 22 (22-19; D-12): the change log parses its address with the zod-free domain; its table imports types only.
+  ['/app/admin/change-log', '(app)/app/admin/change-log'],
+  ['/app/admin/role-holders', '(app)/app/admin/role-holders'],
+  // Phase 22 (22-20; D-25): the configuration index and setting pages; the forms check on blur with the zod-free domain.
+  ['/app/admin/configuration', '(app)/app/admin/configuration'],
+  ['/app/admin/configuration/{settingKey}', '(app)/app/admin/configuration/[settingKey]'],
+  // Phase 22 (22-21; D-19): divisions and business units; the editor checks a name with the zod-free domain.
+  ['/app/admin/divisions', '(app)/app/admin/divisions'],
+  // Phase 22 (22-23; D-20): shared views; the table island reads the zod-free domain and its Server Actions.
+  ['/app/admin/shared-views', '(app)/app/admin/shared-views'],
 ] as const;
 
 /*

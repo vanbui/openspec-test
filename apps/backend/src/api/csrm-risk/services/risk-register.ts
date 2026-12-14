@@ -28,7 +28,7 @@ import {
   type DecisionReviewSqlDialect,
   type DecisionReviewState,
 } from "../../../csrm/treatment/decision-review";
-import { isRiskRating, publishedRiskScale, riskAppetite, type PublishedRiskScale } from "../../../csrm/risk-scale";
+import { executiveApproverRequired, isException, isRiskRating, publishedRiskScale, riskAppetite, RISK_RATINGS, type PublishedRiskScale } from "../../../csrm/risk-scale";
 import { NO_POST_RELEASE, readAnalystPostRelease, type AnalystPostRelease } from "../../../csrm/treatment/owner-risk-read";
 import { isUtcDate } from "../../../csrm/insights/utc-date";
 import { activeRiskSql, isActiveRisk, withdrawnRiskSql } from "../../../csrm/active-risk";
@@ -426,6 +426,13 @@ function projectRiskRegisterDetail(document: RecordValue, implementations: Recor
   result.assessment = projectDetailAssessment(document.assessment);
   result.controlImplementations = implementations.map(projectControlImplementation);
   result.decision = projectRegisterDecision(document, decisionRows);
+  // 22 verification gap 1 (P22-E3; D-14; 22-26's executiveApproverRatings): the residual ratings the appetite in force
+  // makes the executive approver's exception and gives an executive approver, in scale order, so the residual review
+  // sheet judges a rating chosen and not yet saved by the Admin's appetite, never by fixed ratings. A residual review is
+  // after release, outside any acceptance round, so the appetite in force is the one its act applies.
+  const appetite = riskAppetite();
+  result.exceptionRatings = RISK_RATINGS.filter((rating) => isException(rating, appetite));
+  result.executiveApproverRatings = RISK_RATINGS.filter((rating) => executiveApproverRequired(rating, appetite));
   return result;
 }
 

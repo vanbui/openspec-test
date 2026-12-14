@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   getRequest: vi.fn(),
+  getRequestFormMetadata: vi.fn(),
   granted: vi.fn(),
   hydrateInformationAssetSelections: vi.fn(),
   hydrateInformationSystemSelections: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('@/lib/auth/development-session-adapter', () => ({
 }));
 vi.mock('@/features/requests/request-service', () => ({
   getRequest: mocks.getRequest,
+  getRequestFormMetadata: mocks.getRequestFormMetadata,
   hydrateInformationAssetSelections: mocks.hydrateInformationAssetSelections,
   hydrateInformationSystemSelections: mocks.hydrateInformationSystemSelections,
   listMyRequests: mocks.listMyRequests,
@@ -82,6 +84,7 @@ beforeEach(() => {
   mocks.granted.mockResolvedValue(new Set(['assessment-request:read']));
   mocks.hydrateInformationAssetSelections.mockResolvedValue({ data: [], error: null });
   mocks.hydrateInformationSystemSelections.mockResolvedValue({ data: [], error: null });
+  mocks.getRequestFormMetadata.mockResolvedValue({ data: [], error: null });
 });
 
 describe('the Requestor request detail route', () => {
@@ -161,6 +164,124 @@ describe('the Requestor request detail route for a viewer the read gives no note
   });
 });
 
+/*
+ * The v2.0 milestone audit (W7; 17 D-27): before release the participant page reads as missing to a Security Analyst, so
+ * a viewer who may review assessments opens the assessment, its risks and its controls on the analyst page until then.
+ */
+describe('the assessment links of the Requestor request detail route', () => {
+  it.each([
+    ['a Requestor, once released', ['assessment-request:read'], 'closed', 'approved', '/app/assessments/a-1'],
+    ['an analyst who raised the request, before release', ['assessment-request:read', 'assessment:review'], 'under-review', 'in-review', '/app/review/assessments/a-1'],
+    ['an analyst who raised the request, once released', ['assessment-request:read', 'assessment:review'], 'closed', 'approved', '/app/assessments/a-1'],
+  ] as const)('open the page %s can read', async (_viewer, capabilities, requestStatus, assessmentStatus, href) => {
+    mocks.granted.mockResolvedValue(new Set(capabilities));
+    mocks.getRequest.mockResolvedValue({
+      data: {
+        documentId: 'request-1', requestNumber: 'RAR-2026-0001', title: 'Portal assessment', description: null,
+        assessmentType: 'Project', businessCriticality: 'High', requestStatus,
+        submittedDate: '2026-09-01T00:00:00.000Z', dueDate: '2026-10-01', updatedAt: null, dueDateLabel: '1 Oct 2026',
+        updatedDateLabel: null, requestorName: 'Sam Analyst', informationSystems: [], informationAssets: [], questionnaire: null, assessment: null,
+        relationships: {
+          questionnaire: { availability: 'absent' },
+          assessment: { availability: 'available', documentId: 'a-1', assessmentNumber: 'ASM-001', assessmentStatus, controlImplementationCount: 1, residualRiskCounts: { Low: 1, Moderate: 0, High: 0, Critical: 0, total: 1 } },
+        },
+        assignment: { assignee: null }, notes: null,
+      },
+      error: null,
+    });
+    const route = await detailRoute();
+    render(await route.default(props()));
+    for (const name of ['ASM-001', /^Open identified risks/, /^Open controls/]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
+  });
+});
+
+/** One served my requests item (D-02 item 6): submitted, so the Security Analyst holds it. */
+const servedItem = {
+  documentId: 'request-1',
+  requestNumber: 'RAR-2026-X7K4Q2',
+  title: 'Customer portal review',
+  requestStatus: 'submitted',
+  submittedDate: '2026-08-20T10:00:00.000Z',
+  dueDate: '2026-09-12',
+  updatedAt: '2026-08-21T11:30:00.000Z',
+  daysSinceSubmission: 1,
+  holder: 'analyst',
+  stage: { key: 'submitted', label: 'Submitted' },
+  nextAction: { summary: 'The Security Analyst is reviewing your request and will send you a questionnaire to answer.' },
+  returned: null,
+  questionnaire: null,
+} as const;
+
+/*
+ * The same audit's W8 and W9: on their own request a Security Analyst reads the Requestor's next step, as My requests
+ * words it, and opens a questionnaire the Requestor cannot answer yet on the analyst page.
+ */
+describe('the Requestor request detail route for a request its Security Analyst viewer raised', () => {
+  const served = (questionnaireState: string, actor: 'analyst' | 'requestor' = 'analyst') => ({
+    data: {
+      documentId: 'request-1', requestNumber: 'RAR-2026-X7K4Q2', title: 'Portal assessment', description: null,
+      assessmentType: 'Project', businessCriticality: 'High', requestStatus: 'questionnaire-in-progress',
+      submittedDate: '2026-09-01T00:00:00.000Z', dueDate: '2026-10-01', updatedAt: null, dueDateLabel: '1 Oct 2026',
+      updatedDateLabel: null, requestorName: 'Sam Analyst', informationSystems: [], informationAssets: [], questionnaire: null, assessment: null,
+      relationships: {
+        questionnaire: { availability: 'available', documentId: 'q-1', questionnaireNumber: 'QUES-001', title: 'Portal questionnaire', state: questionnaireState },
+        assessment: { availability: 'absent' },
+      },
+      lifecycle: {
+        currentKey: 'questionnaire-released', currentLabel: 'Questionnaire released', terminal: false, steps: [],
+        nextAction: { actor, holder: 'requestor', summary: actor === 'analyst' ? 'The Requestor is answering the questionnaire.' : 'Answer and submit the questionnaire.' },
+      },
+      assignment: { assignee: null }, notes: null,
+    },
+    error: null,
+  });
+  const own = { ...servedItem, holder: 'requestor', nextAction: { summary: 'Answer and submit the questionnaire.', href: '/app/questionnaires/q-1' } };
+  const page = (items: readonly unknown[]) => ({ data: { items, pagination: { page: 1, pageSize: 10, pageCount: 1, total: items.length } }, error: null });
+
+  it.each([
+    ['analyst-review', ['assessment-request:read', 'assessment:review'], '/app/review/questionnaires/q-1'],
+    ['released', ['assessment-request:read', 'assessment:review'], '/app/questionnaires/q-1'],
+    ['submitted', ['assessment-request:read', 'assessment:review'], '/app/questionnaires/q-1'],
+    ['released', ['assessment-request:read'], '/app/questionnaires/q-1'],
+  ] as const)('opens a questionnaire that is %s for %j at %s (W8)', async (state, capabilities, href) => {
+    mocks.granted.mockResolvedValue(new Set(capabilities));
+    mocks.listMyRequests.mockResolvedValue(page([]));
+    mocks.getRequest.mockResolvedValue(served(state));
+    render(await (await detailRoute()).default(props()));
+    expect(screen.getByRole('link', { name: 'QUES-001' })).toHaveAttribute('href', href);
+  });
+
+  it('words and links the next step for them as the Requestor, from My requests (W9)', async () => {
+    mocks.getRequest.mockResolvedValue(served('released'));
+    mocks.listMyRequests.mockResolvedValue(page([{ ...own, documentId: 'another-request', nextAction: { summary: 'Another request’s step.' } }, own]));
+    render(await (await detailRoute()).default(props()));
+    expect(mocks.listMyRequests).toHaveBeenCalledWith({ q: 'RAR-2026-X7K4Q2', status: undefined, holder: undefined, notes: undefined, sort: 'updatedAt:desc', page: 1, pageSize: 10 });
+    const steps = screen.getAllByRole('link', { name: 'Answer and submit the questionnaire.' });
+    expect(steps).toHaveLength(2);
+    for (const step of steps) expect(step).toHaveAttribute('href', '/app/questionnaires/q-1');
+    expect(screen.queryByText('The Requestor is answering the questionnaire.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the served step for a request that isn’t theirs, or when My requests fails', async () => {
+    mocks.getRequest.mockResolvedValue(served('released'));
+    for (const answer of [page([]), failed]) {
+      mocks.listMyRequests.mockResolvedValue(answer);
+      const { unmount } = render(await (await detailRoute()).default(props()));
+      expect(screen.getAllByText('The Requestor is answering the questionnaire.')).toHaveLength(2);
+      unmount();
+    }
+  });
+
+  it('reads nothing more for a Requestor, whose step Strapi already words for them', async () => {
+    mocks.getRequest.mockResolvedValue(served('released', 'requestor'));
+    render(await (await detailRoute()).default(props()));
+    expect(screen.getAllByText('Answer and submit the questionnaire.')).toHaveLength(2);
+    expect(mocks.listMyRequests).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Requestor request edit route', () => {
   it('is titled by the page, and a missing request by the not-found page', async () => {
     const route = await editRoute();
@@ -184,6 +305,7 @@ describe('the Requestor request edit route', () => {
     expect(screen.getByRole('alert')).toHaveAttribute('data-state-kind', kind);
     expect(screen.getByRole('alert')).toHaveTextContent(copy);
     expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
+    expect(mocks.getRequestFormMetadata).not.toHaveBeenCalled();
   });
 
   it('keeps the page heading above the refusal of a request that is no longer a draft, and names no record', async () => {
@@ -209,23 +331,6 @@ describe('the Requestor request edit route', () => {
 type ListRoute = { default: (props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) => Promise<ReactElement> };
 const myRequestsRoute = () => import(/* @vite-ignore */ '../../../app/(app)/app/requests/(my-requests)/page') as Promise<ListRoute>;
 const listProps = (params: Record<string, string> = {}) => ({ searchParams: Promise.resolve(params) });
-
-/** One served my requests item (D-02 item 6): submitted, so the Security Analyst holds it. */
-const servedItem = {
-  documentId: 'request-1',
-  requestNumber: 'RAR-2026-X7K4Q2',
-  title: 'Customer portal review',
-  requestStatus: 'submitted',
-  submittedDate: '2026-08-20T10:00:00.000Z',
-  dueDate: '2026-09-12',
-  updatedAt: '2026-08-21T11:30:00.000Z',
-  daysSinceSubmission: 1,
-  holder: 'analyst',
-  stage: { key: 'submitted', label: 'Submitted' },
-  nextAction: { summary: 'The Security Analyst is reviewing your request and will send you a questionnaire to answer.' },
-  returned: null,
-  questionnaire: null,
-} as const;
 
 describe('the My requests route', () => {
   it('reads GET /v1/my_requests with the parsed query and shows whose turn each request is (D-34)', async () => {

@@ -8,6 +8,7 @@ const actionMocks = vi.hoisted(() => ({
   getRequestGenerationJobsAction: vi.fn(),
   retryQuestionnaireGenerationJobAction: vi.fn(),
   startQuestionnaireGenerationAction: vi.fn(),
+  startQuestionnaireWithoutAiAction: vi.fn(),
 }));
 
 vi.mock('./assessment-actions', () => actionMocks);
@@ -681,8 +682,8 @@ describe('questionnaire generation under the AI data policy', () => {
   const restricted = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public', manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const notConfigured = { status: 'refused', reason: 'AI_POLICY_NOT_CONFIGURED', requestClassification: 'Internal', classificationSource: 'default', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
-  const aboveCeilingText = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
-  const notConfiguredText = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.';
+  const aboveCeilingText = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
+  const notConfiguredText = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.';
 
   beforeEach(() => vi.clearAllMocks());
 
@@ -705,7 +706,8 @@ describe('questionnaire generation under the AI data policy', () => {
     const alert = screen.getByRole('note');
     expect(within(alert).getByText('AI generation isn’t available for this request')).toBeInTheDocument();
     expect(within(alert).getByText(description)).toBeInTheDocument();
-    expect(alert).toHaveTextContent('Contact your administrator.');
+    expect(alert).toHaveTextContent('The Admin sets this limit in the AI data policy.');
+    expect(alert).not.toHaveTextContent('Contact your administrator.');
     expect(alert.querySelector('svg.lucide-shield-ban')).not.toBeNull();
     expect(alert).not.toHaveTextContent(/manual|another way|instead/i);
   });
@@ -717,8 +719,8 @@ describe('questionnaire generation under the AI data policy', () => {
   });
 
   it.each([
-    ['AI_CLASSIFICATION_ABOVE_CEILING', 'This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. Contact your administrator.'],
-    ['AI_POLICY_NOT_CONFIGURED', 'The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. Contact your administrator.'],
+    ['AI_CLASSIFICATION_ABOVE_CEILING', 'This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.'],
+    ['AI_POLICY_NOT_CONFIGURED', 'The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.'],
     ['CONTEXT_TOO_LARGE', 'This request holds more information than CSRM can send to the AI at once, so nothing was sent. Contact your administrator.'],
   ])('reads the %s failure in plain words', (failureCode, sentence) => {
     render(<QuestionnaireGenerationJob action="generate" aiPolicy={restricted} requestId="request-one" seededJob={{ job: { ...failedJob, failureCode }, canRetry: true }} />);
@@ -737,9 +739,9 @@ describe('questionnaire generation under the AI data policy', () => {
 describe('questionnaire generation the AI data policy refuses', () => {
   const stale = { status: 'allowed', reason: null, requestClassification: 'Restricted', classificationSource: 'assets', ceiling: null, manualStart: { questionnaire: null, assessmentDraft: null } } as const;
   const aboveCeiling = { status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Public', manualStart: { questionnaire: null, assessmentDraft: null } } as const;
-  const fixedAboveCeiling = 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
-  const namedAboveCeiling = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
-  const notConfigured = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.';
+  const fixedAboveCeiling = 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
+  const namedAboveCeiling = 'This request’s information is classified Restricted, above the Public limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
+  const notConfigured = 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.';
   const refusedByPolicy = (reason: string, formError: string) => ({ ok: false, formError, reason });
 
   beforeEach(() => {
@@ -1011,5 +1013,45 @@ describe('the generation card’s CONTEXT_TOO_LARGE by the shared rule', () => {
     render(<QuestionnaireGenerationJob action="generate" requestId="request-1" seededJob={{ job: { ...failedJob, failureCode: 'CONTEXT_TOO_LARGE', failureMessage: one }, canRetry: true }} />);
     expect(screen.getByRole('alert')).toHaveTextContent(one);
     expect(within(screen.getByRole('alert')).queryByRole('list')).toBeNull();
+  });
+});
+
+/*
+ * 22-24 (G-20; D-22; X-80; 22-UI-SPEC §11.1): the card offers the start without AI after its refusal or failure alert,
+ * from the served manual start state alone.
+ */
+describe('starting the questionnaire without AI from the card', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  const bob = { documentId: 'bob-id', displayName: 'Bob Doe' };
+  const refusedPolicy = (questionnaire: object | null) => ({ status: 'refused', reason: 'AI_CLASSIFICATION_ABOVE_CEILING', requestClassification: 'Restricted', classificationSource: 'assets', ceiling: 'Internal', manualStart: { questionnaire, assessmentDraft: null } }) as const;
+
+  it('shows the policy alert, then Start without AI for the assigned analyst', () => {
+    render(<QuestionnaireGenerationJob action="generate" aiPolicy={refusedPolicy({ available: true, reason: 'AI_CLASSIFICATION_ABOVE_CEILING', viewerMayStart: true, blockedBy: null, assignee: bob }) as never} requestId="request-one" />);
+    const alert = screen.getByRole('note');
+    expect(alert).toHaveTextContent('AI generation isn’t available for this request');
+    const start = screen.getByRole('button', { name: 'Start without AI' });
+    expect(alert.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Generate questionnaire' })).not.toBeInTheDocument();
+  });
+
+  it('tells another analyst that Bob, the assigned Security Analyst, can start it, with no pill', () => {
+    render(<QuestionnaireGenerationJob action="generate" aiPolicy={refusedPolicy({ available: true, reason: 'AI_CLASSIFICATION_ABOVE_CEILING', viewerMayStart: false, blockedBy: 'NOT_ASSIGNED_ANALYST', assignee: bob }) as never} requestId="request-one" />);
+    expect(screen.getByText('Bob Doe, the assigned Security Analyst, can start it without AI.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start without AI' })).not.toBeInTheDocument();
+  });
+
+  it('offers no start without AI while it is not available', () => {
+    render(<QuestionnaireGenerationJob action="generate" aiPolicy={refusedPolicy({ available: false, reason: null, viewerMayStart: false, blockedBy: null, assignee: bob }) as never} requestId="request-one" />);
+    expect(screen.queryByRole('button', { name: 'Start without AI' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/start it without AI/)).not.toBeInTheDocument();
+  });
+
+  it('follows a failed run’s retry with the failed-run line and the pill', () => {
+    const allowed = { status: 'allowed', reason: null, requestClassification: 'Internal', classificationSource: 'default', ceiling: 'Internal', manualStart: { questionnaire: { available: true, reason: 'GENERATION_FAILED', viewerMayStart: true, blockedBy: null, assignee: bob }, assessmentDraft: null } } as const;
+    render(<QuestionnaireGenerationJob action="generate" aiPolicy={allowed} requestId="request-one" seededJob={{ job: failedJob, canRetry: true }} />);
+    const retry = screen.getByRole('button', { name: 'Retry questionnaire generation' });
+    const line = screen.getByText('Or start without AI and write the questionnaire yourself.');
+    expect(retry.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start without AI' })).toBeInTheDocument();
   });
 });

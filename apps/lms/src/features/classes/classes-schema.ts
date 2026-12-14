@@ -8,6 +8,7 @@ export const classesQuerySchema = z.strictObject({
 
 const named = z.strictObject({ documentId: documentIdSchema.optional(), name: z.string().optional() });
 const instant = z.iso.datetime({ offset: true });
+const calendarOrInstant = z.union([z.iso.date(), instant]);
 const subjectLevel = z.strictObject({
   documentId: documentIdSchema.optional(), displayName: z.string().optional(),
   subject: named.extend({ displayOrder: z.number().int().optional() }).optional(),
@@ -46,7 +47,7 @@ const resourceSummaries = z.array(z.object({ documentId: documentIdSchema.option
 export const moduleSummarySchema = z.strictObject({
   documentId: documentIdSchema.optional(), title: z.string().optional(), description: z.string().optional(),
   moduleType: z.enum(['LESSON', 'TEST']).optional(), assessmentType: z.enum(['PRACTICE', 'TERM', 'MOCK']).optional(),
-  orderIndex: z.number().int().optional(), startDate: instant.optional(), endDate: instant.optional(),
+  orderIndex: z.number().int().optional(), startDate: calendarOrInstant.optional(), endDate: calendarOrInstant.optional(),
   materials: resourceSummaries, classRecordings: resourceSummaries, homeworkVideos: resourceSummaries, writingHomeworks: resourceSummaries, onlineTests: resourceSummaries,
 });
 export const modulesResponseSchema = z.strictObject({

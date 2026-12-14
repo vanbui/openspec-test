@@ -103,3 +103,40 @@ describe('exam transport', () => {
     expect(JSON.stringify(await service.session())).not.toContain(token); expect(JSON.stringify(await service.submit())).not.toContain(token);
   });
 });
+
+describe('token-only private exam bytes', () => {
+  const fileId = 'f'.repeat(24);
+  it.each(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])('reads %s without session credentials or a URL token', async mime => {
+    const requests: Request[] = [];
+    const fetch = vi.fn(async (request: Request) => { requests.push(request); return new Response(new Uint8Array([1, 2]), { headers: { 'content-type': mime, 'content-length': '2' } }); });
+    const result = await createExamService(token, { baseUrl: 'http://strapi.test/prefix/api', fetch }).image(fileId);
+    expect(result).toEqual({ status: 'available', data: { bytes: new Uint8Array([1, 2]), mime } });
+    const request = requests[0]!;
+    expect(request.url).toBe(`http://strapi.test/prefix/api/v1/lms/exam/files/${fileId}`);
+    expect(request.headers.get('x-lms-exam-token')).toBe(token);
+    for (const header of ['authorization', 'cookie', 'x-lms-dev-identity']) expect(request.headers.has(header)).toBe(false);
+    expect(request.cache).toBe('no-store'); expect(request.credentials).toBe('omit'); expect(request.redirect).toBe('error');
+  });
+  it('rejects malformed identifiers before transport', async () => {
+    const fetch = vi.fn(); const service = createExamService(token, { baseUrl: 'http://strapi.test/api', fetch });
+    for (const id of ['', '../session', fileId + '?token=bad', null]) expect((await service.image(id)).status).toBe('not-found');
+    expect((await createExamService('bad', { baseUrl: 'http://strapi.test/api', fetch }).image(fileId)).status).toBe('not-found');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['image/svg+xml', '2', [1, 2]], ['text/html', '2', [1, 2]], ['image/png', '26214401', [1]],
+    ['image/png', '0', []], ['image/png', '3', [1, 2]], ['image/png', 'NaN', [1]],
+  ] as const)('fails closed for MIME/length %s %s', async (mime, length, bytes) => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array(bytes), { headers: { 'content-type': mime, 'content-length': length } }));
+    expect((await createExamService(token, { baseUrl: 'http://strapi.test/api', fetch }).image(fileId)).status).toBe('unavailable');
+  });
+  it('bounds streamed bytes even without a content length', async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array(26_214_401), { headers: { 'content-type': 'image/png' } }));
+    expect((await createExamService(token, { baseUrl: 'http://strapi.test/api', fetch }).image(fileId)).status).toBe('unavailable');
+  });
+  it.each([401, 403, 404, 429, 503])('keeps private error bodies private (%i)', async status => {
+    const fetch = vi.fn(async () => Response.json({ token, secret: 'private-error' }, { status }));
+    const result = await createExamService(token, { baseUrl: 'http://strapi.test/api', fetch }).image(fileId);
+    expect(result.status).not.toBe('available'); expect(JSON.stringify(result)).not.toMatch(/private-error|eeeeeeee/);
+  });
+});

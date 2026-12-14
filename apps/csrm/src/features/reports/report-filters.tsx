@@ -6,7 +6,7 @@ import type { FormEvent } from 'react';
 import { nativeSelectClassName } from '@/components/csrm/native-select';
 import { SuggestionField, useFilterDraft } from '@/components/csrm/suggestion-field';
 import { Button } from '@/components/ui/button';
-import { suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
+import { loadRequestListsAction, suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
 import { cn } from '@/lib/utils';
 
 import { REPORT_SCOPE_TYPES, reportAssessmentTypeLabels, reportScopeChips, type ReportScopeFilters } from './report-presentation';
@@ -63,8 +63,9 @@ export function ReportFilters({ filters }: { filters: ReportScopeFilters }) {
             {REPORT_SCOPE_TYPES.map((type) => <option key={type} value={type}>{reportAssessmentTypeLabels[type]}</option>)}
           </select>
         </label>
-        <SuggestionField className="md:w-56" field="division" id="report-filter-division" label="Division" onBlur={() => commitText()} onChange={setDivision} onChoose={(value) => commitText({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
-        <SuggestionField className="md:w-56" field="businessUnit" id="report-filter-business-unit" label="Business unit" onBlur={() => commitText()} onChange={setBusinessUnit} onChoose={(value) => commitText({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
+        {/* 22-30 (D-19; §7.4): the Admin's lists, then values not on them; Business unit follows the committed division. */}
+        <SuggestionField className="md:w-56" field="division" id="report-filter-division" label="Division" lists={{ load: loadRequestListsAction }} onBlur={() => commitText()} onChange={setDivision} onChoose={(value) => commitText({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
+        <SuggestionField className="md:w-56" field="businessUnit" id="report-filter-business-unit" label="Business unit" lists={{ load: loadRequestListsAction, division: filters.division }} onBlur={() => commitText()} onChange={setBusinessUnit} onChoose={(value) => commitText({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
         <button className="sr-only" type="submit">Apply filters</button>
       </form>
       {chips.length > 0 ? (

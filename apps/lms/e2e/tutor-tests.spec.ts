@@ -30,7 +30,7 @@ test.beforeAll(async () => {
       ] } }); return true;
     }
     if (url.pathname === '/api/v1/lms/modules' && url.searchParams.get('classId') === seed.classA && linked) {
-      json({ data: [{ documentId: 'm'.repeat(24), title: 'Scoped module', onlineTests: [{ documentId: testId, title: 'Module preview fixture' }] }] }); return true;
+      json({ data: [{ documentId: 'm'.repeat(24), title: 'Scoped module', onlineTests: [{ documentId: testId, title: 'Module preview fixture' }] }], meta: { pagination: { page: Number(url.searchParams.get('page') ?? 1), pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 1, total: 1 } } }); return true;
     }
     if (/^\/api\/v1\/lms\/online_tests\/[^/]+\/(?:score_stats|kp_cohort)$/.test(url.pathname)) {
       if (request.method !== 'GET' || url.search) { json({}, 400); return true; }
@@ -41,7 +41,7 @@ test.beforeAll(async () => {
       if (scenario === 'failure' || (score && scenario === 'score-failure') || (!score && scenario === 'kp-failure')) { json({}, 503); return true; }
       if (scenario === 'malformed') { json({ data: score ? [] : [{ knowledgePointId: 'k'.repeat(24), correct: 5, total: 1, mastery: 5 }] }); return true; }
       json({ data: score ? [{ count: scenario === 'empty' ? 0 : 2, meanScore: scenario === 'empty' || scenario === 'null' ? null : scenario === 'zero' ? 0 : 25, minScore: scenario === 'empty' ? null : 0, maxScore: scenario === 'empty' ? null : scenario === 'zero' ? 0 : 50 }]
-        : scenario === 'empty' ? [] : Array.from({ length: scenario === 'long' ? 20 : 1 }, (_, index) => ({ knowledgePointId: index.toString(36).padStart(24, 'k'), correct: scenario === 'zero' || scenario === 'null' ? 0 : 1, total: scenario === 'null' ? 0 : 4, mastery: scenario === 'null' ? null : scenario === 'zero' ? 0 : 0.25 })) }); return true;
+        : scenario === 'empty' ? [] : Array.from({ length: scenario === 'long' ? 20 : 1 }, (_, index) => ({ knowledgePointId: index.toString(36).padStart(24, 'k'), knowledgePoint: { title: `Topic ${index + 1}`, code: `KP-${index + 1}`, subject: { documentId: 's'.repeat(24), name: 'Mathematics' } }, correct: scenario === 'zero' || scenario === 'null' ? 0 : 1, total: scenario === 'null' ? 0 : 4, mastery: scenario === 'null' ? null : scenario === 'zero' ? 0 : 0.25 })) }); return true;
     }
     if (/^\/api\/v1\/lms\/online_tests\/[^/]+\/preview$/.test(url.pathname)) {
       if (request.method !== 'GET') { json({}, 405); return true; }
@@ -91,7 +91,7 @@ for (const actor of ['tutor', 'tutor-student'] as const) test(`preview discovery
   await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
   expect(await page.evaluate(() => 'previewUnsafe' in window)).toBe(false);
   const navigation = await openNavigation(page);
-  await expect(navigation.getByRole('link', { name: 'My Classes', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
+  await expect(navigation.getByRole('link', { name: 'My classes', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   for (const width of [320, 375, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -113,13 +113,14 @@ for (const mode of ['empty', 'partial', 'failure', 'conflict', 'refused', 'expir
     await expect(page.getByRole('img', { name: 'Question image', exact: true })).toBeVisible();
     await expect(page.getByRole('note')).toContainText('An accessible alternative is required');
   } else {
-    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)').first()).toBeVisible();
+    if (mode === 'refused') await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
+    else await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)').first()).toBeVisible();
     await expect(page.getByText('Scoped answer explanation', { exact: true })).toHaveCount(0);
   }
 });
 for (const [actor, id] of [['student-one', testId], ['tutor-analyst', testId], ['tutor', foreignId], ['tutor', entranceId]] as const) test(`preview refuses ${actor} for ${id}`, async ({ page }) => {
   await signIn(page, actor, `/tests/${id}/preview`);
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   await expect(page.getByText('Scoped answer explanation', { exact: true })).toHaveCount(0);
   expect(await page.content()).not.toMatch(/Foreign answer key|Entrance answer key/);
 });
@@ -131,7 +132,7 @@ test('preview removes cached answers on session change and rechecks a revoked ca
     await expect(page.getByText('Scoped answer explanation', { exact: true })).toHaveCount(0, { timeout: 500 });
   }).toPass({ timeout: 10_000 });
   capability = false; await page.reload();
-  await expect(page.getByRole('heading', { name: 'Test preview unavailable', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
 });
 
 const insightsPath = `/tests/${testId}/insights`;
@@ -143,7 +144,8 @@ for (const actor of ['tutor', 'tutor-student'] as const) test(`insights contextu
   await expect(table.getByRole('cell', { name: '25%', exact: true })).toBeVisible();
   await expect(page.locator('dd').filter({ hasText: /^0%$/ })).toBeVisible();
   await expect(table.getByRole('columnheader')).toHaveCount(4);
-  await expect(page.getByText('Knowledge point name unavailable', { exact: true })).toBeVisible();
+  await expect(table.getByRole('rowheader', { name: 'Topic 1 (KP-1)', exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(/k{20}/);
   await expect(page.getByText(/including ungraded links/)).toBeVisible();
   await expect(page.getByRole('button', { name: /publish|save|submit|start/i })).toHaveCount(0);
   for (const width of [320, 375, 1440]) {
@@ -158,7 +160,8 @@ for (const actor of ['tutor', 'tutor-student'] as const) test(`insights contextu
 for (const mode of ['empty', 'zero', 'null', 'long', 'score-failure', 'kp-failure', 'failure', 'malformed', 'refused', 'expired'] as const) test(`insights ${mode} admits only scoped aggregate evidence`, async ({ page }) => {
   scenario = mode; await signIn(page, 'tutor', insightsPath);
   if (mode === 'refused' || mode === 'expired') {
-    await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
+    // QA-06: a refusal is the uniform 404 page; an ended session keeps the insights page's own recovery.
+    await expect(page.getByRole('heading', { name: mode === 'refused' ? 'Page unavailable' : 'Test insights unavailable' })).toBeVisible();
     await expect(page.getByRole('table')).toHaveCount(0); await expect(page.locator('dd')).toHaveCount(0);
   } else if (mode === 'empty') {
     await expect(page.getByText('No scored attempts yet.')).toBeVisible(); await expect(page.getByText('No knowledge point evidence yet.')).toBeVisible();
@@ -185,7 +188,7 @@ for (const mode of ['empty', 'zero', 'null', 'long', 'score-failure', 'kp-failur
 });
 for (const [actor, id] of [['student-one', testId], ['tutor-analyst', testId], ['tutor', foreignId], ['tutor', entranceId]] as const) test(`insights refuses ${actor} for ${id}`, async ({ page }) => {
   await signIn(page, actor, `/tests/${id}/insights`);
-  await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0); await expect(page.locator('dd')).toHaveCount(0);
 });
 test('insights refresh clears both sections on refusal and never restores old evidence', async ({ page }) => {
@@ -201,7 +204,7 @@ test('insights clears evidence on session signals and rechecks a revoked capabil
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'authjs.session' })));
   await expect(page.getByRole('table')).toHaveCount(0);
   capability = false; await page.reload();
-  await expect(page.getByRole('heading', { name: 'Test insights unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   await expect(page.locator('dd')).toHaveCount(0);
 });
 

@@ -805,7 +805,9 @@ test("assumption delta: every kind's destination has its part's shape, and a req
   // the requestor or risk-owner part opens the analyst page at the response, because an analyst who takes part responds
   // there (Phase 17 D-27, D-37). Decision 11, the second: acceptance-requested, decision-voided and
   // executive-approval-requested in a decider's part open /app/review/assessments/{id}#your-decisions, the analyst-
-  // participant panel (17.1-15). Every other kind and part keeps its part's shape with the flag set.
+  // participant panel (17.1-15). The third (2026-12-14): a recall, a point's answer or reply, and a return, told in a
+  // participant part. Every other kind and part keeps its part's shape with the flag set.
+  const BEFORE_RELEASE: ReadonlySet<string> = new Set(["acceptance-round-recalled", "contest-point-answered", "contest-point-replied", "assessment-returned"]);
   for (const kind of NOTIFICATION_KINDS) {
     const spec = notificationKindSpec(kind);
     assert.ok(spec);
@@ -820,6 +822,14 @@ test("assumption delta: every kind's destination has its part's shape, and a req
         // Decision 11 (Phase 17.1, extending decision 10): the decider kinds open the analyst-participant panel.
         if (DECIDER_KINDS.includes(kind)) {
           assert.equal(path, "/app/review/assessments/assessment-document-id#your-decisions", `ANALYST_DECIDER_DESTINATION_${kind}_${part}`);
+          continue;
+        }
+        // The same exception for the other kinds told before release: the participant page reads as missing to an analyst.
+        if (part !== "security-analyst" && BEFORE_RELEASE.has(kind)) {
+          const anchor = kind === "assessment-returned" ? "#acceptance-round" : kind === "acceptance-round-recalled" || facts === null ? "" : "#point-3";
+          assert.equal(path, `/app/review/assessments/assessment-document-id${anchor}`, `ANALYST_BEFORE_RELEASE_DESTINATION_${kind}_${part}`);
+          assert.equal(notificationDestination({ ...row(kind, part, factsFor(kind)), assessment: null }, null, { recipientIsHumanAnalyst: true }),
+            "/app/review/requests/request-document-id", `ANALYST_BEFORE_RELEASE_FALLBACK_${kind}_${part}`);
           continue;
         }
         assert.equal(path.startsWith("/app/review/"), part === "security-analyst", `ANALYST_DESTINATION_PART_SHAPE_${kind}_${part}`);
@@ -1133,10 +1143,14 @@ test("contest destinations: each kind opens the point or the assessment on its p
     assert.equal(destination("contest-point-replied", part, factsFor("contest-point-replied")), "/app/assessments/asmt%26id%203#point-3", `REPLIED_${part}`);
     assert.equal(destination("assessment-returned", part, factsFor("assessment-returned")), "/app/assessments/asmt%26id%203#acceptance-round", `RETURNED_${part}`);
     assert.equal(destination("contest-point-answered", part, null), "/app/assessments/asmt%26id%203", `ANSWERED_FAILED_ENVELOPE_${part}`);
-    // No third analyst-participant exception: a human Security Analyst told in a participant part opens the participant page.
-    assert.equal(notificationDestination(row("contest-point-answered", part, factsFor("contest-point-answered"), ENCODED_IDS),
-      parseNotificationFacts("contest-point-answered" as never, factsFor("contest-point-answered")), { recipientIsHumanAnalyst: true }),
-    "/app/assessments/asmt%26id%203#point-3", `ANSWERED_HUMAN_ANALYST_${part}`);
+    // The third analyst-participant exception (2026-12-14): the participant page reads as missing to a human Security
+    // Analyst before release, so the point and the round open on the analyst page.
+    for (const [kind, anchor] of [["contest-point-answered", "#point-3"], ["contest-point-replied", "#point-3"], ["assessment-returned", "#acceptance-round"]] as const) {
+      assert.equal(notificationDestination(row(kind, part, factsFor(kind), ENCODED_IDS), parseNotificationFacts(kind, factsFor(kind)), { recipientIsHumanAnalyst: true }),
+        `/app/review/assessments/asmt%26id%203${anchor}`, `HUMAN_ANALYST_${kind}_${part}`);
+    }
+    assert.equal(notificationDestination(row("contest-point-answered", part, factsFor("contest-point-answered"), ENCODED_IDS), null, { recipientIsHumanAnalyst: true }),
+      "/app/review/assessments/asmt%26id%203", `HUMAN_ANALYST_FAILED_ENVELOPE_${part}`);
   }
   assert.equal(destination("contest-point-replied", "security-analyst", factsFor("contest-point-replied")), "/app/review/assessments/asmt%26id%203#point-3");
   assert.equal(destination("assessment-returned", "security-analyst", factsFor("assessment-returned")), "/app/review/assessments/asmt%26id%203#review-and-submit");

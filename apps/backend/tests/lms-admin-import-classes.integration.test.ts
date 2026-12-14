@@ -4,7 +4,7 @@ import path from "node:path";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 import { lifecycleFixture } from "./helpers/lms-admin-lifecycle-fixture";
 import { auditActor } from "./helpers/lms-admin-admission";
-import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsWireSchema } from "./helpers/lms-endpoint-runtime";
+import { bootLmsEndpointRuntime, createLmsMatrixFixtures, assertLmsWireSchema, privateStorageEnvironment } from "./helpers/lms-endpoint-runtime";
 import { importDomainCounts } from "./helpers/lms-import-domain-counts";
 import { buildAsciiCheckboxDocx } from "../src/lms/docx/fixtures/build-fixtures";
 import { buildBlankPdf } from "./helpers/omr-pdf-fixture";
@@ -229,7 +229,7 @@ bothEngines("class imports use exact creates and fresh locked validators", async
 });
 
 bothEngines("HTTP class import authority does not grant class or Role operations", async (dialect, t) => {
-  const runtime = await bootLmsEndpointRuntime("import_classes_http", { LMS_AI_DOCX_PROVIDER: "deterministic" }, { dialect });
+  const runtime = await bootLmsEndpointRuntime("import_classes_http", { LMS_AI_DOCX_PROVIDER: "deterministic", ...privateStorageEnvironment(t) }, { dialect });
   const host = runtime.strapi;
   const f = await createLmsMatrixFixtures(runtime, t);
   const load = (name: string) => require(path.join(host.dirs.dist.root, `src/${name}.js`));

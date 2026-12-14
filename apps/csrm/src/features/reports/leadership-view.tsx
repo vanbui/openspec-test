@@ -202,7 +202,13 @@ function TrendSection({ read }: { read: TransportResult<RiskTrendReport> }) {
   return (
     <LeadershipSection caption={copy.caption} description={riskTrendDescription(leadershipPeriod)} footer="risk-trend" id={copy.id}>
       {read.error ? <SectionFailure noun={copy.errorNoun} read={read} />
-        : chart ? <RiskTrendChart {...chart} /> : <p className="text-sm text-foreground-secondary">Not available</p>}
+        : chart ? <RiskTrendChart {...chart} /> : (
+          // 22-UI-SPEC pilot amendment 6: Not available says why.
+          <div className="space-y-1">
+            <p className="text-sm text-foreground-secondary">Not available</p>
+            <p className="text-xs text-foreground-secondary">The trend is over its counting limits, so no partial figure is shown.</p>
+          </div>
+        )}
     </LeadershipSection>
   );
 }

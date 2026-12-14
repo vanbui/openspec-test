@@ -154,10 +154,14 @@ export function aiPolicyRefusal(policy: AiPolicyStatus): AiPolicyRefusal | null 
   return description ? { title: 'AI generation isn’t available for this request', description } : null;
 }
 
-/* §11.2: additions to Phase 10 §12.4. A Map, so a served code can never reach an inherited property. */
+/*
+ * §11.2: additions to Phase 10 §12.4. A Map, so a served code can never reach an inherited property. The two policy codes
+ * point to the Admin's AI data policy (22-UI-SPEC pilot amendment 4; ruling 27); CONTEXT_TOO_LARGE keeps the contact
+ * sentence, since no policy sets that limit.
+ */
 const aiJobFailures = new Map<string, string>([
-  ['AI_CLASSIFICATION_ABOVE_CEILING', 'This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. Contact your administrator.'],
-  ['AI_POLICY_NOT_CONFIGURED', 'The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. Contact your administrator.'],
+  ['AI_CLASSIFICATION_ABOVE_CEILING', 'This request’s information is now classified above the limit the AI provider is approved for, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.'],
+  ['AI_POLICY_NOT_CONFIGURED', 'The AI provider isn’t approved for any information classification yet, so nothing was sent to the AI. The Admin sets this limit in the AI data policy.'],
   ['CONTEXT_TOO_LARGE', 'This request holds more information than CSRM can send to the AI at once, so nothing was sent. Contact your administrator.'],
 ]);
 

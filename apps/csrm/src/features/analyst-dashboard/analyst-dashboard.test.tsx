@@ -127,8 +127,8 @@ const readyUnits: AnalystDashboardUnits = {
     data: {
       recordedFrom: '2026-09-01',
       predatingOpen: 1,
-      team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4 },
-      yours: { rows: [{ stage: 'drafting', bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1 },
+      team: { rows: [{ stage: 'intake', bands: { '0-2': 2, '3-5': 0, '6-10': 0, 'over-10': 1, 'not-recorded': 0 }, total: 3 }], total: 4, notRecorded: 1 },
+      yours: { rows: [{ stage: 'drafting', bands: { '0-2': 0, '3-5': 1, '6-10': 0, 'over-10': 0, 'not-recorded': 0 }, total: 1 }], total: 1, notRecorded: 0 },
     },
   },
   // Phase 21 (21-15; D-20): released open acceptances by decision review state.
@@ -1060,7 +1060,7 @@ describe('Queue ageing on Home', () => {
   });
 
   it('shows No open requests when no request is open', () => {
-    const none = { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0 }, yours: { rows: [], total: 0 } };
+    const none = { recordedFrom: null, predatingOpen: 0, team: { rows: [], total: 0, notRecorded: 0 }, yours: { rows: [], total: 0, notRecorded: 0 } };
     render(<AnalystDashboard state={{ kind: 'ready', dashboard: { ...dashboard, units: { ...readyUnits, queueAgeing: { status: 'ready', data: none } } } }} />);
     const widget = region('Queue ageing');
     expect(within(widget).getByRole('heading', { name: 'No open requests' })).toBeInTheDocument();

@@ -10,6 +10,8 @@ import {
   type RiskProposalAllowedSets,
 } from "../src/csrm/ai/risk-proposals/risk-proposal-envelope";
 import { foldItemStates } from "../src/csrm/ai/proposal-items";
+import { defaultSettingValue } from "../src/csrm/configuration/configuration-settings";
+import { replaceStoredSetting, resetConfigurationStore } from "../src/csrm/configuration/configuration-store";
 
 /*
  * Phase 16 D-39 to D-41 and the approved Phase 16 amendment to docs/contract-gaps/phase-12-ai-run-record-and-provenance.md,
@@ -168,13 +170,11 @@ test("the parser returns null on anything else and never throws", () => {
   malformed.push(withItem(rewrite, 1, { fields: ["residualLikelihood", "residualRating"] }));
   malformed.push(withItem(rewrite, 1, { fields: ["highestResidualConsequence", "residualLikelihood", "residualRating"] }));
   malformed.push(withItem(rewrite, 1, { base: { residualLikelihood: "Possible", highestResidualConsequence: "Major" } }));
-  malformed.push(withItem(rewrite, 1, { proposed: { residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate", residualRating: "High" } }));
   malformed.push(withItem(rewrite, 0, { key: "u-risk-owner" }));
   malformed.push(withItem(rewrite, 0, { riskDocumentId: "risk-2" }));
   malformed.push(withItem(rewrite, 0, { extra: true }));
   malformed.push(withItem(rewrite, 1, { aiAccept: true }));
   malformed.push(withItem(rewrite, 2, { aiAccept: false }));
-  malformed.push(withItem(suggestions, 0, { proposed: draftRisk(1, { inherentRating: "Low" }) }));
   malformed.push(withItem(suggestions, 0, { proposed: draftRisk(1, { extra: "x" }) }));
   malformed.push(withItem(suggestions, 0, { proposed: draftRisk(2) }));
   malformed.push(withItem(suggestions, 1, { similarTo: { kind: "sameRun", riskDocumentId: "risk-9", score: 0.62 } }));
@@ -195,6 +195,44 @@ test("the parser returns null on anything else and never throws", () => {
   }
   const hostile = { ...json(rewrite), get items(): never { throw new Error("boom"); } };
   assert.equal(parseRiskProposal(hostile), null);
+});
+
+/*
+ * Phase 22 review (22-REVIEW-BACKEND HI-01): a rating is checked against the bands in force, and a suggested Accept
+ * against the appetite in force, when a proposal is stored (the adapter's allowed sets, or `ratings: "in-force"`). A
+ * stored proposal is read as it was stored: its ratings and its Accept were checked then, and the Admin's later change
+ * of the bands or the appetite must not make it unreadable. A decision derives and checks them again (field-units.ts).
+ */
+test("a rating that does not derive is refused when a proposal is stored, and a stored proposal reads as stored (22 review HI-01)", () => {
+  const offScaleUnit = json(rewrite) as { items: Record<string, unknown>[] };
+  offScaleUnit.items[1] = { ...offScaleUnit.items[1], proposed: { residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate", residualRating: "High" } };
+  const offScaleRisk = json(suggestions) as { items: Record<string, unknown>[] };
+  offScaleRisk.items[0] = { ...offScaleRisk.items[0], proposed: draftRisk(1, { inherentRating: "Low" }) };
+  for (const value of [offScaleUnit, offScaleRisk]) {
+    assert.equal(parseRiskProposal(value, undefined, { ratings: "in-force" }), null, "REFUSED_WHEN_STORED");
+    assert.ok(parseRiskProposal(value), "READ_AS_STORED");
+  }
+  const notARating = json(rewrite) as { items: Record<string, unknown>[] };
+  notARating.items[1] = { ...notARating.items[1], proposed: { residualLikelihood: "Unlikely", highestResidualConsequence: "Moderate", residualRating: "Severe" } };
+  assert.equal(parseRiskProposal(notARating), null, "A_STORED_RATING_MUST_STILL_BE_A_RATING");
+});
+
+test("after the Admin changes the bands and the appetite, a stored proposal still reads, while a new one is checked under them (22 review HI-01)", (t) => {
+  t.after(() => resetConfigurationStore());
+  const accepting = json(suggestions) as { items: Record<string, unknown>[] };
+  accepting.items[1] = { ...accepting.items[1], proposed: draftRisk(2, { riskTypeName: null, informationAsset: null, dataClassification: null, residualLikelihood: "Possible", highestResidualConsequence: "Moderate", residualRating: "Moderate", treatmentAction: "Accept", suggestedControls: [] }) };
+  assert.ok(parseRiskProposal(accepting, undefined, { ratings: "in-force" }), "VALID_UNDER_DECISION_8");
+  const scale = defaultSettingValue("risk-scale");
+  replaceStoredSetting({ key: "risk-scale", value: { ...scale, bands: { lowMax: 4, moderateMax: 8, highMax: 12 } }, version: 1, changedAt: "2026-12-13T00:00:00.000Z", changedBy: null });
+  // Likely x Major (16) was High and is now Critical; Possible x Moderate (9) was Moderate and is now High.
+  for (const value of [json(suggestions), accepting, json(rewrite)]) assert.ok(parseRiskProposal(value), "A_STORED_PROPOSAL_STOPPED_READING_AFTER_A_BAND_CHANGE");
+  assert.equal(parseRiskProposal(json(suggestions), undefined, { ratings: "in-force" }), null, "A_NEW_PROPOSAL_IS_CHECKED_UNDER_THE_NEW_BANDS");
+  resetConfigurationStore();
+  const appetite = defaultSettingValue("risk-appetite");
+  appetite.bands.Moderate = { ...appetite.bands.Moderate, treatmentExpected: true };
+  replaceStoredSetting({ key: "risk-appetite", value: appetite, version: 1, changedAt: "2026-12-13T00:00:00.000Z", changedBy: null });
+  assert.ok(parseRiskProposal(accepting), "A_STORED_ACCEPT_STOPPED_READING_AFTER_AN_APPETITE_CHANGE");
+  assert.equal(parseRiskProposal(accepting, undefined, { ratings: "in-force" }), null, "A_NEW_ACCEPT_IS_CHECKED_UNDER_THE_NEW_APPETITE");
 });
 
 test("with the context's allowed sets, every record a proposal names must be one the context offered", () => {

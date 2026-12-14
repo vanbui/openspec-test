@@ -30,3 +30,13 @@ describe('Alert tone', () => {
     expect(screen.getByRole('alert').className).toContain('bg-warning-subtle');
   });
 });
+
+/* Phase 18 (NAV-03, P18-13): past-term classes are labelled and listed after current ones. */
+describe('ClassesContent past terms', () => {
+  it('lists current classes first and labels past ones as text', () => {
+    const card = (title: string, past: boolean) => ({ title, href: `/classes/${title[0].toLowerCase().repeat(24)}`, subjectLevel: 'Year 5', period: 'Term', schedule: 'Monday', past });
+    render(<ClassesContent result={{ status: 'available', data: { classes: [card('Old', true), card('Now', false)], stale: false } } as never} retry={retry} dashboardAllowed />);
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)).toEqual(['Now', 'Old']);
+    expect(screen.getAllByText('Past term')).toHaveLength(1);
+  });
+});

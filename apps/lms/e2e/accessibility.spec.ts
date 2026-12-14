@@ -66,7 +66,7 @@ test.describe('authenticated accessibility', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
     const nav = await openNavigation(page);
-    await expect(nav.locator('[aria-current="page"]')).toHaveText('My Classes');
+    await expect(nav.locator('[aria-current="page"]')).toHaveText('My classes');
     // Every focusable control in the page shows a solid focus indicator of at least 2px.
     if (isMobile(page)) await page.keyboard.press('Escape');
     const missing: string[] = [];

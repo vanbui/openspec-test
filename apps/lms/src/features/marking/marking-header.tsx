@@ -11,12 +11,15 @@ type MarkingHeaderProps = {
   title: string;
   status: string;
   statusHeading: Ref<HTMLHeadingElement>;
+  /** UI17-11: the queue this item was opened from (filters and sort kept). */
+  queueHref?: string;
 };
 
 export function MarkingHeader({
   title,
   status,
   statusHeading,
+  queueHref = '/marking',
 }: MarkingHeaderProps) {
   return (
     <>
@@ -25,7 +28,7 @@ export function MarkingHeader({
           // Full navigation is intentional (C-12): the capture-phase departure guard
           // and the beforeunload warning protect unsaved marking on this anchor.
           <Breadcrumb
-            trail={[{ href: '/marking', label: 'Marking' }]}
+            trail={[{ href: queueHref, label: 'Marking' }]}
             current={title}
             fullNavigation
           />
@@ -42,10 +45,11 @@ export function MarkingHeader({
   );
 }
 
-export function MarkingMetadata({ base }: { base: TutorMarking }) {
+export function MarkingMetadata({ base, className }: { base: TutorMarking; className?: string }) {
   return (
     <DescriptionList
       items={[
+        { term: 'Class', value: className },
         { term: 'Student', value: base.student.displayName },
         {
           term: 'Published at',

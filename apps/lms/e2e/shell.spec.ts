@@ -86,7 +86,7 @@ test.beforeAll(async () => {
       const page = Number(url.searchParams.get('page') ?? 1);
       const pageSize = Number(url.searchParams.get('pageSize') ?? 25);
       const total = scenario === 'modules-zero' ? 0 : scenario === 'modules-many' ? 27 : 1;
-      return json({ data: Array.from({ length: Math.min(pageSize, Math.max(0, total - (page - 1) * pageSize)) }, (_, i) => ({ title: `Module ${(page - 1) * pageSize + i + 1}`, description: '<b>plain module text</b>', moduleType: 'LESSON', materials: [{ title: 'private material' }] })), meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } } });
+      return json({ data: Array.from({ length: Math.min(pageSize, Math.max(0, total - (page - 1) * pageSize)) }, (_, i) => ({ documentId: ((page - 1) * pageSize + i + 1).toString(36).padStart(24, '0'), title: `Module ${(page - 1) * pageSize + i + 1}`, description: '<b>plain module text</b>', moduleType: 'LESSON', materials: [{ title: 'private material' }] })), meta: { pagination: { page, pageSize, pageCount: Math.ceil(total / pageSize), total } } });
     }
     return json({}, 404);
   });
@@ -106,9 +106,11 @@ test.describe('navigation', () => {
     const mobile = (page.viewportSize()?.width ?? 0) < 1024;
     if (mobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
-    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Homework', 'Profile']);
-    await expect(nav.locator('[aria-current="page"]')).toHaveText('Profile');
-    await expect(nav.getByRole('link', { name: 'Homework', exact: true })).toHaveCount(1);
+    // Phase 18 (NAV-01): role navigation; Profile lives in the account menu, so no entry is current on /profile.
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'To do', 'Results', 'My classes']);
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'Profile', exact: true })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'To do', exact: true })).toHaveCount(1);
     await expect(page.locator('a[href^="https://foreign"]')).toHaveCount(0);
   });
 
@@ -122,6 +124,9 @@ test.describe('navigation', () => {
     const account = page.getByRole('button', { name: 'Account', exact: true });
     await account.click();
     await expect(page.getByRole('menu', { name: 'Account' })).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Profile', exact: true })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Profile', exact: true })).toHaveAttribute('href', '/profile');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Sign out', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
@@ -139,7 +144,7 @@ test.describe('navigation', () => {
     await expect(page.locator('.lms-mobile-menu')).toHaveAttribute('aria-expanded', 'true');
     expect(await page.locator('.lms-shell').evaluate(element => (element as HTMLElement).inert)).toBe(true);
     await page.keyboard.press('Shift+Tab');
-    await expect(dialog.getByRole('link', { name: 'Profile', exact: true })).toBeFocused();
+    await expect(dialog.getByRole('link', { name: 'My classes', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Close navigation' })).toBeFocused();
     await page.keyboard.press('Escape');
@@ -149,9 +154,9 @@ test.describe('navigation', () => {
     await page.locator('.lms-sheet-overlay').click({ position: { x: 350, y: 24 } });
     await expect(menu).toBeFocused();
     await menu.click();
-    await dialog.getByRole('link', { name: 'Profile', exact: true }).click();
+    await dialog.getByRole('link', { name: 'My classes', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1, name: 'My classes', exact: true })).toBeFocused();
     await menu.click();
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(dialog).toHaveCount(0);
@@ -164,7 +169,7 @@ test.describe('navigation', () => {
     test(`common navigation survives membership for ${name}`, async ({ page }) => {
       await signIn(page, name);
       if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(name === 'Tutor and Student fixture' ? ['Dashboard', 'My Classes', 'Homework', 'Profile'] : ['Dashboard', 'My Classes', 'Profile']);
+      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(name === 'Tutor and Student fixture' ? ['Home', 'To do', 'Results', 'My classes'] : ['Home', 'My classes']);
     });
   }
 
@@ -187,7 +192,7 @@ test.describe('navigation', () => {
       await expect(page.getByRole('heading', { name: 'Identity', exact: true })).toBeVisible();
       await expect(page.getByText('We couldn’t check your enrolment. Some navigation is unavailable.')).toHaveCount(0);
       if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(['Dashboard', 'My Classes', 'Profile']);
+      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveText(['Home', 'My classes']);
       expect(fixtureRequests.some(url => url.startsWith('/api/v1/lms/me/membership'))).toBe(fault === 'membership-refused');
     });
   }
@@ -197,13 +202,14 @@ test.describe('navigation', () => {
       scenario = fault;
       await signIn(page);
       await expect(page.getByRole('heading', { name: 'Identity', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Sign out', exact: true }).first()).toBeVisible();
+      // Phase 18 (NAV-01): inside the shell, Sign out lives in the Account menu.
+      await expect(page.getByRole('button', { name: fault === 'profile-refused' ? 'Account' : 'Sign out', exact: true }).first()).toBeVisible();
       if (fault === 'failure') {
         await expect(page.getByText('We couldn’t check your LMS access. Please try again.')).toBeVisible();
         scenario = 'normal';
         await page.getByRole('button', { name: 'Retry access' }).click();
         await expect(page.getByRole('heading', { name: 'Identity', exact: true })).toBeVisible();
-      } else await expect(page.getByRole('heading', { name: 'Access unavailable', exact: true })).toBeVisible();
+      } else await expect(page.getByRole('heading', { name: fault === 'profile-refused' ? 'Page unavailable' : 'Access unavailable', exact: true })).toBeVisible();
       if (fault === 'refused') {
         const response = await page.reload();
         expect(await response!.text()).not.toContain('lms.student.one@idambox.com');
@@ -237,9 +243,11 @@ test.describe('scoped shell journeys', () => {
     await expect(page.getByRole('link', { name: 'Join class' })).toHaveCount(0);
     await card.click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('First own class');
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('My Classes');
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('My classes');
     await expect(page.getByText('<script>plain class text</script>', { exact: false })).toBeVisible();
-    await expect(page.getByText('<b>plain module text</b>', { exact: true })).toBeVisible();
+    // Phase 16 collapses module bodies on phones; the escaped text is still rendered there.
+    const moduleText = page.getByText('<b>plain module text</b>', { exact: true });
+    if ((page.viewportSize()?.width ?? 0) >= 1024) await expect(moduleText).toBeVisible(); else await expect(moduleText).toHaveCount(1);
     const meeting = page.getByRole('link', { name: 'Join class' });
     await expect(meeting).toHaveAttribute('href', 'https://meeting.example.test/join');
     await expect(meeting).toHaveAttribute('target', '_blank');
@@ -248,7 +256,7 @@ test.describe('scoped shell journeys', () => {
     await expect(page.getByRole('main')).not.toContainText(/roster secret|guardian secret|private material|foreign class secret/);
     expect(fixtureRequests.some(path => path.includes('/modules?') && path.includes('classId=' + firstClassId))).toBe(true);
     if ((page.viewportSize()?.width ?? 0) < 1024) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await expect(page.getByRole('navigation', { name: 'Main navigation' }).locator('[aria-current="page"]')).toHaveText('My Classes');
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).locator('[aria-current="page"]')).toHaveText('My classes');
   });
 
   for (const name of ['Tutor One', 'Tutor and Student fixture', 'No enrolment fixture']) {
@@ -258,7 +266,7 @@ test.describe('scoped shell journeys', () => {
       if (name === 'No enrolment fixture') {
         await expect(page.getByRole('heading', { name: 'No classes yet' })).toBeVisible();
         await page.goto('/classes/' + firstClassId);
-        await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
       } else {
         await expect(page.getByRole('main').getByRole('link', { name: /own class/ })).toHaveCount(name === 'Tutor and Student fixture' ? 2 : 1);
         await page.goto('/classes/' + (name === 'Tutor and Student fixture' ? secondClassId : firstClassId));
@@ -281,7 +289,7 @@ test.describe('scoped shell journeys', () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(ownName);
         fixtureRequests = [];
         const response = await page.goto('/classes/' + foreignId);
-        await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
         await expect(page.getByRole('main')).not.toContainText(foreignName);
         expect(await response!.text()).not.toMatch(/foreign class secret|roster secret|private material/);
         expect(fixtureRequests.some(path => path.includes('/modules?'))).toBe(false);
@@ -292,7 +300,7 @@ test.describe('scoped shell journeys', () => {
   test('malformed class identifier stays generic and makes no detail request', async ({ page }) => {
     await signIn(page); fixtureRequests = [];
     await page.goto('/classes/invalid');
-    await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
     expect(fixtureRequests.some(path => path.includes('/classes/') || path.includes('/modules?'))).toBe(false);
   });
 
@@ -300,12 +308,13 @@ test.describe('scoped shell journeys', () => {
     test(`dashboard and classes ${state} state`, async ({ page }) => {
       scenario = state;
       await signIn(page); await page.goto('/dashboard');
-      const expected = state === 'zero' ? 0 : state === 'one' ? 1 : 6;
-      await expect(page.getByRole('main').getByRole('link', { name: /own class/ })).toHaveCount(expected);
+      // P18-20: Home lists up to 25 current classes (HOME_CLASS_LIMIT) in Your classes; Up next names one again.
+      const expected = state === 'zero' ? 0 : state === 'one' ? 1 : 25;
+      await expect(page.getByRole('region', { name: 'Your classes' }).getByRole('link', { name: /own class/ })).toHaveCount(expected);
       if (state === 'zero') await expect(page.getByRole('heading', { name: 'No classes yet' })).toBeVisible();
-      expect(fixtureRequests).toContain('/api/v1/lms/classes?page=1&pageSize=6');
+      expect(fixtureRequests).toContain('/api/v1/lms/classes?page=1&pageSize=25');
       await page.goto('/classes');
-      await expect(page.getByRole('main').getByRole('link', { name: /own class/ })).toHaveCount(state === 'many' ? 25 : expected);
+      await expect(page.getByRole('main').getByRole('link', { name: /own class/ })).toHaveCount(expected);
       await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(state === 'many' ? 1 : 0);
       if (state === 'many') {
         await page.getByRole('link', { name: 'Next page' }).click();
@@ -342,7 +351,7 @@ test.describe('scoped shell journeys', () => {
     await expect(page.getByText('Meeting link not available', { exact: true })).toBeVisible();
     scenario = 'modules-failed'; await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('First own class');
-    await expect(page.getByText('We couldn’t load module summaries. Please try again.')).toBeVisible();
+    await expect(page.getByText("We couldn't load your modules. Try again.")).toBeVisible();
     await expect(page.getByRole('heading', { name: 'No modules yet' })).toHaveCount(0);
     scenario = 'normal'; await page.getByRole('button', { name: 'Retry modules' }).click();
     await expect(page.getByRole('heading', { name: 'Module 1', exact: true })).toBeVisible();
@@ -367,13 +376,17 @@ test.describe('scoped shell journeys', () => {
       await signIn(page); scenario = fault;
       await page.goto('/dashboard');
       await expect(page.getByRole('heading', { level: 1 })).toContainText('Welcome back');
-      await expect(page.getByRole('link', { name: 'View profile', exact: true })).toBeVisible();
+      // Phase 18 (NAV-01): Profile is reached from the account menu, not a Home link.
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      await expect(page.getByRole('menuitem', { name: 'Profile', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('heading', { name: 'No classes yet' })).toHaveCount(0);
       for (const path of ['/classes', '/classes/' + firstClassId]) {
         await page.goto(path);
         await expect(page.getByRole('main')).not.toContainText(/First own class|foreign class secret|No classes yet|No modules yet/);
-        if (fault === 'classes-403') await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible();
-        else if (fault === 'classes-404' && path !== '/classes') await expect(page.getByRole('heading', { name: 'Class unavailable' })).toBeVisible();
+        // QA-06: a refused or missing class is the uniform 404 page; a refused list keeps its Access unavailable section.
+        if (fault === 'classes-403' && path === '/classes') await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible();
+        else if (fault === 'classes-403' || (fault === 'classes-404' && path !== '/classes')) await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
         else if (fault === 'classes-429') await expect(page.getByRole('button', { name: 'Retry page' })).toBeVisible();
         else await expect(page.getByText('We couldn’t load your classes. Please try again.')).toBeVisible();
       }

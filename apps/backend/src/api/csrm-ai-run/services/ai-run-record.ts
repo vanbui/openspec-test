@@ -3,7 +3,7 @@ import { ATTACHMENT_CONTEXT_BOUNDS, CONTEXT_BOUNDS, QUESTIONNAIRE_CONTEXT_BOUNDS
 import { DATA_CLASSIFICATIONS } from "../../../csrm/ai/data-policy";
 import { ATTACHMENT_LIMITS, TEXT_BEARING_ATTACHMENT_TYPES } from "../../../csrm/files/attachment-policy";
 import { parseQuestionnaireDecisionEvents, parseQuestionnaireProposal, QUESTIONNAIRE_PROPOSAL_OPERATIONS, type QuestionnaireDecisionEvent, type QuestionnaireProposalOperation, type QuestionnaireProposalV1 } from "../../csrm-questionnaire/services/questionnaire-proposal-envelope";
-import { isRiskSuggestionKey, parseRiskDecisionEvents, parseRiskProposal, RISK_PROPOSAL_OPERATIONS, type RiskDecisionEvent, type RiskProposalOperation, type RiskProposalV1 } from "../../../csrm/ai/risk-proposals/risk-proposal-envelope";
+import { isRiskSuggestionKey, parseRiskDecisionEvents, parseRiskProposal, RISK_PROPOSAL_OPERATIONS, type RiskDecisionEvent, type RiskProposalOperation, type RiskProposalParseOptions, type RiskProposalV1 } from "../../../csrm/ai/risk-proposals/risk-proposal-envelope";
 import { aiRunCreatedItem } from "../../csrm-risk-history-event/services/risk-history";
 import { FOCUS_PARTS } from "../../../csrm/ai/risk-proposals/field-units";
 
@@ -237,17 +237,21 @@ export function parseRunDecisions(value: unknown): AiRunDecisionEventV1[] | null
  */
 export type AiRunProposal = AiRunProposalEnvelope | QuestionnaireProposalV1 | RiskProposalV1;
 export type AiRunDecisionEvent = AiRunDecisionEventV1 | QuestionnaireDecisionEvent | RiskDecisionEvent;
+/*
+ * Phase 22 review (22-REVIEW-BACKEND HI-01): a risk proposal is read with the ratings it was stored with; completing a
+ * run passes `ratings: "in-force"`, so what is stored follows the bands and the appetite in force then.
+ */
 export function parseRunProposalFor(operation: QuestionnaireProposalOperation, value: unknown): QuestionnaireProposalV1 | null;
-export function parseRunProposalFor(operation: RiskProposalOperation, value: unknown): RiskProposalV1 | null;
-export function parseRunProposalFor(operation: unknown, value: unknown): AiRunProposal | null;
-export function parseRunProposalFor(operation: unknown, value: unknown): AiRunProposal | null {
+export function parseRunProposalFor(operation: RiskProposalOperation, value: unknown, options?: RiskProposalParseOptions): RiskProposalV1 | null;
+export function parseRunProposalFor(operation: unknown, value: unknown, options?: RiskProposalParseOptions): AiRunProposal | null;
+export function parseRunProposalFor(operation: unknown, value: unknown, options: RiskProposalParseOptions = {}): AiRunProposal | null {
   if (isQuestionnaireProposalOperation(operation)) {
     const parsed = parseQuestionnaireProposal(value);
     return parsed && parsed.operation === operation && byteSize(value) <= AI_RUN_BOUNDS.proposalBytes ? parsed : null;
   }
   // Phase 16 D-25 (the approved Phase 16 amendment, "Dispatch by operation"): the risk proposal envelope v1 of its own operation only.
   if (isRiskProposalOperation(operation)) {
-    const parsed = parseRiskProposal(value);
+    const parsed = parseRiskProposal(value, undefined, options);
     return parsed && parsed.operation === operation && byteSize(value) <= AI_RUN_BOUNDS.proposalBytes ? parsed : null;
   }
   return AI_RUN_OPERATIONS.includes(operation as AiRunOperation) ? parseRunProposal(value) : null;
@@ -318,7 +322,7 @@ async function running(strapi: Core.Strapi, runId: string): Promise<RunDocument>
 export async function completeAiRun(strapi: Core.Strapi, runId: string, input: { proposal: AiRunProposal; questionnaire?: string; assessment?: string }): Promise<RunDocument> {
   const run = await running(strapi, runId);
   // D-19 (W-1): the proposal is checked by the stored run's operation, so neither envelope family lands on the other's run.
-  if (!parseRunProposalFor(run.operation, input.proposal)) throw new AiRunRecordError();
+  if (!parseRunProposalFor(run.operation, input.proposal, { ratings: "in-force" })) throw new AiRunRecordError();
   return documents(strapi).update({ documentId: runId, data: { status: "completed", completedAt: new Date().toISOString(), proposal: input.proposal, ...(input.questionnaire ? { questionnaire: input.questionnaire } : {}), ...(input.assessment ? { assessment: input.assessment } : {}) } });
 }
 export async function failAiRun(strapi: Core.Strapi, runId: string, input: { code: string; message: string }): Promise<RunDocument> {

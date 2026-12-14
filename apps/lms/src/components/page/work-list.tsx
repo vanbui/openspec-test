@@ -52,7 +52,7 @@ export function WorkListItem({ item, headingLevel = 2 }: { item: WorkItem; headi
   const details = [kind.label, item.context].filter(present);
   const meta = (item.meta ?? []).filter(present);
   const action = item.href && (item.actionLabel || item.linkName) ? item.actionLabel ?? 'Open' : undefined;
-  return <article data-slot="work-item" data-kind={item.kind} className={cn('relative grid min-w-0 gap-2 rounded-lg border border-border bg-surface p-4 text-foreground wrap-anywhere has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring', item.href && 'hover:bg-surface-hover', item.className)}>
+  return <article data-slot="work-item" data-kind={item.kind} className={cn('group/work relative grid min-w-0 gap-2 rounded-lg border border-border bg-surface p-4 text-foreground wrap-anywhere has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring', item.href && 'hover:bg-surface-hover', item.className)}>
     <div className="flex min-w-0 items-start gap-3">
       <span className="mt-1 inline-flex shrink-0 rounded-md bg-primary-subtle p-1 text-primary" aria-hidden="true"><Icon className="lms-icon" /></span>
       <div className="grid min-w-0 flex-1 gap-1">
@@ -61,14 +61,14 @@ export function WorkListItem({ item, headingLevel = 2 }: { item: WorkItem; headi
         <Heading className="lms-section-title">
           {item.href && !action ? <Link href={item.href} prefetch={false} className={stretched}>{item.title}</Link> : item.title}
         </Heading>
-        <p className="lms-metadata text-muted-foreground">{details.join(' · ')}</p>
+        <p className={cn('lms-metadata text-muted-foreground', item.href && 'group-hover/work:text-foreground')}>{details.join(' · ')}</p>
       </div>
       {item.href && <ChevronRight className="lms-icon mt-1 text-muted-foreground" aria-hidden="true" />}
     </div>
     {(present(item.due) || (item.statuses?.length ?? 0) > 0 || meta.length > 0) && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pl-9">
       {item.statuses?.map(status => <Badge key={status.label} tone={status.tone}>{status.label}</Badge>)}
       {present(item.due) && <span className="lms-metadata">{item.due}</span>}
-      {meta.map((value, index) => <span key={index} className="lms-metadata text-muted-foreground">{value}</span>)}
+      {meta.map((value, index) => <span key={index} className={cn('lms-metadata text-muted-foreground', item.href && 'group-hover/work:text-foreground')}>{value}</span>)}
     </div>}
     {item.note && <p className="lms-metadata pl-9" data-resource-note>{item.note}</p>}
     {action && <Link href={item.href!} prefetch={false} aria-label={item.linkName ?? `${action}: ${item.title}`} className={cn(stretched, 'lms-metadata w-fit pl-9')}>{action}</Link>}

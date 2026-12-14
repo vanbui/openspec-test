@@ -5,7 +5,9 @@ import {
   aiPolicySourceNotice,
   aiProviderCallLimitNotice,
   deploymentClassificationCeiling,
+  isDevelopmentRuntime,
   readAiDataPolicyConfiguration,
+  type DataClassification,
 } from "../../../csrm/ai/data-policy";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { readChangeRow, type ChangeRowProblem, type ConfigurationChangeEntry } from "../../../csrm/configuration/change-entry";
@@ -56,7 +58,12 @@ export type ConfigurationPerson = { documentId: string; displayName: string };
 /** Where the AI data policy's ceiling comes from: the Admin's setting, the deployment's value, or neither (D-16). */
 export type AiPolicySource = "setting" | "deployment" | "none";
 
-/** One setting as read: its value, version, who changed it when; the AI data policy's read alone carries `source`. */
+/**
+ * One setting as read: its value, version, who changed it when. The AI data policy's read alone carries the policy in
+ * force (22 review F HI-01, F MD-01): `source`, the ceiling that applies (`ceilingInForce`: the Admin's, else the
+ * deployment's, else none) and whether this runtime is development (`developmentRuntime`, Strapi's own rule), so the web
+ * words and edits what applies rather than the stored value's code default or its own environment.
+ */
 export type ConfigurationSettingRead = {
   key: ConfigurationSettingKey;
   value: SettingValue;
@@ -64,6 +71,8 @@ export type ConfigurationSettingRead = {
   changedAt: string | null;
   changedBy: ConfigurationPerson | null;
   source?: AiPolicySource;
+  ceilingInForce?: DataClassification | null;
+  developmentRuntime?: boolean;
 };
 
 export type ConfigurationChangeRead = ConfigurationChangeEntry & { subjectExists: boolean };
@@ -157,10 +166,24 @@ export function aiPolicySource(strapi: { config: { get: (key: string) => unknown
   }
 }
 
-/** A key's snapshot as served: the AI data policy's read with its `source`, every other key's without. */
+/**
+ * The ceiling in force (22 review F HI-01): `readAiDataPolicyConfiguration`'s, the one every AI path evaluates. A
+ * deployment ceiling that does not parse is no ceiling here, as in `aiPolicySource`; the AI path refuses on it as before.
+ */
+function ceilingInForce(strapi: { config: { get: (key: string) => unknown } }): DataClassification | null {
+  try {
+    return readAiDataPolicyConfiguration(strapi).ceiling;
+  } catch (error) {
+    if (error instanceof AiDataPolicyConfigurationError) return null;
+    throw error;
+  }
+}
+
+/** A key's snapshot as served: the AI data policy's read with the policy in force, every other key's without. */
 function servedSnapshot(strapi: ConfigurationStrapi, key: ConfigurationSettingKey): ConfigurationSettingRead {
   const snapshot = settingSnapshot(key);
-  return key === "ai-data-policy" ? { ...snapshot, source: aiPolicySource(strapi) } : snapshot;
+  if (key !== "ai-data-policy") return snapshot;
+  return { ...snapshot, source: aiPolicySource(strapi), ceilingInForce: ceilingInForce(strapi), developmentRuntime: isDevelopmentRuntime() };
 }
 
 /**

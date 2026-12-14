@@ -14,6 +14,9 @@ const actions = vi.hoisted(() => ({
 const successToast = vi.hoisted(() => vi.fn());
 const routerRefresh = vi.hoisted(() => vi.fn());
 vi.mock('./review-actions', () => actions);
+/* 22-30 (D-11; §6.7): readiness's Clear names the executive approver through the acceptance batch action. */
+const acceptance = vi.hoisted(() => ({ setExecutiveApproversAction: vi.fn() }));
+vi.mock('@/features/acceptance/acceptance-actions', () => acceptance);
 vi.mock('@/components/ui/success-toast', () => ({ successToast }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/review/assessments/a1',
@@ -500,6 +503,22 @@ describe('Review and submit after a returned round (17.2-13)', () => {
     expect(screen.getByText(/^Answer every contest point, mark the assessment reviewed again, then submit to open round 2\./)).toHaveClass('tabular-nums');
   });
 
+  /* The v2.0 milestone audit (W10): the return's notification opens #acceptance-round, which no panel holds once the round is closed. */
+  it('lands the return notification’s #acceptance-round here', async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    window.history.replaceState(null, '', '#acceptance-round');
+    try {
+      render(<ReviewPanel {...props({ acceptanceRound: { ...analystAcceptanceFacts.acceptanceRound, latest: returned(riley) } as ReviewPanelProps['acceptanceRound'], openContestPoints: 1 })} />);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Review and submit' })).toHaveFocus());
+      expect(scrolled).toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   /* WH-08: §6.3, Analyst Review and submit, "Above the readiness: the Returned badge and …". */
   it('renders the returned block above the readiness, its count line and its outstanding list', () => {
     render(<ReviewPanel {...props({ acceptanceRound: { ...analystAcceptanceFacts.acceptanceRound, latest: returned(riley) } as ReviewPanelProps['acceptanceRound'], openContestPoints: 1 })} />);
@@ -557,5 +576,103 @@ describe('contest points in Review and submit (17.2-13)', () => {
     expect(screen.queryByRole('link', { name: /^Point \d/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Every contest point answered')).not.toBeInTheDocument();
     expect(screen.getByText('Mark it reviewed once the other requirements are met.')).toBeInTheDocument();
+  });
+});
+
+/*
+ * Phase 22 (22-30; D-11, D-25; 22-UI-SPEC §6.7): readiness says which configuration an item follows, and an executive
+ * approver the current risk appetite no longer needs can be cleared at once, with Undo naming the approver again.
+ */
+describe('the forward effect in readiness (22-30; §6.7)', () => {
+  const ana = { documentId: 'ana-id', displayName: 'Ana Approver' };
+  const forward = {
+    ready: false,
+    requirements: [
+      { scope: 'assessment' as const, key: 'peerApproval', label: 'Peer approval', state: 'outstanding' as const, destination: 'review-and-submit', follows: 'peer-review' as const },
+      { scope: 'assessment' as const, key: 'reviewCurrent', label: 'Marked reviewed', state: 'outstanding' as const, destination: 'review-and-submit', follows: null },
+      { scope: 'risk' as const, key: 'ratingsFollowScale', label: 'Ratings follow the scale', state: 'outstanding' as const, riskNumber: 'R1', destination: 'risk-r1', follows: 'rating-bands' as const },
+      { scope: 'risk' as const, key: 'executiveApproverNotNeeded', label: 'No executive approver needed', state: 'outstanding' as const, riskNumber: 'R2', destination: 'risk-r2', follows: 'risk-appetite' as const },
+    ],
+  };
+  const forwardRisks: ReviewPanelProps['risks'] = [
+    { documentId: 'r1', riskNumber: 'R1', withdrawn: false, executiveApprover: null, decisionOutlook: null },
+    { documentId: 'r2', riskNumber: 'R2', withdrawn: false, executiveApprover: ana, decisionOutlook: null },
+  ];
+  const forwardProps = (overrides: Partial<ReviewPanelProps> = {}) => props({ submissionReadiness: forward, risks: forwardRisks, ...overrides });
+
+  beforeEach(() => {
+    acceptance.setExecutiveApproversAction.mockReset();
+  });
+
+  it('names the setting each item follows after its line, and none for an item that follows none', () => {
+    render(<ReviewPanel {...forwardProps()} />);
+    const peer = screen.getByText('Peer approval').closest('li') as HTMLElement;
+    expect(within(peer).getByText('Follows the current peer review setting.')).toBeInTheDocument();
+    const reviewed = screen.getByText('Marked reviewed').closest('li') as HTMLElement;
+    expect(within(reviewed).queryByText(/^Follows the current/)).toBeNull();
+    const r1 = screen.getByRole('link', { name: 'R1: 1 outstanding' }).closest('li') as HTMLElement;
+    expect(within(r1).getByText('Follows the current rating bands.')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Follows the current/)).toHaveLength(3);
+  });
+
+  it('says R2 names an executive approver the appetite no longer needs, with Clear, under the risk appetite', () => {
+    render(<ReviewPanel {...forwardProps()} />);
+    const item = screen.getByText('R2 names an executive approver the current risk appetite no longer needs.').closest('li') as HTMLElement;
+    expect(within(item).getByText('No executive approver needed')).toBeInTheDocument();
+    expect(within(item).getByRole('button', { name: 'Clear the executive approver on R2' })).toBeInTheDocument();
+    expect(within(item).getByText('Follows the current risk appetite.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'R2: 1 outstanding' })).toBeNull();
+  });
+
+  it('counts the risks when several name one, each with its own Clear', () => {
+    const several = { ...forward, requirements: [...forward.requirements, { ...forward.requirements[3]!, riskNumber: 'R1', destination: 'risk-r1' }] };
+    render(<ReviewPanel {...forwardProps({ submissionReadiness: several })} />);
+    expect(screen.getByText('2 risks name an executive approver the current risk appetite no longer needs.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear the executive approver on R1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear the executive approver on R2' })).toBeInTheDocument();
+  });
+
+  it('clears at once with an Undo toast, and Undo sends the previous approver back', async () => {
+    const user = userEvent.setup();
+    const sent = deferred<unknown>();
+    acceptance.setExecutiveApproversAction.mockReturnValueOnce(sent.promise);
+    render(<ReviewPanel {...forwardProps()} />);
+    await user.click(screen.getByRole('button', { name: 'Clear the executive approver on R2' }));
+    expect(acceptance.setExecutiveApproversAction).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'a1', requestId: 'req1', items: [{ riskId: 'r2', approverId: null }] }));
+    expect(screen.queryByText('R2 names an executive approver the current risk appetite no longer needs.')).toBeNull();
+    await act(async () => { sent.resolve({ ok: true, data: { applied: [{ riskId: 'r2', previousApproverId: 'ana-id', approverId: null }], unchanged: [] } }); });
+    expect(successToast).toHaveBeenCalledWith('Cleared the executive approver on R2.', { action: expect.objectContaining({ label: 'Undo' }) });
+    expect(routerRefresh).toHaveBeenCalled();
+
+    acceptance.setExecutiveApproversAction.mockResolvedValueOnce({ ok: true, data: { applied: [{ riskId: 'r2', previousApproverId: null, approverId: 'ana-id' }], unchanged: [] } });
+    const undo = successToast.mock.calls[0]![1].action as { onClick: () => void };
+    await act(async () => { undo.onClick(); });
+    expect(acceptance.setExecutiveApproversAction).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ riskId: 'r2', approverId: 'ana-id' }], approverName: 'Ana Approver' }));
+    expect(screen.getByText('R2 names an executive approver the current risk appetite no longer needs.')).toBeInTheDocument();
+  });
+
+  it('rolls a refused Clear back with the refusal’s copy', async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(toast, 'error');
+    acceptance.setExecutiveApproversAction.mockResolvedValueOnce({ ok: false, kind: 'blocked', status: 409, message: 'The approver can’t be changed while the acceptance round is open.' });
+    render(<ReviewPanel {...forwardProps()} />);
+    await user.click(screen.getByRole('button', { name: 'Clear the executive approver on R2' }));
+    expect(await screen.findByText('R2 names an executive approver the current risk appetite no longer needs.')).toBeInTheDocument();
+    expect(error).toHaveBeenCalledWith('The approver can’t be changed while the acceptance round is open.', expect.anything());
+    expect(successToast).not.toHaveBeenCalled();
+  });
+
+  it('rolls a refused Undo back with the refusal’s copy', async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(toast, 'error');
+    acceptance.setExecutiveApproversAction.mockResolvedValueOnce({ ok: true, data: { applied: [{ riskId: 'r2', previousApproverId: 'ana-id', approverId: null }], unchanged: [] } });
+    render(<ReviewPanel {...forwardProps()} />);
+    await user.click(screen.getByRole('button', { name: 'Clear the executive approver on R2' }));
+    await waitFor(() => expect(successToast).toHaveBeenCalled());
+    acceptance.setExecutiveApproversAction.mockResolvedValueOnce({ ok: false, kind: 'field', status: 400, message: 'Ana Approver can’t be the executive approver on R2: they no longer hold an eligible role.' });
+    const undo = successToast.mock.calls[0]![1].action as { onClick: () => void };
+    await act(async () => { undo.onClick(); });
+    expect(error).toHaveBeenCalledWith('Ana Approver can’t be the executive approver on R2: they no longer hold an eligible role.', expect.anything());
+    expect(screen.queryByText('R2 names an executive approver the current risk appetite no longer needs.')).toBeNull();
   });
 });

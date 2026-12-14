@@ -55,6 +55,8 @@ export type FeedbackControlsProps = {
   /** Shown while a newer request is unresolved and older suggestions exist only internally. */
   replacing: boolean;
   undo?: AdoptionTarget;
+  /** UI20-13: no guardian consent for AI-assisted marking; the request is replaced by a note. */
+  consentMissing?: boolean;
   onRequest: () => void;
   onRetry: (jobId: string) => void;
   onCheck: () => void;
@@ -119,7 +121,13 @@ export function FeedbackControls(props: FeedbackControlsProps) {
           : feedbackMessage(state)}
       </LiveMessage>
       <div className="flex flex-wrap gap-2">
-        {actions.request && (
+        {props.consentMissing && (
+          <p className="flex items-start gap-2 rounded-lg border border-info-border bg-info-subtle p-3">
+            <Info aria-hidden="true" className="mt-1 size-4 shrink-0" />
+            <span>AI suggestions are off for this learner: no guardian consent.</span>
+          </p>
+        )}
+        {actions.request && !props.consentMissing && (
           <Button
             variant="outline"
             disabled={!allowed || busy}

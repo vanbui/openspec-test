@@ -4,15 +4,16 @@ export type AiPolicyRefusalDetails = { requestClassification: string; ceiling: s
 
 /*
  * 12-UI-SPEC §11.1 and §11.3 (D-28, G-20): a generation the AI data policy refuses names the request's classification,
- * the approved limit and whom to contact. Without the policy's details the sentence keeps §11.1's words and leaves
- * the values out (WR-408, IN-303); it never borrows §11.2's sentence for a job that ran ("now classified", "nothing was
- * sent"), which is aiJobFailureCopy's.
+ * the approved limit and who sets it: 22-UI-SPEC §11.1 (UI-D16; ruling 27) points to the Admin's AI data policy in place
+ * of 12's contact sentence. Without the policy's details the sentence keeps §11.1's words and leaves the values out
+ * (WR-408, IN-303); it never borrows §11.2's sentence for a job that ran ("now classified", "nothing was sent"), which
+ * is aiJobFailureCopy's.
  */
 export function aiPolicyRefusalCopy(reason: ConflictReason, policy?: AiPolicyRefusalDetails): string | undefined {
-  if (reason === 'AI_POLICY_NOT_CONFIGURED') return 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. Contact your administrator.';
+  if (reason === 'AI_POLICY_NOT_CONFIGURED') return 'The AI provider hasn’t been approved for any information classification yet, so nothing can be sent to it. The Admin sets this limit in the AI data policy.';
   if (reason === 'AI_CLASSIFICATION_ABOVE_CEILING') return policy?.ceiling
-    ? `This request’s information is classified ${policy.requestClassification}, above the ${policy.ceiling} limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.`
-    : 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. Contact your administrator.';
+    ? `This request’s information is classified ${policy.requestClassification}, above the ${policy.ceiling} limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.`
+    : 'This request’s information is classified above the limit the AI provider is approved for, so it can’t be sent to the AI. The Admin sets this limit in the AI data policy.';
   return undefined;
 }
 
@@ -148,8 +149,11 @@ const refusalCopy: Readonly<Record<RefusalFamily, FamilyCopy>> = {
   /*
    * Generate an assessment draft (Security Analyst; the draft card's error alert). Not a §10.2 family (WR-205): its
    * sentences are the card's own precondition (§12.2) and §10.2 E and F's wording for an assessment that already
-   * exists, and its fallback follows §10.2's pattern. Strapi serves no reason for these refusals today, so the
-   * fallback is what the analyst reads; it never says the assessment changed (D-22).
+   * exists, and its fallback follows §10.2's pattern; it never says the assessment changed (D-22). Beside the policy and
+   * proposal reasons, 22-14 serves four closed reasons on generate assessment's and retry's 409s (10 W-1's remainder;
+   * 22-UI-SPEC pilot amendment 4): QUESTIONNAIRE_NOT_SUBMITTED, ASSESSMENT_STARTED, REQUEST_NOT_ELIGIBLE and
+   * ASSESSMENT_DRAFT_IN_PROGRESS, each read with Refresh page (assessmentDraftRefusalRefreshes). A refusal with none reads
+   * the fallback.
    */
   assessmentDraft: {
     reasons: {
@@ -157,6 +161,10 @@ const refusalCopy: Readonly<Record<RefusalFamily, FamilyCopy>> = {
       AI_POLICY_NOT_CONFIGURED: aiPolicyRefusalCopy('AI_POLICY_NOT_CONFIGURED'),
       QUESTIONNAIRE_NOT_SUBMITTED: 'Draft generation can begin only after the linked questionnaire is submitted.',
       ASSESSMENT_STARTED: 'An assessment already exists for this request, so a draft can’t be generated.',
+      /* The family's fallback, then 13 K's refresh sentence (pilot amendment 4). */
+      REQUEST_NOT_ELIGIBLE: 'An assessment draft can’t be generated for this questionnaire in its current state. Refresh the page to see where it is.',
+      /* AA4's running sentence (pilot amendment 4). */
+      ASSESSMENT_DRAFT_IN_PROGRESS: 'A generation is running for this request. Wait for it to finish or fail.',
       /* 15-UI-SPEC §13 and §8.2 (D-08): the card adds the link to the open proposals. */
       AI_PROPOSALS_OPEN: 'The questionnaire has open AI proposals. Decide them before you generate the draft.',
     },
@@ -203,6 +211,57 @@ const refusalCopy: Readonly<Record<RefusalFamily, FamilyCopy>> = {
 export function refusalMessage(family: RefusalFamily, reason?: ConflictReason): string {
   const copy = refusalCopy[family];
   return (reason === undefined ? undefined : copy.reasons[reason]) ?? copy.fallback;
+}
+
+/* 22-UI-SPEC pilot amendment 4: the draft card's refusals that offer Refresh page, exactly the four 22-14 serves. */
+const assessmentDraftRefreshReasons: ReadonlySet<ConflictReason> = new Set(['QUESTIONNAIRE_NOT_SUBMITTED', 'ASSESSMENT_STARTED', 'REQUEST_NOT_ELIGIBLE', 'ASSESSMENT_DRAFT_IN_PROGRESS']);
+
+/** Whether a refused draft generation or retry offers Refresh page beside its sentence. */
+export function assessmentDraftRefusalRefreshes(reason?: ConflictReason): boolean {
+  return reason !== undefined && assessmentDraftRefreshReasons.has(reason);
+}
+
+/*
+ * 22-UI-SPEC §12 AA4 (G-20; D-22): a refused start without AI, read from its served reason and status. Blocked refusals
+ * close the confirmation and stay in the card, with Refresh page where AA4 offers it; a retryable one stays in the
+ * confirmation. MANUAL_START_NOT_AVAILABLE reads by why (the served `because`); generation's own lifecycle refusals read
+ * the generation families' sentences, with Refresh page. REQUEST_UNASSIGNED's Pick up is 13's control on the page.
+ */
+export type ManualStartRecordKind = 'questionnaire' | 'assessmentDraft';
+export type ManualStartUnavailableBecause = 'record-exists' | 'job-running' | 'generation-allowed';
+export type ManualStartRefusal = { message: string; kind: 'blocked' | 'retryable'; refresh: boolean };
+
+const manualStartWords: Readonly<Record<ManualStartRecordKind, { generate: string; record: string; family: RefusalFamily; missing: string }>> = {
+  questionnaire: { generate: 'Generate questionnaire', record: 'questionnaire', family: 'questionnaireGeneration', missing: 'This request is no longer available.' },
+  assessmentDraft: { generate: 'Generate assessment draft', record: 'draft', family: 'assessmentDraft', missing: 'This questionnaire is no longer available.' },
+};
+const manualStartLifecycleReasons: ReadonlySet<ConflictReason> = new Set(['QUESTIONNAIRE_NOT_SUBMITTED', 'ASSESSMENT_STARTED', 'REQUEST_NOT_ELIGIBLE']);
+
+export function manualStartRefusal(
+  record: ManualStartRecordKind,
+  failure: { status?: number; reason?: ConflictReason; because?: ManualStartUnavailableBecause },
+  facts: { assigneeName?: string | null } = {},
+): ManualStartRefusal {
+  const words = manualStartWords[record];
+  const blocked = (message: string, refresh = false): ManualStartRefusal => ({ message, kind: 'blocked', refresh });
+  const { status, reason, because } = failure;
+  if (reason === 'MANUAL_START_NOT_AVAILABLE') {
+    if (because === 'generation-allowed') return blocked(`AI generation is available for this request, so start it with ${words.generate}.`, true);
+    if (because === 'job-running') return blocked('A generation is running for this request. Wait for it to finish or fail.', true);
+    if (because === 'record-exists') return blocked(`A ${words.record} already exists for this request. Refresh the page to open it.`, true);
+    return blocked('This can’t be started without AI in the request’s current state. Refresh the page to see where it is.', true);
+  }
+  if (reason === 'NOT_ASSIGNED_ANALYST') {
+    const name = facts.assigneeName?.trim();
+    return blocked(name ? `Only ${name}, the assigned Security Analyst, can start this without AI.` : 'Only the assigned Security Analyst can start this without AI.');
+  }
+  if (reason === 'REQUEST_UNASSIGNED') return blocked('Pick up this request first, then start it without AI.');
+  if (reason === 'OWN_REQUEST') return blocked('You raised this request, so another Security Analyst starts it.');
+  if (reason !== undefined && manualStartLifecycleReasons.has(reason)) return blocked(refusalMessage(words.family, reason), true);
+  if (status === 403) return blocked('Only the assigned Security Analyst can start this without AI.');
+  if (status === 404) return blocked(words.missing);
+  if (status === 400 || status === 409) return blocked('This can’t be started without AI in the request’s current state. Refresh the page to see where it is.', true);
+  return { message: 'We couldn’t start it without AI. Try again.', kind: 'retryable', refresh: false };
 }
 
 /** §10.3: a conflict on creating, editing or submitting a request, which is not a D-22 family. */
@@ -308,6 +367,8 @@ const assessmentEditReasons: Readonly<Partial<Record<ConflictReason, string>>> =
    * save's refusal of the exemption fields, which only release and close writes from the executive approver's decision.
    */
   DECISION_FIELD_NOT_WRITABLE: 'The exemption is recorded from the executive approver’s decision at release, so it can’t be set here.',
+  /* 22-22 (§12 AA3): a Risk Type retired since the form loaded; the editor names it at the field (riskTypeRetiredMessage). */
+  RISK_TYPE_RETIRED: 'Choose an active Risk Type.',
 };
 
 /**
@@ -836,11 +897,11 @@ export type AttachmentAiFailure = {
   ceiling?: string | null;
 };
 
-/** §5.1's section-level line for a classification above the approved limit, without the values when they are unknown. */
+/** §5.1's section-level line for a classification above the approved limit, without the values when they are unknown; 22-UI-SPEC §11.1 adds who sets it. */
 function aiCeilingMessage(classification?: string, ceiling?: string | null): string {
   return classification && ceiling
-    ? `Files can’t be included in the AI inputs: this request’s information is classified ${classification}, above the ${ceiling} limit the AI provider is approved for.`
-    : 'Files can’t be included in the AI inputs: this request’s information is classified above the limit the AI provider is approved for.';
+    ? `Files can’t be included in the AI inputs: this request’s information is classified ${classification}, above the ${ceiling} limit the AI provider is approved for. The Admin sets this limit in the AI data policy.`
+    : 'Files can’t be included in the AI inputs: this request’s information is classified above the limit the AI provider is approved for. The Admin sets this limit in the AI data policy.';
 }
 
 const notIncludedAnyMore = 'This file can’t be included any more. Refresh the page.';
@@ -856,7 +917,7 @@ const attachmentAiReasons: Readonly<Partial<Record<ConflictReason, string>>> = {
   ATTACHMENT_BLOCKED: notIncludedAnyMore,
   ATTACHMENT_REMOVED: notIncludedAnyMore,
   /* §5.1's section-level line. */
-  AI_POLICY_NOT_CONFIGURED: 'Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. Contact your administrator.',
+  AI_POLICY_NOT_CONFIGURED: 'Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. The Admin sets this limit in the AI data policy.',
   ATTACHMENTS_CLOSED: 'The assessment has been released, so what the AI uses can’t change.',
   REQUEST_NOT_SUBMITTED: 'This request is a draft now, so its AI inputs can’t change.',
   /*
@@ -1201,4 +1262,139 @@ export function contestRefusal(reason: ConflictReason | undefined, status: numbe
   if (status === 409) return blocked(contestFallback);
   /* A network failure, a timeout or a 5xx. */
   return { message: contestRetry(act, pointNumber), kind: 'retryable' };
+}
+
+/*
+ * Phase 22 (22-20; 22-UI-SPEC §12, family AA1; D-10): a refused configuration change. A stale version is a conflict the
+ * setting page words with the newer setting (§6.1's stale-version alert), and refused values are field errors it words at
+ * each field; each falls back to the retry sentence when its details did not cross. Every refusal keeps the Admin's edits.
+ */
+export type ConfigurationRefusal = { message: string; kind: 'conflict' | 'field' | 'blocked' | 'retryable' };
+
+const configurationRetry = 'We couldn’t apply that. Your changes are kept. Try again.';
+
+/** The sentence and kind of a refused configuration change (family AA1). */
+export function configurationRefusal(status?: number, reason?: ConflictReason): ConfigurationRefusal {
+  if (reason === 'CONFIGURATION_CHANGED') return { message: configurationRetry, kind: 'conflict' };
+  if (reason === 'CONFIGURATION_INVALID') return { message: configurationRetry, kind: 'field' };
+  if (status === 403) return { message: 'CSRM’s configuration is maintained by the Admin.', kind: 'blocked' };
+  return { message: configurationRetry, kind: 'retryable' };
+}
+
+/*
+ * Phase 22 (22-21; 22-UI-SPEC §12, family AA2; D-19): a refused add or rename on the division and business unit lists.
+ * A name a request holds is blocked with Refresh page, because the count the page showed was out of date; a name another
+ * entry holds is a field error; anything else is the retry sentence. Every refusal keeps what the Admin typed. The
+ * request form's rows (DIVISION_NOT_ON_LIST, BUSINESS_UNIT_NOT_ON_LIST) are requestListFieldRefusal's, below.
+ */
+export type ListRefusal = { message: string; kind: 'field' | 'blocked' | 'retryable'; refresh?: true };
+
+/** The names a list refusal says: the typed name, the entry's current name for a rename, and a unit's division. */
+export type ListRefusalFacts =
+  | { entry: 'division'; name: string; currentName?: string }
+  | { entry: 'unit'; name: string; currentName?: string; divisionName: string };
+
+const listRetry = 'We couldn’t save that. Your input is kept. Try again.';
+
+/** The sentence and kind of a refused list add or rename (family AA2). */
+export function listRefusal(failure: { status?: number; reason?: ConflictReason; usedOn?: number }, facts: ListRefusalFacts): ListRefusal {
+  if (failure.reason === 'LIST_LABEL_IN_USE') {
+    const used = failure.usedOn === undefined ? 'requests' : `${failure.usedOn.toLocaleString('en-AU')} ${failure.usedOn === 1 ? 'request' : 'requests'}`;
+    return { message: `“${facts.currentName ?? facts.name}” is used on ${used}, so it can’t be renamed. Retire it and add the new name.`, kind: 'blocked', refresh: true };
+  }
+  if (failure.reason === 'LIST_LABEL_TAKEN') {
+    return {
+      message: facts.entry === 'division' ? `“${facts.name}” is already a division.` : `“${facts.name}” is already a business unit in ${facts.divisionName}.`,
+      kind: 'field',
+    };
+  }
+  if (failure.status === 403) return { message: 'CSRM’s configuration is maintained by the Admin.', kind: 'blocked' };
+  return { message: listRetry, kind: 'retryable' };
+}
+
+/*
+ * Phase 22 (22-29; 22-UI-SPEC §12, family AA2; D-19): a request save Strapi refused because its division or business
+ * unit is not on the Admin's lists, worded at that field with the value sent. The form keeps every value it holds.
+ */
+export type RequestListFieldRefusal = { field: 'division' | 'businessUnit'; message: string };
+
+/** The field and sentence of a request save refused for a list value (family AA2's request form rows), or null. */
+export function requestListFieldRefusal(reason: ConflictReason | undefined, sent: { division?: string; businessUnit?: string }): RequestListFieldRefusal | null {
+  const division = sent.division?.trim() ?? '';
+  if (reason === 'DIVISION_NOT_ON_LIST') {
+    return { field: 'division', message: division ? `“${division}” isn’t on the division list any more. Choose another division.` : 'Choose another division.' };
+  }
+  if (reason === 'BUSINESS_UNIT_NOT_ON_LIST') {
+    /* A unit sent without a division names none; the form's own §7.3 hint says what to do. */
+    return { field: 'businessUnit', message: division ? `Choose a business unit in ${division}.` : 'Choose a division first.' };
+  }
+  return null;
+}
+
+/*
+ * Phase 22 (22-22; 22-UI-SPEC §12, family AA3; D-06, D-18): a refused reference write. Reference data is the Admin's, so a
+ * 403 says who maintains it; a Risk Type retired since the page loaded is named at the field with the input kept; a
+ * retire or reinstate that fails otherwise is put back with Try again (22-21's words for its list entries).
+ */
+export type ReferenceRefusal = { message: string; kind: 'field' | 'blocked' | 'retryable' };
+
+/** §12 AA3's reference write 403. */
+export const REFERENCE_WRITE_FORBIDDEN = 'Reference data is maintained by the Admin. You can read and export it.';
+
+/** §12 AA3's RISK_TYPE_RETIRED, naming the type; without a name, its second sentence alone. */
+export function riskTypeRetiredMessage(name: string | null | undefined): string {
+  const named = name?.trim();
+  return named ? `“${named}” is retired. Choose an active Risk Type.` : 'Choose an active Risk Type.';
+}
+
+/** The sentence and kind of a refused retire or reinstate of a reference entry (family AA3). */
+export function referenceRefusal(failure: { status?: number; reason?: ConflictReason }, facts: { act: 'retire' | 'reinstate'; name: string }): ReferenceRefusal {
+  if (failure.status === 403) return { message: REFERENCE_WRITE_FORBIDDEN, kind: 'blocked' };
+  if (failure.reason === 'RISK_TYPE_RETIRED') return { message: riskTypeRetiredMessage(facts.name), kind: 'field' };
+  return { message: `We couldn’t ${facts.act} “${facts.name}”. It’s back where it was.`, kind: 'retryable' };
+}
+
+/*
+ * Phase 22 (22-23; 22-UI-SPEC §12, family AA3; D-20): a refused shared-view act. A view no longer shared, changed since
+ * the page loaded (SHARED_VIEW_CHANGED) or gone (404) is blocked with Refresh page; a new owner who isn't an active
+ * Security Analyst (VIEW_OWNER_NOT_ELIGIBLE), a name the owner already uses (SAVED_VIEW_NAME_TAKEN) or a new owner at
+ * the view limit (SAVED_VIEW_LIMIT) is a field error the dialog shows with the input kept; anything else puts the row
+ * back with Try again.
+ */
+export type SharedViewAct = 'rename' | 'stop-sharing' | 'transfer' | 'undo';
+
+export type SharedViewRefusal = { message: string; kind: 'field' | 'blocked' | 'retryable'; refresh?: true };
+
+/** The names a shared-view refusal says: the view's name as the page showed it, the typed name, and the people. */
+export type SharedViewRefusalFacts = { act: SharedViewAct; name: string; typedName?: string; ownerName?: string; newOwnerName?: string };
+
+/** §12 AA3's stale or gone view. */
+export function sharedViewChangedMessage(name: string): string {
+  return `“${name}” changed since this page loaded. Refresh the page to see it now.`;
+}
+
+const sharedViewRetry: Readonly<Record<SharedViewAct, (name: string) => string>> = {
+  rename: (name) => `We couldn’t rename “${name}”. It’s back where it was.`,
+  'stop-sharing': (name) => `We couldn’t stop sharing “${name}”. It’s back where it was.`,
+  transfer: (name) => `We couldn’t transfer “${name}”. It’s back where it was.`,
+  undo: (name) => `We couldn’t undo the change to “${name}”. Try again.`,
+};
+
+/** The sentence and kind of a refused shared-view act (family AA3). */
+export function sharedViewRefusal(failure: { status?: number; reason?: ConflictReason }, facts: SharedViewRefusalFacts): SharedViewRefusal {
+  if (failure.reason === 'SHARED_VIEW_CHANGED' || failure.status === 404) return { message: sharedViewChangedMessage(facts.name), kind: 'blocked', refresh: true };
+  if (failure.reason === 'VIEW_OWNER_NOT_ELIGIBLE') {
+    const person = facts.newOwnerName ?? 'This person';
+    return { message: `${person} isn’t an active Security Analyst, so they can’t own a shared view. Choose someone else.`, kind: 'field' };
+  }
+  if (failure.reason === 'SAVED_VIEW_NAME_TAKEN') {
+    const holder = facts.act === 'transfer' ? facts.newOwnerName : facts.ownerName;
+    const taken = facts.act === 'transfer' ? facts.name : facts.typedName ?? facts.name;
+    return { message: `${holder ?? 'The owner'} already has a view called “${taken}”.`, kind: 'field' };
+  }
+  if (failure.reason === 'SAVED_VIEW_LIMIT') {
+    return { message: `${facts.newOwnerName ?? 'This person'} already has 50 views of this table. Choose someone else.`, kind: 'field' };
+  }
+  if (failure.status === 403) return { message: 'CSRM’s configuration is maintained by the Admin.', kind: 'blocked' };
+  return { message: sharedViewRetry[facts.act](facts.name), kind: 'retryable' };
 }

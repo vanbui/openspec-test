@@ -41,6 +41,8 @@ import {
   type WithAnalystItemView,
 } from './requestor-home-presentation';
 import { getRequestorHome } from './requestor-home-service';
+import { AdministrationHomeSection } from '../access-review/administration-home-section';
+import type { Capability } from '@/lib/capabilities/capability-adapter';
 
 /*
  * The Requestor Home (UX-08; D-19 to D-24; UI-SPEC §5.2). Its sections come from GET /v1/my_requests's holder,
@@ -341,6 +343,7 @@ export function RequestorHome({ state, failedSection, canCreate = true }: { stat
   const grid = (
     <div className={homeGridClassName} data-slot="requestor-home">
       <NeedsActionSection canCreate={canCreate} home={state.home} />
+      {state.home.administration ? <AdministrationHomeSection section={state.home.administration} /> : null}
       <WithAnalystSection failed={failedSection === 'withAnalyst'} home={state.home} />
       <ReleasedSection home={state.home} />
     </div>
@@ -354,7 +357,12 @@ export function RequestorHome({ state, failedSection, canCreate = true }: { stat
   ) : grid;
 }
 
-type RequestorHomeContentProps = { searchParams: Promise<Record<string, string | string[] | undefined>>; canCreate?: boolean };
+type RequestorHomeContentProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  canCreate?: boolean;
+  /** The viewer's capabilities: access-review:read adds the Admin's Administration section (22-19). */
+  granted?: ReadonlySet<Capability>;
+};
 
 /** A presentation fixture's state: the real Home for populated, safe empty data, or a page state. */
 function fixtureView(fixture: E2eUiState, state: Extract<RequestorHomeState, { kind: 'ready' }>, failedSection: RequestorHomeFailedSection | undefined, canCreate: boolean) {
@@ -371,8 +379,8 @@ function fixtureView(fixture: E2eUiState, state: Extract<RequestorHomeState, { k
  * the Security Analyst alone, resolve only after the real, owner-scoped reads succeed; a refused or failed read is
  * authoritative (D-23, T-11-31).
  */
-export async function RequestorHomeContent({ searchParams, canCreate = true }: RequestorHomeContentProps) {
-  const state = await getRequestorHome();
+export async function RequestorHomeContent({ searchParams, canCreate = true, granted }: RequestorHomeContentProps) {
+  const state = await getRequestorHome(granted);
   if (state.kind !== 'ready') return <RequestorHome state={state} />;
 
   const params = await searchParams;

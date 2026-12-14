@@ -304,14 +304,15 @@ test("withdrawal facts are not client-writable: the human analyst's PATCH carryi
   assert.deepEqual(await harness.riskWithdrawalFactsFixture(riskId), { withdrawnAt: null, withdrawnBy: null, withdrawalReason: null });
 });
 
-test("withdrawal facts are not writable by the service agent either: each PATCH is refused and changes nothing (D-44)", async () => {
+test("withdrawal facts are not writable by the service agent either: each PATCH is refused by grant and changes nothing (D-44; Phase 22 D-09)", async () => {
   const harness = await harnessPromise;
   await assertHistoryTable(harness);
   const { riskIds: [riskId] } = await draftedAssessment(harness);
   const before = await persistedRisk(harness, riskId);
   for (const [label, body] of WITHDRAWAL_FACT_BODIES(harness.users.serviceAnalystAgent)) {
     const response = await patchRisk(harness, riskId, harness.identities.serviceAnalystAgent, body);
-    assert.ok([400, 403].includes(response.status), `SERVICE_AGENT_${label}_ANSWERED_${response.status}`);
+    // 22-16 (Phase 22 D-09): the agent holds no explicit grant, so the route refuses it before the body is read.
+    assert.equal(response.status, 403, `SERVICE_AGENT_${label}_ANSWERED_${response.status}`);
   }
   assert.deepEqual(await persistedRisk(harness, riskId), before, "SERVICE_AGENT_WITHDRAWAL_FACT_PATCH_CHANGED_THE_RISK");
 });
@@ -629,6 +630,7 @@ async function refusals(harness: AuthorizationHttpHarness, riskId: string, imple
   return [
     ["EDITOR_PATCH", await patchRisk(harness, riskId, harness.identities.analyst, { comments: "Changed while withdrawn" })],
     ["REGISTER_PATCH", register.status === 200 ? await patchRisk(harness, riskId, harness.identities.analyst, { riskStatement: "Restated while withdrawn" }) : register],
+    // 22-16 (Phase 22 D-09): the service agent holds no explicit grant, so its PATCH is refused 403 before the record.
     ["SERVICE_AGENT_PATCH", await patchRisk(harness, riskId, harness.identities.serviceAnalystAgent, { comments: "Agent change while withdrawn" })],
     ["CONTROL_CREATE", await harness.request({ path: `${riskPath}/control_implementations`, identity: harness.identities.analyst, init: json("POST", { control, controlStatus: "Planned" }) })],
     ["CONTROL_UPDATE", await harness.request({ path: implementationPath, identity: harness.identities.analyst, init: json("PATCH", { evidence: "Evidence while withdrawn" }) })],
@@ -646,14 +648,18 @@ test("every mutation of a withdrawn Risk is refused 409 RISK_WITHDRAWN and chang
   const { assessmentId } = await draftedAssessment(harness);
   const control = await controlOf(harness);
   const active = await freshRisk(harness, assessmentId);
-  const agentOnActive = await patchRisk(harness, active, harness.identities.serviceAnalystAgent, { comments: "The agent's grant still works on an active risk." });
-  assert.equal(agentOnActive.status, 200, `SERVICE_AGENT_ACTIVE_RISK: ${await agentOnActive.clone().text()}`);
+  // 22-16 (Phase 22 D-09): the agent holds no explicit grant, so it is refused on an active risk too, with nothing written.
+  const activeBefore = await harness.snapshot([() => harness.getRisk(active), () => harness.riskHistoryRowsFixture(active)]);
+  const agentOnActive = await patchRisk(harness, active, harness.identities.serviceAnalystAgent, { comments: "The agent holds no grant on an active risk." });
+  assert.equal(agentOnActive.status, 403, `SERVICE_AGENT_ACTIVE_RISK: ${await agentOnActive.clone().text()}`);
+  assert.deepEqual(await harness.snapshot([() => harness.getRisk(active), () => harness.riskHistoryRowsFixture(active)]), activeBefore, "SERVICE_AGENT_ACTIVE_RISK_WROTE");
 
   const { riskId, implementationId } = await withdrawnRiskWithImplementation(harness, assessmentId);
   const before = await curationSnapshot(harness, riskId, implementationId);
   for (const [label, response] of await refusals(harness, riskId, implementationId, control.documentId)) {
-    assert.equal(response.status, 409, `${label}_STATUS: ${await response.clone().text()}`);
-    assert.equal(await reasonOf(response), "RISK_WITHDRAWN", `${label}_REASON`);
+    const expected = label === "SERVICE_AGENT_PATCH" ? 403 : 409;
+    assert.equal(response.status, expected, `${label}_STATUS: ${await response.clone().text()}`);
+    if (expected === 409) assert.equal(await reasonOf(response), "RISK_WITHDRAWN", `${label}_REASON`);
   }
   assert.deepEqual(await curationSnapshot(harness, riskId, implementationId), before, "A_REFUSED_MUTATION_CHANGED_THE_WITHDRAWN_RISK");
 });
@@ -671,8 +677,9 @@ test("on a released assessment the same mutations answer ASSESSMENT_NOT_MUTABLE 
   const before = await curationSnapshot(harness, riskId, implementationId);
   for (const [label, response] of await refusals(harness, riskId, implementationId, control.documentId)) {
     if (label === "REGISTER_PATCH" && response.status !== 409) continue;
-    assert.equal(response.status, 409, `${label}_STATUS: ${await response.clone().text()}`);
-    assert.equal(await reasonOf(response), "ASSESSMENT_NOT_MUTABLE", `${label}_REASON`);
+    const expected = label === "SERVICE_AGENT_PATCH" ? 403 : 409;
+    assert.equal(response.status, expected, `${label}_STATUS: ${await response.clone().text()}`);
+    if (expected === 409) assert.equal(await reasonOf(response), "ASSESSMENT_NOT_MUTABLE", `${label}_REASON`);
   }
   assert.deepEqual(await curationSnapshot(harness, riskId, implementationId), before, "A_REFUSED_MUTATION_CHANGED_THE_RELEASED_RISK");
 });

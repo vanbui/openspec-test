@@ -10,7 +10,8 @@ test.afterEach(async () => { await runtime?.close(); });
 test.setTimeout(660_000);
 
 test('writing actual Strapi withholds, publishes zero, resets and revokes without browser remnants', async ({ page, context, request }) => {
-  const path = `/submissions/${runtime.submissionId}`;
+  // Phase 16 (R5): the writing lives on its one homework page; /submissions/<id> only redirects there.
+  const path = `/homework/${runtime.homeworkId}`;
   const reviewed = ['Reviewed journey feedback', 'Reviewed journey correction'];
   const privateText = 'Private journey advisory';
   const raw = async (released: boolean) => {
@@ -44,7 +45,7 @@ test('writing actual Strapi withholds, publishes zero, resets and revokes withou
   for (const value of [...reviewed, privateText, 'finalScore', 'tutorFeedback', 'tutorRubric']) expect(await initialRsc.text()).not.toContain(value);
   await runtime.transition('publish'); await raw(true);
   await page.getByRole('button', { name: 'Refresh feedback' }).click();
-  await expect(page.getByText('Score: 0', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Score: 0 out of \d+$/)).toBeVisible();
   await expect(page.getByText(reviewed[0], { exact: true })).toBeVisible();
   expect(await page.content()).not.toContain(privateText);
   await runtime.transition('reset'); await raw(false);
@@ -60,9 +61,10 @@ test('writing actual Strapi withholds, publishes zero, resets and revokes withou
   for (const value of [...reviewed, privateText, 'finalScore', 'tutorFeedback', 'tutorRubric']) expect(await resetRsc.text()).not.toContain(value);
   await runtime.transition('mark'); await runtime.transition('publish');
   await page.getByRole('button', { name: 'Refresh feedback' }).click();
-  await expect(page.getByText('Score: 0', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Score: 0 out of \d+$/)).toBeVisible();
   await runtime.transition('revoke'); await page.getByRole('button', { name: 'Refresh feedback' }).click();
-  await expect(page.getByText('This writing is not available to you. Reload to check your access.', { exact: true })).toBeVisible();
+  // With the enrolment revoked, the homework page says so and shows no writing.
+  await expect(page.getByText('You are not enrolled in a class yet.', { exact: true })).toBeVisible();
   for (const value of [...reviewed, privateText, 'Own journey writing.']) expect(await page.content()).not.toContain(value);
   // Tutor-only session cannot render the Student route even though its class-scoped API read above succeeded.
   await runtime.session(context, 'tutor'); await page.goto(path);
@@ -97,7 +99,7 @@ test('media actual Strapi admits distinct playback metadata and refuses foreign,
   }
   await runtime.transition('revoke');
   await page.getByRole('button', { name: 'Refresh playback access' }).click();
-  await expect(page.locator('video')).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Video unavailable' })).toBeVisible();
+  await expect(page.locator('video')).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   for (const row of rows) {
     const response = await request.get(`${realApi}/api/v1/lms/${row.api}`, { headers: { authorization: `Bearer ${runtime.credentials.student}` } });
     expect([401, 403, 404]).toContain(response.status()); expect(await response.text()).not.toContain('playbackUrl');
@@ -187,11 +189,12 @@ test('test start actual Strapi admits explicit unique start/resume and denies fo
     const refused = await request.post(`${url}/attempts`, { headers: { authorization: `Bearer ${runtime.credentials[actor]}` }, data: { data: {} } });
     expect(refused.status()).toBe(403);
     await runtime.session(context, actor); await page.goto(path);
-    await expect(page.getByRole('heading', { name: actor === 'csrm' ? 'Access unavailable' : 'Test unavailable', exact: true })).toBeVisible(); await expect(start()).toHaveCount(0);
+    // QA-06: a refused test is the uniform 404 page; another application's session keeps Access unavailable.
+    await expect(page.getByRole('heading', { name: actor === 'csrm' ? 'Access unavailable' : 'Page unavailable', exact: true })).toBeVisible(); await expect(start()).toHaveCount(0);
   }
   // Enrolment in a separate Student class does not permit the Tutor's linked class test.
   await runtime.transition('enrolTutor'); await runtime.session(context, 'tutor'); await page.goto(path);
-  await expect(page.getByRole('heading', { name: 'Test unavailable', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page unavailable', exact: true })).toBeVisible();
   await page.goto(`/tests/${fixture.tutorTestId}`); await expect(start()).toBeEnabled(); await start().click();
   await expect(page.getByRole('region', { name: 'Online test player', exact: true })).toBeVisible();
   const entranceUrl = `${realApi}/api/v1/lms/online_tests/${fixture.entranceTestId}`;
@@ -229,7 +232,8 @@ test('test result actual Strapi gates release, acknowledges untimed submit, serv
   await runtime.session(context);
   for (const suffix of ['result', 'analysis']) {
     const response = await page.goto(`${path}/${suffix}`); const html = await response!.text();
-    await expect(page.getByRole('region', { name: 'Test result', exact: true })).toContainText('Result unavailable');
+    // QA-06: a result the API refuses (still in progress) is the uniform 404 page.
+    await expect(page.getByRole('heading', { name: 'Page unavailable', exact: true })).toBeVisible();
     for (const withheld of [secret, 'Cold definition question', 'Correct options: One']) expect(html).not.toContain(withheld);
   }
   for (const actor of ['foreign', 'tutor', 'foreignTutor', 'csrm'] as const) {
@@ -243,20 +247,21 @@ test('test result actual Strapi gates release, acknowledges untimed submit, serv
   await player.getByRole('button', { name: 'Submit test', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Submit this test?', exact: true }); await expect(dialog).toContainText('1 answered; 0 unanswered');
   await dialog.getByRole('button', { name: 'Confirm submit', exact: true }).click();
-  const result = page.getByRole('region', { name: 'Test result', exact: true }); await expect(result).toContainText('Score: 0');
+  const result = page.getByRole('region', { name: 'Test result', exact: true }); await expect(result).toContainText('Submitted');
   const released = await request.get(`${url}/result`, { headers }); expect(released.status()).toBe(200);
   const grading = await released.json() as { data: { documentId: string; attemptStatus: string; score: number; analysis: { questionId: string; isCorrect: boolean; pointsAwarded: number; explanation: string }[] } };
   expect(grading).toMatchObject({ data: { documentId: attemptId, attemptStatus: 'SUBMITTED', score: 0, analysis: [{ questionId: fixture.questionId, isCorrect: false, pointsAwarded: 0, explanation: secret }] } });
   const safeAfter = await request.get(url, { headers }); expect(safeAfter.status()).toBe(200); const after: unknown = await safeAfter.json(); prerelease(after); expect(after).toEqual(definition);
   // Cold result and analysis require no parent id or warmed catalogue state.
-  await page.goto(`${path}/analysis`); await expect(result.getByRole('table', { name: 'Question analysis', exact: true })).toBeVisible(); await expect(result).toContainText(secret); await expect(result).toContainText('Selected: Two'); await expect(result).toContainText('Correct options: One');
-  const rsc = await page.request.get(`${path}/analysis`, { headers: { RSC: '1' } }); expect(rsc.status()).toBe(200); expect(await rsc.text()).toContain(secret);
+  await page.goto(`${path}/analysis`); await expect(page).toHaveURL(new RegExp(`${path}/result$`)); await expect(result).toContainText(secret); await expect(result).toContainText('Your answer: Two'); await expect(result).toContainText('Correct answer: One');
+  const rsc = await page.request.get(`${path}/result`, { headers: { RSC: '1' } }); expect(rsc.status()).toBe(200); expect(await rsc.text()).toContain(secret);
   const setsUrl = `${realApi}/api/v1/lms/question_sets`;
   const beforePractice = await request.get(setsUrl, { headers }); expect(beforePractice.status()).toBe(200); const beforeSets = await beforePractice.json() as { data: { items?: { question?: { documentId?: string } }[] }[] };
-  expect(beforeSets.data.flatMap(set => set.items ?? []).filter(item => item.question?.documentId === fixture.questionId)).toHaveLength(0);
-  const practice = page.getByRole('region', { name: 'Add test to practice', exact: true });
+  // UI16-20: submitting already adds the missed question; the explicit add below repairs older tests without duplicating it.
+  expect(beforeSets.data.flatMap(set => set.items ?? []).filter(item => item.question?.documentId === fixture.questionId)).toHaveLength(1);
+  const practice = page.getByRole('region', { name: 'Add missed questions', exact: true });
   for (let i = 0; i < 2; i++) {
-    await practice.getByRole('button', { name: 'Add questions to practice', exact: true }).click(); await expect(practice.getByRole('status')).toContainText('Questions added');
+    await practice.getByRole('button', { name: 'Add missed questions', exact: true }).click(); await expect(practice.getByRole('status')).toContainText('Your missed questions are ready to practise');
     const sets = await request.get(setsUrl, { headers }); expect(sets.status()).toBe(200); const body = await sets.json() as typeof beforeSets;
     expect(body.data.flatMap(set => set.items ?? []).filter(item => item.question?.documentId === fixture.questionId)).toHaveLength(1);
   }
@@ -265,7 +270,7 @@ test('test result actual Strapi gates release, acknowledges untimed submit, serv
   for (const actor of ['foreign', 'csrm'] as const) {
     const refused = await request.get(`${url}/result`, { headers: { authorization: `Bearer ${runtime.credentials[actor]}` } }); expect(refused.status()).toBe(403); expect(await refused.text()).not.toContain(secret);
     await runtime.session(context, actor); const response = await page.goto(`${path}/analysis`); const html = await response!.text();
-    await expect(page.getByRole('heading', { name: actor === 'csrm' ? 'Access unavailable' : 'Result unavailable', exact: true })).toBeVisible(); expect(html).not.toContain(secret);
+    await expect(page.getByRole('heading', { name: actor === 'csrm' ? 'Access unavailable' : 'Page unavailable', exact: true })).toBeVisible(); expect(html).not.toContain(secret);
   }
   // The assigned entrance test has the same submitted-owned release gate, including fresh revocation.
   const entrance = `${realApi}/api/v1/lms/online_tests/${fixture.entranceTestId}`;
@@ -273,11 +278,12 @@ test('test result actual Strapi gates release, acknowledges untimed submit, serv
   const entranceAttempt = await entranceStart.json() as typeof started;
   expect((await request.post(`${entrance}/attempts/${entranceAttempt.data.documentId}/submit`, { headers, data: { data: {} } })).status()).toBe(200);
   expect((await request.get(`${entrance}/result`, { headers })).status()).toBe(200);
-  // The server keeps a submitted result readable by its owner after revocation; the page still refuses because the definition is no longer admitted.
-  await runtime.transition('revokeTestAssignment'); expect((await request.get(`${entrance}/result`, { headers })).status()).toBe(200); expect((await request.get(entrance, { headers })).status()).toBe(403);
-  await runtime.session(context); await page.goto(`/tests/${fixture.entranceTestId}/result`); await expect(page.getByRole('heading', { name: 'Result unavailable', exact: true })).toBeVisible();
-  await runtime.transition('revoke'); expect((await request.get(`${url}/result`, { headers })).status()).toBe(200); expect((await request.get(url, { headers })).status()).toBe(403);
-  await page.goto(`${path}/analysis`); await expect(page.getByRole('heading', { name: 'Result unavailable', exact: true })).toBeVisible(); expect(await page.content()).not.toContain(secret);
+  // lms-phase-16-student-clarity item 5: the result rechecks current scope, so owning a submitted attempt is not enough once the
+  // entrance assignment is revoked or the Student leaves the class; both the result and the definition refuse.
+  await runtime.transition('revokeTestAssignment'); expect((await request.get(`${entrance}/result`, { headers })).status()).toBe(403); expect((await request.get(entrance, { headers })).status()).toBe(403);
+  await runtime.session(context); await page.goto(`/tests/${fixture.entranceTestId}/result`); await expect(page.getByRole('heading', { name: 'Page unavailable', exact: true })).toBeVisible();
+  await runtime.transition('revoke'); expect((await request.get(`${url}/result`, { headers })).status()).toBe(403); expect((await request.get(url, { headers })).status()).toBe(403);
+  await page.goto(`${path}/analysis`); await expect(page.getByRole('heading', { name: 'Page unavailable', exact: true })).toBeVisible(); expect(await page.content()).not.toContain(secret);
   for (const body of await Promise.all(payloads)) for (const token of Object.values(runtime.credentials)) expect(body).not.toContain(token);
 });
 
@@ -295,9 +301,8 @@ test('closure actual Strapi composes persisted writing, practice, progress and c
   const editor = page.getByRole('region', { name: 'Writing editor', exact: true });
   await editor.getByLabel('Your writing', { exact: true }).fill('Private closure draft survives navigation.');
   const save = await captureStudentAction(page, () => editor.getByRole('button', { name: 'Save draft', exact: true }).click());
-  await expect(editor.getByRole('status')).toContainText('Draft saved');
+  await expect(editor.getByRole('status')).toContainText('Saved');
   await page.goto(`/classes/${fixture.classId}`); await page.goto(`/homework/${fixture.homeworkId}`);
-  await page.getByRole('link', { name: 'View your draft', exact: true }).click();
   await expect(editor.getByLabel('Your writing', { exact: true })).toHaveValue('Private closure draft survives navigation.');
   await editor.getByRole('button', { name: 'Submit writing', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Submit writing', exact: true }).click();
@@ -311,13 +316,11 @@ test('closure actual Strapi composes persisted writing, practice, progress and c
   await expect(player.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await player.getByRole('button', { name: 'Submit test', exact: true }).click();
   await page.getByRole('alertdialog', { name: 'Submit this test?', exact: true }).getByRole('button', { name: 'Confirm submit', exact: true }).click();
-  const result = page.getByRole('region', { name: 'Test result', exact: true }); await expect(result).toContainText('Score: 0');
-  await result.getByRole('link', { name: 'Analysis', exact: true }).click();
-  // Wait for the analysis route; an action begun during the route change loses its acknowledgement.
-  await expect(result.getByRole('table', { name: 'Question analysis', exact: true })).toBeVisible();
-  const materialize = page.getByRole('region', { name: 'Add test to practice', exact: true });
-  const add = await captureStudentAction(page, () => materialize.getByRole('button', { name: 'Add questions to practice', exact: true }).click());
-  await expect(materialize.getByRole('status')).toContainText('Questions added', { timeout: 30_000 });
+  const result = page.getByRole('region', { name: 'Test result', exact: true }); await expect(result).toContainText('Submitted');
+  await expect(result.getByRole('heading', { name: 'Your answers', exact: true })).toBeVisible();
+  const materialize = page.getByRole('region', { name: 'Add missed questions', exact: true });
+  const add = await captureStudentAction(page, () => materialize.getByRole('button', { name: 'Add missed questions', exact: true }).click());
+  await expect(materialize.getByRole('status')).toContainText('Your missed questions are ready to practise', { timeout: 30_000 });
   const sets = await request.get(`${realApi}/api/v1/lms/question_sets`, { headers }); expect(sets.status()).toBe(200);
   const body = await sets.json() as { data: { subjectLevel: { subject: { documentId: string } }; items?: { question?: { documentId?: string } }[] }[] };
   const set = body.data.find(row => row.items?.some(item => item.question?.documentId === testFixture.questionId)); expect(set).toBeDefined();
@@ -327,8 +330,8 @@ test('closure actual Strapi composes persisted writing, practice, progress and c
   const answer = await captureStudentAction(page, () => page.getByRole('button', { name: 'Check answer', exact: true }).click());
   await expect(page.getByRole('status').filter({ hasText: /^Correct$/ })).toBeVisible();
   await page.goto('/progress');
-  await expect(page.getByRole('region', { name: 'Score trend table', exact: true }).getByRole('table')).toContainText('0%');
-  await expect(page.getByRole('region', { name: 'Knowledge point evidence table', exact: true }).getByRole('table')).toContainText('0%');
+  await expect(page.locator('[role="region"][aria-label$=" test scores table"]').first().locator('table')).toContainText('0%');
+  await expect(page.locator('[role="region"][aria-label="Topic results table"]').locator('table')).toContainText('0%');
   for (const resource of resources) {
     const own = await request.get(`${realApi}/api/v1/lms/progress/${resource}`, { headers }); expect(own.status()).toBe(200);
     const foreign = await request.get(`${realApi}/api/v1/lms/progress/${resource}`, { headers: { authorization: `Bearer ${runtime.credentials.foreign}` } }); expect(foreign.status()).toBe(200);
@@ -364,4 +367,66 @@ test('closure actual Strapi composes persisted writing, practice, progress and c
     const revoked = await request.get(`${realApi}/api/v1/lms/${resource}`, { headers }); expect([403, 404]).toContain(revoked.status());
   }
   await runtime.transition('assertUniqueTestAttempt');
+});
+
+// Plan 16-14 (phase16): actual-Strapi postconditions for approved items 3, 5 and 6, with scope refusal after revocation.
+test('phase16 actual Strapi adds missed questions on submit, serves a self-contained result, counts a committed practice answer once and refuses after revocation', async ({ page, context, request }) => {
+  const fixture = await runtime.prepareTestDetail();
+  const closure = await runtime.prepareClosure();
+  const url = `${realApi}/api/v1/lms/online_tests/${fixture.testId}`, api = `${realApi}/api/v1/lms`;
+  const headers = { authorization: `Bearer ${runtime.credentials.student}` };
+  type Sets = { data: { documentId: string; subjectLevel: { subject: { documentId: string } }; items?: { documentId: string; question?: { documentId?: string } }[] }[] };
+  type Mastery = { data: { knowledgePointId: string; correct: number; total: number }[] };
+  const sets = async () => (await (await request.get(`${api}/question_sets`, { headers })).json()) as Sets;
+  const mastery = async () => ((await (await request.get(`${api}/progress/mastery`, { headers })).json()) as Mastery).data.find(row => row.knowledgePointId === closure.knowledgePointId);
+  const missed = (body: Sets) => body.data.flatMap(set => (set.items ?? []).filter(item => item.question?.documentId === fixture.questionId).map(item => ({ set, item })));
+  expect(missed(await sets())).toHaveLength(0);
+  const before = await mastery();
+
+  // A wrong answer, submitted explicitly through the API the player uses.
+  const start = await request.post(`${url}/attempts`, { headers, data: { data: {} } }); expect(start.status()).toBe(200);
+  const attemptId = (await start.json() as { data: { documentId: string } }).data.documentId;
+  expect((await request.put(`${url}/attempts/${attemptId}`, { headers, data: { data: { answers: [{ questionId: fixture.questionId, selectedOptionIndices: [1] }] } } })).status()).toBe(200);
+  const submit = await request.post(`${url}/attempts/${attemptId}/submit`, { headers, data: { data: { submissionOrigin: 'EXPLICIT' } } }); expect(submit.status()).toBe(200);
+
+  // Item 6: the missed question is already in practice before any result visit, exactly once.
+  const afterSubmit = missed(await sets()); expect(afterSubmit).toHaveLength(1);
+  // Item 5: the result carries its own definition, subject-level and the stored first origin; a replay changes neither.
+  const read = async () => (await (await request.get(`${url}/result`, { headers })).json()) as { data: { documentId: string; submissionOrigin: string; definition: { documentId: string; questions: unknown[] }; subjectLevel: { subject: { documentId: string } } } };
+  const result = await read();
+  expect(result.data).toMatchObject({ documentId: attemptId, submissionOrigin: 'EXPLICIT', definition: { documentId: fixture.testId } });
+  expect(result.data.definition.questions).toHaveLength(1); expect(result.data.subjectLevel.subject.documentId).toBeTruthy();
+  const replay = await request.post(`${url}/attempts/${attemptId}/submit`, { headers, data: { data: { submissionOrigin: 'TIMER_EXPIRED' } } });
+  expect([200, 400, 409]).toContain(replay.status());
+  expect((await read()).data.submissionOrigin).toBe('EXPLICIT');
+  expect(missed(await sets())).toHaveLength(1);
+  await runtime.transition('assertUniqueTestAttempt');
+
+  // The page renders that result: Submitted, the stored marks, the wrong answer and no timer claim.
+  await runtime.session(context);
+  await page.goto(`/tests/${fixture.testId}/result`);
+  const region = page.getByRole('region', { name: 'Test result', exact: true });
+  await expect(region.getByText('Submitted', { exact: true })).toBeVisible();
+  await expect(region).toContainText('0 out of 1 (0%)');
+  await expect(region.getByRole('heading', { level: 3 })).toContainText(['Wrong']);
+  await expect(region).not.toContainText('Time ran out');
+  await expect(page.getByRole('link', { name: 'Analysis', exact: true })).toHaveCount(0);
+
+  // Item 3: one committed practice answer adds one observation to the topic; replaying its request id adds none.
+  const [{ set, item }] = afterSubmit;
+  const body = { data: { requestId: `phase16-${attemptId}`, questionSetId: set.documentId, itemId: item.documentId, questionId: fixture.questionId, selectedOptionIndices: [0] } };
+  const answer = await request.post(`${api}/practice/${set.subjectLevel.subject.documentId}/attempts`, { headers, data: body }); expect(answer.status()).toBe(200);
+  const counted = await mastery(); expect(counted).toBeDefined();
+  expect(counted!.total).toBe((before?.total ?? 0) + 2); // the submitted test answer and the practice answer
+  expect(counted!.correct).toBe((before?.correct ?? 0) + 1);
+  const again = await request.post(`${api}/practice/${set.subjectLevel.subject.documentId}/attempts`, { headers, data: body }); expect([200, 409]).toContain(again.status());
+  expect(await mastery()).toEqual(counted);
+
+  // Revoked class membership: the result, the page and a practice answer are all refused, with no data.
+  await runtime.transition('revoke');
+  const refused = await request.get(`${url}/result`, { headers }); expect(refused.status()).toBe(403); expect(await refused.text()).not.toContain('Cold definition question');
+  const response = await page.goto(`/tests/${fixture.testId}/result`); expect(response?.status()).toBe(404);
+  expect(await page.content()).not.toContain('Cold definition question');
+  const late = await request.post(`${api}/practice/${set.subjectLevel.subject.documentId}/attempts`, { headers, data: { data: { ...body.data, requestId: `phase16-late-${attemptId}` } } });
+  expect(late.status()).toBe(403);
 });

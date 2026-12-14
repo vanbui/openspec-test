@@ -18,8 +18,8 @@ const config = {
 
 describe('LMS authentication boundary', () => {
   it('accepts only implemented destinations and validated class identifiers', () => {
-    for (const path of ['/dashboard', '/profile', '/classes', '/classes/class-123?tab=modules']) expect(validatedReturnTo(path)).toBe(path);
-    for (const path of ['https://evil.test', '//evil.test', '/%2f/evil.test', '/sign-in', '/api/auth', '/error', '/unknown', '/profile/edit', '/classes/a/homework', '/classes/%252e%252e', '/classes/%2e%2e/sign-in', '/classes/a\\b']) expect(validatedReturnTo(path)).toBe('/dashboard');
+    for (const path of ['/dashboard', '/todo', '/profile', '/classes', '/classes/class-123?tab=modules']) expect(validatedReturnTo(path)).toBe(path);
+    for (const path of ['/todo?x=1', '/todo/x', 'https://evil.test', '//evil.test', '/%2f/evil.test', '/sign-in', '/api/auth', '/error', '/unknown', '/profile/edit', '/classes/a/homework', '/classes/%252e%252e', '/classes/%2e%2e/sign-in', '/classes/a\\b']) expect(validatedReturnTo(path)).toBe('/dashboard');
   });
   it('preserves bounded homework and own-submission returns, refusing ambiguous input', () => {
     const id = 'a'.repeat(24);
@@ -136,7 +136,12 @@ it('preserves implemented progress returns with validated filters only', () => {
 it('preserves only bounded contextual announcement returns', () => {
  const id = 'a'.repeat(24), path = `/announcements/${id}?classId=${id}`;
  expect(validatedReturnTo(path)).toBe(path);
- for (const value of [`/announcements/${id}`, path + '&classId=' + id, path + '&page=2', path + '#body', '/announcements/bad?classId=' + id, `/announcements/${id}?classId=bad`, '/announcements']) expect(validatedReturnTo(value)).toBe('/dashboard');
+ for (const value of [`/announcements/${id}`, path + '&classId=' + id, path + '&page=2', path + '#body', '/announcements/bad?classId=' + id, `/announcements/${id}?classId=bad`]) expect(validatedReturnTo(value)).toBe('/dashboard');
+});
+it('preserves the all-announcements list with only a class id and a page (plan 16-13)', () => {
+  const id = 'a'.repeat(24);
+  for (const value of ['/announcements', `/announcements?classId=${id}`, `/announcements?classId=${id}&page=2`, '/announcements?page=3']) expect(validatedReturnTo(value)).toBe(value);
+  for (const value of ['/announcements?classId=bad', `/announcements?classId=${id}&classId=${id}`, '/announcements?className=Injected', '/announcements?page=0', '/announcements#top']) expect(validatedReturnTo(value)).toBe('/dashboard');
 });
 
 it.each(['materials', 'recordings', 'homework-videos'])('preserves bounded %s returns with parent context', route => {
@@ -185,4 +190,18 @@ it('keeps queue retry intent bounded without accepting transport filters in retu
   const id = 'a'.repeat(24);
   expect(validatedReturnTo(`/marking?page=9999&pageSize=100&classId=${id}`)).toBe(`/marking?page=9999&pageSize=100&classId=${id}`);
   for (const query of ['queue=awaiting-marking', 'page=', 'pageSize=', 'pageSize=25&pageSize=25', 'page=01', 'sort=documentId', 'classId=', '__proto__=x', 'page=2&queue=awaiting-marking']) expect(validatedReturnTo(`/marking?${query}`)).toBe('/dashboard');
+});
+
+it('returns to the Phase 18 pages with only their own bounded queries (P18-03)', async () => {
+  const { validatedReturnTo } = await import('./return-to');
+  const { protectedPath } = await import('./proxy-refresh');
+  for (const path of ['/results', '/results?page=2', '/students', '/students?followUp=1', '/teaching/tests']) expect(validatedReturnTo(path), path).toBe(path);
+  for (const path of ['/results?page=0', '/results?page=1&page=2', '/results?q=x', '/students?q=Sam', '/students?followUp=2', '/students?followUp=1&followUp=1', '/teaching/tests?x=1', '/teaching/other', '/results#private'])
+    expect(validatedReturnTo(path), path).toBe('/dashboard');
+  for (const path of ['/todo', '/results', '/students', '/teaching/tests']) expect(protectedPath(path), path).toBe(true);
+  // Phase 19 pages.
+  for (const path of ['/timetable', '/timetable?week=2026-11-30', `/timetable/sessions/${'a'.repeat(24)}/roll`, '/attendance', `/attendance?classId=${'a'.repeat(24)}&page=2`]) expect(validatedReturnTo(path), path).toBe(path);
+  for (const path of ['/timetable?week=monday', '/timetable?x=1', `/timetable/sessions/${'a'.repeat(24)}/roll?x=1`, '/attendance?page=0', '/attendance?q=1']) expect(validatedReturnTo(path), path).toBe('/dashboard');
+  for (const path of ['/timetable', `/timetable/sessions/${'a'.repeat(24)}/roll`, '/attendance']) expect(protectedPath(path), path).toBe(true);
+  expect(protectedPath('/resultsx')).toBe(false);
 });

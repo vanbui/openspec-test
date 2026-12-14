@@ -163,9 +163,35 @@ export function isUnitStale(unit: ChangeUnit, current: unknown): boolean {
   return !sameValues(unit.fields, unit.base, normaliseRiskValues(current, unit.fields));
 }
 
-/** The values confirming the unit writes through the Risk update path. A restore writes the decision event's `before` instead. */
+const RATING_DERIVATIONS = [
+  ["inherentLikelihood", "highestInherentConsequence", "inherentRating"],
+  ["residualLikelihood", "highestResidualConsequence", "residualRating"],
+] as const;
+
+/**
+ * Phase 22 review (22-REVIEW-BACKEND HI-01): a stored proposal's ratings, as the bands in force derive them now. Each
+ * rating the values hold whose likelihood and consequence are on the scale becomes the derived one; every other value
+ * is kept. A stored proposal keeps the ratings derived when it was stored, so the read shows, and a decision writes and
+ * checks, the ratings of the configuration in force.
+ */
+export function withRatingsInForce<T extends Readonly<Record<string, unknown>>>(values: T): T {
+  const derived: Record<string, unknown> = { ...values };
+  for (const [likelihood, consequence, rating] of RATING_DERIVATIONS) {
+    if (!Object.prototype.hasOwnProperty.call(derived, rating)) continue;
+    const likelihoodValue = derived[likelihood];
+    const consequenceValue = derived[consequence];
+    if (isLikelihood(likelihoodValue) && isConsequence(consequenceValue)) derived[rating] = deriveRating(likelihoodValue, consequenceValue);
+  }
+  return derived as T;
+}
+
+/**
+ * The values confirming the unit writes through the Risk update path, its ratings derived under the bands in force
+ * (22-REVIEW-BACKEND HI-01). A restore writes the decision event's `before` instead.
+ */
 export function unitApplyValues(unit: ChangeUnit): Record<string, UnitValue> {
-  return Object.fromEntries(unit.fields.map((field) => [field, unit.proposed[field] ?? null]));
+  const proposed = withRatingsInForce(unit.proposed);
+  return Object.fromEntries(unit.fields.map((field) => [field, proposed[field] ?? null]));
 }
 
 /**

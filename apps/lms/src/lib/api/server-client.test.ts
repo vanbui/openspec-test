@@ -7,6 +7,22 @@ import { type LmsCredentials, createLmsServerClient } from './server-client';
 const baseUrl = 'https://strapi.example.test/proxy/api';
 
 describe('LMS server transport', () => {
+  it('preserves binary POST bodies, streams and abort signals through the no-store request replacement', async () => {
+    const abort = new AbortController(), cancel = vi.fn();
+    const fetch = vi.fn(async (_request: Request) => new Response(new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new Uint8Array([1, 2])); }, cancel,
+    }), { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }));
+    const client = createLmsServerClient({ baseUrl, getCredentials: async () => ({ authorization: 'Bearer binary-person' }), fetch });
+    const body = { data: { requestId: '00000000-0000-4000-8000-000000000001', classId: 'a'.repeat(24), format: 'CSV' as const } };
+    const result = await client.POST('/v1/lms/admin/exports/roster', { body, parseAs: 'stream', signal: abort.signal, cache: 'force-cache' });
+    const request = fetch.mock.calls[0]![0];
+    expect(request.method).toBe('POST'); expect(await request.json()).toEqual(body);
+    expect(request.headers.get('authorization')).toBe('Bearer binary-person');
+    expect(request.cache).toBe('no-store'); expect(request.headers.get('cache-control')).toBe('private, no-store');
+    const reader = result.data!.getReader(); expect((await reader.read()).value).toEqual(new Uint8Array([1, 2]));
+    abort.abort(); expect(request.signal.aborted).toBe(true);
+    await reader.cancel(); expect(cancel).toHaveBeenCalledOnce();
+  });
   it('composes /api/v1 and enforces private no-store even if a caller requests caching', async () => {
     const fetch = vi.fn(async (_request: Request) => Response.json({ data: {} }));
     const client = createLmsServerClient({ baseUrl, getCredentials: async () => ({ authorization: 'Bearer person-one' }), fetch });

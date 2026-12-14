@@ -3,10 +3,13 @@
 import { z } from 'zod';
 
 import { administrationKinds } from '@/features/administration/administration-config';
+import { riskTypeShowValues } from '@/features/administration/administration-domain';
 import { parseAdministrationQuery } from '@/features/administration/administration-schema';
 import { exportReferenceList } from '@/features/administration/administration-service';
 import { alertListQuerySchema } from '@/features/alerts/alert-schema';
 import { exportAlerts } from '@/features/alerts/alert-service';
+import { exportConfigurationChanges, exportRoleHolders } from '@/features/access-review/access-review-service';
+import { changeLogExportQuerySchema, roleHoldersExportQuerySchema } from '@/features/access-review/access-review-schema';
 import { documentIdSchema } from '@/features/assessments/assessment-schema';
 import {
   exportMyRiskAssessments,
@@ -288,6 +291,20 @@ export async function exportAlertsAction(input: unknown): Promise<ExportActionRe
   return exportListView(alertsExportInputSchema, input, exportAlerts, 'alerts');
 }
 
+/* Phase 22 (22-19; D-07, D-12; decision 12): the access review's two lists, each with its page's current filters. */
+const roleHoldersExportInputSchema = listExportInputSchema(roleHoldersExportQuerySchema, 'role-holders');
+const changeLogExportInputSchema = listExportInputSchema(changeLogExportQuerySchema, 'change-log');
+
+/** Exports the people the role holders filters choose. */
+export async function exportRoleHoldersAction(input: unknown): Promise<ExportActionResult> {
+  return exportListView(roleHoldersExportInputSchema, input, exportRoleHolders, 'role-holders');
+}
+
+/** Exports the changes the change log filters choose. */
+export async function exportChangeLogAction(input: unknown): Promise<ExportActionResult> {
+  return exportListView(changeLogExportInputSchema, input, exportConfigurationChanges, 'change-log');
+}
+
 /*
  * The released assessment (D-21, UI-D5): a fixed-table record export, bound on the page to the assessment's id, which
  * is validated as the assessment pages validate it. No query and no columns; a CSV names one of the two tables a CSV
@@ -319,7 +336,8 @@ const administrationKindSchema = z.enum(administrationKinds);
 
 /** The URL keys each admin list reads (administration-schema.ts), so a key it does not read is refused, not dropped. */
 const administrationQueryKeys = {
-  'risk-types': ['q', 'sort'],
+  // 22 review R MD-01: the Risk Types list's Show filter, so the file holds what the list shows.
+  'risk-types': ['q', 'sort', 'status'],
   controls: ['q', 'sort', 'framework', 'controlType'],
   'information-systems': ['q', 'sort', 'environment', 'deploymentModel', 'lifecycleState', 'internetFacing'],
   'information-assets': ['q', 'sort', 'dataClassification', 'containsPersonalData', 'containsLegalData', 'containsCreditCardData'],
@@ -334,8 +352,10 @@ export async function exportReferenceListAction(kind: unknown, input: unknown): 
       .refine((query) => Object.keys(query).every((key) => (administrationQueryKeys[collection.data] as readonly string[]).includes(key)))
       .transform((query, context) => {
         try {
-          const { page: _page, pageSize: _pageSize, ...rest } = parseAdministrationQuery(collection.data, query);
-          return rest;
+          const { status, ...listed } = query;
+          const { page: _page, pageSize: _pageSize, ...rest } = parseAdministrationQuery(collection.data, listed);
+          if (status === undefined) return rest;
+          return { ...rest, status: z.enum(riskTypeShowValues).parse(status) };
         } catch {
           context.addIssue({ code: 'custom', message: 'The reference list query is invalid.' });
           return z.NEVER;

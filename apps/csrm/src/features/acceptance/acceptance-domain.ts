@@ -29,6 +29,11 @@ export type AcceptanceActionResult<T> = { ok: true; data: T } | AcceptanceRefusa
 
 /** §5.1: the panel's section id, which the submit confirmation focuses once the round shows (17.1-13). */
 export const ACCEPTANCE_ROUND_ID = 'acceptance-round';
+/**
+ * Whether a link to `#acceptance-round` has no open round's panel to land on: a return's notification opens the round
+ * after it closed, so the section that tells of the closed round lands it instead.
+ */
+export const landsClosedRound = (id: string): boolean => id === ACCEPTANCE_ROUND_ID && document.getElementById(ACCEPTANCE_ROUND_ID) === null;
 export const ACCEPTANCE_ROUND_HEADING_ID = `${ACCEPTANCE_ROUND_ID}-heading`;
 
 const count = (value: number, one: string, many: string) => `${formatCount(value)} ${value === 1 ? one : many}`;
@@ -476,11 +481,15 @@ export function rationaleRequired(values: DecisionFormValues, risk?: DecisionRis
   return values.choice === 'Accept' || (risk !== undefined && act !== undefined && isExceptionDecision(risk, act));
 }
 
-/** §7.1's rationale label for the choice and the decider (Orchestrator amendment 5). */
+/**
+ * §7.1's rationale label for the choice and the decider (Orchestrator amendment 5). An Accept asks why treatment isn't
+ * practicable where the appetite the risk is judged under expects it treated (D-14; 17.1 D-27; decision 8's "Treatment is
+ * required"), read from the served `authority.treatmentExpected` (22 verification gap 2), never from who decides.
+ */
 export function rationaleLabel(values: DecisionFormValues, risk?: DecisionRisk, act?: ViewerDecisionAct): string {
   if (risk && act && isExceptionDecision(risk, act)) return 'Why the organisation runs this risk as an exception';
   if (values.choice !== 'Accept') return 'Rationale (optional)';
-  return risk?.authority && risk.authority.kind !== 'risk-owner' ? 'Why treatment isn’t practicable' : 'Why you accept this risk';
+  return risk?.authority?.treatmentExpected === true ? 'Why treatment isn’t practicable' : 'Why you accept this risk';
 }
 
 /** §7.1's segment label: `Proposal` for an owner on Critical. */

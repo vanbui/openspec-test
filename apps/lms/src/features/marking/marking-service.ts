@@ -5,6 +5,7 @@ import { currentSession, privateAccessToken, readPrivateToken } from '@/lib/auth
 import { markingDetailCapability, markingSaveCapability } from '@/features/access/route-registry';
 import { ownWritingResponseSchema } from '@/features/writing/released-feedback';
 import { documentIdSchema } from '@/features/classes/classes-schema';
+import { markingAmendInputSchema } from './marking-schema';
 import { feedbackLatestResponseSchema, feedbackRequestInputSchema, feedbackRequestResponseSchema, type FeedbackJob, type FeedbackLatest, markingQueueQuerySchema, markingQueueResponseSchema, type MarkingQueueData, markingReadInputSchema, markingSaveInputSchema, tutorMarkingResponseSchema } from './marking-schema';
 import { markingTransitionInputSchema, initialMarkingState, publishReady, transitionAcknowledged, type MarkingTransition, markingAcknowledged, rubricScore, type MarkingOutcome } from './marking-state';
 import { createAccessService, getShellAccess } from '@/features/access/access-service';
@@ -58,7 +59,7 @@ export async function markingIdentity(): ReturnType<MarkingAdmission> {
 }
 const malformedMarking = { status: 'unavailable', reason: 'malformed' } as const;
 export type MarkingControls = { publish: boolean; reset: boolean; suggest: boolean };
-export type FeedbackOutcome<T> = Result<T> | { status: 'conflict' };
+export type FeedbackOutcome<T> = Result<T> | { status: 'conflict' } | { status: 'consent-required' };
 export function createMarkingWorkspaceService(options: LmsServerClientOptions, identity: MarkingAdmission = markingIdentity) {
   const client = () => createLmsServerClient(options);
   async function admitted(scope?: string, save = false) {
@@ -91,7 +92,7 @@ export function createMarkingWorkspaceService(options: LmsServerClientOptions, i
     return { status: 'available', data: { publish: permitted(fresh.data.access, 'publish'), reset: permitted(fresh.data.access, 'reset'),
       suggest: permitted(fresh.data.access, 'ai_feedback_jobs') && permitted(fresh.data.access, 'ai_feedback_jobs/latest') } };
   }
-  function permitted(access: EffectiveAccess, action: MarkingTransition | 'ai_feedback_jobs' | 'ai_feedback_jobs/latest') {
+  function permitted(access: EffectiveAccess, action: MarkingTransition | 'amend' | 'ai_feedback_jobs' | 'ai_feedback_jobs/latest') {
     return hasCapability(access, { menuPath: markingDetailCapability.menuPath,
       operation: `${action === 'ai_feedback_jobs/latest' ? 'GET' : 'POST'}:/api/v1/lms/writing_submissions/{submissionId}/${action}` });
   }
@@ -106,7 +107,10 @@ export function createMarkingWorkspaceService(options: LmsServerClientOptions, i
       const body = { data: input.retryOfJobId ? { retryOfJobId: input.retryOfJobId } : {} };
       const result = await client().POST('/v1/lms/writing_submissions/{submissionId}/ai_feedback_jobs', { params: { path: { submissionId: input.submissionId } }, body });
       const after = await admitted(input.scope); if (after.status !== 'available') return after;
-      if (result.response.status === 409) return { status: 'conflict' };
+      if (result.response.status === 409) {
+        const code = (result.error as { error?: { details?: { code?: unknown } } } | undefined)?.error?.details?.code;
+        return code === 'AI_CONSENT_REQUIRED' ? { status: 'consent-required' } : { status: 'conflict' };
+      }
       if (result.response.status !== 202 && result.response.status !== 200) return responseFailure(result.response) ?? malformedMarking;
       const job = feedbackRequestResponseSchema.safeParse(result.data);
       return job.success ? { status: 'available', data: { job: job.data.data, created: result.response.status === 202 } } : malformedMarking;
@@ -161,6 +165,32 @@ export function createMarkingWorkspaceService(options: LmsServerClientOptions, i
           suggest: permitted(fresh.data.access, 'ai_feedback_jobs') && permitted(fresh.data.access, 'ai_feedback_jobs/latest') } } };
     },
     publish: (raw: unknown) => transition('publish', raw),
+    /** TUT-12: replace a published mark in one transition; the mark stays released throughout. */
+    async amend(raw: unknown): Promise<MarkingOutcome> {
+      const parsed = markingAmendInputSchema.safeParse(raw);
+      if (!parsed.success) return malformedMarking;
+      const input = parsed.data;
+      const actor = await admitted(input.scope); if (actor.status !== 'available') return actor;
+      if (!permitted(actor.data.access, 'amend')) return { status: 'refused' };
+      const current = await load(input.submissionId, input.scope); if (current.status !== 'available') return current;
+      const row = current.data;
+      if (row.submissionStatus !== 'SUBMITTED' || !row.published || !row.releasedAt || row.updatedAt !== input.expectedUpdatedAt) return { status: 'conflict' };
+      const score = rubricScore(row.writingHomework.criteria, input.tutorRubric);
+      if (!score.valid || !score.complete || score.total !== input.finalScore) return malformedMarking;
+      try {
+        const { submissionId, scope: _scope, ...data } = input;
+        const result = await client().POST('/v1/lms/writing_submissions/{submissionId}/amend', { params: { path: { submissionId } }, body: { data } });
+        const after = await admitted(input.scope); if (after.status !== 'available') return after;
+        if (result.response.status === 409) return { status: 'conflict' };
+        const failure = responseFailure(result.response); if (failure) return failure;
+        const projected = project(result.data, submissionId);
+        if (projected.status !== 'available') return projected;
+        const next = projected.data;
+        // Acknowledged only when the released mark is exactly the amendment, at a higher version.
+        return next.published && next.releasedAt && (next.markVersion ?? 1) > (row.markVersion ?? 1) && next.tutorFeedback === data.tutorFeedback
+          && next.finalScore === data.finalScore && next.amendmentNote === data.amendmentNote ? projected : malformedMarking;
+      } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }
+    },
     reset: (raw: unknown) => transition('reset', raw),
     async refresh(raw: unknown): Promise<MarkingOutcome> {
       const parsed = markingReadInputSchema.safeParse(raw);
@@ -209,7 +239,8 @@ export function createMarkingQueueService(options: LmsServerClientOptions, admis
     }
     try {
       const denied = await admittedQueue(); if (denied) return denied;
-      const { data, response } = await createLmsServerClient(options).GET('/v1/lms/writing_submissions', { params: { query: { ...parsed.data, queue: 'awaiting-marking' } } });
+      const { state, ...rest } = parsed.data;
+      const { data, response } = await createLmsServerClient(options).GET('/v1/lms/writing_submissions', { params: { query: { ...rest, queue: state } } });
       const revoked = await admittedQueue(); if (revoked) return revoked;
       if (response.status === 400) return { status: 'refused' };
       const failure = responseFailure(response); if (failure) return failure;
@@ -220,11 +251,19 @@ export function createMarkingQueueService(options: LmsServerClientOptions, admis
       const rows = body.data.data;
       if (pagination.page !== page || pagination.pageSize !== pageSize || pagination.pageCount !== Math.ceil(pagination.total / pageSize)
         || rows.length !== Math.min(pageSize, Math.max(0, pagination.total - (page - 1) * pageSize))
-        || rows.some((row, index) => index > 0 && rows[index - 1]!.documentId >= row.documentId)) return malformedMarking;
+        || new Set(rows.map(row => row.documentId)).size !== rows.length
+        // Each row belongs to the requested view and narrowing (the server already filtered; a mismatch is malformed).
+        || rows.some(row => (state === 'published') !== (row.published === true && !!row.releasedAt)
+          || (state === 'to-mark' && !!row.markedAt) || (state === 'ready-to-publish' && !row.markedAt)
+          || (parsed.data.classId !== undefined && row.lmsClass.documentId !== parsed.data.classId)
+          || (parsed.data.homeworkId !== undefined && row.writingHomework?.documentId !== parsed.data.homeworkId)
+          || (parsed.data.studentId !== undefined && row.student.documentId !== parsed.data.studentId))) return malformedMarking;
       const summaries = rows.map(row => ({ documentId: row.documentId, student: row.student,
         ...(row.writingHomework ? { writingHomework: { documentId: row.writingHomework.documentId, title: row.writingHomework.title } } : {}),
         ...(row.submissionStatus !== undefined ? { submissionStatus: row.submissionStatus } : {}),
         ...(row.submittedAt ? { submittedAt: row.submittedAt } : {}), ...(row.markedAt ? { markedAt: row.markedAt } : {}),
+        ...(row.published !== undefined ? { published: row.published } : {}), ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
+        lmsClass: row.lmsClass,
       }));
       return { status: 'available', data: { rows: summaries, pagination, classId: parsed.data.classId } };
     } catch (error) { return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' }; }

@@ -7,7 +7,7 @@ import { recordPracticeAnswer } from './practice-actions';
 import { SafeMath } from '@/features/content/safe-math';
 import { renderMathMarkdown } from '@idambox/math-markdown/render-math-markdown';
 import { PracticeSession } from './practice-session';
-import { acknowledgement, scope, set, subjectId } from './practice-test-data';
+import { acknowledgement, settledAcknowledgement, scope, set, subjectId } from './practice-test-data';
 import { dueItems } from './practice-schema';
 import type { PracticeOutcome } from './practice-service';
 const props = { scope, subjectId, optionContent: set.items.map(item => item.question.options.map((option, index) => <SafeMath key={index} label={option.text} html={renderMathMarkdown(option.text)} />)), items: dueItems([set]), content: [<p key="one">First safe question</p>, <p key="two">Second safe question</p>], more: false };
@@ -33,7 +33,7 @@ it('double click records once, reveals only acknowledgment, then focuses the nex
   expect(screen.getByRole('status')).toHaveTextContent('Checking answer');
   expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull();
   expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
-  await act(async () => finish({ status: 'available', data: acknowledgement }));
+  await act(async () => finish({ status: 'available', data: settledAcknowledgement }));
   expect(screen.getByRole('status')).toHaveTextContent('Correct');
   fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
   expect(screen.getByRole('heading')).toHaveFocus();
@@ -41,7 +41,7 @@ it('double click records once, reveals only acknowledgment, then focuses the nex
   expect(screen.getByRole('radio', { name: '2' })).not.toBeChecked();
 });
 it('retains selection and identical body after rejected transport, then completes with acknowledged count', async () => {
-  vi.mocked(recordPracticeAnswer).mockRejectedValueOnce(Error('lost')).mockResolvedValue({ status: 'available', data: acknowledgement });
+  vi.mocked(recordPracticeAnswer).mockRejectedValueOnce(Error('lost')).mockResolvedValue({ status: 'available', data: settledAcknowledgement });
   render(<PracticeSession {...props} items={[props.items[0]]} content={[props.content[0]]} />);
   fireEvent.click(screen.getByRole('radio', { name: '2' })); check();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry answer' }));

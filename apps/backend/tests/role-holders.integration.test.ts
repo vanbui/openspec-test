@@ -414,3 +414,51 @@ test("every caller but the Admin is refused 403 at the role holders export befor
     }
   }
 });
+
+/*
+ * 22 verification gap 7 (P22-E8; 22-19 truth 2; 22-UI-SPEC §10): a person's role change in the change log leads to that
+ * person. The read and its export take a closed `person` filter, one IdamBox User's documentId: the person, when they
+ * are in the review and the other filters select them, with the total equal to the rows; nobody otherwise. A reference
+ * to no one, or to someone outside the review, reads no row rather than a refusal, so the read never says who exists
+ * outside it (ruling 19). Anything but one reference is refused 400, and the read stays the Admin's alone.
+ */
+test("the person filter reads one person in the review with the total equal to the rows, refuses anything but one reference, and the export takes it too", async () => {
+  const h = await harnessPromise;
+  const bob = h.users.analyst;
+  const jane = h.users.owner;
+  const whole = await everyone(h, "role=all");
+
+  const onlyBob = await everyone(h, `role=all&person=${encodeURIComponent(bob)}`);
+  assert.deepEqual(idsOf(onlyBob), [bob], "PERSON_READS_THE_PERSON");
+  assert.equal(onlyBob.total, 1, "PERSON_TOTAL_EQUALS_THE_ROWS");
+  assert.deepEqual(onlyBob.people[0], personIn(whole, bob), "PERSON_ROW_AS_THE_WHOLE_REVIEW_READS_IT");
+  assert.deepEqual(onlyBob.roles, whole.roles, "PERSON_LEAVES_THE_SUMMARY_WHOLE");
+
+  // With the other filters: Jane is Requestor only, so she is read among everyone in the review, not under the default.
+  assert.deepEqual(idsOf(await everyone(h, `role=all&person=${encodeURIComponent(jane)}`)), [jane], "PERSON_REQUESTOR_ONLY_UNDER_ALL");
+  const janeByDefault = await everyone(h, `person=${encodeURIComponent(jane)}`);
+  assert.equal(janeByDefault.total, 0, "PERSON_AND_THE_DEFAULT_ROLE_FILTER_COMBINE");
+  assert.equal((await everyone(h, `role=all&status=inactive&person=${encodeURIComponent(bob)}`)).total, 0, "PERSON_AND_STATUS_COMBINE");
+
+  // A well-formed reference to nobody reads no row, as a person outside the review does.
+  const nobody = await everyone(h, "role=all&person=nobody00000000000000000000");
+  assert.deepEqual([nobody.total, nobody.people.length], [0, 0], "PERSON_NOBODY_READS_NO_ROW");
+
+  for (const query of ["person=", "person=bob%20doe", `person=${"a".repeat(65)}`, `person=${bob}&person=${jane}`, "person=bob%2Fdoe", "person[$ne]=x", "person=b%C3%B6b"]) {
+    const refused = await send(h, h.identities.admin, `${ROLE_HOLDERS}?role=all&${query}`);
+    assert.equal(refused.status, 400, `ROLE_HOLDERS_PERSON_REFUSED_${query}: ${refused.status}`);
+    assert.equal((refused.body.error as Json | undefined)?.message, "CSRM role holders query is invalid.", `ROLE_HOLDERS_PERSON_REFUSAL_SHAPE_${query}`);
+  }
+  for (const identity of [h.identities.analyst, h.identities.owner, h.identities.serviceAnalystAgent]) {
+    const refused = await send(h, identity, `${ROLE_HOLDERS}?role=all&person=${encodeURIComponent(bob)}`);
+    assert.equal(refused.status, 403, `ROLE_HOLDERS_PERSON_STILL_THE_ADMINS_${identity}: ${refused.status}`);
+  }
+
+  // The export: the same one person, the filter logged, and the same refusal.
+  const file = await exportedWith(h, `format=csv&role=all&person=${encodeURIComponent(bob)}`);
+  assert.equal(file.response.headers.get("x-csrm-row-count"), "1", "PERSON_EXPORT_ROW_COUNT");
+  assert.deepEqual(readExportCsv(file.bytes).slice(1), onlyBob.people.map(holderRow), "PERSON_EXPORT_ROWS");
+  assert.deepEqual(file.events[0]!.event.filters, { role: "all", status: "any", person: bob }, "PERSON_EXPORT_LOGGED_FILTERS");
+  const refusedExport = await send(h, h.identities.admin, `${ROLE_HOLDERS}/export?format=csv&person=bob%20doe`);
+  assert.equal(refusedExport.status, 400, "PERSON_EXPORT_REFUSED");
+});

@@ -23,6 +23,7 @@ import {
   riskExposureAdditionsFixture,
   riskHeatMapFixture,
   riskTrendReportFixture,
+  unavailableRiskTrendReportFixture,
 } from './test-fixtures';
 
 /*
@@ -173,6 +174,14 @@ describe('the leadership view', () => {
     const overdue = within(summary).getByRole('link', { name: /^Reviews overdue 2 Accepted risks and exceptions$/ });
     expect(overdue).toHaveAttribute('href', acceptedReviewRows(riskExposure.acceptedReviews)[0]!.cells![0]!.href);
     expect(overdue).toHaveAttribute('href', '/app/risks?stage=released&state=open&treatmentAction=Accept&decisionReview=overdue');
+  });
+
+  it('says why the trend is not available, with no chart and no error (22-23; pilot amendment 6)', () => {
+    render(<LeadershipView reads={reads({ riskTrend: ok(unavailableRiskTrendReportFixture(12) as RiskTrendReport) })} />);
+    const trendSection = section('Open released risks by residual rating');
+    expect(within(trendSection).getByText('Not available')).toBeInTheDocument();
+    expect(within(trendSection).getByText('The trend is over its counting limits, so no partial figure is shown.')).toBeInTheDocument();
+    expect(within(trendSection).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('links each figure as its report page links it: now, a matrix cell, under assessment, a median, an ageing cell, a review cell and the failed runs', () => {
@@ -370,7 +379,7 @@ describe('the leadership view’s layouts', () => {
 
   /* 21-UI-REVIEW UI-2: under the h3 caption and the h4 `Queue ageing`, the empty ageing heads at h5, never back up at h3. */
   it('heads an empty queue ageing below its h4, so the section’s outline never steps back up', () => {
-    const noOpen = { rows: [], total: 0 };
+    const noOpen = { rows: [], total: 0, notRecorded: 0 };
     const emptyAgeing = { ...cycleTimes, queueAgeing: { ...cycleTimes.queueAgeing, team: { ...cycleTimes.queueAgeing.team, ...noOpen }, yours: { ...cycleTimes.queueAgeing.yours, ...noOpen } } } as CycleTimesReport;
     render(<LeadershipView reads={reads({ cycleTimes: ok(emptyAgeing) })} />);
 

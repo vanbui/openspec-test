@@ -33,7 +33,7 @@ import { emptyRiskAiProvenance, markFieldsConfirmedFromRun, parseRiskAiProvenanc
 import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-proposal-decisions";
 import { AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, initialRiskAiProvenance } from "../../../api/csrm-assessment/services/assessment-workflow";
 import { assertAssessmentRiskRoom, createRiskWithinMutation, RiskWorkflowError, updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../../api/csrm-risk/services/risk-workflow";
-import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, unitApplyValues, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
+import { aiAcceptCheck, isUnitStale, normaliseRiskValues, residualRatingAfter, unitApplyValues, withRatingsInForce, type AiAcceptRefusal, type ChangeUnit } from "./field-units";
 import { isResidualUnitStale } from "../residual-reassessment/residual-reassessment";
 import type { RiskChangeUnitItem, RiskDecisionEvent, RiskProposalItem, RiskProposalOperation, RiskSuggestionItem } from "./risk-proposal-envelope";
 
@@ -173,7 +173,10 @@ async function riskTypeIdByName(strapi: DecisionStrapi, name: string | null): Pr
 
 /* "Add to assessment" (D-33): the proposed Risk through the create path, then its AI provenance naming the run. */
 async function addSuggestedRisk(input: ApplyInput, run: RiskProposalDecisionRun, item: RiskSuggestionItem): Promise<string> {
-  const proposed = item.proposed;
+  // 22-REVIEW-BACKEND HI-01: the ratings the bands in force derive, and a proposed Accept checked under the appetite in force.
+  const proposed = withRatingsInForce(item.proposed);
+  const acceptRefused = proposed.treatmentAction === "Accept" ? aiAcceptCheck({ residualRating: proposed.residualRating, plan: proposed.treatmentPlan, hasPlannedControl: false }) : null;
+  if (acceptRefused) refusal(ACCEPT_REFUSALS[acceptRefused].message, ACCEPT_REFUSALS[acceptRefused].reason);
   // The Phase 18 code review amendment R4 (TS-01): the 1,000-risk bound, counted under the lock before each create; its
   // 409 ASSESSMENT_RISK_LIMIT rolls back every decision of the call, as the call's other refusals do.
   await assertAssessmentRiskRoom(input.strapi, String(relationId(input.assessment)));
@@ -249,13 +252,15 @@ async function confirmChange(input: ApplyInput, run: RiskProposalDecisionRun, un
   if (isUnitStale(change, risk) || isResidualUnitStale(unit, risk)) refusal("The risk has changed since the AI proposed this, so it can only be rejected.", "AI_PROPOSAL_STALE");
   const provenance = storedProvenance(risk);
   const fieldFacts: Record<string, AiFieldFact | null> = Object.fromEntries(unit.fields.map((field) => [field, (provenance?.fields as Record<string, AiFieldFact | undefined> | undefined)?.[field] ?? null]));
+  // 22-REVIEW-BACKEND HI-01: the ratings the bands in force derive, recorded as applied so an Undo finds what was written.
+  const values = unitApplyValues(change);
   await asDecisionError(() => updateRiskWithinMutation({
     strapi: input.strapi,
     assessment: input.assessment,
     actorDocumentId: input.analystDocumentId,
     source: { kind: "ai-run", runDocumentId: run.runId, proposalItem: unit.key },
     riskDocumentId: unit.riskDocumentId,
-    fields: unitApplyValues(change),
+    fields: values,
     humanAnalyst: input.humanAnalyst,
   }));
   const confirmed = markFieldsConfirmedFromRun(provenance ?? emptyRiskAiProvenance(run.runId, unit.key), unit.fields, run.runId, input.analystDocumentId, at, { sources: unit.sources ?? [] });
@@ -263,7 +268,7 @@ async function confirmChange(input: ApplyInput, run: RiskProposalDecisionRun, un
   addEvent(run, {
     at, by: input.analystDocumentId, item: unit.key, action: "accepted",
     before: { riskDocumentId: unit.riskDocumentId, values: unit.base, fieldFacts },
-    applied: { riskDocumentId: unit.riskDocumentId, values: unit.proposed },
+    applied: { riskDocumentId: unit.riskDocumentId, values },
   });
 }
 

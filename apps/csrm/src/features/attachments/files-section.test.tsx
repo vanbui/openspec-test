@@ -141,6 +141,18 @@ function emptySection(summary: RequestAttachmentSummary, viewer: FilesSectionPro
  * `No files` with the line that says why (§1.2, §3.6).
  */
 describe('the Files section’s empty states and lines (§1.2, §3.6, §3.7)', () => {
+  /* 22-30 (D-17; 22-UI-SPEC §6.6): the retention line reads the served years, the Admin's records retention. */
+  it('says how long the files are kept after the request closes, from the served years', () => {
+    const read = page([attachment()]);
+    section({ attachments: { ...read, meta: { ...read.meta, retentionYears: 10 } } });
+    expect(screen.getByText('Files are kept for 10 years after the request closes.')).toHaveClass('text-xs');
+  });
+
+  it('says nothing about retention when the files could not be read', () => {
+    section({ attachments: null });
+    expect(screen.queryByText(/after the request closes\.$/)).toBeNull();
+  });
+
   it('tells the Requestor of a submitted request to add files with a note', () => {
     emptySection(submittedSummary);
     expect(screen.getByText('No files yet')).toBeInTheDocument();
@@ -466,14 +478,14 @@ describe('the section’s AI line (§5.1; UI-D21)', () => {
 
   it('names the classification and the approved limit when the request is classified above it, with no switch', async () => {
     analystSection({ canChange: false, refusal: 'AI_CLASSIFICATION_ABOVE_CEILING', classification: 'Restricted', ceiling: 'Internal' });
-    expect(screen.getByText('Files can’t be included in the AI inputs: this request’s information is classified Restricted, above the Internal limit the AI provider is approved for.', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('Files can’t be included in the AI inputs: this request’s information is classified Restricted, above the Internal limit the AI provider is approved for. The Admin sets this limit in the AI data policy.', { exact: true })).toBeInTheDocument();
     await controlLoaded();
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('says the AI provider isn’t approved yet when no policy is set', async () => {
     analystSection({ canChange: false, refusal: 'AI_POLICY_NOT_CONFIGURED', classification: 'Internal', ceiling: null });
-    expect(screen.getByText('Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. Contact your administrator.', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('Files can’t be included in the AI inputs, because the AI provider hasn’t been approved for any information classification yet. The Admin sets this limit in the AI data policy.', { exact: true })).toBeInTheDocument();
     await controlLoaded();
     expect(screen.queryByRole('switch')).toBeNull();
   });

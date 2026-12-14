@@ -1,5 +1,43 @@
 # Milestones
 
+## v3.0 LMS v3.0 (Planned)
+
+Created 2026-12-06 from v2.0's unstarted Phases 21, 22, 24 and 25, renumbered 22 to 25: notifications and messaging, Tutor authoring and homework types, reports and business oversight, and young learners and curriculum (13 requirements). FAM-06, subjects on the family enrolment form, joined on 2026-12-12 (14). To be scoped next (`ROADMAP.md`, "v3.0").
+
+## v2.0 LMS Tutoring Portal (Shipped: 2026-12-13)
+
+**Delivered:** The LMS is now a portal a K–12 tutoring centre can run on. Students have one place for what's due and one for what came back. Tutors work class-first. Parents see only their own children. The centre runs enrolment, people, classes, timetable, imports and exports in the web app, with an audit page.
+
+**Phases completed:** 7 phases (15 to 21), 73 plans, plus Phase 15's part 1
+**Timeline:** 2026-11-26 → 2026-12-13 (18 days)
+**Change size (committed):** `apps/lms` 464 files, +56,578 / −21,692 lines; LMS backend source and tests 194 files, +30,766 / −2,144. The shared contract, seeds and clients also changed. No new runtime dependency.
+**Requirements:** 47/48 satisfied; ENR-07 is partial. Audit `milestones/v2.0-MILESTONE-AUDIT.md`: status tech_debt.
+
+**Key accomplishments:**
+- Student clarity: autosaved writing, one To do list, one result page, their own state on every test, readable progress, and practice that counts towards mastery.
+- Tutor workspace: class roster and gradebook, a page per Student, a filterable queue, "Publish and next", and versioned amendments to a published mark.
+- Role navigation and Home pages for Students and Tutors, and a dated timetable with cancellations, make-ups and attendance.
+- A Parent Role limited to linked children, one form for several children, and guardian consent that gates AI-assisted marking.
+- An LMS Administrator Role with 49 operations in the web app: the whole enrolment lifecycle, people, classes, timetable, placement, CSV import with preview, and CSV or XLSX export. Five sets of Strapi admin screens were retired.
+- An immutable audit page and a per-learner history of who opened the records.
+
+**Closeout:** override_closeout. Phase 21 is human_needed: 13 manual UAT tests were accepted for a deferred run by vanbui on 2026-12-12. At the close the operator confirmed billing as out of scope, and accepted that a Student who transfers mid-term no longer sees results from the old class.
+
+Known verification overrides: 2 newly acknowledged, 5 carried forward from a prior close (see STATE.md Deferred Items).
+
+### Known Gaps
+
+- **ENR-07** (an administrator approves or rejects an enrolment, and the family is told): the software is complete on automated evidence. Email to a real inbox and a real family contact (UAT tests 11 and 12) have not been run.
+- **Acceptance criterion 2:** the journeys have not been repeated by hand with the new personas.
+- **Acceptance criterion 6:** the capability matrix has not been re-run; K7 (billing) is decided.
+- **Not run at the close:** the whole backend suite after the close-out fixes, the performance suite, live Keycloak journeys and GitHub CI. The operator will run the full suites after the close and fix what they find.
+- **PostgreSQL gate run 2026-12-13 after the close, on the committed fixes (`566f87890`):** 97 test files, 4,626 of 4,632 passed, 0 skipped. The failures were in four files and came from the host, not the product: local settings with LMS seeding on (`lms-role-migration`, `lms-birthright-postgres`, `served-operations`) and a fixture's raw timestamp write outside UTC (`lms-tutor-workspace`). All four files pass on PostgreSQL with LMS seeding off, or with `TZ=UTC`. The four files' test setup was then fixed (seed flags pinned in both shared boot helpers, a `Date` in the fixture) and they pass under the host's own settings on the merged tree `2105387d7`.
+- **Open defect (CSRM P22-E11), reproduced 2026-12-13 on `2105387d7`:** the relation-transaction fix `d8daac80e` makes some relation writes outside LMS wait 60 s for SQLite's only connection and fail. CSRM attachment upload returns 500 (`questionnaire-ai-proposals.integration`, two cases) and one owner update times out (`shared-view-governance.integration`). Both files run on SQLite only, so the PostgreSQL gate did not cover them. **Fixed 2026-12-14 in `2398f5978`:** the wait happens only when something has replaced `db.transaction` with a function bound to the real database, as those tests' doubles do; the real upload route is not affected. The wrapper now calls Strapi's own method. On SQLite the two CSRM files, the Tutor Role file and the attachment files pass (150 passed, 2 PostgreSQL cases skipped).
+
+**Known tech debt:** the code scan `iam-write-discipline.unit` exceeds its 60 s limit (117 s alone, no violation found). Validation and security records are missing or incomplete for Phases 15 to 21. See the audit for the full list.
+
+---
+
 ## v1.1 LMS UI Consistency and Usability (Shipped: 2026-11-26)
 
 **Delivered:** Every LMS page uses one set of shared page, form, list and state components, guarded by lint. Every role lands on a page meant for it. Students and Tutors see what to do next from the dashboard. Tutors mark comfortably on a phone. AI stays advisory, and publish stays the only release.

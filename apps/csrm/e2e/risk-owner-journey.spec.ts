@@ -917,6 +917,7 @@ export async function contestRoundOne(ctx: JourneyContext): Promise<void> {
 
     const returned = `Riley Chen sent the assessment back in acceptance round 1: ${record}`;
     await openNotification(jane, returned, new RegExp(`${escapeRegExp(participantPath(ctx.records.assessmentId))}#acceptance-round$`), 'PD172-05 (Jane)');
+    await expect(jane.getByRole('region', { name: 'Acceptance round 1 returned', exact: true }), 'PD172-05 (Jane) lands on the round').toBeFocused();
     await expect(jane.getByRole('heading', { level: 2, name: 'Acceptance round 1 returned', exact: true })).toBeVisible();
     await openNotification(bob, returned, new RegExp(`${escapeRegExp(editorPath(ctx))}#review-and-submit$`), 'PD172-05 (Bob)');
     await expectBobCannotContest(bob, 'PD172-05 Bob');

@@ -7,7 +7,7 @@
  */
 import { recordRiskHistory, type RiskHistoryEntry } from "../../api/csrm-risk-history-event/services/risk-history";
 import { utcToday } from "../insights/utc-date";
-import { RATING_FIELDS, resolveRatingWrite, overlayStageWrite, type RatingWriteRefusal } from "../risk-scale";
+import { RATING_FIELDS, isException, resolveRatingWrite, overlayStageWrite, riskAppetite, scaleLabel, type RatingWriteRefusal } from "../risk-scale";
 import type { HistoryValue, RiskHistoryFieldChange } from "../risk-history-changes";
 import { withReleasedRiskMutation } from "./release-baseline";
 import { writeReleasedRiskFields } from "./release-baseline-overlay";
@@ -321,8 +321,11 @@ export async function takeAnalystAct(input: Readonly<{ strapi: unknown; state: u
         if (!resolution.ok) throw new TreatmentActError(400, "CSRM residual review is invalid.", ratingReason(resolution.reason));
         const fields: RecordValue = { ...parsed.fields, residualRatingRationale: parsed.rationale };
         overlayStageWrite(fields, "residual", resolution.write);
-        const rating = text(fields[RATING_FIELDS.residual.rating]) ?? text(current.residualRating);
-        if (current.isExempted === true && rating !== "Critical") Object.assign(fields, { isExempted: false, exemptionReviewDate: null });
+        const rating = scaleLabel("rating", text(fields[RATING_FIELDS.residual.rating]) ?? text(current.residualRating));
+        // D-14 (22 verification gap 1; P22-E3): a time-limited exception ends when the new rating is not an exception
+        // under the risk appetite in force (the review is after release, so no round's snapshot applies), never by a fixed
+        // rating: the Admin may give High the executive approver's exception.
+        if (current.isExempted === true && (rating === null || !isException(rating, riskAppetite()))) Object.assign(fields, { isExempted: false, exemptionReviewDate: null });
         const changes: RiskHistoryFieldChange[] = [];
         for (const [key, value] of Object.entries(fields)) {
           const before = key === "exemptionReviewDate" ? instant(current[key]) : (typeof current[key] === "boolean" ? current[key] as boolean : text(current[key]));

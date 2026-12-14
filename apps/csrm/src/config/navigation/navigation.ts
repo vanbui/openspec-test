@@ -10,11 +10,16 @@ import {
   HouseIcon,
   InboxIcon,
   LayersIcon,
+  ListTreeIcon,
+  ScrollTextIcon,
   ServerIcon,
+  Settings2Icon,
+  Share2Icon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   Table2Icon,
+  UserCogIcon,
   UserRoundCheckIcon,
 } from 'lucide-react';
 
@@ -146,10 +151,49 @@ const home: NavigationItem = { href: homeHref, label: pageHeadings.home, capabil
 const myRequests: NavigationItem = { href: '/app/requests', label: pageHeadings.myRequests, capability: 'assessment-request:read', icon: FileTextIcon, count: 'myRequestsNeedingAction' };
 const newRequest: NavigationItem = { href: '/app/requests/new', label: pageHeadings.newRequest, capability: 'assessment-request:create', icon: FilePlus2Icon };
 /*
+ * 17.1-UI-SPEC §11.2: the assessments waiting for the viewer ("My risk assessments, 1 needs you"), opening the list it
+ * counts. Every actor's, analysts included (17 D-28).
+ */
+const myRiskAssessments: NavigationItem = { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingYou', countHref: '/app/assessments?awaiting=me' };
+/*
  * Phase 20 (20-19; D-20; UI-D10; pilot amendment 13): every person's risks and treatments, counted by what needs them and
  * opening that list while the count shows. Its icon is one this module already imports, so the shell loads no new icon.
  */
 const myRisks: NavigationItem = { href: '/app/my-risks', label: pageHeadings.myRisks, capability: 'my-risks:read', icon: ClipboardCheckIcon, count: 'myRisksNeedingYou', countHref: '/app/my-risks?show=needs-you' };
+
+/*
+ * Reference data (11 §1.1 rows 8 to 11; Phase 22, 22-UI-SPEC §1.1): read on `reference-data:read`, held by Security
+ * Analysts and the Admin; the write controls and routes are gated on `reference-data:manage` in the pages. No counts.
+ */
+const referenceDataSection: NavigationSection = {
+  id: 'reference-data',
+  label: 'Reference data',
+  prefetch: 'intent',
+  items: [
+    { href: '/app/admin/risk-types', label: administrationConfig['risk-types'].pluralLabel, capability: 'reference-data:read', icon: LayersIcon },
+    { href: '/app/admin/controls', label: administrationConfig.controls.pluralLabel, capability: 'reference-data:read', icon: SlidersHorizontalIcon },
+    { href: '/app/admin/information-systems', label: administrationConfig['information-systems'].pluralLabel, capability: 'reference-data:read', icon: ServerIcon },
+    { href: '/app/admin/information-assets', label: administrationConfig['information-assets'].pluralLabel, capability: 'reference-data:read', icon: DatabaseIcon },
+  ],
+};
+
+/*
+ * Phase 22 (22-18; D-24; 22-UI-SPEC §1.1, items 5 to 9): the Admin's configuration and access review. The pages behind
+ * these items arrive in 22-19 to 22-23; each gates itself on the same capability (§2). Occasional destinations, so they
+ * prefetch on intent as Reference data does (UI-D8). No counts.
+ */
+const administrationSection: NavigationSection = {
+  id: 'administration',
+  label: 'Administration',
+  prefetch: 'intent',
+  items: [
+    { href: '/app/admin/configuration', label: 'Configuration', capability: 'configuration:manage', icon: Settings2Icon },
+    { href: '/app/admin/divisions', label: 'Divisions and units', capability: 'configuration:manage', icon: ListTreeIcon },
+    { href: '/app/admin/shared-views', label: 'Shared views', capability: 'configuration:manage', icon: Share2Icon },
+    { href: '/app/admin/role-holders', label: 'Role holders', capability: 'access-review:read', icon: UserCogIcon },
+    { href: '/app/admin/change-log', label: 'Change log', capability: 'access-review:read', icon: ScrollTextIcon },
+  ],
+};
 
 /** The Requestor: New request first, then Home, then their own work (D-07, UI-SPEC §1.1). */
 export const requestorNavigationProfile: NavigationProfile = {
@@ -162,8 +206,7 @@ export const requestorNavigationProfile: NavigationProfile = {
       items: [
         myRequests,
         { href: '/app/questionnaires', label: pageHeadings.myQuestionnaires, capability: 'assessment-request:read', icon: ClipboardListIcon, count: 'questionnairesToAnswer' },
-        // 17.1-UI-SPEC §11.2: the assessments waiting for the viewer ("My risk assessments, 1 needs you"), opening the list it counts.
-        { href: '/app/assessments', label: pageHeadings.myRiskAssessments, capability: 'assessment-request:read', icon: ShieldCheckIcon, count: 'myRiskAssessmentsAwaitingYou', countHref: '/app/assessments?awaiting=me' },
+        myRiskAssessments,
         myRisks,
       ],
     },
@@ -198,33 +241,43 @@ export const analystNavigationProfile: NavigationProfile = {
         { href: '/app/reports', label: pageHeadings.reports, capability: 'assessment:review', icon: FileChartColumnIcon },
       ],
     },
-    {
-      id: 'reference-data',
-      label: 'Reference data',
-      prefetch: 'intent',
-      items: [
-        { href: '/app/admin/risk-types', label: administrationConfig['risk-types'].pluralLabel, capability: 'administration:manage', icon: LayersIcon },
-        { href: '/app/admin/controls', label: administrationConfig.controls.pluralLabel, capability: 'administration:manage', icon: SlidersHorizontalIcon },
-        { href: '/app/admin/information-systems', label: administrationConfig['information-systems'].pluralLabel, capability: 'administration:manage', icon: ServerIcon },
-        { href: '/app/admin/information-assets', label: administrationConfig['information-assets'].pluralLabel, capability: 'administration:manage', icon: DatabaseIcon },
-      ],
-    },
+    referenceDataSection,
     {
       id: 'own-requests',
-      // Phase 20 (20-19; UI-D10): the analyst's own work, their risks and treatments with their requests.
+      // Phase 20 (20-19; UI-D10): the analyst's own work, their requests, the assessments they take part in (17 D-28) and
+      // their risks and treatments.
       label: 'My own work',
       collapsible: { defaultCollapsed: true },
-      items: [myRequests, newRequest, myRisks],
+      items: [myRequests, newRequest, myRiskAssessments, myRisks],
     },
   ],
 };
 
 /**
- * The profile for a viewer, chosen from their capabilities: the Security Analyst's for `assessment:review`,
- * otherwise the Requestor's (D-06). Presentation only; it grants nothing.
+ * The Admin (Phase 22, 22-18; D-24; 22-UI-SPEC §1.1): the Requestor profile, then Reference data and Administration. It
+ * names no analyst route (D-W3): Reports, Alerts, the Risk register and the review lists are never the Admin's.
+ */
+export const adminNavigationProfile: NavigationProfile = {
+  primaryAction: requestorNavigationProfile.primaryAction,
+  sections: [...requestorNavigationProfile.sections, referenceDataSection, administrationSection],
+};
+
+/**
+ * A person holding Security Analyst and Admin (22-UI-SPEC §1.1): the analyst profile plus Administration, after Reference
+ * data, which renders once; the analyst's own work stays last and collapsed (D-08).
+ */
+export const analystAdminNavigationProfile: NavigationProfile = {
+  sections: analystNavigationProfile.sections.flatMap((section) => (section.id === referenceDataSection.id ? [section, administrationSection] : [section])),
+};
+
+/**
+ * The profile for a viewer, chosen from their capabilities (D-06; Phase 22, D-24): the Security Analyst's for
+ * `assessment:review`, with Administration when `configuration:manage` is also held; otherwise the Admin's for
+ * `configuration:manage`; otherwise the Requestor's. Presentation only; it grants nothing.
  */
 export function navigationProfileFor(granted: ReadonlySet<Capability>): NavigationProfile {
-  return can('assessment:review', granted) ? analystNavigationProfile : requestorNavigationProfile;
+  if (can('assessment:review', granted)) return can('configuration:manage', granted) ? analystAdminNavigationProfile : analystNavigationProfile;
+  return can('configuration:manage', granted) ? adminNavigationProfile : requestorNavigationProfile;
 }
 
 /**

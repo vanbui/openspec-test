@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   listNotifications: vi.fn(),
   listReportDefinitions: vi.fn(),
   getReport: vi.fn(),
+  getReportRecords: vi.fn(),
+  listRiskRegister: vi.fn(),
+  getRiskHeatMap: vi.fn(),
   getAnalystDashboard: vi.fn(),
   getRequestorHome: vi.fn(),
   notFound: vi.fn(),
@@ -37,7 +40,8 @@ vi.mock('@/features/questionnaires/questionnaire-service', async (importOriginal
 vi.mock('@/features/administration/administration-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/administration/administration-service')>(), listAdministrationControls: mocks.listAdministrationControls }));
 vi.mock('@/features/alerts/alert-service', () => ({ listAlerts: mocks.listAlerts, getAlertSummary: mocks.getAlertSummary }));
 vi.mock('@/features/notifications/notifications-service', () => ({ listNotifications: mocks.listNotifications }));
-vi.mock('@/features/reports/report-service', () => ({ getReport: mocks.getReport, listReportDefinitions: mocks.listReportDefinitions }));
+vi.mock('@/features/reports/report-service', () => ({ getReport: mocks.getReport, getReportRecords: mocks.getReportRecords, listReportDefinitions: mocks.listReportDefinitions }));
+vi.mock('@/features/risks/risk-service', async (importOriginal) => ({ ...await importOriginal<typeof import('@/features/risks/risk-service')>(), listRiskRegister: mocks.listRiskRegister, getRiskHeatMap: mocks.getRiskHeatMap }));
 vi.mock('@/features/analyst-dashboard/analyst-dashboard-service', () => ({ getAnalystDashboard: mocks.getAnalystDashboard }));
 vi.mock('@/features/home/requestor-home-service', () => ({ getRequestorHome: mocks.getRequestorHome }));
 vi.mock('@/lib/testing/e2e-ui-state', () => ({
@@ -58,6 +62,8 @@ import { AlertsContent } from '../../../app/(app)/app/alerts/page';
 import { NotificationsContent } from '../../../app/(app)/app/notifications/page';
 import { ReportIndexContent } from '../../../app/(app)/app/reports/(report-index)/page';
 import ReportPage, { ReportDetailContent } from '../../../app/(app)/app/reports/[reportKey]/page';
+import ReportRecordsPage from '../../../app/(app)/app/reports/[reportKey]/records/page';
+import { RiskRegisterContent } from '../../../app/(app)/app/risks/(register)/page';
 import HomePage from '../../../app/(app)/app/page';
 import { AnalystHomeContent } from '@/features/home/analyst-home';
 import { emptyAnalystDashboard } from '../../features/analyst-dashboard/analyst-dashboard-presentation';
@@ -112,7 +118,7 @@ beforeEach(() => {
   calls.length = 0;
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.current.mockResolvedValue({ displayName: 'Security Analyst' });
-  mocks.granted.mockResolvedValue(new Set(['administration:manage']));
+  mocks.granted.mockResolvedValue(new Set(['reference-data:read']));
   mocks.can.mockImplementation(() => { calls.push('capability'); return true; });
   mocks.listMyQuestionnaires.mockImplementation(async () => { calls.push('my-questionnaires'); return { data: { questionnaires: [], pagination: success.data.pagination }, error: null }; });
   mocks.listMyRiskAssessments.mockImplementation(async () => { calls.push('my-assessments'); return success; });
@@ -221,7 +227,10 @@ describe('Requestor isolation on restricted routes', () => {
     expect(mocks.listAdministrationControls).not.toHaveBeenCalled();
     expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ui-state]')).toBeNull();
-    expect(screen.getByRole('alert')).toBeVisible();
+    // Phase 22 (22-UI-SPEC §2): a first-line person at a reference list.
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have permission to view reference data');
+    expect(screen.getByRole('alert')).toHaveTextContent('Reference data is for Security Analysts and the Admin. Your workspace shows the work you can open.');
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/app');
   });
 
   it('denies Alerts at its capability gate before any alert read or fixture', async () => {
@@ -315,6 +324,132 @@ describe('Requestor isolation on restricted routes', () => {
     expect(document.querySelector('[data-ui-state]')).toBeNull();
     expect(screen.getByRole('alert')).toBeVisible();
     expect(screen.queryByText(restrictedRecord)).toBeNull();
+  });
+});
+
+/*
+ * Phase 22 (22-18; ruling 18; 21 D-25; D-24; T-22-54): the Admin holds the Requestor's birthright grants and the four
+ * Phase 22 capabilities, never `assessment:review` or `risk:manage`. At every Phase 21 route, Alerts, the Risk register
+ * and the analyst review lists the Admin gets 10 §11.1's permission state before any read or fixture, and the Admin's
+ * Home is the Requestor's, with no figure, tile or dashboard read. Presentation only: Strapi refuses each read (22-04).
+ */
+describe('Admin isolation on analyst routes', () => {
+  // The Admin's development grants (development-capabilities.ts): the Requestor's, the four Phase 22 capabilities and the
+  // four reference-list exports.
+  const adminGrants = [
+    'assessment-request:create', 'assessment-request:read', 'my-requests:export', 'my-questionnaires:export',
+    'my-risk-assessments:export', 'released-assessment:export', 'notification:read', 'my-risks:read',
+    'reference-data:read', 'reference-data:manage', 'configuration:manage', 'access-review:read',
+    'risk-types:export', 'controls:export', 'information-systems:export', 'information-assets:export',
+  ];
+
+  function signInAsAdmin() {
+    mocks.current.mockResolvedValue({ displayName: 'Admin' });
+    mocks.granted.mockResolvedValue(new Set(adminGrants));
+    mocks.can.mockImplementation((capability: string, granted: ReadonlySet<string>) => {
+      calls.push('capability');
+      return granted.has(capability);
+    });
+  }
+
+  function expectNoAnalystRead({ fixture = true }: { fixture?: boolean } = {}) {
+    for (const read of [
+      mocks.listReportDefinitions, mocks.getReport, mocks.getReportRecords, mocks.listRiskRegister, mocks.getRiskHeatMap,
+      mocks.listAlerts, mocks.getAlertSummary, mocks.getAnalystDashboard, mocks.listAssessmentRequests,
+      mocks.listAnalystAssessments, mocks.listQuestionnairesForReview,
+    ]) expect(read).not.toHaveBeenCalled();
+    if (!fixture) return;
+    expect(mocks.resolveE2eUiState).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ui-state]')).toBeNull();
+  }
+
+  it('refuses the Reports index (ReportIndexContent) before any report read or fixture', async () => {
+    signInAsAdmin();
+    render(await ReportIndexContent({ searchParams: params }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
+    expect(document.querySelector('a[href^="/app/reports/"]')).toBeNull();
+  });
+
+  it.each([
+    'risk-exposure', 'treatment-performance', 'assessment-throughput', 'control-effectiveness',
+    'cycle-times', 'risk-trend', 'ai-assistance',
+  ])('refuses the %s report page before any read or fixture', async (reportKey) => {
+    signInAsAdmin();
+    render(await ReportPage({ params: Promise.resolve({ reportKey }), searchParams: params }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(mocks.notFound).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it.each(['cycle-times', 'risk-trend', 'ai-assistance'])('refuses the %s report records (ReportRecordsPage) before any read', async (reportKey) => {
+    signInAsAdmin();
+    render(await ReportRecordsPage({ params: Promise.resolve({ reportKey }), searchParams: params }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(mocks.notFound).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to reports');
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it.each([
+    ['the list display', {}],
+    ['the heat-map display', { display: 'heat-map' }],
+  ] as const)('refuses the Risk register (RiskRegisterContent) in %s before any register or heat-map read', async (_name, query) => {
+    signInAsAdmin();
+    render(await RiskRegisterContent({ searchParams: Promise.resolve(query) }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.querySelector('a[href^="/app/risks/"]')).toBeNull();
+  });
+
+  it('refuses Alerts (AlertsContent) before any alert read or fixture', async () => {
+    signInAsAdmin();
+    render(await AlertsContent({ searchParams: params }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to alerts');
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it.each([
+    ['review queue', async () => AssessmentRequestListContent({ searchParams: params })],
+    ['Assigned to me', async () => AssignedRequestListContent({ searchParams: params })],
+    ['questionnaire review', async () => QuestionnaireReviewsPage({ searchParams: params })],
+    ['assessment review', async () => AssessmentListContent({ searchParams: params })],
+  ] as const)('refuses the %s list before any analyst read or fixture', async (_name, route) => {
+    signInAsAdmin();
+    render(await route());
+    expectNoAnalystRead();
+    expect(screen.getByRole('alert')).toBeVisible();
+  });
+
+  it('refuses the analyst Home content before any dashboard read, fixture or partial selector', async () => {
+    signInAsAdmin();
+    render(await AnalystHomeContent({ searchParams: Promise.resolve({ __e2eState: 'error', __e2ePartial: 'analyst-top-alerts-error' }) }));
+    expect(calls).toEqual(['capability']);
+    expectNoAnalystRead();
+    expect(mocks.resolveE2eAnalystDashboardPartial).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-slot="kpi-tile"]')).toBeNull();
+  });
+
+  it('gives the Admin at /app (HomePage) the Requestor Home with no figure, tile or dashboard read', async () => {
+    signInAsAdmin();
+    mocks.resolveE2eUiState.mockImplementation(() => { calls.push('fixture'); return undefined; });
+    render(await resolveServerTree(await HomePage({ searchParams: Promise.resolve({}) })));
+    expect(calls[0]).toBe('capability');
+    expect(mocks.getRequestorHome).toHaveBeenCalledTimes(1);
+    expect(calls).not.toContain('analyst-dashboard');
+    expect(calls).not.toContain('analyst-partial');
+    expectNoAnalystRead({ fixture: false });
+    expect(document.querySelector('[data-slot="kpi-tile"], [data-slot="analyst-dashboard"]')).toBeNull();
+    for (const figure of ['Queue ageing', 'Reviews due', 'Failed AI runs', 'Failed in the last 7 days']) expect(screen.queryByText(figure)).toBeNull();
+    expect(document.querySelector('a[href^="/app/risks"], a[href^="/app/review/"], a[href^="/app/reports"], a[href^="/app/alerts"]')).toBeNull();
   });
 });
 

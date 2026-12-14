@@ -451,3 +451,63 @@ test("every caller but the Admin is refused 403 at the change log export: Bob, J
     assert.equal(refused.text.includes(REASON), false, `CHANGE_LOG_EXPORT_REFUSAL_DISCLOSES_${identity}`);
   }
 });
+
+/*
+ * Phase 22 review (22-REVIEW-BACKEND LW-02): the export's About sheet names the person a `changedBy` filter references
+ * only when that person is in the review (ruling 19), as role holders' Person chip does; anyone else is written as the
+ * reference the filter gave, so the export never confirms who exists outside the review or reads their name.
+ */
+test("the change log export names a changed-by person only within the review: the Admin by name, someone outside the review by the reference given (22 review LW-02; ruling 19)", async () => {
+  const h = await harnessPromise;
+  await setUp(h);
+  const backend = await backendOf(h);
+  const suffix = tag();
+  // Inactive and holding no CSRM role, so outside the review (ruling 19), as an lms-only learner is.
+  const outsider = await backend.db.query(USER_UID).create({ data: {
+    documentId: `changelogoutsider${process.pid}x${sequence}`, username: `outside-review-${suffix}`, email: `outside-review-${suffix}@example.test`,
+    firstName: "Otto", lastName: `Side ${suffix}`, displayName: `Otto Side ${suffix}`, accountStatus: "inactive", protected: false, grantsGeneration: 0,
+  } });
+  const filtersOf = async (changedBy: string): Promise<string> => {
+    const exported = await exportedLog(h, `format=xlsx&changedBy=${encodeURIComponent(changedBy)}`);
+    assert.equal(exported.response.status, 200, `EXPORT_CHANGED_BY_${changedBy}`);
+    const about = (await readExportWorkbook(exported.bytes)).find((sheet) => sheet.name === "About this export");
+    assert.ok(about, "ABOUT_SHEET");
+    return String(new Map(about.rows.map((row) => [String(row[0]), row[1]])).get("Filters"));
+  };
+  const adminName = String((await backend.db.query(USER_UID).findOne({ where: { documentId: h.users.admin }, select: ["displayName"] }))?.displayName);
+  assert.ok((await filtersOf(h.users.admin)).includes(`Changed by: ${adminName}`), "THE_ADMIN_IS_NAMED");
+  const outside = await filtersOf(String(outsider.documentId));
+  assert.ok(outside.includes(`Changed by: ${String(outsider.documentId)}`), `THE_REFERENCE_AS_GIVEN: ${outside}`);
+  assert.equal(outside.includes("Otto Side"), false, "A_NAME_OUTSIDE_THE_REVIEW_WAS_WRITTEN");
+  await backend.db.query(USER_UID).delete({ where: { id: outsider.id } });
+});
+
+test("the subject filter matches `%` and `_` as the characters typed, in the list and its export count (22 review IN-03)", async () => {
+  const h = await harnessPromise;
+  await setUp(h);
+  const backend = await backendOf(h);
+  const suffix = tag();
+  const write = (subjectLabel: string) => backend.db.query(CHANGE_UID).create({ data: {
+    area: "controls", subjectType: "control", subjectRef: `literal-${subjectLabel}`, subjectLabel, action: "updated",
+    changes: { schemaVersion: 1, fields: [{ field: "name", before: "A", after: "B" }] },
+    reason: null, actorLabel: "Seed data", origin: "system", originDetail: { source: "seed" }, batchId: null,
+  } });
+  const percent = await write(`Literal ${suffix} 50% rated`);
+  await write(`Literal ${suffix} 50x rated`);
+  await write(`Literal ${suffix} 500 rated`);
+  const underscore = await write(`Literal ${suffix} a_b`);
+  await write(`Literal ${suffix} aXb`);
+  const bang = await write(`Literal ${suffix} hi! there`);
+  await write(`Literal ${suffix} hi there`);
+  const exact = async (subject: string, expected: Json[], label: string) => {
+    const listed = await everything(h, `subject=${encodeURIComponent(subject)}`);
+    assert.deepEqual(idsOf(listed), expected.map((row) => String(row.documentId)), `${label}_IDS`);
+    assert.equal(listed.total, expected.length, `${label}_TOTAL`);
+  };
+  await exact(`${suffix} 50%`, [percent], "A_LITERAL_PERCENT");
+  await exact(`${suffix} A_B`, [underscore], "A_LITERAL_UNDERSCORE_ANY_CASE");
+  await exact(`${suffix} hi!`, [bang], "A_LITERAL_ESCAPE_CHARACTER");
+  const exported = await exportedLog(h, `format=csv&subject=${encodeURIComponent(`${suffix} 50%`)}`);
+  assert.equal(exported.response.headers.get("x-csrm-row-count"), "1", "THE_EXPORT_COUNTS_THE_LITERAL_MATCH");
+  assert.deepEqual(readExportCsv(exported.bytes).slice(1).map((cells) => cells[3]), [`Literal ${suffix} 50% rated`], "THE_EXPORT_WRITES_THE_LITERAL_MATCH");
+});

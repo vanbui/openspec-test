@@ -152,7 +152,7 @@ export function CompletionForm({ base, evidenceRoom, onCancel, onCompleted, onFi
       <h3 className="text-heading-sm font-display tabular-nums" id={ids.title}>Mark {riskNumber} complete</h3>
       <div className="grid gap-1.5">
         <Label htmlFor={ids.field}>Evidence statement</Label>
-        <p className="text-caption text-foreground-secondary" id={ids.hint}>Say what shows the treatment is done, such as a test result or a change record. Plain text, up to 2,000 characters.</p>
+        <p className="text-xs text-foreground-secondary" id={ids.hint}>Say what shows the treatment is done, such as a test result or a change record. Plain text, up to 2,000 characters.</p>
         <Textarea
           aria-describedby={fieldError ? `${ids.hint} ${ids.error}` : ids.hint}
           aria-invalid={fieldError ? true : undefined}
@@ -173,7 +173,7 @@ export function CompletionForm({ base, evidenceRoom, onCancel, onCompleted, onFi
         {fieldError ? <p className="text-sm text-destructive" id={ids.error}>{fieldError}</p> : null}
       </div>
       {evidenceRoom === undefined ? null : <CompletionEvidenceFiles chips={chips} disabled={pending} onChange={setChips} remaining={evidenceRoom} />}
-      <p className="text-caption text-foreground-secondary">Your name and the time are recorded. A Security Analyst then reviews the risk.</p>
+      <p className="text-xs text-foreground-secondary">Your name and the time are recorded. A Security Analyst then reviews the risk.</p>
       <RefusalAlert refusal={refusal} />
       <div className="flex flex-wrap gap-2">
         <Button disabled={pending} type="submit">{pending ? 'Marking complete…' : 'Mark complete'}</Button>
@@ -244,7 +244,7 @@ export function ReopenForm({ completedAt, onCancel, onReopened, onStale, riskId,
       <h3 className="text-heading-sm font-display tabular-nums" id={ids.title}>Reopen the treatment on {riskNumber}</h3>
       <div className="grid gap-1.5">
         <Label htmlFor={ids.field}>Reason for reopening</Label>
-        <p className="text-caption text-foreground-secondary" id={ids.hint}>Plain text. Everyone who works on this risk can read it.</p>
+        <p className="text-xs text-foreground-secondary" id={ids.hint}>Plain text. Everyone who works on this risk can read it.</p>
         <Textarea
           aria-describedby={fieldError ? `${ids.hint} ${ids.error}` : ids.hint}
           aria-invalid={fieldError ? true : undefined}
@@ -258,7 +258,7 @@ export function ReopenForm({ completedAt, onCancel, onReopened, onStale, riskId,
         />
         {fieldError ? <p className="text-sm text-destructive" id={ids.error}>{fieldError}</p> : null}
       </div>
-      <p className="text-caption text-foreground-secondary">The completion record stays in the history.</p>
+      <p className="text-xs text-foreground-secondary">The completion record stays in the history.</p>
       <RefusalAlert refusal={refusal} />
       <div className="flex flex-wrap gap-2">
         <Button disabled={pending} type="submit">Reopen treatment</Button>

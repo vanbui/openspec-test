@@ -20,6 +20,7 @@ The same amendment says "A v1 event on a risk proposal run is refused and nothin
 3. Skip the v1 audit event when the envelope's run is a risk proposal run, and keep only the per-field fact (`by`, `at`). This weakens WR-103 (no AI decision without its run record).
 
 16-11 and 16-15 (the web "Add to assessment" and the E1 journey) depend on the ruling.
+  status: acknowledged
 
 ## 16-15: other `next/dynamic` bodies with no Suspense boundary of their own (pre-existing, out of scope)
 
@@ -32,6 +33,7 @@ The same amendment says "A v1 event on a risk proposal run is refused and nothin
 - `features/attachments/files-list.tsx`: `FileAiControl` (Phase 14).
 
 Each is server-rendered on first load when present then, so the flash shows only when it first appears after an interaction. Suggested fix: a `loading` option on each, as 16-15 did.
+  status: acknowledged
 
 ## Phase 16 code review: findings deferred with a route (pilot rulings, 2026-10-16)
 
@@ -43,3 +45,4 @@ From `16-REVIEW.md`; the full disposition is in `16-REVIEW-DISPOSITION.md`. Each
 - **BE1-01 (display):** `created` rows now record starting values (audit); 16-UI-SPEC §8.3 shows no lines for them. Showing them in the history sheet is routed to **Phase 18**.
 - **BE2-11:** every risk-workflow 400 on an AI decision reads as `AI_PROPOSAL_STALE`. Route: **Phase 17.1**, with the carried W-1 assessment-side 409 reason codes.
 - **BE2-13:** no limit on concurrent provider calls in one process. Route: **Phase 22**'s configuration hardening (S-13).
+  status: acknowledged

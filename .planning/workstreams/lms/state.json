@@ -1,12 +1,48 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v2.0",
-  "phases": [],
+  "milestone": "v2.0 — LMS Tutoring Portal",
+  "phases": [
+    {
+      "number": "15",
+      "name": "Fix what is there (gap closure)",
+      "status": "complete"
+    },
+    {
+      "number": "16",
+      "name": "Student clarity",
+      "status": "complete"
+    },
+    {
+      "number": "17",
+      "name": "Tutor workspace",
+      "status": "complete"
+    },
+    {
+      "number": "18",
+      "name": "Role navigation and dashboards",
+      "status": "complete"
+    },
+    {
+      "number": "19",
+      "name": "Timetable and attendance",
+      "status": "complete"
+    },
+    {
+      "number": "20",
+      "name": "Parents, families and consent",
+      "status": "complete"
+    },
+    {
+      "number": "21",
+      "name": "Admin web portal and enrolment lifecycle",
+      "status": "complete"
+    }
+  ],
   "next": {
-    "command": "/gsd-discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-11-26T07:08:24.051Z"
+  "updated_at": "2026-12-12T22:29:49.573Z"
 }

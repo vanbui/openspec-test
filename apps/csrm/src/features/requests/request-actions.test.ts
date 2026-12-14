@@ -152,6 +152,41 @@ describe('request mutation action contract', () => {
   });
 });
 
+/*
+ * Phase 22 (22-29; 22-UI-SPEC §12 AA2; D-19): a save Strapi refuses because its division or business unit is not on the
+ * Admin's lists is worded at that field, naming the value sent, and the typed input stays in the form.
+ */
+describe('request list refusals at the field (§12 AA2)', () => {
+  const draft = { title: 'Customer portal review', division: 'Finance', businessUnit: 'Payroll' };
+  const refused = (reason: string) => ({ data: null, error: { message: 'raw backend detail', status: 400, reason } });
+
+  it('words DIVISION_NOT_ON_LIST at Division, naming the division sent', async () => {
+    const actions = await loadActions();
+    createRequest.mockResolvedValueOnce(refused('DIVISION_NOT_ON_LIST'));
+    updateRequest.mockResolvedValueOnce(refused('DIVISION_NOT_ON_LIST'));
+    const expected = { ok: false, fieldErrors: { division: ['“Finance” isn’t on the division list any more. Choose another division.'] } };
+    await expect(actions.createRequestAction(draft)).resolves.toEqual(expected);
+    await expect(actions.updateRequestAction({ documentId: 'request-1', ...draft })).resolves.toEqual(expected);
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('words BUSINESS_UNIT_NOT_ON_LIST at Business unit, naming the division, on save and on submit', async () => {
+    const actions = await loadActions();
+    createRequest.mockResolvedValueOnce(refused('BUSINESS_UNIT_NOT_ON_LIST'));
+    submitRequest.mockResolvedValueOnce(refused('BUSINESS_UNIT_NOT_ON_LIST'));
+    const expected = { ok: false, fieldErrors: { businessUnit: ['Choose a business unit in Finance.'] } };
+    await expect(actions.createRequestAction(draft)).resolves.toEqual(expected);
+    await expect(actions.submitRequestAction({ documentId: 'request-1', ...draft })).resolves.toEqual(expected);
+  });
+
+  it('keeps the existing sentence for a 400 without a list reason', async () => {
+    const actions = await loadActions();
+    createRequest.mockResolvedValueOnce({ data: null, error: { message: 'raw backend detail', status: 400 } });
+    await expect(actions.createRequestAction(draft)).resolves.toEqual({ ok: false, formError: 'The request could not be saved. Check the fields and try again.' });
+  });
+});
+
 describe('request return to draft refusals (UI-SPEC §10.2 A)', () => {
   const input = { documentId: 'request-1', reason: 'Scope changed' };
   const conflict = (reason?: string) => ({ data: null, error: { message: 'raw backend detail', status: 409, ...(reason ? { reason } : {}) } });

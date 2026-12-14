@@ -20,7 +20,7 @@ import {
   riskTypeUpdateInputSchema,
   type RiskTypeAdministrationRecord,
 } from './administration-schema';
-import { commitAdministrationCsv, createAdministrationControl, createInformationAsset, createInformationSystem, createRiskType, downloadImportErrorReport, downloadImportTemplate, listAdministrationControls, previewAdministrationCsv, updateAdministrationControl, updateInformationAsset, updateInformationSystem, updateRiskType } from './administration-service';
+import { commitAdministrationCsv, createAdministrationControl, createInformationAsset, createInformationSystem, createRiskType, downloadImportErrorReport, downloadImportTemplate, listAdministrationControls, previewAdministrationCsv, reinstateRiskType, retireRiskType, updateAdministrationControl, updateInformationAsset, updateInformationSystem, updateRiskType } from './administration-service';
 import { applicableControlSearchOptions, type ApplicableControlOption } from './applicable-controls';
 import { checkImportFileInBrowser } from './csv-client-parser';
 import { csvImportDecisions, type CsvImportPreviewData, type CsvImportResultData } from './csv-import-schema';
@@ -34,6 +34,8 @@ import {
   type ImportStepRefusalKind,
 } from './import-refusal-copy';
 import { formatFileSize } from '@/lib/files/format-file-size';
+import type { ConflictReason } from '@/lib/api/conflict-reasons';
+import { REFERENCE_WRITE_FORBIDDEN } from '@/lib/api/refusal-copy';
 import type { ImportRefusalFound } from '@/lib/api/transport/server-client';
 import { readViewerTimeZone } from '@/lib/time/viewer-time-zone';
 
@@ -259,10 +261,11 @@ function serviceFailure(
   values: Record<string, unknown>,
   kind: AdministrationKind = 'risk-types',
 ): AdministrationActionResult<never> {
-  const { label, pluralLabel: plural } = getAdministrationConfig(kind);
+  const { label } = getAdministrationConfig(kind);
   const conflictField = kind === 'controls' ? 'controlNumber' : 'name';
   const formError = status === 400 ? `The submitted ${label} data is invalid.`
-    : status === 403 ? `You do not have permission to manage ${plural}.`
+    // 22-22 (§12 AA3; D-06): reference writes are the Admin's.
+    : status === 403 ? REFERENCE_WRITE_FORBIDDEN
       : status === 404 ? `This ${label} is no longer available.`
         : status === 409 ? `A ${label} with this ${kind === 'controls' ? 'control number' : 'name'} already exists.`
           : `The ${label} service is unavailable. Please try again later.`;
@@ -358,4 +361,34 @@ export async function updateRiskTypeAction(input: unknown): Promise<Administrati
   revalidatePath(config.listPath);
   revalidatePath(config.detailPath(parsed.data.documentId));
   return { ok: true, data: result.data };
+}
+
+/*
+ * Phase 22 (22-22; D-18; 22-UI-SPEC §4.2): the Admin retires or reinstates a Risk Type. Each checks the id as Strapi will,
+ * so a malformed one never leaves the server, and on success revalidates the list and the record. A refusal answers only
+ * what crossed the transport (its status and closed reason); the list words it in family AA3 with the name it shows.
+ */
+export type RiskTypeStatusActionResult =
+  | { ok: true; data: RiskTypeAdministrationRecord }
+  | { ok: false; status?: number; reason?: ConflictReason };
+
+const riskTypeStatusInputSchema = z.object({ documentId: administrationDocumentIdSchema }).strict();
+
+async function settleRiskTypeStatus(input: unknown, act: typeof retireRiskType): Promise<RiskTypeStatusActionResult> {
+  const parsed = riskTypeStatusInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400 };
+  const { data, error } = await act(parsed.data.documentId);
+  if (error) return { ok: false, ...(error.status !== undefined ? { status: error.status } : {}), ...(error.reason ? { reason: error.reason } : {}) };
+  const config = getAdministrationConfig('risk-types');
+  revalidatePath(config.listPath);
+  revalidatePath(config.detailPath(parsed.data.documentId));
+  return { ok: true, data };
+}
+
+export async function retireRiskTypeAction(input: unknown): Promise<RiskTypeStatusActionResult> {
+  return settleRiskTypeStatus(input, retireRiskType);
+}
+
+export async function reinstateRiskTypeAction(input: unknown): Promise<RiskTypeStatusActionResult> {
+  return settleRiskTypeStatus(input, reinstateRiskType);
 }

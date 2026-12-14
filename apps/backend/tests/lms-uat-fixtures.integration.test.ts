@@ -29,9 +29,11 @@ test("development fixtures drive guarded services, resume completed states and r
     } });
     // The test supplies a real existing non-super administrative operator; the runner creates none.
     const role = await host.db.query("admin::role").create({ data: { name: "Fixture operator", code: "fixture-operator" } });
-    for (const action of ["admin::lms.enrolment.approve", "admin::lms.test-assignment.manage", "admin::lms.exam-link.send"]) {
+    for (const action of ["admin::lms.test-assignment.manage", "admin::lms.module-exam-link.send"]) {
       await host.db.query("admin::permission").create({ data: { action, role: role.id, properties: {}, conditions: [] } });
     }
+    const actionProvider = host.service("admin::permission").actionProvider as { has: (action: string) => boolean };
+    for (const action of ["admin::lms.test-assignment.manage", "admin::lms.module-exam-link.send"]) assert.ok(actionProvider.has(action), `${action} is a registered action`);
     const admin = await host.db.query("admin::user").create({ data: { firstname: "Fixture", lastname: "Operator", email: "fixture-operator@example.invalid", isActive: true, roles: [role.id] } });
     const { runFixtures } = load<typeof import("../scripts/lms-uat-fixtures/runner")>("scripts/lms-uat-fixtures/runner.js");
     const { preflightScenario } = load<typeof import("../scripts/lms-uat-fixtures/scenarios")>("scripts/lms-uat-fixtures/scenarios.js");
@@ -50,7 +52,7 @@ test("development fixtures drive guarded services, resume completed states and r
       assert.equal(denied.scenarios[0].status, "blocked");
       const emptyRole = await host.db.query("admin::role").create({ data: { name: "No permissions", code: "fixture-no-permissions" } });
       const other = await host.db.query("admin::user").create({ data: { firstname: "Other", lastname: "Operator", email: "fixture-other@example.invalid", isActive: true, roles: [emptyRole.id] } });
-      const refused = await runFixtures(host, { adminId: other.id, scenarios: ["exam-link", "approved-enrolment"] });
+      const refused = await runFixtures(host, { adminId: other.id, scenarios: ["exam-link"] });
       assert.ok(refused.scenarios.every(record => record.code === "FIXTURE_ADMIN_PERMISSION_REQUIRED"), JSON.stringify(refused.scenarios));
       assert.deepEqual(await snapshot(), before);
     });
@@ -81,6 +83,9 @@ test("development fixtures drive guarded services, resume completed states and r
       assert.equal(row.enrolmentStatus, "REJECTED"); assert.equal(row.lifecycleStatus, "REJECTED");
       assert.equal(row.provisionedUser, null); assert.deepEqual(row.pendingContacts, []);
       for (const eventType of ["ENROLMENT_REJECTED", "FAMILY_CONTACT_RECORDED"]) assert.equal(await query("api::lms-event-log.lms-event-log").count({ where: { targetDocumentId: row.documentId, eventType } }), 1);
+      const approved = await query("api::lms-enrolment.lms-enrolment").findOne({ where: { contactEmail: "lms-uat-approved-v1@example.invalid" }, populate: ["provisionedUser", "lmsClass"] });
+      assert.equal(approved.enrolmentStatus, "APPROVED"); assert.equal(approved.lifecycleStatus, "WAITLIST");
+      assert.ok(approved.provisionedUser); assert.equal(approved.lmsClass, null); assert.equal(approved.pendingContacts.length, 1);
       const before = await snapshot();
       for (let i = 0; i < 2; i++) {
         const rerun = await runFixtures(host, { adminId: admin.id, scenarios: scenarioNames });
@@ -88,15 +93,15 @@ test("development fixtures drive guarded services, resume completed states and r
         assert.deepEqual(await snapshot(), before, "completed reruns do not write or regenerate a token");
       }
     });
-    await t.test("rejected fixture requires the seeded Administrator's current grants even on replay", async () => {
+    await t.test("enrolment fixtures require the seeded Administrator's current grants even on replay", async () => {
       const role = await query("api::role.role").findOne({ where: { name: "LMS Administrator", application: { slug: "lms" } }, populate: ["functions"] });
       const functions = role.functions.map((fn: { documentId: string }) => fn.documentId);
       await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions: [] } } as never);
       try {
         const before = await snapshot();
-        const refused = await runFixtures(host, { adminId: admin.id, scenarios: ["rejected-enrolment"] });
+        const refused = await runFixtures(host, { adminId: admin.id, scenarios: ["approved-enrolment", "rejected-enrolment"] });
         assert.equal(refused.exitCode, 1);
-        assert.equal(refused.scenarios[0].code, "FIXTURE_ACTOR_ADMISSION_REFUSED");
+        assert.deepEqual(refused.scenarios.map(record => record.code), ["FIXTURE_ACTOR_ADMISSION_REFUSED", "FIXTURE_ACTOR_ADMISSION_REFUSED"]);
         assert.deepEqual(await snapshot(), before);
       } finally { await host.documents("api::role.role").update({ documentId: role.documentId, data: { functions } } as never); }
     });

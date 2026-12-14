@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T05:12:40.647Z",
+  "generatedAt": "2026-12-12T20:08:50.860Z",
   "served": [
     {
       "method": "DELETE",
@@ -42,8 +42,7 @@
         "function.risk_register.mitigation_control_details.api.03"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/delete-control-implementation",
       "webCallers": [
@@ -366,8 +365,7 @@
         "function.risk_assessment_requests.requests.api.01"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-assessment-request-queue",
       "webCallers": [
@@ -421,7 +419,10 @@
       "roleIds": [
         "role.requestor"
       ],
-      "specOperationId": "assessment-workflow/get-request-form-metadata"
+      "specOperationId": "assessment-workflow/get-request-form-metadata",
+      "webCallers": [
+        "src/features/requests/request-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -598,7 +599,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "access-review/list-configuration-changes"
+      "specOperationId": "access-review/list-configuration-changes",
+      "webCallers": [
+        "src/features/access-review/access-review-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -622,7 +626,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "access-review/export-configuration-changes"
+      "specOperationId": "access-review/export-configuration-changes",
+      "webCallers": [
+        "src/features/access-review/access-review-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -645,7 +652,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/list-configuration-settings"
+      "specOperationId": "configuration/list-configuration-settings",
+      "webCallers": [
+        "src/features/configuration/configuration-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -668,7 +678,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/get-configuration-setting"
+      "specOperationId": "configuration/get-configuration-setting",
+      "webCallers": [
+        "src/features/configuration/configuration-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -691,8 +704,7 @@
       ],
       "roleIds": [
         "role.admin",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-controls",
       "webCallers": [
@@ -856,7 +868,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/list-divisions"
+      "specOperationId": "configuration/list-divisions",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -1156,8 +1171,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "current-user/get-access",
       "webCallers": [
@@ -1656,8 +1670,7 @@
         "function.questionnaires.questionnaires.api.01"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "questionnaire-workflow/get-questionnaires-for-review",
       "webCallers": [
@@ -1712,8 +1725,7 @@
         "function.questionnaires.questionnaires.api.02"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "questionnaire-workflow/get-questionnaire-review-summary",
       "webCallers": [
@@ -1742,8 +1754,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "questionnaire-workflow/get-questionnaire",
       "webCallers": [
@@ -1798,8 +1809,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "questionnaire-workflow/get-questionnaire-questions",
       "webCallers": [
@@ -1902,7 +1912,6 @@
         "function.risk_assessment_requests.field_suggestions_api.api.01"
       ],
       "roleIds": [
-        "role.requestor",
         "role.security_analyst"
       ],
       "specOperationId": "assessment-requests/list-request-field-suggestions",
@@ -1928,8 +1937,7 @@
         "function.risk_assessments.risk_assessments.api.01"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-risk-assessments",
       "webCallers": [
@@ -1981,8 +1989,7 @@
         "function.risk_assessments.risk_assessments.api.02"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-risk-assessment-status-summary",
       "webCallers": [
@@ -2009,8 +2016,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-risk-assessment",
       "webCallers": [
@@ -2298,8 +2304,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-assessment-risks",
       "webCallers": [
@@ -2379,8 +2384,7 @@
       ],
       "roleIds": [
         "role.admin",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-risk-types",
       "webCallers": [
@@ -2516,8 +2520,7 @@
         "function.risk_register.risk_register.api.01"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "risk-register/get-risks",
       "webCallers": [
@@ -2570,8 +2573,7 @@
         "function.risk_register.risk_details.api.01"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "risk-register/get-risk",
       "webCallers": [
@@ -2598,8 +2600,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/get-risk-control-implementations",
       "webCallers": [
@@ -2704,7 +2705,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "access-review/list-role-holders"
+      "specOperationId": "access-review/list-role-holders",
+      "webCallers": [
+        "src/features/access-review/access-review-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -2728,7 +2732,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "access-review/export-role-holders"
+      "specOperationId": "access-review/export-role-holders",
+      "webCallers": [
+        "src/features/access-review/access-review-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -2776,7 +2783,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/list-shared-views"
+      "specOperationId": "configuration/list-shared-views",
+      "webCallers": [
+        "src/features/shared-views/shared-views-service.ts"
+      ]
     },
     {
       "method": "GET",
@@ -2798,8 +2808,7 @@
       ],
       "roleIds": [
         "role.requestor",
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/search-active-users",
       "webCallers": [
@@ -3026,7 +3035,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/update-business-unit"
+      "specOperationId": "configuration/update-business-unit",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "PATCH",
@@ -3046,8 +3058,7 @@
         "function.risk_register.mitigation_control_details.api.02"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/update-control-implementation",
       "webCallers": [
@@ -3101,7 +3112,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/update-division"
+      "specOperationId": "configuration/update-division",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "PATCH",
@@ -3226,8 +3240,7 @@
         "function.risk_assessments.risk_assessment_details.api.02"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/update-risk-assessment",
       "webCallers": [
@@ -3278,8 +3291,7 @@
         "function.risk_register.risk_details.api.02"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/update-risk",
       "webCallers": [
@@ -3358,7 +3370,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/rename-shared-view"
+      "specOperationId": "configuration/rename-shared-view",
+      "webCallers": [
+        "src/features/shared-views/shared-views-service.ts"
+      ]
     },
     {
       "method": "PATCH",
@@ -3629,7 +3644,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/start-questionnaire-without-ai"
+      "specOperationId": "assessment-workflow/start-questionnaire-without-ai",
+      "webCallers": [
+        "src/features/assessments/assessment-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3652,7 +3670,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/reinstate-business-unit"
+      "specOperationId": "configuration/reinstate-business-unit",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3675,7 +3696,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/retire-business-unit"
+      "specOperationId": "configuration/retire-business-unit",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3802,7 +3826,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/create-division"
+      "specOperationId": "configuration/create-division",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3825,7 +3852,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/create-business-unit"
+      "specOperationId": "configuration/create-business-unit",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3848,7 +3878,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/reinstate-division"
+      "specOperationId": "configuration/reinstate-division",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -3871,7 +3904,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/retire-division"
+      "specOperationId": "configuration/retire-division",
+      "webCallers": [
+        "src/features/lists/lists-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -4441,7 +4477,10 @@
       "roleIds": [
         "role.security_analyst"
       ],
-      "specOperationId": "assessment-workflow/start-assessment-without-ai"
+      "specOperationId": "assessment-workflow/start-assessment-without-ai",
+      "webCallers": [
+        "src/features/assessments/assessment-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -4817,8 +4856,7 @@
         "function.risk_assessments.risk_assessment_details.api.08"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/release-risk-assessment",
       "webCallers": [
@@ -5193,8 +5231,7 @@
         "function.risk_assessments.risk_assessment_details.api.04"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/create-assessment-risk",
       "webCallers": [
@@ -5377,7 +5414,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "administration/reinstate-risk-type"
+      "specOperationId": "administration/reinstate-risk-type",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -5400,7 +5440,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "administration/retire-risk-type"
+      "specOperationId": "administration/retire-risk-type",
+      "webCallers": [
+        "src/features/administration/administration-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -5445,8 +5488,7 @@
         "function.risk_register.risk_details.api.04"
       ],
       "roleIds": [
-        "role.security_analyst",
-        "role.security_analyst_agent"
+        "role.security_analyst"
       ],
       "specOperationId": "assessment-workflow/create-risk-control-implementation",
       "webCallers": [
@@ -5704,7 +5746,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/restore-shared-view-sharing"
+      "specOperationId": "configuration/restore-shared-view-sharing",
+      "webCallers": [
+        "src/features/shared-views/shared-views-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -5727,7 +5772,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/transfer-shared-view"
+      "specOperationId": "configuration/transfer-shared-view",
+      "webCallers": [
+        "src/features/shared-views/shared-views-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -5750,7 +5798,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/unshare-shared-view"
+      "specOperationId": "configuration/unshare-shared-view",
+      "webCallers": [
+        "src/features/shared-views/shared-views-service.ts"
+      ]
     },
     {
       "method": "POST",
@@ -5967,7 +6018,10 @@
       "roleIds": [
         "role.admin"
       ],
-      "specOperationId": "configuration/update-configuration-setting"
+      "specOperationId": "configuration/update-configuration-setting",
+      "webCallers": [
+        "src/features/configuration/configuration-service.ts"
+      ]
     },
     {
       "method": "PUT",

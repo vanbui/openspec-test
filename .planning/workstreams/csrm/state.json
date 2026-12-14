@@ -4,9 +4,9 @@
   "milestone": "v2.0 — Assessment Lifecycle and Oversight",
   "phases": [],
   "next": {
-    "command": "/gsd-plan-phase 22 --ws csrm",
-    "label": "Phase 22: fresh plan check",
-    "reason": "Phase 21 complete (2026-12-05): 18/18 plans, verification human_needed 150/153 (three truths await the pilot's override; two UAT residuals), verify:post dispositioned, final gate green at d841b1ffa (web 10,540; Strapi 7,802 passed, 0 failed; Playwright 381/0/0/40). Next: Phase 22's fresh plan check against Phase 21's final code and follow-up amendment items 9 to 12"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-05T23:00:00.000Z"
+  "updated_at": "2026-12-14T21:37:10.423Z"
 }

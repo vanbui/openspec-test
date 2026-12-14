@@ -1,4 +1,7 @@
 import { isActiveRisk } from "../../../csrm/active-risk";
+import { requireAppetite } from "../../../csrm/acceptance/decision-sequence";
+import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
+import { isException, scaleLabel, type RiskAppetite } from "../../../csrm/risk-scale";
 import type { PeerApprovalState } from "../../../csrm/acceptance/review-currency";
 import { isReleased } from "../../csrm-assessment/services/assessment-workflow";
 import { questionnaireManualStartEntry, questionnaireState } from "../../csrm-questionnaire/services/questionnaire-scope";
@@ -267,7 +270,15 @@ export function deriveRequestLifecycle(facts: RequestLifecycleFacts): RequestLif
  * Who the Requestor's sentences may name (D-17): the assigned analyst's display name alone, or nobody. Every served
  * lifecycle is told its response rounds (Phase 17, loadLifecycleRoundFacts), so none reads "no round" by omission.
  */
-export type RequestLifecycleOptions = { assigneeName?: string | null; responseRounds: LifecycleRoundFacts };
+export type RequestLifecycleOptions = {
+  assigneeName?: string | null;
+  responseRounds: LifecycleRoundFacts;
+  /**
+   * Whether the Requestor reading is a human Security Analyst, so their awaited response or decision links to the analyst
+   * page: before release the participant page reads as missing to them (17 D-27). Absent, it is false.
+   */
+  opensAnalystPage?: boolean;
+};
 
 type AnalystHeldStep = "submitted" | "questionnaire-generated" | "questionnaire-started" | "questionnaire-submitted" | "assessment-drafted" | "assessment-reviewed" | "release-and-close";
 
@@ -352,13 +363,13 @@ type ActionSentences = { requestor: string; analyst: string; href?: string };
  */
 function roundAction(input: {
   currentKey: LifecycleKey; holder: RequestHolder; actor: RequestActor; rounds: LifecycleRoundFacts; assigneeName: string | null | undefined;
-  requestorAssessmentId: string | undefined; analystAssessmentId: string | undefined;
+  requestorAssessmentId: string | undefined; analystAssessmentId: string | undefined; opensAnalystPage: boolean;
 }): ActionSentences | null {
-  const { currentKey, holder, actor, rounds, assigneeName, requestorAssessmentId, analystAssessmentId } = input;
+  const { currentKey, holder, actor, rounds, assigneeName, requestorAssessmentId, analystAssessmentId, opensAnalystPage } = input;
   const analystHref = (fragment: string) => (actor === "analyst" && analystAssessmentId
     ? `/app/review/assessments/${encodeURIComponent(analystAssessmentId)}#${fragment}` : undefined);
   const requestorHref = (fragment: string) => (actor === "requestor" && requestorAssessmentId
-    ? `/app/assessments/${encodeURIComponent(requestorAssessmentId)}#${fragment}` : undefined);
+    ? `${opensAnalystPage ? "/app/review/assessments" : "/app/assessments"}/${encodeURIComponent(requestorAssessmentId)}#${fragment}` : undefined);
   const acceptance = rounds.acceptance ?? NO_ACCEPTANCE_ROUND;
   if (currentKey === "awaiting-acceptance" && acceptance.openNumber !== null) {
     const waiting = `Waiting for ${namesText(acceptance.pendingNames)} to decide.`;
@@ -452,12 +463,13 @@ function actionFor(lifecycle: RequestLifecycle, actor: RequestActor, request: Re
   /*
    * A Requestor whose response or decision is awaited is a participant of the assessment (Phase 17 D-22; Phase 17.1
    * D-25), so their sentence links to the participant page's response or decisions area even before release; the
-   * relationship still names no unreleased record.
+   * relationship still names no unreleased record. A human Security Analyst takes part on the analyst page instead.
    */
   const requestAssessment = isRecord(request.assessment) && nonEmptyString(request.assessment.documentId) ? request.assessment.documentId : undefined;
   const round = roundAction({
     currentKey, holder, actor, rounds: options.responseRounds, assigneeName,
     requestorAssessmentId: requestAssessment, analystAssessmentId: actor === "analyst" ? assessmentId : undefined,
+    opensAnalystPage: options.opensAnalystPage === true,
   });
   if (round) return { actor, holder, summary: round[actor], ...(round.href ? { href: round.href } : {}) };
   /*
@@ -553,19 +565,23 @@ const nameOf = (value: unknown): string | null => (isRecord(value) && nonEmptySt
 /*
  * Phase 17.1 (D-49; research "Lifecycle, Holder, Queues and Lists"): the pending acts of the open acceptance round, over
  * the assessment's active risks: an awaiting-owner risk waits on its risk owner, an awaiting-executive one on its
- * executive approver. A person's decide count is the awaiting-owner risks they own and the Critical awaiting-executive
- * risks they approve (they decide those, D-29); their approve count is the other awaiting-executive risks they approve
- * (High). Every active risk is decided when none waits. The same predicate as the queue's and My requests' SQL
- * (review-queue-repository.ts's acceptanceActPending).
+ * executive approver. A person's decide count is the awaiting-owner risks they own and the awaiting-executive risks
+ * whose rating the round's appetite makes the executive approver's exception (they decide those, D-29); their approve
+ * count is the other awaiting-executive risks they approve. Every active risk is decided when none waits. The same
+ * predicate as the queue's and My requests' SQL (review-queue-repository.ts's acceptanceActPending). Phase 22 (22
+ * verification gap 1; D-11, D-14): the split follows `appetite`, the open round's criteria, never a fixed rating.
  */
 export function acceptanceFactsOf(input: {
   openNumber: number | null; closedCount: number; risks: readonly RecordValue[]; requestorId: string | null;
   /** Phase 17.2 (D-12, D-13): the assessment's open contest points and its latest acceptance round (none when absent). */
   openContestPointCount?: number; latestAcceptanceRound?: LatestAcceptanceRound | null;
+  /** Phase 22 (D-11): the appetite of the open round's criteria (criteriaFor); required while a round is open. */
+  appetite?: RiskAppetite;
 }): LifecycleAcceptanceFacts {
   const { openNumber, closedCount, requestorId } = input;
   const contest = { openContestPointCount: input.openContestPointCount ?? 0, latestAcceptanceRound: input.latestAcceptanceRound ?? null };
   if (openNumber === null) return Object.freeze({ ...NO_ACCEPTANCE_ROUND, closedCount, ...contest });
+  const appetite = requireAppetite(input.appetite);
   let requestorDecideCount = 0;
   let requestorApproveCount = 0;
   let waiting = 0;
@@ -580,7 +596,8 @@ export function acceptanceFactsOf(input: {
     if (!personId) continue;
     if (personId === requestorId) {
       requestorName = nameOf(awaited) ?? requestorName;
-      if (risk.acceptanceState === "awaiting-owner" || risk.residualRating === "Critical") requestorDecideCount += 1;
+      const rating = scaleLabel("rating", risk.residualRating);
+      if (risk.acceptanceState === "awaiting-owner" || (rating !== null && isException(rating, appetite))) requestorDecideCount += 1;
       else requestorApproveCount += 1;
     } else {
       const name = nameOf(awaited);
@@ -632,12 +649,14 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
 
   const rounds = await documents(reader, ROUND_UID).findMany({
     filters: { assessment: { documentId: { $in: assessmentIds } }, kind: { $in: [RESPONSE_KIND, ACCEPTANCE_KIND] } },
-    fields: ["documentId", "kind", "number", "closedAt", "outcome", "closedByParts"],
+    fields: ["documentId", "kind", "number", "closedAt", "outcome", "closedByParts", "criteria"],
     populate: { assessment: { fields: ["documentId"] }, closedBy: PERSON },
   });
   const openRounds = new Map<string, { assessmentId: string; number: number }>();
   const closedCounts = new Map<string, number>();
   const openAcceptance = new Map<string, number>();
+  // Phase 22 (D-11; 22 verification gap 1): the open acceptance round's appetite, which splits decide from approve.
+  const openAcceptanceAppetite = new Map<string, RiskAppetite>();
   const closedAcceptance = new Map<string, number>();
   // Phase 17.2 (D-13): the highest-numbered acceptance round of each assessment, with its stored outcome and closer.
   const latestAcceptance = new Map<string, LatestAcceptanceRound>();
@@ -656,8 +675,13 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
           closedByPart: open ? null : CLOSING_PARTS.find((part) => parts.includes(part)) ?? null,
         }));
       }
-      if (open) openAcceptance.set(assessmentId, Math.max(openAcceptance.get(assessmentId) ?? 0, round.number as number));
-      else closedAcceptance.set(assessmentId, (closedAcceptance.get(assessmentId) ?? 0) + 1);
+      // An open round is never counted as closed; of two open rounds (which CSRM refuses to open), the highest is read.
+      if (open) {
+        if ((round.number as number) >= (openAcceptance.get(assessmentId) ?? 0)) {
+          openAcceptance.set(assessmentId, round.number as number);
+          openAcceptanceAppetite.set(assessmentId, criteriaAppetite(criteriaFor(round)));
+        }
+      } else closedAcceptance.set(assessmentId, (closedAcceptance.get(assessmentId) ?? 0) + 1);
     } else if (open) openRounds.set(roundId, { assessmentId, number: round.number as number });
     else closedCounts.set(assessmentId, (closedCounts.get(assessmentId) ?? 0) + 1);
   }
@@ -738,6 +762,7 @@ export async function loadLifecycleRoundFacts(strapi: unknown, requestDocumentId
       firstUndecidedRiskId: first ? idOf(first) : null,
       acceptance: acceptanceFactsOf({
         openNumber: openAcceptance.get(assessmentId) ?? null, closedCount: closedAcceptance.get(assessmentId) ?? 0, risks: decisionRisks, requestorId,
+        appetite: openAcceptanceAppetite.get(assessmentId),
         openContestPointCount: openPointCounts.get(assessmentId) ?? 0, latestAcceptanceRound: latestAcceptance.get(assessmentId) ?? null,
       }),
       review: reviews.get(assessmentId) ?? NO_REVIEW,

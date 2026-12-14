@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 
 import { aiValuesAwaitingReview } from "../src/api/csrm-assessment/services/assessment-workflow";
+import { AGENT_BASE_EDIT_FUNCTIONS, withRoleGrantedFunctions } from "./helpers/role-function-grant";
 import { servedSubmissionReadiness, startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 const harnessPromise = startAuthorizationHttpHarness();
@@ -775,9 +776,11 @@ test("a decision or AI field edit whose run history can't be written is refused 
 });
 
 /*
- * Verifier W-3 (D-21, G-1; AI output is reviewable assistance). The analyst service agent, an automation identity, keeps
- * the assessment and Risk edit grants D-33 left it for Phase 22's role review, but only a human Security Analyst's edit or
- * decision moves an AI field out of `proposed`. The agent's edit of an AI field saves its value, leaves the field
+ * Verifier W-3 (D-21, G-1; AI output is reviewable assistance). Phase 22 D-09 (22-16) withdrew every explicit grant of the
+ * analyst service agent, an automation identity, so it is refused the assessment and Risk edits with nothing written.
+ * The rule below stays as defence in depth, proven while the agent's role is mis-granted the two edit Functions (Risk
+ * Assessment Details and Risk Details, as at PHASE_22_BASE): only a human Security Analyst's edit or decision moves an
+ * AI field out of `proposed`. The agent's edit of an AI field saves its value, leaves the field
  * `proposed` (or returns it there from `accepted` or `edited`) by the agent, keeps the review of AI proposals outstanding
  * for release, and records an `edited` event by the agent in the run. A human analyst's same edit still marks it `edited`.
  * Each record keeps one AI field proposed after a human confirms the rest, so only that field's review state decides
@@ -807,6 +810,14 @@ test("an automation identity's edit keeps an AI field proposed, and only a human
     assert.deepEqual(await lastDecision(harness, runId), { schemaVersion: 1, kind: "edited", at: fact.at, by, target, fields: [field] }, `${name}_RUN_EVENT`);
   };
 
+  /* 22-16 (Phase 22 D-09): with no explicit grant, the agent's edits are refused and nothing is written. */
+  for (const target of [riskId, "assessment"]) {
+    const before = await storedOf(target);
+    const refused = await edit(harness.identities.serviceAnalystAgent, target, target === "assessment" ? { summary: "Refused agent summary." } : { riskStatement: "Refused agent statement." });
+    assert.equal(refused.status, 403, `W3_AGENT_EDIT_NOT_REFUSED_${target === "assessment" ? "ASSESSMENT" : "RISK"}: ${await refused.clone().text()}`);
+    assert.deepEqual(await storedOf(target), before, `W3_AGENT_REFUSED_EDIT_WROTE_${target === "assessment" ? "ASSESSMENT" : "RISK"}`);
+  }
+
   /* A human analyst confirms every AI field but one, on the Risk and in the assessment details. */
   const riskFields = Object.entries((await envelopeOf(harness, riskId)).fields).filter(([name, fact]) => fact.state === "proposed" && name !== "riskStatement").map(([name]) => name);
   const confirmed = await harness.request({ path, identity: harness.identities.analyst, init: body([
@@ -816,23 +827,25 @@ test("an automation identity's edit keeps an AI field proposed, and only a human
   assert.equal(confirmed.status, 200, await confirmed.clone().text());
   for (const target of [riskId, "assessment"]) assert.equal(await aiReview(target), "outstanding", `W3_${target === "assessment" ? "ASSESSMENT" : "RISK"}_REVIEW_MET_BEFORE_ANY_EDIT`);
 
-  /* The agent rewrites the one field still proposed: it stays proposed, and the review of AI proposals stays outstanding. */
-  for (const [target, field, value, name] of [
-    [riskId, "riskStatement", "The service agent rewrote the risk statement.", "W3_AGENT_RISK_EDIT"],
-    ["assessment", "summary", "The service agent rewrote the summary.", "W3_AGENT_ASSESSMENT_EDIT"],
-  ] as const) {
-    await expectEdit(harness.identities.serviceAnalystAgent, agentId, target, field, value, "proposed", name);
-    assert.equal(await aiReview(target), "outstanding", `${name}_MET_THE_REVIEW_OF_AI_PROPOSALS`);
-  }
+  await withRoleGrantedFunctions(harness, "Security Analyst Agent", AGENT_BASE_EDIT_FUNCTIONS, async () => {
+    /* The agent rewrites the one field still proposed: it stays proposed, and the review of AI proposals stays outstanding. */
+    for (const [target, field, value, name] of [
+      [riskId, "riskStatement", "The service agent rewrote the risk statement.", "W3_AGENT_RISK_EDIT"],
+      ["assessment", "summary", "The service agent rewrote the summary.", "W3_AGENT_ASSESSMENT_EDIT"],
+    ] as const) {
+      await expectEdit(harness.identities.serviceAnalystAgent, agentId, target, field, value, "proposed", name);
+      assert.equal(await aiReview(target), "outstanding", `${name}_MET_THE_REVIEW_OF_AI_PROPOSALS`);
+    }
 
-  /* The agent changes a field the analyst confirmed: it returns to proposed, for a human to review again. */
-  for (const [target, field, value, name] of [
-    [riskId, "riskCategory", "Agent category", "W3_AGENT_EDIT_OF_A_CONFIRMED_RISK_FIELD"],
-    ["assessment", "overallRiskRationale", "The service agent rewrote the overall rationale.", "W3_AGENT_EDIT_OF_A_CONFIRMED_ASSESSMENT_FIELD"],
-  ] as const) {
-    assert.equal((await factOf(target, field)).state, "accepted", `${name}_WAS_NOT_CONFIRMED`);
-    await expectEdit(harness.identities.serviceAnalystAgent, agentId, target, field, value, "proposed", name);
-  }
+    /* The agent changes a field the analyst confirmed: it returns to proposed, for a human to review again. */
+    for (const [target, field, value, name] of [
+      [riskId, "riskCategory", "Agent category", "W3_AGENT_EDIT_OF_A_CONFIRMED_RISK_FIELD"],
+      ["assessment", "overallRiskRationale", "The service agent rewrote the overall rationale.", "W3_AGENT_EDIT_OF_A_CONFIRMED_ASSESSMENT_FIELD"],
+    ] as const) {
+      assert.equal((await factOf(target, field)).state, "accepted", `${name}_WAS_NOT_CONFIRMED`);
+      await expectEdit(harness.identities.serviceAnalystAgent, agentId, target, field, value, "proposed", name);
+    }
+  });
 
   /* A human analyst's same edit still reviews the field: it is edited, by that analyst. */
   for (const [target, field, value, name] of [
@@ -843,7 +856,9 @@ test("an automation identity's edit keeps an AI field proposed, and only a human
   }
 
   /* And the agent's later change of a field a human edited returns it to proposed. */
-  await expectEdit(harness.identities.serviceAnalystAgent, agentId, riskId, "riskStatement", "The service agent changed the analyst's statement.", "proposed", "W3_AGENT_EDIT_OF_A_HUMAN_EDIT");
+  await withRoleGrantedFunctions(harness, "Security Analyst Agent", AGENT_BASE_EDIT_FUNCTIONS, async () => {
+    await expectEdit(harness.identities.serviceAnalystAgent, agentId, riskId, "riskStatement", "The service agent changed the analyst's statement.", "proposed", "W3_AGENT_EDIT_OF_A_HUMAN_EDIT");
+  });
   assert.equal(await aiReview(riskId), "outstanding", "W3_AGENT_EDIT_OF_A_HUMAN_EDIT_MET_THE_REVIEW_OF_AI_PROPOSALS");
 });
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { reviewProgressOf } from "../src/csrm/acceptance/review-currency";
+import { DEFAULT_RISK_APPETITE } from "../src/csrm/risk-scale";
 import {
   acceptanceFactsOf,
   deriveRequestLifecycle,
@@ -453,6 +454,9 @@ test("an open acceptance round is held by whoever still has to decide, then by t
     assert.equal(holderFor(lifecycle), "requestor", `ACCEPTANCE_REQUESTOR_HOLDER_${actor}`);
   }
   assert.deepEqual(read(sharedRequest, "requestor", janePending).nextAction, { actor: "requestor", holder: "requestor", summary: "Decide 2 risks.", href: "/app/assessments/assessment-1#your-decisions" }, "JANE_DECIDES");
+  // The v2.0 milestone audit (W6): a Requestor who is a human Security Analyst takes part on the analyst page.
+  assert.deepEqual(projectRequestLifecycle(sharedRequest, viewer("requestor"), { responseRounds: janePending, opensAnalystPage: true }).nextAction,
+    { actor: "requestor", holder: "requestor", summary: "Decide 2 risks.", href: "/app/review/assessments/assessment-1#your-decisions" }, "AN_ANALYST_REQUESTOR_DECIDES");
   assert.deepEqual(read(sharedRequest, "analyst", janePending).nextAction, { actor: "analyst", holder: "requestor", summary: "Waiting for Jane Doe and Riley Chen to decide." }, "ANALYST_WAITS_ON_BOTH");
 
   // 17.1-UI-SPEC §11.2: one risk reads singular; an approval reads Approve; both join with "and".
@@ -487,7 +491,7 @@ test("an open acceptance round is held by whoever still has to decide, then by t
 test("code review BA-06: the waiting lines list only the names that exist and read the participants when none does, for the acceptance round and the response round (ruling 41; 17.1-UI-SPEC amendment 9)", () => {
   // The facts: a pending person with no display name (missing, empty or blank, or no relation) adds no name.
   const awaiting = (owner: unknown) => ({ withdrawnAt: null, acceptanceState: "awaiting-owner", residualRating: "Moderate", riskOwner: owner });
-  const factsOf = (risks: unknown[]) => acceptanceFactsOf({ openNumber: 1, closedCount: 0, requestorId: "jane", risks: risks as Record<string, unknown>[] });
+  const factsOf = (risks: unknown[]) => acceptanceFactsOf({ openNumber: 1, closedCount: 0, requestorId: "jane", risks: risks as Record<string, unknown>[], appetite: DEFAULT_RISK_APPETITE });
   const nameless = [awaiting({ documentId: "ana", displayName: "" }), awaiting({ documentId: "sam", displayName: "   " }), awaiting({ documentId: "lee" }), awaiting(null)];
   const allMissing = factsOf(nameless);
   assert.deepEqual([allMissing.pendingNames, allMissing.allRisksDecided], [[], false], "ALL_MISSING_FACTS");

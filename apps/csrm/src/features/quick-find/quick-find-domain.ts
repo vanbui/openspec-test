@@ -96,13 +96,15 @@ export function quickFindViewer(granted: ReadonlySet<Capability>): QuickFindView
 export function quickFindGroupsFor(granted: ReadonlySet<Capability>): readonly QuickFindGroupKind[] {
   if (!can('assessment-request:read', granted)) return [];
   if (!can('assessment:review', granted)) return requestorGroups;
-  // An analyst's own requests may also appear in Requests; each group mirrors its list, so neither drops it (UI-D11).
+  // An analyst's own records may also appear in the review lists; each group mirrors its list, so neither drops them
+  // (UI-D11). My risk assessments is every actor's, analysts included (17 D-28).
   return [
     'review-requests',
     'review-questionnaires',
     'review-assessments',
     ...(can('risk:manage', granted) ? (['risks'] as const) : []),
     'my-requests',
+    'my-assessments',
   ];
 }
 

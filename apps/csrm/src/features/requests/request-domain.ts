@@ -277,6 +277,33 @@ export function canRevertRequestToDraft(request: Pick<CsrmAssessmentRequest, 're
   return relationships.questionnaire.availability === 'absent' && relationships.assessment.availability === 'absent';
 }
 
+/**
+ * The page a Requestor's request opens its assessment on. Before release the participant page reads as missing to a
+ * Security Analyst (17 D-27), so a viewer who may review assessments opens the analyst page until Strapi's release rule
+ * holds. Presentation only; each page decides its own access.
+ */
+export function requestAssessmentHref(requestStatus: string, assessment: { documentId: string; assessmentStatus: string | null }, mayReviewAssessments: boolean): string {
+  const released = assessment.assessmentStatus === 'approved' && (requestStatus === 'approved' || requestStatus === 'closed');
+  return `${mayReviewAssessments && !released ? '/app/review/assessments' : '/app/assessments'}/${encodeURIComponent(assessment.documentId)}`;
+}
+
+/**
+ * The page a Requestor's request opens its questionnaire on. In analyst review nobody can answer it yet, and only a
+ * viewer who may review assessments is served it, so they open the analyst page until its release.
+ */
+export function requestQuestionnaireHref(questionnaire: { documentId: string; state: string | null }, mayReviewAssessments: boolean): string {
+  return `${mayReviewAssessments && questionnaire.state === 'analyst-review' ? '/app/review/questionnaires' : '/app/questionnaires'}/${encodeURIComponent(questionnaire.documentId)}`;
+}
+
+/**
+ * The lifecycle as the Requestor's page shows it to a Security Analyst who raised the request: Strapi words the single
+ * read's next step for the analyst, so the step comes from their own My requests item, worded for the Requestor. The
+ * steps are served unchanged.
+ */
+export function requestorRequestLifecycle(lifecycle: RequestLifecycle, own: Pick<MyRequestItem, 'holder' | 'nextAction'>): RequestLifecycle {
+  return { ...lifecycle, nextAction: own.nextAction ? { actor: 'requestor', holder: own.holder, ...own.nextAction } : null };
+}
+
 export type QuestionnaireGenerationAction = 'generate' | 'replace' | 'released' | 'exists';
 
 /**

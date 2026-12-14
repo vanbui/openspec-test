@@ -391,3 +391,15 @@ describe('CSV-03 the closed parsers for similar rows, decisions and the result t
     expect(csvImportResultDataSchema.safeParse(result({ rows: [updated, skipped, { ...created, decision: 'update' }] })).success).toBe(false);
   });
 });
+
+/* 22 review R MD-01: the Risk Types export dialog's chips name the list's Show filter, as the file's About sheet does. */
+describe('the reference list export chips', () => {
+  it('names the Risk Types Show filter beside the search', async () => {
+    const { administrationFilterChips } = await import('./administration-domain');
+    expect(administrationFilterChips({ q: 'cloud', status: 'retired' })).toEqual([
+      { id: 'q', label: 'Search', value: 'cloud' },
+      { id: 'status', label: 'Show', value: 'Retired' },
+    ]);
+    expect(administrationFilterChips({ status: 'active' })).toEqual([{ id: 'status', label: 'Show', value: 'Active' }]);
+  });
+});

@@ -31,6 +31,15 @@ const scope: Record<ActorId, { student: string[]; tutor: string[] }> = {
   'tutor-analyst': { student: [], tutor: [seed.classB] },
   'no-enrolment': { student: [], tutor: [] },
   'tutor-student': { student: [seed.classB], tutor: [seed.classA] },
+  // lms-phase-20-personas: the stand-in gives them no class of their own unless a spec serves one.
+  'student-year2': { student: [], tutor: [] },
+  'student-year11': { student: [], tutor: [] },
+  'tutor-two': { student: [], tutor: [] },
+  parent: { student: [], tutor: [] },
+  'student-new': { student: [], tutor: [] },
+  // 21-07 Admin personas: Administrator Two also tutors Class B (and is a Parent); neither holds Student membership.
+  'lms-admin-one': { student: [], tutor: [] },
+  'lms-admin-two': { student: [], tutor: [seed.classB] },
 };
 
 /** Private values a foreign or refused read must never surface in a page. */
@@ -55,7 +64,10 @@ function classRow(documentId: string, actor: ActorId) {
     documentId,
     className: seed.names[documentId],
     classDayTime: 'Monday afternoon',
-    subjectLevel: { displayName: documentId === seed.classA ? 'Mathematics · Year 5' : 'English · Year 6' },
+    // Ids match the Student practice stand-in (practiceSubjectA/B, progressLevel) so practice choices verify (16-11).
+    subjectLevel: documentId === seed.classA
+      ? { documentId: 'l'.repeat(24), displayName: 'Mathematics · Year 5', subject: { documentId: 'j'.repeat(24), name: 'Mathematics' }, level: { documentId: 'm'.repeat(24), name: 'Year 5', value: 5 } }
+      : { documentId: 'g'.repeat(24), displayName: 'English · Year 6', subject: { documentId: 'k'.repeat(24), name: 'English' }, level: { documentId: 'e'.repeat(24), name: 'Year 6', value: 6 } },
     academicPeriod: { name: 'Term 1' },
     description: `Class notes for ${seed.names[documentId]}`,
     zoomLink: `https://meeting.example.test/${documentId === seed.classA ? 'a' : 'b'}`,
@@ -115,7 +127,7 @@ export function startApiFixture(extension?: JourneyExtension): Promise<Server> {
     if (url.pathname === '/api/v1/lms/modules') {
       const target = url.searchParams.get('classId') ?? '';
       if (!visible.includes(target)) return json({ error: { status: 404, message: 'Not Found' } }, 404);
-      return json({ data: [{ title: `${seed.names[target]} module`, description: 'Module summary', moduleType: 'LESSON', materials: [{ title: 'private material' }] }], meta: { pagination: { page: 1, pageSize: 25, pageCount: 1, total: 1 } } });
+      return json({ data: [{ documentId: 'm'.repeat(24), title: `${seed.names[target]} module`, description: 'Module summary', moduleType: 'LESSON', materials: [{ title: 'private material' }] }], meta: { pagination: { page: Number(url.searchParams.get('page') ?? 1), pageSize: Number(url.searchParams.get('pageSize') ?? 25), pageCount: 1, total: 1 } } });
     }
     return json({ error: { status: 404 } }, 404);
   });

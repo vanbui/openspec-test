@@ -4,10 +4,10 @@ slug: "risk-curation-and-targeted-ai-re-runs"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
 # audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: true) (#2117)
 status: validated
-nyquist_compliant: false
+nyquist_compliant: true
 wave_0_complete: true
 created: "2026-10-01"
-updated: "2026-10-16"
+updated: "2026-12-14"
 ---
 
 # Phase 16 — Validation Strategy
@@ -78,7 +78,7 @@ Strapi files are named by their compiled `.js` form for the quick run; web paths
 | D-10 · D-11 | Reinstate with a reason clears the facts and keeps both rows; reinstating active risks is `RISK_NOT_WITHDRAWN`; Undo both ways through the closed `undo: true` flag | Strapi integration + web | quick run `risk-curation.integration.test.js`; `vitest run src/features/risk-curation` | 16-05, 16-11, 16-12 | ✅ | ✅ green |
 | D-12 · D-23 | Content changes take the accepted-edit transition; rejections, restores of rejections, dismissals and run completion take none; an all-unchanged batch takes none; withdrawing the last active risk makes "At least one Risk" outstanding | Strapi unit + integration | quick run `assessment-workflow.unit.test.js`, `risk-curation.integration.test.js`, `ai-proposal-decisions.integration.test.js`, `risk-proposal-decisions.integration.test.js` | 16-04, 16-05, 16-06, 16-10 | ✅ | ✅ green |
 | ASSESS-09 (2) · D-16 | No route serves a risk delete for any actor; no source deletes a risk or a history row; Strapi refuses deleting a request that has an assessment (`REQUEST_HAS_ASSESSMENT`), deep-equal; no web service offers a request delete | Strapi unit + integration + matrix + web | quick run `risk-no-delete.unit.test.js`, `request-workflow.integration.test.js`, `authorization-matrix.integration.test.js`, `served-operations.integration.test.js`; `vitest run src/features/risk-curation/risk-curation-service.test.ts` | 16-04, 16-05, 16-11 | ✅ | ✅ green |
-| ASSESS-09 (2) · D-17 | Discard new risk with Undo restoring typed values; nothing sent; the navigation guard warns | web unit | `vitest run src/features/assessments/risk-editor.test.tsx` | 16-14 | ✅ | ✅ green (the navigation guard: red at `8b13b1c2`, green at `cc1c8f25`; see audit) |
+| ASSESS-09 (2) · D-17 | Discard new risk with Undo restoring typed values; nothing sent; the navigation guard warns | web unit | `vitest run src/features/assessments/risk-editor.test.tsx` | 16-14 | ✅ | ✅ green (both phone cases restored on 2026-12-14; see that evidence) |
 | ASSESS-09 (2) · decision 6 | A rejected AI proposal is recorded as rejected in the run's decisions | Strapi integration | quick run `risk-proposal-decisions.integration.test.js` | 16-10 | ✅ | ✅ green |
 | ASSESS-09 (3) · SC-4 · D-22 · D-29 | Withdraw, reinstate, both starts and every decision refused on a released or not editable assessment (`ASSESSMENT_NOT_MUTABLE`), deep-equal; no control after release; the API refuses each in the browser journey | Strapi integration + web + E2E | quick run `risk-curation.integration.test.js`, `risk-proposals.integration.test.js`, `risk-proposal-decisions.integration.test.js`; `vitest run src/features/assessments`; `test:e2e e2e/risk-curation.spec.ts` (`PH16_SC4_RELEASED_NO_CONTROLS`) | 16-05, 16-09, 16-10, 16-14, 16-15 | ✅ | ✅ green |
 | D-18 · D-19 · D-20 | History rows in the same transaction for created (analyst, draft, added suggestion), updated (changed fields only; none for no change), withdrawn, reinstated and control-implementation added, updated and removed; rollback leaves no row; append-only | Strapi unit + integration | quick run `risk-history-changes.unit.test.js`, `risk-curation.integration.test.js`, `risk-proposal-decisions.integration.test.js` | 16-02, 16-03, 16-04, 16-10 | ✅ | ✅ green |
@@ -247,6 +247,40 @@ Retroactive Nyquist audit at `14bd22a8` (after stage A review). I checked every 
 - [x] Wave 0 covers all MISSING references
 - [x] No watch-mode flags
 - [x] Feedback latency < 90s at task level (full suites run only in each plan's final task)
-- [x] `nyquist_compliant: true` set in frontmatter (false at the 2026-10-16 audit until the D-17 guard was fixed in `cc1c8f25`)
+- [x] `nyquist_compliant: true` set in frontmatter on 2026-12-14, once the phone's discard was fixed. The D-17 guard escalation of 2026-10-16 was fixed in `cc1c8f25`, but the flag was not switched then
 
-**Approval:** validated 2026-10-16; the one escalation (D-17 navigation guard) is fixed test-first in `8b13b1c2`/`cc1c8f25`, so nyquist_compliant is true
+**Approval:** validated 2026-10-16; the one escalation (D-17 navigation guard) is fixed test-first in `8b13b1c2`/`cc1c8f25`. Re-audited 2026-12-14: one test restored and one escalation fixed test-first, so nyquist_compliant is true
+
+---
+
+## Evidence for the audit of 2026-12-14
+
+**Verdict: Nyquist-compliant after the fix. Two D-17 gaps found: one filled, one escalated as a product defect and then fixed (item 2).** Both come from Phase 18. Plan 18-17 removed the Overview's Add Risk form and its tests. Plan 18-18 then brought the create form back in the phone's Add risk sheet, without those tests.
+
+1. **The leave warning had no test on the phone's form. Filled.**
+   - The product is right: the form still warns. But with `useLeaveGuard` removed from `risk-editor.tsx`, all 23 tests in `risk-editor.test.tsx` passed.
+   - New test: "warns on leaving the page while the create form holds input, and not while it is empty (D-17)". It passes, and fails with the guard removed.
+   - The desktop's new rows are covered: `risk-table.spec.ts` leaves with an unsaved change, and `risk-table-domain.test.ts` counts new rows among them.
+2. **`Discard new risk` lost the typed risk on a phone. ESCALATED, then fixed on 2026-12-14.**
+   - 16-UI-SPEC §7 (D-17, UI-D28) says the toast reads `New risk discarded.` with `Undo`, which reopens the form with what was typed. The sheet's `Close` asks first (18 review WR-11); `Discard new risk` neither asks nor offers Undo.
+   - Cause: `RiskAddSheetPanel` (`risk-phone-surfaces.tsx`) passed `onDiscard={onClose}`, which dropped the values the form hands back.
+   - RED: the new unit cases failed with `DISCARD_DROPS_THE_TYPED_RISK` (0 toasts).
+   - Fix: the sheet raises the discard's toast, and the Risks route (`risk-table.tsx`) reopens it from the discarded draft. Opening a new sheet withdraws the toast (FE3-16). An untouched form closes silently.
+   - GREEN: three unit cases in `risk-editor.test.tsx`, "Discard new risk in the phone's Add risk sheet (D-17, UI-D28)", and a browser case at 375 × 812 in `risk-table.spec.ts`, "Discard new risk closes the Add risk sheet, and its Undo brings back what was typed (16 D-17)".
+
+**Everything else is green.**
+- Every test file the map names exists, and every other test the 2026-10-16 audit quotes is still in the tree.
+- Strapi: the 32 files this document names, 929 passed, 0 failed, 0 skipped.
+- Browser: `risk-curation.spec.ts`, 8 passed (4 cases, both projects). All 12 `PH16_` markers are present.
+- After the fix: web unit 11,132 passed (380 files); typecheck and lint clean; the risk table's phone cases 4 passed; the desktop performance run 37 passed, with every route within its budget.
+- The runs used a clean clone at `5d1df91e6` with the uncommitted milestone-audit fixes. The Strapi run and `risk-curation.spec.ts` came before the discard fix, which changes only the phone's Add risk sheet.
+
+**Manual only, unchanged:** see "Manual-Only Verifications" and the 7 pending checks in `16-UAT.md`.
+
+## Validation Audit 2026-12-14
+
+| Metric | Count |
+|---|---|
+| Gaps found | 2 |
+| Resolved | 2 (one after its escalation was fixed test-first) |
+| Escalated | 1, closed the same day |

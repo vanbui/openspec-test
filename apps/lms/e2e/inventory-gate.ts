@@ -44,6 +44,11 @@ export async function undersizedTargets(page: Page): Promise<string[]> {
 /** Runs the gate at every width on the current URL, restoring the starting viewport afterwards. */
 export async function inventoryGate(page: Page, label: string, options: GateOptions = {}) {
   const start = page.viewportSize();
+  // SecondaryDetails picks its open state once, at hydration, from the viewport. Resizing before that lets it close
+  // under a later width while axe runs (an unnamed svg inside a closing disclosure), so wait for every one to hydrate
+  // and for its mount effect to run before the first resize.
+  await page.waitForFunction(() => [...document.querySelectorAll('details[data-slot="secondary-details"]')].every(node => Object.keys(node).some(key => key.startsWith('__reactFiber$'))));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))));
   try {
     for (const width of GATE_WIDTHS) {
       await page.setViewportSize({ width, height: width < 768 ? 812 : 900 });

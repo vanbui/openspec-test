@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { expectActiveElementNotObscured, expectFocusNotObscured, expectFocusVisible } from './helpers/focus';
 import { signInAs, type SignInRole } from './helpers/navigation';
+import { signInAsPersona } from './helpers/persona-sign-in';
 import { openRiskSheet, riskNumbersOf, sheetRiskForm } from './helpers/assessment-release';
 import { expectSettled, type SettledExpectation } from './helpers/settle';
 
@@ -92,9 +93,10 @@ const workspaceRefusals: readonly Refusal[] = [
   { route: '/app/review/requests', heading: requestQueueHeading, title: requestQueueTitle, permission: 'You don’t have access to assessment requests' },
   { route: '/app/review/questionnaires', heading: 'Questionnaires', title: 'Questionnaires | IdamBox CSRM', permission: 'You don’t have access to questionnaire reviews' },
   { route: '/app/review/assessments', heading: 'Risk assessments', title: 'Risk assessments | IdamBox CSRM', permission: 'You don’t have access to risk assessments' },
-  // The Administration refusal is headed by the refused collection (STATE follow-up 2026-09-25).
-  { route: '/app/admin/risk-types', heading: 'Risk Types', title: 'Risk Types | IdamBox CSRM', permission: 'You don’t have access to Administration records' },
-  { route: '/app/admin/controls/import', heading: 'Controls', title: 'Import Controls | IdamBox CSRM', permission: 'You don’t have access to Administration records' },
+  // The Administration refusal is headed by the refused collection (STATE follow-up 2026-09-25); since Phase 22 its
+  // state is 22-UI-SPEC §2's view permission state, at the list and at the change routes alike.
+  { route: '/app/admin/risk-types', heading: 'Risk Types', title: 'Risk Types | IdamBox CSRM', permission: 'You don’t have permission to view reference data' },
+  { route: '/app/admin/controls/import', heading: 'Controls', title: 'Import Controls | IdamBox CSRM', permission: 'You don’t have permission to view reference data' },
 ];
 
 /* The four Administration collections and their routes, each written out. */
@@ -424,7 +426,8 @@ test('has no axe violations on phase 07 analyst surfaces', async ({ page }) => {
 
 test('has no axe violations on the CSV import guidance', async ({ page }) => {
   await attachCspCollector(page);
-  await signInAs(page, 'Security Analyst');
+  // Phase 22 (22-18; D-06): the import is the Admin's only.
+  await signInAsPersona(page, 'Admin');
   await page.goto('/app/admin/risk-types/import');
   await expectAccessibleAtBothWidths(page, 'CSV import guidance', { url: /\/app\/admin\/risk-types\/import$/, title: 'Import Risk Types | IdamBox CSRM', heading: 'Import Risk Types' }, importGuidance(page));
 });
@@ -476,15 +479,23 @@ test('has no axe violations on the analyst lists, create forms, records and admi
     // Phase 19.1 (D-27, D-40): the analyst's own notifications, in All and Unread.
     { route: '/app/notifications', surface: 'analyst Notifications', expected: notificationsPage(/\/app\/notifications$/), guard: notificationsView(page, 'All notifications') },
     { route: '/app/notifications?view=unread', surface: 'analyst Notifications, Unread', expected: notificationsPage(routeUrl('/app/notifications?view=unread')), guard: notificationsView(page, 'Unread notifications') },
+    // Phase 22 (22-18; D-06; 22-UI-SPEC §4.1): Bob reads each list and record; its fields show read-only.
     ...administrationRecords.flatMap(({ collection, href, heading }): RouteVisit[] => [
       { route: collection.list, surface: `analyst ${collection.plural}`, expected: { url: routeUrl(collection.list), title: `${collection.plural} | IdamBox CSRM`, heading: collection.plural }, guard: populatedList(page) },
-      { route: collection.create, surface: `analyst create ${collection.label}`, expected: { url: routeUrl(collection.create), title: `Create ${collection.label} | IdamBox CSRM`, heading: `Create ${collection.label}` }, guard: formField(page, collection.firstField) },
-      { route: href, surface: `analyst ${collection.label} record`, expected: { url: routeUrl(href), title: `${collection.label} Details | IdamBox CSRM`, heading }, guard: shows(page, `Edit ${collection.label}`, (current) => current.getByRole('main').getByRole('button', { name: `Edit ${collection.label}`, exact: true })) },
-      { route: collection.upload, surface: `analyst ${collection.plural} CSV import`, expected: { url: routeUrl(collection.upload), title: `Import ${collection.plural} | IdamBox CSRM`, heading: `Import ${collection.plural}` }, guard: importGuidance(page) },
+      { route: href, surface: `analyst ${collection.label} record`, expected: { url: routeUrl(href), title: `${collection.label} Details | IdamBox CSRM`, heading }, guard: shows(page, `its read-only ${collection.firstField}`, (current) => current.getByRole('main').getByRole('textbox', { name: collection.firstField, exact: true })) },
     ]),
     // An unknown collection raises notFound() in the shell; its streamed status stays 200 (08-09).
     { route: '/app/admin/not-a-collection', surface: 'analyst in-shell not-found', expected: { url: /\/app\/admin\/not-a-collection$/, ...notFound }, guard: shows(page, 'Go to Home', (current) => current.getByRole('main').getByRole('link', { name: 'Go to Home', exact: true })) },
   ]);
+
+  // Phase 22 (22-18; D-06, D-24): the create forms, the record's Edit and the CSV imports are the Admin's.
+  await page.context().clearCookies();
+  await signInAsPersona(page, 'Admin');
+  await sweep(page, administrationRecords.flatMap(({ collection, href, heading }): RouteVisit[] => [
+    { route: collection.create, surface: `Admin create ${collection.label}`, expected: { url: routeUrl(collection.create), title: `Create ${collection.label} | IdamBox CSRM`, heading: `Create ${collection.label}` }, guard: formField(page, collection.firstField) },
+    { route: href, surface: `Admin ${collection.label} record`, expected: { url: routeUrl(href), title: `${collection.label} Details | IdamBox CSRM`, heading }, guard: shows(page, `Edit ${collection.label}`, (current) => current.getByRole('main').getByRole('button', { name: `Edit ${collection.label}`, exact: true })) },
+    { route: collection.upload, surface: `Admin ${collection.plural} CSV import`, expected: { url: routeUrl(collection.upload), title: `Import ${collection.plural} | IdamBox CSRM`, heading: `Import ${collection.plural}` }, guard: importGuidance(page) },
+  ]));
 });
 
 test('has no axe violations on the Requestor lists, record edit and refusal routes', async ({ page }) => {
@@ -678,7 +689,10 @@ test('keyboard operability of dialogs and sheets', async ({ page }) => {
     await expect(actions.getByRole('button', { name: 'Return to draft' }), `the confirmation changed nothing at ${width}px`).toBeVisible();
   }
 
-  // The CSV import's first control is reached by Tab and shows its focus ring at both widths.
+  // The CSV import's first control is reached by Tab and shows its focus ring at both widths; the import is the Admin's
+  // (Phase 22, 22-18; D-06).
+  await page.context().clearCookies();
+  await signInAsPersona(page, 'Admin');
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
     await page.goto('/app/admin/risk-types/import');
@@ -790,7 +804,7 @@ test('focus is never obscured and text reflows', async ({ page }) => {
   await signInAs(page, 'Requestor');
   const janesQuestionnaire = await recordHref(page, '/app/questionnaires', releasedQuestionnaireTitle);
   const janesAssessment = await recordHref(page, '/app/assessments', ownerAssessmentNumber);
-  const journeyPages: { role: SignInRole; route: string; surface: string; expected: SettledExpectation }[] = [
+  const journeyPages: { role: SignInRole | 'Admin'; route: string; surface: string; expected: SettledExpectation }[] = [
     { role: 'Requestor', route: '/app/requests', surface: 'My Requests', expected: myRequests },
     { role: 'Requestor', route: janesQuestionnaire, surface: 'the questionnaire', expected: { url: routeUrl(janesQuestionnaire), title: 'Questionnaire | IdamBox CSRM', heading: releasedQuestionnaireTitle } },
     { role: 'Requestor', route: janesAssessment, surface: 'the released assessment', expected: { url: routeUrl(janesAssessment), title: 'Risk Assessment | IdamBox CSRM', heading: 'Risk assessment' } },
@@ -800,14 +814,18 @@ test('focus is never obscured and text reflows', async ({ page }) => {
   journeyPages.push(
     { role: 'Security Analyst', route: analystAssessment, surface: 'the risk assessment overview', expected: { url: routeUrl(analystAssessment), title: `${analystAssessmentNumber} overview | IdamBox CSRM`, heading: 'Risk assessment review' } },
     { role: 'Security Analyst', route: '/app/risks', surface: 'the Risk Register', expected: riskRegister },
-    { role: 'Security Analyst', route: '/app/admin/risk-types/import', surface: 'the CSV import', expected: { url: /\/app\/admin\/risk-types\/import$/, title: 'Import Risk Types | IdamBox CSRM', heading: 'Import Risk Types' } },
+    // Phase 22 (22-18; D-06): the CSV import is the Admin's.
+    { role: 'Admin', route: '/app/admin/risk-types/import', surface: 'the CSV import', expected: { url: /\/app\/admin\/risk-types\/import$/, title: 'Import Risk Types | IdamBox CSRM', heading: 'Import Risk Types' } },
   );
 
   const measured: string[] = [];
-  let actor: SignInRole = 'Security Analyst';
-  for (const role of ['Requestor', 'Security Analyst'] as const) {
+  let actor: SignInRole | 'Admin' = 'Security Analyst';
+  for (const role of ['Requestor', 'Security Analyst', 'Admin'] as const) {
     if (actor !== role) {
-      await switchActor(page, role);
+      if (role === 'Admin') {
+        await page.context().clearCookies();
+        await signInAsPersona(page, 'Admin');
+      } else await switchActor(page, role);
       actor = role;
     }
     for (const journeyPage of journeyPages.filter((candidate) => candidate.role === role)) {

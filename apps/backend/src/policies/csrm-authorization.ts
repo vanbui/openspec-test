@@ -145,17 +145,16 @@ export const HUMAN_ONLY_EXPORT_OPERATIONS: ReadonlySet<string> = new Set([
  * identity holding an analyst-shaped role name is
  * denied each of them unless the grant comes from the human Security Analyst role.
  *
- * For the assessment release this set is the refusal itself. Its FunctionAPI
- * belongs to the Risk Assessment Details Function
- * (`function.risk_assessments.risk_assessment_details`), which the catalogue grants
- * to `role.security_analyst_agent` as well as to `role.security_analyst`. The
- * service agent's role therefore carries the release grant, and only this guard
- * keeps AI-assisted automation from becoming a releasing authority (the
- * authorization matrix's release row refuses the seeded agent).
+ * Since Phase 22 D-09 (22-16) `role.security_analyst_agent` holds no explicit
+ * grant: the role review withdrew every Function it held, the assessment release's
+ * Risk Assessment Details Function (`function.risk_assessments.risk_assessment_details`)
+ * among them. The set stays as defence in depth: it keeps AI-assisted automation
+ * from becoming a releasing authority even if a later catalogue edit granted the
+ * agent again (the authorization matrix's release row refuses the seeded agent).
  *
- * The catalogue grants the other eleven to `role.security_analyst` only, so for them
- * the set is a second, independent refusal: a later catalogue edit that
- * accidentally widened one of those Functions still could not reach automation.
+ * The catalogue grants every member to `role.security_analyst` only, so the set is
+ * a second, independent refusal: a later catalogue edit that
+ * accidentally widened one of their Functions still could not reach automation.
  * The five questionnaire governance URLs are listed as literals so the guard is in
  * place from the moment each handler is mounted. The read of a request's current
  * generation jobs (Phase 10 D-25) is listed the same way: every human analyst

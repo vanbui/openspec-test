@@ -5,7 +5,7 @@ import { SuggestionField, useFilterDraft } from '@/components/csrm/suggestion-fi
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
+import { loadRequestListsAction, suggestRequestFieldValuesAction } from '@/features/requests/request-actions';
 import {
   exceptionFilterOptions,
   positionFilterOptions,
@@ -74,8 +74,9 @@ function ScopeFields({ disabled, onChange, query }: Pick<MoreFilterFieldsProps, 
   return (
     <form className="grid gap-3" onSubmit={submit}>
       <fieldset className="contents" disabled={disabled}>
-        <SuggestionField field="division" id="risk-register-filter-division" label="Division" onBlur={() => commit()} onChange={setDivision} onChoose={(value) => commit({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
-        <SuggestionField field="businessUnit" id="risk-register-filter-business-unit" label="Business unit" onBlur={() => commit()} onChange={setBusinessUnit} onChoose={(value) => commit({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
+        {/* 22-30 (D-19; §7.4): the Admin's lists, then values not on them; Business unit follows the committed division. */}
+        <SuggestionField field="division" id="risk-register-filter-division" label="Division" lists={{ load: loadRequestListsAction }} onBlur={() => commit()} onChange={setDivision} onChoose={(value) => commit({ division: value })} suggest={suggestRequestFieldValuesAction} value={division} />
+        <SuggestionField field="businessUnit" id="risk-register-filter-business-unit" label="Business unit" lists={{ load: loadRequestListsAction, division: query.division }} onBlur={() => commit()} onChange={setBusinessUnit} onChoose={(value) => commit({ businessUnit: value })} suggest={suggestRequestFieldValuesAction} value={businessUnit} />
       </fieldset>
       <button className="sr-only" type="submit">Apply filters</button>
     </form>

@@ -85,22 +85,34 @@ export function deliveryMovesOf(status: string | null): readonly ('Implemented' 
   return status ? DELIVERY_MOVES[status] ?? [] : [];
 }
 
-const RAISED = new Set(['High', 'Critical']);
-
 /**
- * §7.1's lines for a residual review that takes the rating to `rating`: an unchanged rating is still recorded; a rating
- * below Critical ends a time-limited exception (Strapi clears it); and an accepted risk raised to High or Critical with
- * no executive approver leaves nobody able to review its acceptance. WT-15: the detail does not carry the risk's
- * executive approver, so that last line rests on the one served fact that settles it: the review is already
- * `reviewer-missing`, which Strapi serves only when no executive approver who can act is named (decisionReviewers).
- * Where the detail can't know, the line is left out rather than guessed.
+ * §7.1's lines for a residual review that takes the rating to `rating`: an unchanged rating is still recorded; a rating the
+ * appetite does not make the executive approver's exception ends a time-limited exception (Strapi clears it); and an
+ * accepted risk raised to a rating the appetite gives an executive approver, with none named, leaves nobody able to review
+ * its acceptance. 22 verification gap 1 (P22-E3; D-14): both read the appetite's served ratings (`exceptionRatings`,
+ * `executiveApproverRatings`), never fixed ones. The exception line keeps 20 §7.1's words, naming the lowest exception
+ * rating (Critical under the defaults); with no exception rating at all it names the new rating instead. WT-15: the
+ * detail does not carry the risk's executive approver, so the last line rests on the one served fact that settles it:
+ * the review is already `reviewer-missing`, which Strapi serves only when no executive approver who can act is named
+ * (decisionReviewers). Where the detail can't know, the line is left out rather than guessed. A review that keeps a rating
+ * the appetite no longer makes an exception rating says so instead of naming a move (22 review F LW-07).
  */
 export function residualReviewLines(detail: RiskDetail, rating: string | null): string[] {
   const lines: string[] = [];
   if (rating !== null && rating === detail.residualRating) lines.push(`The rating stays ${rating}. The review is still recorded.`);
-  if (detail.isExempted === true && rating !== null && rating !== 'Critical') lines.push(`This review takes ${detail.riskNumber} below Critical, so its time-limited exception ends.`);
+  const exceptionRatings: readonly string[] = detail.exceptionRatings;
+  if (detail.isExempted === true && rating !== null && !exceptionRatings.includes(rating)) {
+    const lowest = exceptionRatings[0];
+    /* 22 review F LW-07: a review that keeps the rating takes the risk nowhere; the appetite has changed under it. */
+    lines.push(rating === detail.residualRating
+      ? `The appetite no longer allows an exception at ${rating}, so its time-limited exception ends.`
+      : lowest === undefined
+        ? `This review takes ${detail.riskNumber} to ${rating}, so its time-limited exception ends.`
+        : `This review takes ${detail.riskNumber} below ${lowest}, so its time-limited exception ends.`);
+  }
   const noApprover = detail.decisionReview?.state === 'reviewer-missing';
-  if (detail.treatmentAction === 'Accept' && rating !== null && rating !== detail.residualRating && RAISED.has(rating) && noApprover) {
+  const approverRatings: readonly string[] = detail.executiveApproverRatings;
+  if (detail.treatmentAction === 'Accept' && rating !== null && rating !== detail.residualRating && approverRatings.includes(rating) && noApprover) {
     lines.push('No one will be able to review its acceptance until it’s reassessed, because it has no executive approver.');
   }
   return lines;

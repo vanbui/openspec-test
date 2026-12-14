@@ -43,6 +43,8 @@ const detail = {
   residualLikelihood: 'Possible', highestResidualConsequence: 'Major', residualRating: 'High',
   controlEffectiveness: 'Partially Effective', isExempted: false, treatmentAction: 'Treat',
   riskOwner: { documentId: 'user-ruth', displayName: 'Ruth Owner' }, decision: null,
+  // 22 verification gap 1: the appetite's facts as Strapi serves them on the detail, here the code defaults.
+  exceptionRatings: ['Critical'], executiveApproverRatings: ['High', 'Critical'],
 } as unknown as RiskDetail;
 
 function sheet(overrides: Partial<RiskDetail> = {}) {
@@ -147,6 +149,65 @@ describe('the residual review sheet (20-UI-SPEC §7.1)', () => {
     const { dialog } = sheet({ treatmentAction: 'Accept', residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate', decisionReview });
     await pick(user, dialog, /^Likelihood Possible, consequence Major/);
     expect(within(dialog).queryByText(/because it has no executive approver/)).toBeNull();
+  });
+
+  /*
+   * 22 verification gap 1 (P22-E3; D-14): the lines follow the served appetite, never fixed ratings. The Admin may give High
+   * the executive approver's exception and Moderate an executive approval.
+   */
+  it('keeps a High exception that the review keeps High, and names the lowest exception rating when a review ends it (gap 1)', async () => {
+    const user = userEvent.setup();
+    const served = { exceptionRatings: ['High', 'Critical'], executiveApproverRatings: ['High', 'Critical'] } as unknown as Partial<RiskDetail>;
+    const exempt = { ...served, residualLikelihood: 'Likely', highestResidualConsequence: 'Severe', residualRating: 'Critical', isExempted: true } as Partial<RiskDetail>;
+    const kept = sheet(exempt);
+    await pick(user, kept.dialog, /^Likelihood Possible, consequence Major/);
+    expect(within(kept.dialog).queryByText(/time-limited exception ends/)).toBeNull();
+    cleanup();
+    const ended = sheet(exempt);
+    await pick(user, ended.dialog, /^Likelihood Possible, consequence Moderate/);
+    expect(within(ended.dialog).getByText('This review takes RSK-2026-001 below High, so its time-limited exception ends.')).toBeInTheDocument();
+  });
+
+  it('says the exception ends at any rating when the appetite makes no rating an exception (gap 1)', async () => {
+    const user = userEvent.setup();
+    const served = { exceptionRatings: [], executiveApproverRatings: ['High', 'Critical'] } as unknown as Partial<RiskDetail>;
+    const { dialog } = sheet({ ...served, residualLikelihood: 'Likely', highestResidualConsequence: 'Severe', residualRating: 'Critical', isExempted: true });
+    await pick(user, dialog, /^Likelihood Likely, consequence Major/);
+    expect(within(dialog).getByText('This review takes RSK-2026-001 to High, so its time-limited exception ends.')).toBeInTheDocument();
+  });
+
+  /*
+   * 22 review F LW-07: a review that keeps the rating moves nothing, so it never says it takes the risk anywhere. When the
+   * appetite no longer allows an exception at that rating, the line says that instead.
+   */
+  it('says the appetite no longer allows the exception when a review keeps a rating that is no longer an exception rating', async () => {
+    const user = userEvent.setup();
+    const narrowed = { exceptionRatings: ['Critical'], executiveApproverRatings: ['High', 'Critical'] } as unknown as Partial<RiskDetail>;
+    const kept = sheet({ ...narrowed, residualLikelihood: 'Likely', highestResidualConsequence: 'Major', residualRating: 'High', isExempted: true });
+    await pick(user, kept.dialog, /^Likelihood Likely, consequence Major/);
+    expect(within(kept.dialog).getByText('The rating stays High. The review is still recorded.')).toBeInTheDocument();
+    expect(within(kept.dialog).getByText('The appetite no longer allows an exception at High, so its time-limited exception ends.')).toBeInTheDocument();
+    expect(within(kept.dialog).queryByText(/This review takes/)).toBeNull();
+    cleanup();
+
+    const none = { exceptionRatings: [], executiveApproverRatings: ['High', 'Critical'] } as unknown as Partial<RiskDetail>;
+    const critical = sheet({ ...none, residualLikelihood: 'Likely', highestResidualConsequence: 'Severe', residualRating: 'Critical', isExempted: true });
+    await pick(user, critical.dialog, /^Likelihood Likely, consequence Severe/);
+    expect(within(critical.dialog).getByText('The appetite no longer allows an exception at Critical, so its time-limited exception ends.')).toBeInTheDocument();
+  });
+
+  it('says nobody can review an acceptance raised to a rating the appetite gives an executive approver, and only then (gap 1)', async () => {
+    const user = userEvent.setup();
+    const decisionReview = { date: '2027-03-01', state: 'reviewer-missing' as const, outcome: null, opensOn: null, intervalMonths: 12, lastConfirmation: null, reviewerPart: null, reviewerName: null, earlierReviews: [], earlierReviewCount: 0 };
+    const widened = { exceptionRatings: ['Critical'], executiveApproverRatings: ['Moderate', 'High', 'Critical'] } as unknown as Partial<RiskDetail>;
+    const raised = sheet({ ...widened, treatmentAction: 'Accept', residualLikelihood: 'Rare', highestResidualConsequence: 'Minor', residualRating: 'Low', decisionReview });
+    await pick(user, raised.dialog, /^Likelihood Possible, consequence Moderate/);
+    expect(within(raised.dialog).getByText('No one will be able to review its acceptance until it’s reassessed, because it has no executive approver.')).toBeInTheDocument();
+    cleanup();
+    const narrowed = { exceptionRatings: ['Critical'], executiveApproverRatings: ['Critical'] } as unknown as Partial<RiskDetail>;
+    const toHigh = sheet({ ...narrowed, treatmentAction: 'Accept', residualLikelihood: 'Possible', highestResidualConsequence: 'Moderate', residualRating: 'Moderate', decisionReview });
+    await pick(user, toHigh.dialog, /^Likelihood Possible, consequence Major/);
+    expect(within(toHigh.dialog).queryByText(/because it has no executive approver/)).toBeNull();
   });
 
   it('after a stale base, sends the current values read again, never the values it opened on (WT-05; §4.5)', async () => {

@@ -86,6 +86,26 @@ export type TransportError = {
    * (details.driftedRiskNumbers), only when the list is the contract's closed and bounded one; X3 counts them.
    */
   driftedRiskNumbers?: readonly string[];
+  /**
+   * Phase 22 (22-20; D-10; 22-UI-SPEC §12 AA1): beside a 400 CONFIGURATION_INVALID only, each problem of the refused
+   * change (details.problems), only as closed ConfigurationProblem objects (a bounded path, a code from the closed list).
+   */
+  problems?: readonly ServedConfigurationProblem[];
+  /**
+   * Phase 22 (22-20; D-10): beside a 409 CONFIGURATION_CHANGED only, the setting as it now stands (details.current), as a
+   * plain object; the configuration action parses it with the setting's own closed parser before anything shows it.
+   */
+  current?: Readonly<Record<string, unknown>>;
+  /**
+   * Phase 22 (22-21; 22-UI-SPEC §12 AA2): beside a 409 LIST_LABEL_IN_USE only, how many requests hold the entry
+   * (details.usedOn), as a non-negative safe integer.
+   */
+  usedOn?: number;
+  /**
+   * Phase 22 (22-24; 22-UI-SPEC §12 AA4): beside a 409 MANUAL_START_NOT_AVAILABLE only, why the start without AI isn't
+   * available (details.because), from the contract's closed list.
+   */
+  manualStartBecause?: ManualStartBecause;
   kind?: 'response-contract-mismatch';
   operation?: string;
 };
@@ -113,6 +133,16 @@ const CELL_REASONS: ReadonlySet<string> = new Set<ServedCellReason>([
 /** One invalid cell: its existing risk or its new row (a create's key), its field and its closed reason. */
 export type ServedCellError = { readonly riskId?: string; readonly newRowKey?: string; readonly field: string; readonly reason: ServedCellReason };
 
+/** ConfigurationProblem: where a refused configuration change breaks a rule, and which rule (closed list). */
+export type ServedConfigurationProblem = { readonly path: string; readonly code: ServedConfigurationProblemCode };
+export type ServedConfigurationProblemCode =
+  | 'required' | 'too-long' | 'not-allowed' | 'not-increasing' | 'band-empty' | 'authority-weakens'
+  | 'treatment-dropped' | 'interval-lengthens' | 'out-of-range' | 'not-integer';
+const CONFIGURATION_PROBLEM_CODES: ReadonlySet<string> = new Set<ServedConfigurationProblemCode>([
+  'required', 'too-long', 'not-allowed', 'not-increasing', 'band-empty', 'authority-weakens',
+  'treatment-dropped', 'interval-lengthens', 'out-of-range', 'not-integer',
+]);
+
 /** ContestPointLimitErrorResponse's limit: which contest point bound refused the act. */
 export type ContestPointLimit = 'per-person' | 'per-round' | 'replies';
 const CONTEST_POINT_LIMITS: ReadonlySet<string> = new Set(['per-person', 'per-round', 'replies']);
@@ -120,6 +150,9 @@ const CONTEST_POINT_LIMITS: ReadonlySet<string> = new Set(['per-person', 'per-ro
 export type ExecutiveApproverEligibility = 'is-risk-owner' | 'is-assigned-analyst' | 'is-reviewer' | 'is-peer-approver' | 'inactive' | 'service-identity' | 'not-found';
 const ELIGIBILITY: ReadonlySet<string> = new Set(['is-risk-owner', 'is-assigned-analyst', 'is-reviewer', 'is-peer-approver', 'inactive', 'service-identity', 'not-found']);
 
+/** MANUAL_START_NOT_AVAILABLE's because (22-14): the record exists, a job is running, or generation is allowed. */
+export type ManualStartBecause = 'record-exists' | 'job-running' | 'generation-allowed';
+const MANUAL_START_BECAUSE: ReadonlySet<string> = new Set(['record-exists', 'job-running', 'generation-allowed']);
 /** RiskDecisionRefusalErrorResponse's because: why a decision can't be taken now. */
 export type DecisionBecause = 'owner-has-not-decided' | 'executive-has-decided' | 'owner-proposal-missing' | 'not-this-rating' | 'revision-limit';
 const DECISION_BECAUSE: ReadonlySet<string> = new Set(['owner-has-not-decided', 'executive-has-decided', 'owner-proposal-missing', 'not-this-rating', 'revision-limit']);
@@ -238,6 +271,10 @@ export function normalizeTransportError(error: unknown, status?: number): Transp
   const conflicts = reason === 'RISK_CHANGES_CONFLICT' && status === 409 ? servedCellConflicts(details?.conflicts) : undefined;
   const cells = reason === 'RISK_CHANGES_INVALID' && status === 400 ? servedCellErrors(details?.cells) : undefined;
   const driftedRiskNumbers = reason === 'RISK_IMPORT_DRIFTED' && status === 409 ? servedDriftedRiskNumbers(details?.driftedRiskNumbers) : undefined;
+  const problems = reason === 'CONFIGURATION_INVALID' && status === 400 ? servedConfigurationProblems(details?.problems) : undefined;
+  const current = reason === 'CONFIGURATION_CHANGED' && status === 409 ? servedPlainObject(details?.current) : undefined;
+  const usedOn = reason === 'LIST_LABEL_IN_USE' && status === 409 ? servedCount(details?.usedOn) : undefined;
+  const manualStartBecause = reason === 'MANUAL_START_NOT_AVAILABLE' && status === 409 && typeof details?.because === 'string' && MANUAL_START_BECAUSE.has(details.because) ? details.because as ManualStartBecause : undefined;
   const contestLimit = reason === 'CONTEST_POINT_LIMIT' && typeof details?.limit === 'string' && CONTEST_POINT_LIMITS.has(details.limit) ? details.limit as ContestPointLimit : undefined;
   return {
     data: null,
@@ -260,8 +297,32 @@ export function normalizeTransportError(error: unknown, status?: number): Transp
       ...(conflicts ? { conflicts } : {}),
       ...(cells ? { cells } : {}),
       ...(driftedRiskNumbers ? { driftedRiskNumbers } : {}),
+      ...(problems ? { problems } : {}),
+      ...(current ? { current } : {}),
+      ...(usedOn !== undefined ? { usedOn } : {}),
+      ...(manualStartBecause ? { manualStartBecause } : {}),
     },
   };
+}
+
+/** ConfigurationProblem list: 1 to 200 closed objects (a path of at most 200 characters, a listed code), else nothing. */
+function servedConfigurationProblems(value: unknown): ServedConfigurationProblem[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 200) return undefined;
+  const problems: ServedConfigurationProblem[] = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return undefined;
+    const keys = Object.keys(entry);
+    if (keys.length !== 2 || !keys.includes('path') || !keys.includes('code')) return undefined;
+    const { path, code } = entry as { path: unknown; code: unknown };
+    if (typeof path !== 'string' || path.length > 200 || typeof code !== 'string' || !CONFIGURATION_PROBLEM_CODES.has(code)) return undefined;
+    problems.push({ path, code: code as ServedConfigurationProblemCode });
+  }
+  return problems;
+}
+
+/** A plain JSON object, else nothing: its caller parses it with a closed schema before anything reads it. */
+function servedPlainObject(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 /** RiskImportDriftedErrorResponse's list: 1 to 1,000 risk numbers of at most 255 characters each, else nothing. */

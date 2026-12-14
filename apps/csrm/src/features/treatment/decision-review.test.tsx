@@ -142,3 +142,52 @@ describe('the decision review', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review acceptance' })));
   });
 });
+
+/*
+ * Phase 22 (22-22; ruling 12; 22-UI-SPEC pilot amendment 3, follow-up item 7): `Earlier reviews ({k})`, from the page's
+ * own read. Closed by default and absent at 0; expanded, the earlier reviews newest first, each its outcome word, who,
+ * in which part and when, then the rationale. The last confirmation stays on the status line.
+ */
+describe('the decision review’s earlier reviews (22-22; follow-up item 7)', () => {
+  const earlierReviews = [
+    { outcome: 'confirmed' as const, exception: true, reviewer: { documentId: 'sam', displayName: 'Sam Analyst' }, part: 'executive-approver' as const, reviewedAt: '2026-11-03T02:00:00.000Z', rationale: 'Renewed while the patch lands.\nSecond line.' },
+    { outcome: 'not-confirmed' as const, exception: false, reviewer: null, part: 'risk-owner' as const, reviewedAt: '2026-05-04T02:00:00.000Z', rationale: null },
+  ];
+  const withEarlier = (count: number) => ({
+    ...base.review,
+    lastConfirmation: { by: { documentId: 'maya', displayName: 'Maya Requestor' }, at: '2026-11-20T02:00:00.000Z', outcome: 'confirmed' },
+    earlierReviews: count === 0 ? [] : earlierReviews,
+    earlierReviewCount: count,
+  });
+
+  it('opens the list from a closed toggle, newest first, each with its outcome, who, part and date, and the rationale', () => {
+    render(<TimeZoneProvider zone="UTC"><DecisionReview {...base} people={{ riskOwner: 'maya' }} review={withEarlier(2)} /></TimeZoneProvider>);
+    const toggle = screen.getByRole('button', { name: 'Earlier reviews (2)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Renewed')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const entries = screen.getAllByRole('listitem');
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toHaveTextContent('Renewed');
+    expect(entries[0]).toHaveTextContent('Sam Analyst · executive approver · 3 Nov 2026');
+    expect(entries[0]!.querySelector('.whitespace-pre-wrap')?.textContent).toBe('Renewed while the patch lands.\nSecond line.');
+    expect(entries[1]).toHaveTextContent('Not confirmed');
+    expect(entries[1]).toHaveTextContent('Name not available · risk owner · 4 May 2026');
+    // The last confirmation stays on the status line, not in the list.
+    expect(screen.getByText(/^Last confirmed by Maya Requestor · Risk owner ·$/).textContent).toMatch(/20 Nov 2026/);
+    for (const entry of entries) expect(entry).not.toHaveTextContent('Maya Requestor');
+  });
+
+  it('reads Confirmed for an acceptance confirmed, and draws no toggle at 0 or when the read serves none', () => {
+    render(<TimeZoneProvider zone="UTC"><DecisionReview {...base} review={{ ...withEarlier(1), earlierReviews: [{ ...earlierReviews[0]!, exception: false }] }} /></TimeZoneProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier reviews (1)' }));
+    expect(screen.getByRole('listitem')).toHaveTextContent('Confirmed');
+    cleanup();
+    render(<TimeZoneProvider zone="UTC"><DecisionReview {...base} review={withEarlier(0)} /></TimeZoneProvider>);
+    expect(screen.queryByRole('button', { name: /^Earlier reviews/ })).toBeNull();
+    cleanup();
+    render(<TimeZoneProvider zone="UTC"><DecisionReview {...base} /></TimeZoneProvider>);
+    expect(screen.queryByRole('button', { name: /^Earlier reviews/ })).toBeNull();
+  });
+});

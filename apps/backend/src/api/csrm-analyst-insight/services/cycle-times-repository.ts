@@ -113,6 +113,12 @@ export type AgeingTable = {
   rows: { stage: (typeof OPEN_REQUEST_STAGES)[number]; bands: Record<(typeof AGEING_BANDS)[number], number>; total: number }[];
   /** Every open request in scope, those with no stage row (`Not recorded`) included. */
   total: number;
+  /**
+   * 22-23 (P22-E1 item 8; 21-REVIEW LW-06): the open requests in scope with no stage row, counted with the predicate of the
+   * queue's `ageBand=not-recorded` list, so the figure equals the list its link opens. Served, never derived as the total
+   * less the rows: an open request whose latest stage row is not an open stage sits in neither, and the gap stays visible.
+   */
+  notRecorded: number;
 };
 /** D-08, D-12, D-18: the history line's facts and the team's and the viewer's ageing, one value for the report and the dashboard. */
 export type QueueAgeingFigures = { recordedFrom: string | null; predatingOpen: number; team: AgeingTable; yours: AgeingTable };
@@ -312,6 +318,11 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
   }
   const connection = strapi.db.connection as Knex;
   const contestReads = strapi as unknown as ContestReadStrapi;
+  /* The application's logger, read when a warning is written, so a test may watch it. */
+  const warn = (message: string) => {
+    const log = (strapi as { log?: { warn?: (line: string) => void } }).log;
+    if (typeof log?.warn === "function") log.warn(message);
+  };
   const rounds = () => connection.queryBuilder().from("csrm_assessment_rounds as ar");
 
   async function stageRecords(input: CycleTimesInput & { stage: EpisodeStage }) {
@@ -491,7 +502,7 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
     return joinLatestStage(connection, query, "r.id", "ls");
   }
 
-  async function ageingTable(today: string, scope: ReportScope, viewerId?: number): Promise<{ table: AgeingTable; notRecorded: number }> {
+  async function ageingTable(today: string, scope: ReportScope, viewerId?: number): Promise<AgeingTable> {
     const recordedBands = AGEING_BANDS.filter((band): band is Exclude<AgeBand, "not-recorded"> => band !== "not-recorded");
     // MD-04 (part): every band of every stage, and the not-recorded count, in one grouped read (whereAgeBand's bounds as
     // count columns), plus the open bucket's total: two queries per table where there were six.
@@ -511,7 +522,17 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
       if (total > 0) rows.push({ stage, bands, total });
     }
     const notRecorded = byStage.reduce((sum, row) => sum + wholeCountOf(row["not-recorded"] ?? 0), 0);
-    return { table: { rows, total: wholeCountOf(totalRow?.total ?? 0) }, notRecorded };
+    const total = wholeCountOf(totalRow?.total ?? 0);
+    /*
+     * LW-06 (P22-E1 item 8; P22-E2 item 4): every figure is served as counted, each equal to its list. An open request whose
+     * latest stage row is outside the open stages (inconsistent data, or an act that bypassed the recorder) is in the total
+     * and in no row: the table does not add up, and the gap is logged and left visible, never folded into Not recorded.
+     */
+    const inRows = rows.reduce((sum, row) => sum + row.total, 0);
+    if (inRows + notRecorded !== total) {
+      warn(`CSRM queue ageing does not add up: ${total} open, ${inRows} in stage rows, ${notRecorded} not recorded.`);
+    }
+    return { rows, total, notRecorded };
   }
 
   async function queueAgeing(input: { today: string; viewerId: number | null; scope: ReportScope }): Promise<QueueAgeingFigures> {
@@ -523,9 +544,9 @@ export function createCycleTimesRepository(strapi: unknown): CycleTimesRepositor
     const [recordedFrom, team, yours] = await Promise.all([
       stageHistoryRecordedFrom(connection),
       ageingTable(input.today, input.scope),
-      viewerId === null ? Promise.resolve({ table: { rows: [], total: 0 }, notRecorded: 0 }) : ageingTable(input.today, input.scope, viewerId),
+      viewerId === null ? Promise.resolve({ rows: [], total: 0, notRecorded: 0 }) : ageingTable(input.today, input.scope, viewerId),
     ]);
-    return { recordedFrom, predatingOpen: team.notRecorded, team: team.table, yours: yours.table };
+    return { recordedFrom, predatingOpen: team.notRecorded, team, yours };
   }
 
   async function roundMeasureRecords(input: RoundMeasureRecordsInput) {

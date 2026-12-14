@@ -82,7 +82,7 @@ import { createTutorInsightsService } from './tutor-test-service';
 import { insightsOperations, scoreSummaryResponseSchema, cohortResponseSchema } from './tutor-test-schema';
 const insightsActor = async () => ({ scope, operations: [...insightsOperations] });
 const summary = { count: 1, meanScore: 0, minScore: 0, maxScore: 0 };
-const cohort = [{ knowledgePointId: 'k'.repeat(24), correct: 1, total: 4, mastery: 0.25 }];
+const cohort = [{ knowledgePointId: 'k'.repeat(24), knowledgePoint: { title: 'Adding fractions', code: 'MA5-F1', subject: null }, correct: 1, total: 4, mastery: 0.25 }];
 describe('scoped Tutor aggregate evidence', () => {
   it('reads separate typed aggregate operations without filters or writes and keeps exact units and denominator', async () => {
     const fetch = vi.fn(async (request: Request) => Response.json({ data: request.url.endsWith('/score_stats') ? [summary] : cohort }));
@@ -114,7 +114,7 @@ describe('scoped Tutor aggregate evidence', () => {
   it('preserves empty, null and zero and refuses inconsistent or unknown aggregate shapes', () => {
     for (const row of [summary, { count: 1, meanScore: 33.33, minScore: 100 / 3, maxScore: 100 / 3 }, { count: 0, meanScore: null, minScore: null, maxScore: null }, { ...summary, meanScore: null }]) expect(scoreSummaryResponseSchema.safeParse({ data: [row] }).success).toBe(true);
     for (const data of [[], [summary, summary], [{ ...summary, count: 0 }], [{ ...summary, minScore: 10 }], [{ ...summary, maxScore: 101 }], [{ ...summary, meanScore: undefined }], [{ ...summary, studentCount: 1 }]]) expect(scoreSummaryResponseSchema.safeParse({ data }).success).toBe(false);
-    for (const data of [[], cohort, [{ knowledgePointId: 'k'.repeat(24), correct: 0, total: 0, mastery: null }]]) expect(cohortResponseSchema.safeParse({ data }).success).toBe(true);
+    for (const data of [[], cohort, [{ knowledgePointId: 'k'.repeat(24), knowledgePoint: { title: 'Adding fractions', code: 'MA5-F1', subject: null }, correct: 0, total: 0, mastery: null }]]) expect(cohortResponseSchema.safeParse({ data }).success).toBe(true);
     for (const data of [[...cohort, ...cohort], [{ ...cohort[0], total: 0 }], [{ ...cohort[0], mastery: 25 }], [{ ...cohort[0], total: 3 }], [{ ...cohort[0], correct: 5 }], [{ ...cohort[0], name: 'Invented' }]]) expect(cohortResponseSchema.safeParse({ data }).success).toBe(false);
   });
   it.each([400, 401, 403, 404, 409, 429, 503])('discards positive aggregate bodies on HTTP %s', async status => {

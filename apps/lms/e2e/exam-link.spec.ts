@@ -109,7 +109,7 @@ if (!real) {
       await page.getByRole('radio', { name: 'One', exact: true }).check();
       await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
       await page.getByRole('button', { name: 'Submit test', exact: true }).click(); await page.getByRole('button', { name: 'Confirm submit', exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Could not save your latest answers' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'We couldn’t save your latest answers' })).toBeVisible();
       await expect(page.getByRole('radio', { name: 'One', exact: true })).toBeChecked(); expect(dead).toBe(false);
       expect(requests.some(row => row.path.endsWith('/submit'))).toBe(false);
       scenario = 'normal'; await page.getByRole('button', { name: 'Retry save', exact: true }).click(); await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
@@ -203,7 +203,7 @@ if (!real) {
   test.beforeEach(async ({}, info) => { info.setTimeout(660_000); runtime = await startRealBackend(); });
   test.afterEach(async () => { await runtime?.close(); });
   test('real Strapi service-issued link opens one test, denies a second and dies after submit', async ({ page, request, context }) => {
-    const { token: issued, testId, otherTestId } = await runtime.prepareExamLink();
+    const { token: issued, testId, otherTestId, fileId } = await runtime.prepareExamLink();
     const api = `${realApi}/api`;
     const headers = { 'x-lms-exam-token': issued };
     const initial = await request.get(api + '/v1/lms/exam/session', { headers }); expect(initial.status()).toBe(200);
@@ -213,8 +213,16 @@ if (!real) {
     expect((await request.get(api + '/v1/lms/online_tests/' + otherTestId, { headers })).status()).toBe(401);
     expect((await request.post(api + '/v1/lms/exam/attempt', { headers, data: { data: { testId: otherTestId } } })).status()).toBe(400);
     await page.goto('/exam/' + issued);
+    // The introduction or the player renders after load; wait for one before deciding whether to start.
+    await expect(start(page).or(player(page))).toBeVisible();
     if (await start(page).isVisible()) await start(page).click();
     await expect(player(page)).toBeVisible(); await noSignedInLinks(page); await accessible(page);
+    const image = page.getByRole('img');
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+    const media = await request.get(api + '/v1/lms/exam/files/' + fileId, { headers });
+    expect(media.status()).toBe(200); expect(media.headers()['content-type']).toContain('image/png');
+    expect(media.headers()['cache-control']).toContain('no-store');
     await page.getByRole('radio').first().check();
     await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
     await page.getByRole('button', { name: 'Submit test', exact: true }).click(); await page.getByRole('button', { name: 'Confirm submit', exact: true }).click();

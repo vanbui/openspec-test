@@ -69,6 +69,8 @@ const released: RiskDetail = {
   closure: null,
   allowedActs: ['set-progress', 'add-note', 'complete', 'add-evidence', 'change-resolve-date', 'change-plan', 'record-residual-review', 'close-risk', 'record-control-delivery'],
   withheldReason: null,
+  // 22 verification gap 1 (D-14): the appetite's served ratings, here the code defaults.
+  exceptionRatings: ['Critical'], executiveApproverRatings: ['High', 'Critical'],
 };
 
 const scale: ServedScale = {
@@ -335,5 +337,23 @@ describe('the control delivery sheet (20-22 Task 2; D-16; §7.3)', () => {
     const form = dialog.querySelector('form');
     expect(form).toHaveClass('p-4', 'gap-4');
     expect(form).not.toHaveClass('p-6', 'gap-6');
+  });
+});
+
+/* Phase 22 (22-22; follow-up item 7): the analyst's post-release panel draws `Earlier reviews ({k})` from its own read. */
+describe('the post-release panel’s earlier reviews (22-22; follow-up item 7)', () => {
+  it('draws the toggle from the register read, closed until asked', async () => {
+    const earlier = { outcome: 'not-confirmed' as const, exception: false, reviewer: { documentId: 'ruth', displayName: 'Ruth Owner' }, part: 'risk-owner' as const, reviewedAt: '2026-06-02T02:00:00.000Z', rationale: 'The control lapsed.' };
+    panel({}, {
+      treatmentAction: 'Accept', residualRating: 'Moderate',
+      tracking: { ...released.tracking!, applicable: false, tracked: false, status: null, dueState: 'not-tracked' },
+      decisionReview: { date: '2027-01-10', state: 'due-soon', outcome: null, opensOn: '2026-12-11', intervalMonths: 12, lastConfirmation: null, reviewerPart: 'risk-owner', reviewerName: 'Ruth Owner', earlierReviews: [earlier], earlierReviewCount: 1 },
+      allowedActs: ['record-residual-review', 'close-risk'],
+    });
+    const toggle = screen.getByRole('button', { name: 'Earlier reviews (1)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Not confirmed');
+    expect(screen.getByRole('listitem')).toHaveTextContent('Ruth Owner · risk owner · 2 June 2026');
   });
 });

@@ -27,7 +27,7 @@ const analystGranted = new Set<Capability>([
   'assessment-request:read',
   'assessment:review',
   'risk:manage',
-  'administration:manage',
+  'reference-data:read',
 ]);
 
 const failure = (status?: number) => ({ data: null, error: { message: 'The CSRM service is unavailable. Please try again later.', ...(status ? { status } : {}) } });
@@ -203,10 +203,13 @@ describe('the count of assessments waiting for the viewer on My risk assessments
     await expect(loadNavigationCounts(requestorGranted)).resolves.toEqual({ myRequestsNeedingAction: 1, questionnairesToAnswer: 0 });
   });
 
-  it('issues no awaited-responses read for an analyst', async () => {
+  /* 17 D-28: My risk assessments is every actor's, so an analyst who takes part in an assessment sees what waits for them. */
+  it('reads the same count once for an analyst, whose own work holds the list too', async () => {
     mocks.countReviewQueue.mockResolvedValue({ data: 0, error: null });
-    await loadNavigationCounts(analystGranted);
-    expect(mocks.countMyRiskAssessments).not.toHaveBeenCalled();
+    mocks.countMyRiskAssessments.mockResolvedValue({ data: 2, error: null });
+    expect((await loadNavigationCounts(analystGranted)).myRiskAssessmentsAwaitingYou).toBe(2);
+    expect(mocks.countMyRiskAssessments).toHaveBeenCalledTimes(1);
+    expect(mocks.countMyRiskAssessments).toHaveBeenCalledWith({ awaiting: 'me' });
   });
 
   it('puts the count on the Requestor’s My risk assessments item, named "My risk assessments, {n} needs you" or "need you"', () => {

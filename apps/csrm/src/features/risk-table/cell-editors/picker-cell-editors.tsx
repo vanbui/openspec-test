@@ -17,6 +17,7 @@ import { useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 
 import { RelationPicker, type RelationPickerSearchResult } from '@/components/csrm/relation-picker';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { OwnerCombobox, type OwnerSearchResult } from '@/features/assessments/owner-combobox';
+import { riskTypeChoiceLabel } from '@/features/lists/list-options';
 import type { CellEditorProps } from './basic-cell-editors';
 
 const keepInEditor = (event: SyntheticEvent) => event.stopPropagation();
@@ -99,9 +100,16 @@ const RECORD_COPY: Readonly<Record<string, RecordCopy>> = Object.freeze({
 const noRecordSearch = async (): Promise<RelationPickerSearchResult> => ({ ok: false, formError: 'The selection service is unavailable. Please try again later.' });
 
 /** X-2's record picker for a linked record (Risk Type, the impacted system, the impacted asset): it commits the id, named. */
-export function RecordCellEditor({ field = '', label = '', recordSearch = noRecordSearch, onCommit, onCancel }: CellEditorProps) {
+export function RecordCellEditor({ activeRecordIds = [], field = '', label = '', recordSearch = noRecordSearch, selectedRecord = null, typed = false, onCommit, onCancel }: CellEditorProps) {
   const filling = useRef(false);
   const copy = RECORD_COPY[field] ?? RECORD_COPY.riskType!;
+  /*
+   * 22-22 (X-77): the Risk Type the cell holds is the picker's selected value, read `{name} (retired)` when the active
+   * list lacks it; Clear empties the cell. A typed start opens on the search alone.
+   */
+  const selected = field === 'riskType' && selectedRecord && !typed
+    ? { documentId: selectedRecord.documentId, name: riskTypeChoiceLabel(selectedRecord, activeRecordIds) }
+    : null;
   return (
     <PickerPopover filling={filling} onCancel={onCancel}>
       <RelationPicker
@@ -111,12 +119,13 @@ export function RecordCellEditor({ field = '', label = '', recordSearch = noReco
         nounPlural={copy.nounPlural}
         onValueChange={(item) => {
           if (item) onCommit(item.documentId, filling.current ? 'fill' : 'down', item.name);
+          else if (selected) onCommit('', 'down', null);
         }}
         otherGroupLabel={copy.otherGroupLabel}
         pageSize={copy.pageSize}
         search={recordSearch}
         searchingText={copy.searchingText}
-        value={null}
+        value={selected}
       />
     </PickerPopover>
   );

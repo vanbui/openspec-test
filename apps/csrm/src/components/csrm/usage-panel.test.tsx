@@ -86,6 +86,33 @@ describe('UsagePanel', () => {
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
   });
 
+  /*
+   * 22-30 (D-06; UI-D12; 22-UI-SPEC §4.1): the Admin reads usage as plain counts. The lists the figures would open are
+   * the Security Analysts' work, so no row links and one caption says who opens them.
+   */
+  it('shows the Admin plain counts with no links and says Security Analysts open these lists', () => {
+    const inventory = render(<UsagePanel kind="information-systems" plain recordId="sys-1" usage={{ requests: 3, openRisksByResidualRating: ratings, underAssessment: 1 }} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Used in' })).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('3 requests')).toBeInTheDocument();
+    expect(screen.getByText('Under assessment')).toBeInTheDocument();
+    expect(screen.getByText('Security Analysts open these lists.')).toBeInTheDocument();
+    expect(inventory.container.querySelectorAll('[data-slot="usage-row"]').length).toBeGreaterThan(0);
+    inventory.unmount();
+
+    render(<UsagePanel kind="controls" plain recordId="control-1" usage={{ controlImplementationsByStatus: { planned: 2, existing: 0, implemented: 5, retired: 1 }, openRisksHoldingControl: 4 }} />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('Planned')).toBeInTheDocument();
+    expect(screen.getByText('4 Risks')).toBeInTheDocument();
+    expect(screen.getByText('Security Analysts open these lists.')).toBeInTheDocument();
+  });
+
+  it('keeps an analyst’s figures as links, with no caption', () => {
+    render(<UsagePanel kind="risk-types" recordId="type-1" usage={{ openRisksByResidualRating: ratings, underAssessment: 2 }} />);
+    expect(screen.getAllByRole('link').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Security Analysts open these lists.')).not.toBeInTheDocument();
+  });
+
   it('sets Used in on the heading role and its group titles on the body role (U20-03, U20-07; §Typography)', () => {
     render(<UsagePanel kind="controls" recordId="control-1" usage={{ controlImplementationsByStatus: { planned: 2, existing: 0, implemented: 5, retired: 1 }, openRisksHoldingControl: 4 }} />);
     // The heading role is 16px `heading-sm` at 600; a group title is 14px body at 500, never 14px at 600.

@@ -53,7 +53,7 @@ describe('development capability projection', () => {
       'assessment-request:read',
       'assessment:review',
       'risk:manage',
-      'administration:manage',
+      'reference-data:read',
       'risk-register:export',
       'reports:export',
       'assessment-requests:export',
@@ -88,8 +88,37 @@ describe('development capability projection', () => {
   });
 
   /* Phase 20 (20-18; D-20): every development role is a person who may hold a part on a risk. */
-  it.each(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager', 'Chief Operating Officer'] as const)('grants my-risks:read to the %s', async (role) => {
+  it.each(['Requestor', 'Secondary Requestor', 'Security Analyst', 'Second Security Analyst', 'Payroll Manager', 'Chief Operating Officer', 'Admin'] as const)('grants my-risks:read to the %s', async (role) => {
     expect((await new DevelopmentCapabilityAdapter(role).granted()).has('my-risks:read')).toBe(true);
+  });
+
+  /*
+   * Phase 22 (22-18; D-24, D-05, D-06): the Admin holds the Requestor birthright's grants, the four Phase 22 capabilities and
+   * the reference-list exports Strapi grants role.admin, and no analyst grant.
+   */
+  it('projects the Requestor capabilities, the four Phase 22 capabilities and the reference exports for the Admin fixture', async () => {
+    const granted = await new DevelopmentCapabilityAdapter('Admin').granted();
+
+    expect(granted).toEqual(new Set([
+      ...await new DevelopmentCapabilityAdapter('Requestor').granted(),
+      'reference-data:read',
+      'reference-data:manage',
+      'configuration:manage',
+      'access-review:read',
+      'risk-types:export',
+      'controls:export',
+      'information-systems:export',
+      'information-assets:export',
+    ]));
+    for (const capability of ['assessment:review', 'risk:manage', 'reports:export', 'risk-register:export', 'alerts:export'] as const) expect(granted.has(capability), capability).toBe(false);
+  });
+
+  it('gives the Security Analyst fixtures reference-data:read and none of the Admin capabilities (D-06)', async () => {
+    for (const role of ['Security Analyst', 'Second Security Analyst'] as const) {
+      const granted = await new DevelopmentCapabilityAdapter(role).granted();
+      expect(granted.has('reference-data:read'), role).toBe(true);
+      for (const capability of ['reference-data:manage', 'configuration:manage', 'access-review:read'] as const) expect(granted.has(capability), `${role} ${capability}`).toBe(false);
+    }
   });
 
   it('projects the same shell capabilities for the Second Security Analyst fixture (D-31)', async () => {

@@ -187,3 +187,35 @@ test("an unclassified request takes the Admin's default classification, in the p
   await recordPolicy(h, { ceiling: "Internal", unclassifiedDefault: "Restricted" });
   assert.deepEqual(await jobsPolicy(h, requestId), { status: "refused", reason: "AI_CLASSIFICATION_ABOVE_CEILING", requestClassification: "Restricted", classificationSource: "default", ceiling: "Internal" });
 });
+
+/*
+ * 22 review F HI-01 and F MD-01 / R MD-02: the policy's read serves the ceiling in force with where it comes from, and the
+ * runtime fact by Strapi's own rule (isDevelopmentRuntime), so the web words what applies and edits from it, never from
+ * the stored value's code default or its own environment. Every other setting's read carries none of the three.
+ */
+test("the AI data policy read serves the ceiling in force, where it comes from and whether the runtime is development, in the list and the setting's read (22 review F HI-01, F MD-01)", async () => {
+  const h = await harnessPromise;
+  const { isDevelopmentRuntime } = mounted("csrm", "ai", "data-policy.js") as { isDevelopmentRuntime: (env: NodeJS.ProcessEnv) => boolean };
+  const development = isDevelopmentRuntime(process.env);
+  assert.equal(development, true, "THE_HARNESS_RUNS_IN_DEVELOPMENT");
+  const read = async () => (await body(await h.request({ path: AI_POLICY, identity: h.identities.admin }))).data as Json;
+  const listed = async () => ((await body(await h.request({ path: "/api/v1/configuration_settings", identity: h.identities.admin }))).data as Json[]);
+  const facts = (setting: Json) => [setting.source, setting.ceilingInForce, setting.developmentRuntime];
+
+  // Before the Admin records one, the deployment's Restricted is in force although the stored value's ceiling is null.
+  const bootstrap = await read();
+  assert.equal((bootstrap.value as Json).ceiling, null, "THE_CODE_DEFAULT_VALUE");
+  assert.deepEqual(facts(bootstrap), ["deployment", "Restricted", development], "THE_DEPLOYMENT_CEILING_IN_FORCE");
+  const inList = (await listed()).find((setting) => setting.key === "ai-data-policy")!;
+  assert.deepEqual(facts(inList), ["deployment", "Restricted", development], "THE_LIST_SERVES_THE_SAME_FACTS");
+  for (const other of (await listed()).filter((setting) => setting.key !== "ai-data-policy")) {
+    assert.deepEqual([other.source, other.ceilingInForce, other.developmentRuntime], [undefined, undefined, undefined], `ONLY_THE_POLICY_${other.key}`);
+  }
+  assert.deepEqual(await h.withAiDataClassificationCeiling("", async () => facts(await read())), ["none", null, development], "NO_CEILING_ANYWHERE");
+
+  // Once recorded, the Admin's value governs whole, a null ceiling included.
+  const recorded = await recordPolicy(h, { ceiling: "Internal", unclassifiedDefault: "Restricted" });
+  assert.deepEqual(facts(recorded), ["setting", "Internal", development], "THE_ADMINS_CEILING_IN_FORCE");
+  const cleared = await recordPolicy(h, { ceiling: null, unclassifiedDefault: "Restricted" });
+  assert.deepEqual(facts(cleared), ["setting", null, development], "A_RECORDED_NULL_IS_NO_CEILING");
+});

@@ -123,6 +123,10 @@ const families = {
   risk: [
     ['withdrawn', 'Withdrawn', 'neutral', ArchiveIcon],
   ],
+  // Phase 22 (22-21; X-77): a retired reference entry, neutral with the Archive icon.
+  referenceEntry: [
+    ['retired', 'Retired', 'neutral', ArchiveIcon],
+  ],
   attachment: [
     ['available', 'Available', 'neutral', ShieldCheckIcon],
     ['pending', 'Waiting for malware check', 'neutral', ShieldEllipsisIcon],
@@ -192,6 +196,7 @@ const vocabularies: Record<Family, readonly string[]> = {
   treatment: riskRegisterTreatmentStatuses,
   aiReview: ['proposed', 'uncited', 'stale'],
   risk: ['withdrawn'],
+  referenceEntry: ['retired'],
   attachment: attachmentStates,
   stage: ['not-shared', 'released-for-response', 'with-security-analyst', 'released', 'awaiting-acceptance'],
   response: ['requested', 'draft', 'submitted', 'not-submitted'],
@@ -289,9 +294,10 @@ const allRows = (Object.keys(families) as Family[]).flatMap((family) =>
 );
 
 describe('statusPresentation', () => {
-  it('owns exactly the 53 status values of the workflow, review, risk, file and participation families, and no import row family', () => {
-    // Phase 17.1 (17.1-09): 39 and the 13 review, peer approval and decision state values; code review WL-02 adds one.
-    expect(allRows).toHaveLength(53);
+  it('owns exactly the 54 status values of the workflow, review, risk, reference entry, file and participation families, and no import row family', () => {
+    // Phase 17.1 (17.1-09): 39 and the 13 review, peer approval and decision state values; code review WL-02 adds one;
+    // Phase 22 (22-21; X-77) adds the retired reference entry.
+    expect(allRows).toHaveLength(54);
     expect(Object.keys(statusPresentation)).not.toContain('importRow');
     for (const family of Object.keys(families) as Family[]) {
       expect(Object.keys(statusPresentation[family]).sort(), family).toEqual([...vocabularies[family]].sort());
@@ -485,7 +491,7 @@ describe('StatusBadge', () => {
     );
 
     const badges = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="badge"]'));
-    expect(badges).toHaveLength(53);
+    expect(badges).toHaveLength(54);
     for (const badge of badges) {
       expect(badge.dataset.tone, badge.textContent ?? '').toMatch(/^(neutral|info|warning|success|danger)$/);
       if (badge.dataset.variant === 'outline') {

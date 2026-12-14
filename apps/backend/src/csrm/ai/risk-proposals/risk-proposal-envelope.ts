@@ -16,7 +16,7 @@ import { parseAssessmentRiskDraft, type AssessmentRiskDraftProposal } from "../.
 import { isRiskAiFieldFact, RISK_STATEMENT_FIELDS, type AiFieldFact } from "../../../api/csrm-assessment/services/ai-provenance";
 import type { AssessmentContextAllowedSets } from "../assessment-context";
 import { parseDecisionEventsV2, type DecisionEventV2, type DecisionPayloadParsers } from "../proposal-items";
-import { deriveRating, isConsequence, isLikelihood } from "../../risk-scale";
+import { deriveRating, isConsequence, isLikelihood, isRiskRating } from "../../risk-scale";
 import { isRiskUnitKey, RISK_UNIT_DEFINITIONS, type RiskUnitKey } from "./field-units";
 
 export const RISK_PROPOSAL_SCHEMA_VERSION = 1;
@@ -138,6 +138,16 @@ export type RiskProposalV1 = {
  * and no context (its units cite no context source).
  */
 export type RiskProposalAllowedSets = { context?: AssessmentContextAllowedSets; riskDocumentId?: string; riskDocumentIds?: readonly string[] };
+
+/*
+ * Phase 22 review (22-REVIEW-BACKEND HI-01): which ratings a parse holds a proposal to. `in-force`, when a proposal is
+ * stored: each rating is the one the bands in force derive from its likelihood and consequence, and a suggested Accept
+ * is one the appetite in force allows. `as-stored`, when a stored proposal is read: those were checked when it was
+ * stored, so each rating need only be a rating; the Admin's later change of the bands or the appetite must not make a
+ * stored run unreadable. A decision derives and checks them again under the configuration in force (field-units.ts).
+ */
+export type RiskProposalRatingCheck = "in-force" | "as-stored";
+export type RiskProposalParseOptions = { ratings?: RiskProposalRatingCheck };
 
 /** The `before` snapshot on the accept of a unit: the values and per-field facts an Undo restores. */
 export type RiskDecisionBefore = { riskDocumentId: string; values: RiskUnitValues; fieldFacts: Readonly<Record<string, AiFieldFact | null>> };
@@ -275,13 +285,13 @@ function parseSimilarity(value: unknown): RiskSimilarity | null {
   });
 }
 
-function parseSuggestion(value: unknown, index: number, allowed?: RiskProposalAllowedSets): RiskSuggestionItem {
+function parseSuggestion(value: unknown, index: number, allowed: RiskProposalAllowedSets | undefined, ratings: RiskProposalRatingCheck): RiskSuggestionItem {
   const item = exactKeys(value, ["key", "kind", "proposed", "similarTo"]);
   // Keyed s-1 to s-8 in the order CSRM kept them; each holds one Risk in Phase 12's draft risk v2 shape.
   if (item.kind !== "risk" || !isRiskSuggestionKey(item.key) || item.key !== `s-${index + 1}`) throw new MalformedRiskProposal();
   let proposed: AssessmentRiskDraftProposal;
   try {
-    proposed = parseAssessmentRiskDraft(item.proposed, allowed?.context ?? null, index);
+    proposed = parseAssessmentRiskDraft(item.proposed, allowed?.context ?? null, index, { ratingsInForce: ratings === "in-force" });
   } catch {
     throw new MalformedRiskProposal();
   }
@@ -294,13 +304,15 @@ function parseSuggestion(value: unknown, index: number, allowed?: RiskProposalAl
  */
 const isStatementField = (field: string): boolean => (RISK_STATEMENT_FIELDS as readonly string[]).includes(field);
 
-/* A rating unit's proposed values hold a likelihood, a consequence and the rating Phase 12's scale derives from them. */
-function assertDerivedRating(proposed: RiskUnitValues, likelihood: string, consequence: string, rating: string): void {
+/*
+ * A rating unit's proposed values hold a likelihood, a consequence and a rating: the one the bands in force derive from
+ * them when the proposal is stored (`in-force`), any rating when a stored proposal is read (`as-stored`).
+ */
+function assertDerivedRating(proposed: RiskUnitValues, likelihood: string, consequence: string, rating: string, ratings: RiskProposalRatingCheck): void {
   const likelihoodValue = proposed[likelihood];
   const consequenceValue = proposed[consequence];
-  if (!isLikelihood(likelihoodValue) || !isConsequence(consequenceValue) || proposed[rating] !== deriveRating(likelihoodValue, consequenceValue)) {
-    throw new MalformedRiskProposal();
-  }
+  if (!isLikelihood(likelihoodValue) || !isConsequence(consequenceValue) || !isRiskRating(proposed[rating])) throw new MalformedRiskProposal();
+  if (ratings === "in-force" && proposed[rating] !== deriveRating(likelihoodValue, consequenceValue)) throw new MalformedRiskProposal();
 }
 
 function parsePlannedControls(value: unknown): readonly PlannedControlCounted[] {
@@ -330,7 +342,7 @@ function parseCitedControls(value: unknown): readonly CitedControl[] {
  * context source, and only its rationale unit may list `plannedControlsCounted` (the Phase 17 amendment) and
  * `citedControls` (17-16's execution amendment; optional, so a unit stored before it still parses at schemaVersion 1).
  */
-function parseUnit(value: unknown, allowed?: RiskProposalAllowedSets, residual = false): RiskChangeUnitItem {
+function parseUnit(value: unknown, allowed: RiskProposalAllowedSets | undefined, ratings: RiskProposalRatingCheck, residual = false): RiskChangeUnitItem {
   const item = exactKeys(value, ["key", "kind", "riskDocumentId", "fields", "base", "proposed", "sources", "uncited", "aiAccept", "plannedControlsCounted", "citedControls"], ["key", "kind", "riskDocumentId", "fields", "base", "proposed"]);
   const unitKey = residual ? parseResidualItemKey(item.key)?.unit ?? null : isRiskUnitKey(item.key) ? item.key : null;
   if (item.kind !== "change" || unitKey === null) throw new MalformedRiskProposal();
@@ -343,8 +355,8 @@ function parseUnit(value: unknown, allowed?: RiskProposalAllowedSets, residual =
   if (allowed?.riskDocumentIds !== undefined && !allowed.riskDocumentIds.includes(riskDocumentId)) throw new MalformedRiskProposal();
   const base = parseUnitValues(item.base, definition.fields);
   const proposed = parseUnitValues(item.proposed, definition.fields);
-  if (unitKey === "u-inherent-rating") assertDerivedRating(proposed, "inherentLikelihood", "highestInherentConsequence", "inherentRating");
-  if (unitKey === "u-residual-rating") assertDerivedRating(proposed, "residualLikelihood", "highestResidualConsequence", "residualRating");
+  if (unitKey === "u-inherent-rating") assertDerivedRating(proposed, "inherentLikelihood", "highestInherentConsequence", "inherentRating", ratings);
+  if (unitKey === "u-residual-rating") assertDerivedRating(proposed, "residualLikelihood", "highestResidualConsequence", "residualRating", ratings);
   // A change to Accept travels with its plan as `u-treatment`, flagged `aiAccept`; the action alone only ever proposes Treat.
   if (unitKey === "u-treatment" && (proposed.treatmentAction !== "Accept" || item.aiAccept !== true)) throw new MalformedRiskProposal();
   if (unitKey === "u-treatment-action" && proposed.treatmentAction !== "Treat") throw new MalformedRiskProposal();
@@ -404,8 +416,8 @@ function parseAdjustment(value: unknown): RiskProposalAdjustment {
  * each at most once per Risk, on at most 50 Risks. Each key's Risk position is the place the run first names its Risk,
  * so one Risk keeps one suffix and two Risks never share one.
  */
-function parseResidualUnits(value: unknown, allowed?: RiskProposalAllowedSets): RiskChangeUnitItem[] {
-  const units = boundedArray(value, RESIDUAL_RISKS_PER_RUN_MAX * RESIDUAL_UNIT_KEYS.length).map((item) => parseUnit(item, allowed, true));
+function parseResidualUnits(value: unknown, allowed: RiskProposalAllowedSets | undefined, ratings: RiskProposalRatingCheck): RiskChangeUnitItem[] {
+  const units = boundedArray(value, RESIDUAL_RISKS_PER_RUN_MAX * RESIDUAL_UNIT_KEYS.length).map((item) => parseUnit(item, allowed, ratings, true));
   const positions = new Map<string, number>();
   const seen = new Set<string>();
   for (const unit of units) {
@@ -418,18 +430,18 @@ function parseResidualUnits(value: unknown, allowed?: RiskProposalAllowedSets): 
   return units;
 }
 
-function parseEnvelope(value: unknown, allowed?: RiskProposalAllowedSets): RiskProposalV1 {
+function parseEnvelope(value: unknown, allowed: RiskProposalAllowedSets | undefined, ratings: RiskProposalRatingCheck): RiskProposalV1 {
   const envelope = exactKeys(value, ["schemaVersion", "operation", "outcome", "items", "adjustments"]);
   if (envelope.schemaVersion !== RISK_PROPOSAL_SCHEMA_VERSION) throw new MalformedRiskProposal();
   const operation = closed(envelope.operation, RISK_PROPOSAL_OPERATIONS);
   const outcome = closed(envelope.outcome, RISK_PROPOSAL_OUTCOMES);
   let items: RiskProposalItem[];
   if (operation === "risk-suggestions") {
-    items = boundedArray(envelope.items, RISK_SUGGESTIONS_MAX).map((item, index) => parseSuggestion(item, index, allowed));
+    items = boundedArray(envelope.items, RISK_SUGGESTIONS_MAX).map((item, index) => parseSuggestion(item, index, allowed, ratings));
   } else if (operation === "residual-reassessment") {
-    items = parseResidualUnits(envelope.items, allowed);
+    items = parseResidualUnits(envelope.items, allowed, ratings);
   } else {
-    const units = boundedArray(envelope.items, Object.keys(RISK_UNIT_DEFINITIONS).length).map((item) => parseUnit(item, allowed));
+    const units = boundedArray(envelope.items, Object.keys(RISK_UNIT_DEFINITIONS).length).map((item) => parseUnit(item, allowed, ratings));
     // One Risk per rewrite, and no field in two units, so a run never makes its own units stale.
     if (new Set(units.map((unit) => unit.riskDocumentId)).size > 1) throw new MalformedRiskProposal();
     const fields = units.flatMap((unit) => unit.fields);
@@ -449,11 +461,13 @@ function parseEnvelope(value: unknown, allowed?: RiskProposalAllowedSets): RiskP
 
 /**
  * A stored risk proposal envelope v1, parsed closed: a frozen copy, or null on anything malformed. With `allowed`
- * (the adapter's gate), every record, source and target must be one the context offered. Never throws.
+ * (the adapter's gate), every record, source and target must be one the context offered. Ratings are held to the
+ * configuration in force with `allowed` or `ratings: "in-force"` (a proposal being stored), and read as stored
+ * otherwise (22-REVIEW-BACKEND HI-01). Never throws.
  */
-export function parseRiskProposal(value: unknown, allowed?: RiskProposalAllowedSets): RiskProposalV1 | null {
+export function parseRiskProposal(value: unknown, allowed?: RiskProposalAllowedSets, options: RiskProposalParseOptions = {}): RiskProposalV1 | null {
   try {
-    return parseEnvelope(value, allowed);
+    return parseEnvelope(value, allowed, options.ratings ?? (allowed === undefined ? "as-stored" : "in-force"));
   } catch {
     return null;
   }

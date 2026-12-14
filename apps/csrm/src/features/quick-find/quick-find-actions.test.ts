@@ -259,6 +259,10 @@ function stubAnalystLists() {
     error: null,
   });
   listMyRequests.mockResolvedValue({ data: { items: [myRequest(4)], pagination: pagination(1) }, error: null });
+  listMyRiskAssessments.mockResolvedValue({
+    data: { records: [{ documentId: 'assessment-9', assessmentNumber: 'ASM-2026-0009', assessmentStatus: 'in-review', requestTitle: 'Payroll access review', stage: 'released-for-response', parts: ['risk-owner'] }], pagination: pagination(7) },
+    error: null,
+  });
 }
 
 describe('quickFindAction for a Security Analyst', () => {
@@ -267,7 +271,7 @@ describe('quickFindAction for a Security Analyst', () => {
     stubAnalystLists();
   });
 
-  it('reads the five lists in parallel, Requests across every queue, and returns them in the sidebar’s order', async () => {
+  it('reads the six lists in parallel, Requests across every queue, and returns them in the sidebar’s order', async () => {
     const result = await quickFindAction({ term: 'Payroll' });
 
     expect(listAssessmentRequests).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', queue: 'all', page: 1, pageSize: 10 }));
@@ -276,8 +280,9 @@ describe('quickFindAction for a Security Analyst', () => {
     expect(listRiskRegister).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
     expect(listMyRequests).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
     expect(listMyQuestionnaires).not.toHaveBeenCalled();
-    expect(listMyRiskAssessments).not.toHaveBeenCalled();
-    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'Risk register', 'My requests']);
+    // 17 D-28: My risk assessments is every actor's, analysts included.
+    expect(listMyRiskAssessments).toHaveBeenCalledWith(expect.objectContaining({ q: 'Payroll', page: 1, pageSize: 10 }));
+    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'Risk register', 'My requests', 'My risk assessments']);
   });
 
   it('starts every read before any settles', async () => {
@@ -288,9 +293,10 @@ describe('quickFindAction for a Security Analyst', () => {
     listAnalystAssessments.mockImplementation(never('assessments'));
     listRiskRegister.mockImplementation(never('risks'));
     listMyRequests.mockImplementation(never('my-requests'));
+    listMyRiskAssessments.mockImplementation(never('my-assessments'));
 
     void quickFindAction({ term: 'Payroll' });
-    await vi.waitFor(() => expect(started.sort()).toEqual(['assessments', 'my-requests', 'questionnaires', 'requests', 'risks']));
+    await vi.waitFor(() => expect(started.sort()).toEqual(['assessments', 'my-assessments', 'my-requests', 'questionnaires', 'requests', 'risks']));
   });
 
   it('never asks the Risk register without risk:manage', async () => {
@@ -298,7 +304,7 @@ describe('quickFindAction for a Security Analyst', () => {
 
     const result = await quickFindAction({ term: 'Payroll' });
     expect(listRiskRegister).not.toHaveBeenCalled();
-    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'My requests']);
+    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'My requests', 'My risk assessments']);
   });
 
   it('shows five options of a larger group, its served total and a Show all link to its list filtered by the term', async () => {
@@ -331,6 +337,10 @@ describe('quickFindAction for a Security Analyst', () => {
       { id: 'risk-2', href: '/app/risks/risk-2', primary: 'RSK-2026-0002 · Payroll platform backups are not tested 2.', secondary: 'Residual rating: Not rated · Under assessment' },
     ]);
     expect(byLabel['My requests'].options[0].href).toBe('/app/requests/request-4');
+    // The participant page reads as missing to an analyst before release, so their own assessments open the analyst page
+    // too, as the My list's rows do (17 D-27); Show all opens the My list.
+    expect(byLabel['My risk assessments'].options[0].href).toBe('/app/review/assessments/assessment-9');
+    expect(byLabel['My risk assessments'].showAllHref).toBe('/app/assessments?q=Payroll');
   });
 
   it('marks a list whose read failed or threw, and still returns the others', async () => {
@@ -351,7 +361,7 @@ describe('quickFindAction for a Security Analyst', () => {
     listRiskRegister.mockResolvedValue({ data: null, error: { message: 'Forbidden', status: 403 } });
 
     const result = await quickFindAction({ term: 'Payroll' });
-    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'My requests']);
+    expect(result.ok && result.data.groups.map((group) => group.label)).toEqual(['Requests', 'Questionnaires', 'Risk assessments', 'My requests', 'My risk assessments']);
   });
 });
 

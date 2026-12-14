@@ -494,3 +494,23 @@ test("22-09: the owner read serves the risk's category, its retired Risk Type an
   assert.deepEqual(plainData.mitigationControls, [], "NO_MITIGATION_CONTROLS");
   assert.equal("category" in plainData, true, "CATEGORY_ALWAYS_SERVED");
 });
+
+/*
+ * 22 verification gap 3 (P22-E3, "the date state against reviewer-missing"; 20 §5): the My risks list states
+ * reviewer-missing by the owner page's rule. An accepted High risk with no executive approver is one nobody can review
+ * under the appetite, so its list row reads reviewer-missing, as its page does, never its date's state.
+ */
+test("22 gap 3: an accepted High risk with no executive approver lists reviewer-missing in the risk owner's My risks, as its owner page reads it (20 §5; P22-E3)", async () => {
+  const h = await harnessPromise;
+  const f = await seedReleasedTrackedAssessment(h, { label: "my risks no reviewer" });
+  const due = utcDate(-2);
+  await h.updateFixtureDocument("api::csrm-risk.csrm-risk", f.acceptRiskId, { residualRating: "High", executiveApprover: null, decisionReviewDate: due });
+  const page = await get(h, h.identities.riskOwner, `/api/v1/my_risks/${f.acceptRiskId}`);
+  assert.equal(page.status, 200, page.text.slice(0, 300));
+  assert.equal(((page.body.data as Json).decisionReview as Json).state, "reviewer-missing", "THE_PAGE_READS_REVIEWER_MISSING");
+  const list = await get(h, h.identities.riskOwner, `/api/v1/my_risks?pageSize=100&assessment=${encodeURIComponent(f.assessmentId)}`);
+  assert.equal(list.status, 200, list.text.slice(0, 300));
+  const item = (list.body.data as Json[]).find((entry) => entry.id === f.acceptRiskId) as Json | undefined;
+  assert.ok(item, "THE_RISK_OWNER_LACKS_THE_RISK");
+  assert.deepEqual(item.decisionReview, { date: due, state: "reviewer-missing" }, "THE_LIST_READS_ITS_DATE_STATE");
+});

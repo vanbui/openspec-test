@@ -901,8 +901,7 @@ test.describe('components at the direction values', () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/app/admin/risk-types');
       const actions = [
-        header.getByRole('link', { name: 'Create Risk Type', exact: true }),
-        header.getByRole('link', { name: 'Import', exact: true }),
+        header.getByRole('button', { name: 'Export Risk Types', exact: true }),
       ];
       for (const action of actions) await expect(action, `the Risk Types header action shows at ${width}px`).toBeVisible();
       const headerBox = await header.boundingBox();

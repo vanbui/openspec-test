@@ -121,14 +121,16 @@ export function ErrorState({ action, density, description, headingLevel, noun, r
   );
 }
 
-export function PermissionDeniedState({ action, area, density, description, headingLevel }: {
+export function PermissionDeniedState({ action, area, density, description, headingLevel, title }: {
   action?: StateAction;
   area?: string;
   density?: StateDensity;
   description?: string;
   headingLevel?: HeadingLevel;
+  /** A contract's own permission title (Phase 22, 22-UI-SPEC §2), in place of the `You don’t have access to {area}` form. */
+  title?: string;
 } = {}) {
-  const heading = area ? `You don’t have access to ${area}` : 'You don’t have access to this area';
+  const heading = title ?? (area ? `You don’t have access to ${area}` : 'You don’t have access to this area');
 
   return (
     <StateFrame density={density} heading={heading} headingLevel={headingLevel} icon={LockKeyhole} kind="permission" role="alert">

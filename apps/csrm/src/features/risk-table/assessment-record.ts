@@ -4,6 +4,9 @@ import { cache } from 'react';
 
 import type { AnalystAssessmentDetail, AssessmentRiskListItem, RiskType } from '@/features/assessments/assessment-schema';
 import { getAnalystAssessment } from '@/features/assessments/assessment-service';
+import { listHeldRiskTypes } from '@/features/administration/administration-service';
+import { retiredLabel, type RiskTypeChoice } from '@/features/lists/list-options';
+import type { TransportResult } from '@/lib/api/transport/server-client';
 import type { ResponseRoundsView } from '@/features/responses/response-domain';
 import type { RiskTableFacts, RiskTableLookups } from './risk-table-columns';
 
@@ -31,9 +34,11 @@ export function assessmentOverviewHref(documentId: string): string {
  * assets from the assessment's risk list. A cell whose id no read names reads `Not set` only when the
  * field is empty, so the route refuses to show the grid when a lookup read fails rather than show a set field as empty.
  */
-export function riskTableLookups({ assessment, riskTypes, riskList }: {
+export function riskTableLookups({ assessment, riskTypes, heldRiskTypes = [], riskList }: {
   assessment: Pick<AnalystAssessmentDetail, 'ownerLabels' | 'participants' | 'risks'>;
   riskTypes: readonly Pick<RiskType, 'documentId' | 'name'>[];
+  /** 22-22 (X-77): the retired Risk Types the risks hold, which read `{name} (retired)`. */
+  heldRiskTypes?: readonly RiskTypeChoice[];
   riskList: readonly Pick<AssessmentRiskListItem, 'informationSystemImpacted' | 'informationAssetImpacted' | 'riskOwner' | 'treatmentOwner'>[];
 }): RiskTableLookups {
   const people: Record<string, string> = {};
@@ -41,6 +46,7 @@ export function riskTableLookups({ assessment, riskTypes, riskList }: {
   for (const person of [...assessment.ownerLabels, ...(assessment.participants ?? [])]) people[person.documentId] = person.displayName;
   for (const risk of assessment.risks) if (risk.executiveApprover) people[risk.executiveApprover.documentId] = risk.executiveApprover.displayName;
   for (const type of riskTypes) records[type.documentId] = type.name;
+  for (const type of heldRiskTypes) records[type.documentId] ??= retiredLabel(type.name);
   for (const item of riskList) {
     for (const person of [item.riskOwner, item.treatmentOwner]) if (person) people[person.documentId] = person.displayName;
     for (const relation of [item.informationSystemImpacted, item.informationAssetImpacted]) if (relation) records[relation.documentId] = relation.name;
@@ -73,4 +79,17 @@ export function undecidedResponsesByRisk(view: ResponseRoundsView): Record<strin
     }
   }
   return counts;
+}
+
+/*
+ * Phase 22 (22-22; D-18; X-77): the retired Risk Types the assessment's risks hold. The picker read serves the active
+ * types only, so each held type it lacks is read through the Administration detail (Security Analysts hold
+ * reference-data:read); none is read when every held type is active. A failed read fails the route, so a held type never
+ * reads as unset.
+ */
+export function readHeldRiskTypes(
+  assessment: Pick<AnalystAssessmentDetail, 'risks'>,
+  activeRiskTypes: readonly Pick<RiskType, 'documentId'>[],
+): Promise<TransportResult<readonly RiskTypeChoice[]>> {
+  return listHeldRiskTypes(assessment.risks.map((risk) => risk.riskType), activeRiskTypes.map((type) => type.documentId));
 }

@@ -924,7 +924,7 @@ const ATTACHMENT_ENVIRONMENT = [
 
 export async function startAuthorizationHttpHarness(options: AuthorizationHttpHarnessOptions = {}): Promise<AuthorizationHttpHarness> {
   const originalEnvironment = new Map(
-    ["NODE_ENV", "CSRM_ENVIRONMENT", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN", "IDAMBOX_SEED_CORE", "CSRM_AI_PROVIDER", "CSRM_AI_DATA_CLASSIFICATION_CEILING", "CSRM_AI_COMPLETION_TRANSCRIPT_DIAGNOSTICS", "CSRM_AI_REQUEST_TIMEOUT_MS", "CSRM_CORS_ALLOWED_ORIGINS", "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "KEYCLOAK_ISSUER", "KEYCLOAK_TOKEN_CLIENT_ID", "CSRM_REMINDER_SCHEDULE", "IDAMBOX_MAIL_PROVIDER", "CSRM_WEB_PUBLIC_ORIGIN", ...ATTACHMENT_ENVIRONMENT]
+    ["NODE_ENV", "CSRM_ENVIRONMENT", "CSRM_DEV_IDENTITY", "CSRM_DEV_API_TOKEN", "IDAMBOX_SEED_CORE", "IDAMBOX_SEED_LMS", "CSRM_AI_PROVIDER", "CSRM_AI_DATA_CLASSIFICATION_CEILING", "CSRM_AI_COMPLETION_TRANSCRIPT_DIAGNOSTICS", "CSRM_AI_REQUEST_TIMEOUT_MS", "CSRM_CORS_ALLOWED_ORIGINS", "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION", "KEYCLOAK_ISSUER", "KEYCLOAK_TOKEN_CLIENT_ID", "CSRM_REMINDER_SCHEDULE", "IDAMBOX_MAIL_PROVIDER", "CSRM_WEB_PUBLIC_ORIGIN", ...ATTACHMENT_ENVIRONMENT]
       .map((name) => [name, process.env[name]] as const),
   );
   await mkdir(databaseDir, { recursive: true });
@@ -950,6 +950,8 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   process.env.IDAMBOX_MAIL_PROVIDER = "stub";
   process.env.CSRM_WEB_PUBLIC_ORIGIN = "";
   process.env.IDAMBOX_SEED_CORE = "false";
+  // Set, never left unset: a developer .env that seeds LMS would add its Roles and Functions to every harness boot.
+  process.env.IDAMBOX_SEED_LMS = "false";
   // WR-306: cleared to "", never deleted. Strapi's configuration module runs dotenv when the harness first requires
   // it, and dotenv fills every unset key from the developer's file but never overrides one that exists, even empty.
   process.env.CSRM_DEV_API_TOKEN = "";
@@ -3453,7 +3455,9 @@ export async function seedReleasedTrackedAssessment(harness: AuthorizationHttpHa
     riskNumber: `RSK-RT-${tag}-1`, riskStatement: `Released tracked treat risk ${options.label}`, issueStatement: "Backups are untested",
     inherentLikelihood: "Likely", highestInherentConsequence: "Major", residualLikelihood: "Likely", highestResidualConsequence: "Major",
     inherentRatingRationale: "No tested restore", residualRatingRationale: "Planned control not yet delivered", ...overridden,
-    riskOwner: harness.users.riskOwner, executiveApprover: harness.users.executiveApprover,
+    // 22-25: an overridden Moderate residual is within the appetite, so 22-07's executiveApproverNotNeeded refuses a named
+    // executive approver there; only the High residual names one.
+    riskOwner: harness.users.riskOwner, ...(options.overrides === true ? {} : { executiveApprover: harness.users.executiveApprover }),
     treatmentAction: "Treat", treatmentPlan: "Deliver a tested restore.",
   });
   const acceptRiskId = await harness.createRiskRegisterFixture(assessmentId, {
@@ -3474,7 +3478,8 @@ export async function seedReleasedTrackedAssessment(harness: AuthorizationHttpHa
     analyst: harness.identities.analyst,
     deciders: [
       { identity: harness.identities.riskOwner, documentId: harness.users.riskOwner },
-      { identity: harness.identities.executiveApprover, documentId: harness.users.executiveApprover },
+      // 22-25: with no executive approver named (the overridden Moderate residual), they hold no act and no access.
+      ...(options.overrides === true ? [] : [{ identity: harness.identities.executiveApprover, documentId: harness.users.executiveApprover }]),
     ],
     treatments: { [treatRiskId]: { treatmentOwnerId: treatmentOwner, ...(options.treatmentResolveDate && pastResolveDate === null ? { treatmentResolveDate: options.treatmentResolveDate } : {}) } },
   });

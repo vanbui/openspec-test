@@ -75,7 +75,7 @@ test.describe('responsive shell', () => {
     await signIn(page, 'student-one', '/classes');
     const nav = await openNavigation(page);
     const current = nav.locator('[aria-current="page"]');
-    await expect(current).toHaveText('My Classes');
+    await expect(current).toHaveText('My classes');
     // Reach it by keyboard so the browser applies :focus-visible.
     for (let index = 0; index < 20 && !(await current.evaluate(element => element === document.activeElement)); index++) await page.keyboard.press('Tab');
     await expect(current).toBeFocused();

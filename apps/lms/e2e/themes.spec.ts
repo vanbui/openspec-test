@@ -103,8 +103,9 @@ test.describe('production theme proof', () => {
       expect(preloads.every((href) => /^\/_next\/static\/media\/[^/]+\.woff2$/.test(href))).toBe(true);
     }
     expect(computed.card.radius).toBe(edbright ? '10.4px' : '8px');
-    // The sign-in card matches CSRM's: 420px wide, 32px padding, --control-h (48px) buttons in both themes.
-    expect(computed.card.padding).toBe('32px');
+    // The sign-in card matches CSRM's: 420px wide, 32px padding from 640px (24px below, as every public card since
+    // 10-03), --control-h (48px) buttons in both themes.
+    expect(computed.card.padding).toBe(testInfo.project.use.viewport!.width >= 640 ? '32px' : '24px');
     expect(computed.card.border).toBe('1px');
     expect(computed.card.shadow).toBe('none');
     expect(computed.card.width).toBe(Math.min(420, testInfo.project.use.viewport!.width - 32));
@@ -151,6 +152,9 @@ test.describe('production theme proof', () => {
     }, colours);
     for (const entry of [...semantic.tokens, ...semantic.actuals]) expect(entry.actual).toBe(entry.expected);
     for (const entry of semantic.ratios) expect(entry.ratio, entry.pair).toBeGreaterThanOrEqual(entry.minimum);
+    // The PublicFrame's skip link (10-03) is the first stop; the sign-in action is the next.
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Skip to main content', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(button).toBeFocused();
     const focus = await button.evaluate((element, colour) => {

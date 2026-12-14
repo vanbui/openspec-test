@@ -9,7 +9,8 @@ import { routeRegistry, studentCapabilityEligible } from '@/features/access/rout
 import { readPrivateToken } from '@/lib/auth/session-adapter';
 import { createLmsServerClient, type LmsServerClientOptions } from '@/lib/api/server-client';
 import { responseFailure, type Result } from '@/features/shell/result';
-import { detailResponseSchema, documentIdSchema, listResponseSchema, startBodySchema, startInputSchema, startResponseSchema, submittedResponseSchema, testQuerySchema, type AttemptReceipt, type StartInput, type TestDefinition, type TestSummary } from './test-schema';
+import { detailResponseSchema, documentIdSchema, listResponseSchema, startBodySchema, startInputSchema, startResponseSchema, submittedResponseSchema, testQuerySchema, type AttemptReceipt, type ListedTest, type StartInput, type TestDefinition } from './test-schema';
+import { collectComplete, type CollectionPage } from '@/features/work/complete-collection';
 const detailOperation = 'GET:/api/v1/lms/online_tests/{testId}';
 const startOperation = 'POST:/api/v1/lms/online_tests/{testId}/attempts';
 const saveOperation = 'PUT:/api/v1/lms/online_tests/{testId}/attempts/{attemptId}';
@@ -26,7 +27,7 @@ export async function testIdentity(): Promise<TestIdentity | undefined> {
   const binding = token && typeof token.sub === 'string' && typeof token.jti === 'string' ? [token.sub, token.jti] : !token && shell.session.email ? [shell.session.email, shell.session.expires] : undefined;
   return binding ? { scope: createHash('sha256').update(JSON.stringify(binding)).digest('hex'), operations: shell.access.operations } : undefined;
 }
-export type TestList = { tests: TestSummary[]; page: number; pageCount?: number };
+export type TestList = { tests: ListedTest[]; page: number; pageCount?: number };
 export function createTestService(options: LmsServerClientOptions, identity: () => Promise<TestIdentity | undefined> = testIdentity) {
   const client = () => createLmsServerClient(options);
   const malformed = { status: 'unavailable', reason: 'malformed' } as const;
@@ -37,6 +38,18 @@ export function createTestService(options: LmsServerClientOptions, identity: () 
       const failure = responseFailure(result.response); if (failure) return failure;
       const parsed = detailResponseSchema.safeParse(result.data);
       return parsed.success && parsed.data.data.documentId === testId ? { status: 'available', data: parsed.data.data } : malformed;
+    } catch (error) { return error instanceof SyntaxError ? malformed : { status: 'unavailable', reason: 'network' }; }
+  }
+  async function readPage(page: number, pageSize: number): Promise<Result<CollectionPage<ListedTest>>> {
+    try {
+      const result = await client().GET('/v1/lms/online_tests', { params: { query: { page, pageSize } } });
+      const failure = responseFailure(result.response); if (failure) return failure;
+      const parsed = listResponseSchema.safeParse(result.data); if (!parsed.success) return malformed;
+      const { data: tests, meta } = parsed.data;
+      const p = meta?.pagination;
+      if (!p || new Set(tests.map(test => test.documentId)).size !== tests.length || p.page !== page || p.pageSize !== pageSize || p.pageCount !== Math.ceil(p.total / pageSize)
+        || tests.length !== Math.min(pageSize, Math.max(0, p.total - (page - 1) * pageSize))) return malformed;
+      return { status: 'available', data: { rows: tests, page, pageSize, pageCount: p.pageCount, total: p.total } };
     } catch (error) { return error instanceof SyntaxError ? malformed : { status: 'unavailable', reason: 'network' }; }
   }
   return {
@@ -63,16 +76,12 @@ export function createTestService(options: LmsServerClientOptions, identity: () 
     async list(rawQuery: unknown = {}): Promise<Result<TestList>> {
       const query = testQuerySchema.safeParse(rawQuery);
       if (!query.success) return { status: 'not-found' };
-      try {
-        const page = query.data.page;
-        const result = await client().GET('/v1/lms/online_tests', { params: { query: { page, pageSize: 25 } } });
-        const failure = responseFailure(result.response); if (failure) return failure;
-        const parsed = listResponseSchema.safeParse(result.data); if (!parsed.success) return malformed;
-        const { data: tests, meta } = parsed.data;
-        const p = meta?.pagination;
-        if (new Set(tests.map(test => test.documentId)).size !== tests.length || (p && (p.page !== page || p.pageSize !== 25 || p.pageCount !== Math.ceil(p.total / 25) || tests.length !== Math.min(25, Math.max(0, p.total - (page - 1) * 25))))) return malformed;
-        return { status: 'available', data: { tests, page, pageCount: p?.pageCount } };
-      } catch (error) { return error instanceof SyntaxError ? malformed : { status: 'unavailable', reason: 'network' }; }
+      const result = await readPage(query.data.page, 25);
+      return result.status === 'available' ? { status: 'available', data: { tests: result.data.rows, page: result.data.page, pageCount: result.data.pageCount } } : result;
+    },
+    /** Every admitted test with the caller's own state (lms-phase-16-student-clarity item 1), read to completion. */
+    all(): Promise<Result<ListedTest[]>> {
+      return collectComplete(page => readPage(page, 100), test => test.documentId);
     },
     async start(raw: StartInput): Promise<Result<AttemptReceipt>> {
       const input = startInputSchema.safeParse(raw);
@@ -111,6 +120,13 @@ export const getTestList = cache(async (query: unknown) => {
   if (!await testIdentity()) return { status: 'refused' as const };
   return createTestService({ baseUrl: process.env.LMS_API_BASE_URL }).list(query);
 });
+/** The complete own-state test inventory for this request; joins and To do read it, never a browser guess. */
+export const getAllTests = cache(async (): Promise<Result<ListedTest[]>> => {
+  if (!await testIdentity()) return { status: 'refused' as const };
+  return readAllTests();
+});
+/** The same request-local complete read for a caller that has already checked the Student tests capability. */
+export const readAllTests = cache((): Promise<Result<ListedTest[]>> => createTestService({ baseUrl: process.env.LMS_API_BASE_URL }).all());
 export const getTestIntroduction = cache(async (testId: string, query: unknown = {}) => {
   if (!documentIdSchema.safeParse(testId).success || !testQuerySchema.omit({ page: true }).safeParse(query).success) return { status: 'not-found' as const };
   const actor = await testIdentity();

@@ -203,7 +203,7 @@ const participantRiskItem = {
   recommendation: { treatmentAction: 'Treat' as const, advice: 'Reduce privileged membership.', suggestedTreatmentOwner: null, suggestedResolveDate: null },
   executiveApprover: null,
   acceptanceState: null,
-  authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+  authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
   decisions: [],
   viewerActs: [],
 };
@@ -1697,5 +1697,11 @@ describe('the round criteria and the treatment expectation (22-07)', () => {
     const authority = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: true };
     expect(riskAuthoritySchema.parse(authority)).toEqual(authority);
     expect(riskAuthoritySchema.safeParse({ ...authority, treatmentExpected: 'yes' }).success).toBe(false);
+  });
+
+  /* 22 verification gap 2 (D-14; 22-07 decision 11): the contract requires the treatment expectation, so the parser does. */
+  it('refuses an authority without its treatment expectation, as the contract requires it', () => {
+    const { treatmentExpected: _omitted, ...withoutIt } = { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false };
+    expect(riskAuthoritySchema.safeParse(withoutIt).success).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import 'server-only';
 import { createLmsPublicClient, type LmsPublicClientOptions } from '@/lib/api/public-client';
 import { responseFailure, type Result } from '@/features/shell/result';
-import { enrolmentAcceptedSchema, publicCampusesSchema, publicClassesSchema, type EnrolmentForm } from './enrolment-schema';
+import { PRIVACY_NOTICE_VERSION, enrolmentAcceptedSchema, publicCampusesSchema, publicClassesSchema, type EnrolmentForm, type FamilyForm } from './enrolment-schema';
 
 export type CampusOption = { id: string; name: string };
 export type ClassOption = { id: string; name: string; campusId: string };
@@ -42,6 +42,24 @@ export function createEnrolmentService(options: LmsPublicClientOptions) {
         return { status: 'available', data: { campuses, classes, classesTruncated } };
       } catch (error) {
         return { status: 'unavailable', reason: error instanceof SyntaxError ? 'malformed' : 'network' };
+      }
+    },
+    /** lms-phase-20-families-consent item 4: the family form; the acknowledgment is uniform whatever was stored. */
+    async submitFamily(form: FamilyForm): Promise<SubmitOutcome> {
+      try {
+        const body = { data: { guardian: { firstName: form.guardian.firstName, lastName: form.guardian.lastName, email: form.guardian.email,
+          ...(form.guardian.phone ? { phone: form.guardian.phone } : {}), relationship: form.guardian.relationship },
+          campus: form.campus, privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+          children: form.children.map(child => ({ firstName: child.firstName, lastName: child.lastName, ...(child.email ? { email: child.email } : {}),
+            dateOfBirth: child.dateOfBirth, yearLevel: child.yearLevel, ...(child.daySchool ? { daySchool: child.daySchool } : {}), consents: child.consents })) } };
+        const { data, response } = await client().POST('/v1/lms/family_enrolments', { body });
+        if (response.status === 400) return { status: 'invalid' };
+        const failure = responseFailure(response);
+        if (failure?.status === 'rate-limited') return failure.retryAt === undefined ? { status: 'rate-limited' } : { status: 'rate-limited', retryAt: failure.retryAt };
+        if (failure) return { status: 'unavailable' };
+        return enrolmentAcceptedSchema.safeParse(data).success ? { status: 'submitted' } : { status: 'unavailable' };
+      } catch {
+        return { status: 'unavailable' };
       }
     },
     async submit(form: EnrolmentForm): Promise<SubmitOutcome> {

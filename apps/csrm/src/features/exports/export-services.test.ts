@@ -13,6 +13,7 @@ vi.mock('@/lib/api/transport/server-client', () => ({
   normalizeResponseParserError: vi.fn(),
 }));
 
+import * as administrationService from '@/features/administration/administration-service';
 import * as alertService from '@/features/alerts/alert-service';
 import * as assessmentService from '@/features/assessments/assessment-service';
 import * as questionnaireService from '@/features/questionnaires/questionnaire-service';
@@ -198,6 +199,17 @@ const listExports: ListExportCase[] = [
     path: '/v1/risk_assessments/{assessmentId}/export',
     pathParams: { assessmentId: 'assessment-1' },
     query: { format: 'xlsx', timeZone: 'Australia/Sydney' },
+  },
+  {
+    // 22 review R MD-01: the Risk Types export sends the list's Show filter, so the file holds what the list shows.
+    name: 'exportReferenceList (Risk Types, Retired)',
+    run: () => administrationService.exportReferenceList('risk-types', {
+      query: { q: 'cloud', sort: 'name:asc', status: 'retired' },
+      format: 'xlsx',
+      timeZone: 'Australia/Sydney',
+    }),
+    path: '/v1/risk_types/export',
+    query: { q: 'cloud', sort: 'name:asc', status: 'retired', format: 'xlsx', timeZone: 'Australia/Sydney' },
   },
 ];
 

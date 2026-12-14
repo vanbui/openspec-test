@@ -479,6 +479,22 @@ Decided in Phase 20 (20-CONTEXT D-25 and its Orchestrator Confirmation on the no
 
 Phase 20 amendment status: **approved by the pilot on 2026-11-23** (G-6). 20-PLAN-CHECK, the pilot's G-6 ruling at 20-01. The pilot checked it against the JDL (`CsrmRisk`, `CsrmTreatmentAction`, `CsrmTreatmentStatus`, the request and assessment lifecycle), `specification.json` (the operations, schemas and closed enumerations named, within `PHASE20_CONTRACT_DELTA` at note 19, with `USER_BEARER_OPERATION_COUNT` at 129 and both digests unchanged), the role-function catalogue (the Functions and FunctionAPI ids named, human-analyst-only 65 to 73), AGENTS.md (Strapi enforces every act and record scope, AI stays advisory, an unrelated Requestor gets the missing-record refusal), the shared-backend rule (the greps quoted, lms's settings 133 and served 171 to 195 disclosed, the shared mailer and its one caller unchanged), 20-CONTEXT (D-01 to D-28, with D-28 as amended and RC2-B1) and 20-UI-SPEC with its approved amendments.
 
+## Amendment (2026-12-14): analyst-participant destinations before release
+
+The v2.0 milestone audit (finding W2) found four kinds that open the participant assessment page for a recipient who is a human Security Analyst. That page reads as missing to an analyst before release, when these kinds are told.
+
+- **The third analyst-participant exception**, extending decisions 10 and 11. Told in a `requestor`, `risk-owner` or `executive-approver` part to a human Security Analyst:
+  - `acceptance-round-recalled` opens `/app/review/assessments/{assessmentId}`;
+  - `contest-point-answered` and `contest-point-replied` open `/app/review/assessments/{assessmentId}#point-{k}`;
+  - `assessment-returned` opens `/app/review/assessments/{assessmentId}#acceptance-round`.
+- A row without its assessment opens `/app/review/requests/{requestId}`, as decisions 10 and 11 do.
+- **It replaces 17.2-09's executor decision 6** ("no third exception"). 17.2-PLAN-CHECK ruling 16 already gives an analyst who takes part their contest acts on the analyst page.
+- `assessment-released` is unchanged: the participant page opens for an analyst once the assessment is released.
+- No kind, wording, recipient, read rule, operation, grant or specification change: the destination pattern already admits these paths.
+- **The same rule outside the app's notification list** (the audit's second run, W5 and W6): the reminder email's link, and the `nextAction.href` of `GET /v1/my_requests` for an awaited response or decision, open the analyst page for a human Security Analyst. Both read the person's current grant for `GET /v1/risk_assessments/{assessmentId}`.
+
+Amendment status: **requested by the operator on 2026-12-14**.
+
 ## Phase 22 pointer (2026-12-06): the Security Analyst Agent's grants
 
 The Security Analyst Agent's explicit grants this record names are withdrawn by Phase 22 (docs/contract-gaps/phase-22-admin-role-and-access-review.md, "The Service Agent's Role Review"); the Requestor birthright and every refusal of the service identity stand.

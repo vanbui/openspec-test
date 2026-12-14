@@ -17,12 +17,26 @@ export const capabilityAnchors: Readonly<Record<Capability, readonly string[]>> 
   'assessment-request:create': ['POST:/api/csrm-assessment-requests'],
   'assessment:review': ['GET:/api/v1/assessment_requests'],
   'risk:manage': ['GET:/api/v1/risks'],
-  'administration:manage': [
+  /*
+   * Phase 22 (22-18; D-24, D-06): reference data is read by Security Analysts and the Admin (the four list reads) and
+   * changed by the Admin alone (the four creates, which Strapi grants role.admin since 22-04).
+   */
+  'reference-data:read': [
     'GET:/api/v1/risk_types',
     'GET:/api/v1/controls',
     'GET:/api/v1/information_systems',
     'GET:/api/v1/information_assets',
   ],
+  'reference-data:manage': [
+    'POST:/api/v1/risk_types',
+    'POST:/api/v1/controls',
+    'POST:/api/v1/information_systems',
+    'POST:/api/v1/information_assets',
+  ],
+  // The Admin's configuration, division and unit lists and shared views (22-05, 22-10, 22-13): the reads each page opens with.
+  'configuration:manage': ['GET:/api/v1/configuration_settings', 'GET:/api/v1/divisions', 'GET:/api/v1/shared_views'],
+  // The access review (22-12): the role holders and the change log.
+  'access-review:read': ['GET:/api/v1/role_holders', 'GET:/api/v1/configuration_changes'],
   // Phase 19 (19-06): Export on the Risk register. The export's catalogue URL, exactly as /v1/me/access reports it and
   // as its policy names it, with the list read the export requires (19-05 underlyingRead), so a partial grant never
   // shows an Export whose request would be refused.
@@ -47,7 +61,7 @@ export const capabilityAnchors: Readonly<Record<Capability, readonly string[]>> 
     'GET:/api/v1/risk_assessments/{assessmentId}/export',
   ],
   // Phase 19 (19-15, D-33): each reference list's Export, anchored to the collection's list read and its export's
-  // catalogue URL (19-14, with its query template, as /v1/me/access reports it). administration:manage never decides it.
+  // catalogue URL (19-14, with its query template, as /v1/me/access reports it). reference-data:read never decides it.
   'risk-types:export': ['GET:/api/v1/risk_types', 'GET:/api/v1/risk_types/export?format={format}'],
   'controls:export': ['GET:/api/v1/controls', 'GET:/api/v1/controls/export?format={format}'],
   'information-systems:export': ['GET:/api/v1/information_systems', 'GET:/api/v1/information_systems/export?format={format}'],

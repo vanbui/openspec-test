@@ -58,6 +58,8 @@ type Search = (input: RelationPickerSearchInput) => Promise<RelationPickerSearch
 export type RiskSheetContext = {
   readonly assessment: AnalystAssessmentDetail;
   readonly riskTypes: readonly RiskType[];
+  /** 22-22 (X-77): the retired Risk Types the risks hold, kept selected in the Risk form as `{name} (retired)`. */
+  readonly heldRiskTypes?: readonly { documentId: string; name: string }[];
   readonly riskListItems: readonly AssessmentRiskListItem[];
   readonly relationLabels: Readonly<Record<string, string>>;
   /** The originating request's selections, read for an editable assessment, which the pickers suggest first (D-30). */
@@ -326,6 +328,7 @@ export function RiskDetailSheet({ changes, context, riskId, order, onNavigate, o
 
   const options: RiskEditorProps['options'] = {
     riskTypes: context.riskTypes,
+    ...(context.heldRiskTypes ? { heldRiskTypes: context.heldRiskTypes } : {}),
     users: assessment.ownerLabels,
     requestSystems: context.requestSystems,
     requestAssets: context.requestAssets,

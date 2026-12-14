@@ -10,7 +10,7 @@ import { approverClearingLine, EXECUTIVE_APPROVER_HINT } from './acceptance-doma
 /*
  * The Risk form's executive approver (17.1-UI-SPEC §2.6; D-15 to D-17; X-40), which renders only on a risk whose served
  * rating needs one, and the line under the rating when a save would clear it. risk-editor.tsx loads this module with
- * next/dynamic (17.1-14, ruling 30; D-65), so an editor page without a High or Critical risk never fetches it. The form
+ * next/dynamic (17.1-14, ruling 30; D-65), so an editor page without a risk that needs one never fetches it. The form
  * holds the value and saves it with the Risk; Strapi decides who may be named (D-16). Zod-free.
  */
 

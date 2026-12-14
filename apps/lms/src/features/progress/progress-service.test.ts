@@ -10,8 +10,8 @@ import type { LmsServerClientOptions } from '@/lib/api/server-client';
 const operations = [...progressOperations, 'GET:/api/v1/lms/question_sets'];
 const scope = 'a'.repeat(64);
 const identity = async () => ({ operations, scope });
-const trend = [{ date: '2026-11-12T09:00:00Z', score: 75, totalPoints: 10 }];
-const mastery = [{ knowledgePointId: 'k'.repeat(24), correct: 3, total: 4, mastery: 0.75 }];
+const trend = [{ date: '2026-11-12T09:00:00Z', score: 75, totalPoints: 10, test: { documentId: 'n'.repeat(24), title: 'Fractions quiz' }, subjectLevel: { documentId: 'l'.repeat(24), subject: { documentId: 's'.repeat(24), name: 'Mathematics' } } }];
+const mastery = [{ knowledgePointId: 'k'.repeat(24), knowledgePoint: { title: 'Adding fractions', code: 'MA5-F1', subject: { documentId: 's'.repeat(24), name: 'Mathematics' } }, correct: 3, total: 4, mastery: 0.75 }];
 const stats = { subjectId, count: 1, meanScore: 75 };
 function body(request: Request) {
   const path = new URL(request.url).pathname;

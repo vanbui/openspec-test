@@ -1094,7 +1094,7 @@ describe('the sheet while an acceptance round is open (17.1-14; §5.1, §5.2; mo
     riskOwner: 'riley-id',
     executiveApprover: null,
     acceptanceState: 'awaiting-owner' as const,
-    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false },
+    authority: { kind: 'risk-owner' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: false, treatmentExpected: false },
     decisions: [],
     decisionOutlook: null,
     viewerActs: [],
@@ -1172,7 +1172,7 @@ describe('the sheet while an acceptance round is open (17.1-14; §5.1, §5.2; mo
       riskOwner: 'ghost-id',
       residualRating: 'High',
       acceptanceState: 'awaiting-executive' as const,
-      authority: { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true },
+      authority: { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true, treatmentExpected: true },
       viewerActs: [{ act: 'approve' as const, part: 'executive-approver' as const, allowed: true, pending: true, because: null, previewReviewDate: '2027-11-14', acceptAvailable: true, plannedControlLabel: null, revisesDecisionId: null, approvesDecisionId: null }],
     };
     // The analyst read serves one record per risk: the risk the sheet shows is the one its decision facts name.
@@ -1398,7 +1398,7 @@ describe('contest markers on the sheet (17.2-12; moved from the Overview, 18-17 
       residualRating: 'High' as const,
       executiveApprover: null,
       acceptanceState: 'awaiting-owner' as const,
-      authority: { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true },
+      authority: { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true, treatmentExpected: true },
       decisions: [],
       decisionOutlook: null,
       viewerActs: [],
@@ -1452,7 +1452,7 @@ describe('the analyst’s read-only risk on the sheet shows the served contest t
     const answered = rows.reduce((sum, row) => sum + row.answered, 0);
     return { counts: { open, answered, closed: 0 }, byTarget: rows, byRisk: rows.length > 0 ? [{ riskId: 'risk-1', open, answered, closed: 0 }] : [] };
   };
-  const approvingAuthority = { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true };
+  const approvingAuthority = { kind: 'risk-owner-with-executive-approval' as const, reviewIntervalMonths: 12, exception: false, executiveApproverRequired: true, treatmentExpected: true };
   /* The analyst detail's acceptance facts for risk-1, which name its executive approver. */
   const acceptanceRisk = (facts: Record<string, unknown> = {}) => ({
     ...risk,

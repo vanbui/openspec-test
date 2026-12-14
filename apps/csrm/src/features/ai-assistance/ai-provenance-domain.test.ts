@@ -17,8 +17,9 @@ describe('outstandingProposalsLabel', () => {
 });
 
 /*
- * 22-15 (D-23; T-22-37; T-22-40a): a record started without AI never wears the AI provenance header, whichever record it
- * is; a generated record's header is built exactly as before.
+ * 22-15 (D-23; T-22-37; T-22-40a), as 22-24 (X-80; 22-UI-SPEC §11.3) amends it: a record started without AI never wears
+ * the AI header; it wears the manual variant, with no AI review part until an AI proposal is confirmed in it. A generated
+ * record's header is built exactly as before.
  */
 describe('the provenance header of a record started without AI', () => {
   const manualStart = { by: { documentId: 'analyst-1', displayName: 'Bob Doe' }, at: '2026-12-01T00:00:00.000Z', reason: 'GENERATION_FAILED' as const };
@@ -26,16 +27,26 @@ describe('the provenance header of a record started without AI', () => {
   const generated = { generatedAt: '2026-12-01T00:00:00.000Z', generatedBy: { documentId: 'analyst-1', displayName: 'Bob Doe' }, providerName: 'Configured provider', providerVersion: '1', runId: 'run-1', manualStart: null };
   const riskHref = (risk: { documentId: string }) => `#risk-${risk.documentId}`;
 
-  it('builds no AI header for a draft started without AI, at any status', () => {
+  it('builds the manual header, with no AI review part, for a draft started without AI, at any status', () => {
     for (const assessmentStatus of ['draft', 'in-review', 'approved']) {
-      expect(assessmentProvenanceHeaderProps({ assessmentStatus, generation: started, aiProvenance: null, risks: [] }, riskHref)).toBeNull();
+      expect(assessmentProvenanceHeaderProps({ assessmentStatus, generation: started, aiProvenance: null, risks: [] }, riskHref))
+        .toEqual({ kind: 'assessment', generation: started, released: assessmentStatus === 'approved', review: { kind: 'none' } });
     }
   });
 
-  it('builds no AI header for a questionnaire started without AI, in review or released', () => {
+  it('counts the AI review of a started draft only once a confirmed AI proposal brought a run into it', () => {
+    const risks = [{ documentId: 'risk-1', aiProvenance: { runId: 'run-9', outstanding: 2 } }];
+    expect(assessmentProvenanceHeaderProps({ assessmentStatus: 'draft', generation: started, aiProvenance: null, risks }, riskHref))
+      .toEqual({ kind: 'assessment', generation: started, released: false, review: { kind: 'counts', outstanding: 2, firstDestination: '#risk-risk-1' } });
+  });
+
+  it('builds the manual header for a questionnaire started without AI, its origin line only once a proposal is confirmed', () => {
     for (const inAnalystReview of [true, false]) {
-      expect(questionnaireProvenanceHeaderProps({ generation: { ...started, openProposals: 0 }, inAnalystReview, questions: [] })).toBeNull();
+      expect(questionnaireProvenanceHeaderProps({ generation: { ...started, openProposals: 0 }, inAnalystReview, questions: [] }))
+        .toEqual({ kind: 'questionnaire', generation: { ...started, openProposals: 0 }, released: !inAnalystReview, review: { kind: 'none' } });
     }
+    expect(questionnaireProvenanceHeaderProps({ generation: { ...started, openProposals: 1 }, inAnalystReview: true, questions: [{ aiOrigin: 'proposal-edited' }] }))
+      .toEqual({ kind: 'questionnaire', generation: { ...started, openProposals: 1 }, released: false, review: { kind: 'questionnaire-counts', generated: 0, edited: 0, added: 0, fromProposals: 1 }, openProposals: 1 });
   });
 
   it('builds a generated record\'s header unchanged', () => {

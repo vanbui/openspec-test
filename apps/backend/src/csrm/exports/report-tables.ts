@@ -226,12 +226,13 @@ function roundLabel(round: { kind: string; number: number } | null): string | nu
 /**
  * Phase 21 (21-08; D-19; 21-UI-SPEC §4.2): the cycle-times page's tables. Stages read the requestStage family's words.
  * Queue ageing exports the team's table, the page's default view, with a `Not recorded` row for the open requests whose
- * stage began before the stage history (21-06 executor decision 1): the table's total less its stage rows.
+ * stage began before the stage history (21-06 executor decision 1): the served count (22-23; LW-06), the queue's
+ * `ageBand=not-recorded` list, absent at 0.
  */
 function cycleTimesRows(report: CycleTimesReportFigures): Record<string, Row[]> {
   const stage = (value: string) => exportLabel("requestStage", value);
   const team = report.queueAgeing.team;
-  const notRecorded = team.total - team.rows.reduce((sum, row) => sum + row.total, 0);
+  const notRecorded = team.notRecorded;
   const bandCells = (bands: Readonly<Record<string, number>>) => Object.fromEntries(AGEING_BANDS.map((band) => [AGEING_BAND_COLUMNS[band], bands[band] ?? 0]));
   return {
     "time-in-each-stage": report.stages.map((entry) => ({ stage: stage(entry.stage), medianDays: entry.medianDays, p90Days: entry.p90Days, episodes: entry.sampleSize })),

@@ -790,3 +790,14 @@ Drafted by the planner under 22-PLAN-CHECK ruling 28 for the strings the rulings
    - **Option (b).** The third step reads `Questionnaire prepared` (*new*) for every request; no other string changes and no activity kind is added.
 
 Pilot amendments status: **approved by the pilot on 2026-12-06** (G-6). Amendments 1 to 11 approved; amendment 11 is option (a), `questionnaire-started` / "Questionnaire started" (P22-E2).
+
+---
+
+## Amendments (verification, 2026-12-13)
+
+Recorded under the pilot's review disposition (`22-REVIEW-DISPOSITION.md`, Lane D, UI 10) for four places where the built product follows a binding decision or an accepted departure that this contract's text did not yet say (`22-UI-REVIEW.md`, Pillars 2 and 6, fix 10 and its accepted departures). Each changes only this contract's words; no code changes with it. The checked-in copy `apps/csrm/src/lib/performance/approved-copy/22-UI-SPEC.md` is refreshed with it.
+
+1. **§4.1 History is the Admin's only (D-12; built by 22-30).** In §4.1's `Detail header` row the Security Analyst's column reads `—`. Change rows are the Admin's (D-12), so a reader is never given `History` on a reference record, and Strapi refuses a reader's change read. The Admin's column is unchanged: `Edit {singular}`, `History` (X-29), and for Risk Types `Retire Risk Type` or `Reinstate Risk Type`.
+2. **§13's G-4 row: a list entry's rename waits for the server (built by 22-21).** In §13's `Optimistic feedback with rollback` row, `rename` names a shared view's rename only. A division's or business unit's rename uses the In-place edit form and waits for the server, as adding does, so the typed name is kept on `LIST_LABEL_IN_USE` or a duplicate name (family AA2) instead of being thrown away by an optimistic close. Retire, reinstate, move, a shared view's rename, stop sharing, transfer and `Clear` still apply at once and roll back with family AA's reason.
+3. **§6.1 and X-54: the unsaved-changes bar shows while editing (built by 22-20).** In §6.1's `Edit mode` row, X-54's bar shows for the whole of edit mode, from the moment `Edit {short name}` is pressed, and counts from `0 unsaved changes`; it no longer waits for the first change. It is the way out of edit mode after `Take all theirs` leaves nothing unsaved. `Review changes` does nothing while the count is 0.
+4. **§9: `Everyone in the review` (P22-E9 gap 7).** §9's `Role` filter offers `Everyone in the review` (Strapi's label for the whole review population, `role=all`) as its last option, after `Requestor only`; `Any explicit role` stays the default. The `Person` filter chip (the change log's `Person` picker label, §10) filters People to one person; the export (19 §1) applies the same filters, so its total and chips agree with the page.

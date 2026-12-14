@@ -523,6 +523,15 @@ describe('Security Analyst questionnaire review', () => {
       if (original) questionnaireRenderer.mockImplementation(original);
     }
   });
+  it('opens a questionnaire started without AI on its question editor, which asks for the first question (22-25; G-20)', () => {
+    const empty: QuestionnaireSummary = { ...questionnaire, state: 'not-started', progress: { answered: 0, total: 0, percent: 0 }, release: null };
+    render(<QuestionnaireReview definition={[]} placements={[]} questionnaire={empty} state="analyst-review" />);
+
+    const governance = screen.getByRole('region', { name: 'Questionnaire governance' });
+    expect(within(governance).getByRole('button', { name: 'Add question' })).toBeInTheDocument();
+    expect(within(governance).getByText('No questions yet')).toBeInTheDocument();
+    expect(screen.queryByText('No submitted answers are available')).not.toBeInTheDocument();
+  });
   it('preserves questionnaire-native status filters on the review route and clears them from page one', () => {
     replace.mockClear();
     currentPathname.value = '/app/review/questionnaires';

@@ -3,6 +3,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import { Input } from '@/components/ui/input';
+import {
+  businessUnitFilterEntries,
+  divisionFilterEntries,
+  listFilterOptions,
+  type ListFilterDivision,
+  type ListFilterGroup,
+  type ListFilterOption,
+} from '@/features/lists/list-options';
 import { cn } from '@/lib/utils';
 
 /*
@@ -51,19 +59,34 @@ export type SuggestionFieldProps = {
   /** Hides the visible label when a surrounding form label names the input. */
   labelHidden?: boolean;
   className?: string;
+  /*
+   * Phase 22 (22-30; D-19; 22-UI-SPEC §7.4; rulings 26 and 33): an analyst filter's Admin's lists. `load` reads them (a
+   * Server Action over the form metadata read, null when it cannot), once, when the field first opens; `division` is the
+   * Division filter's committed value, which narrows Business unit to that division's units when it names an entry.
+   * Without the lists, or when they cannot be read, the field is X-67's as before.
+   */
+  lists?: { load: () => Promise<readonly ListFilterDivision[] | null>; division?: string };
 };
 
-export function SuggestionField({ className, describedBy, field, id, invalid, label, labelHidden = false, onBlur, onChange, onChoose, suggest, value }: SuggestionFieldProps) {
+/* 22-30: the lists as the field holds them: not read yet, being read, read, or unreadable (the field as before). */
+type ListsState = { status: 'idle' | 'loading' | 'failed' } | { status: 'ready'; divisions: readonly ListFilterDivision[] };
+
+export function SuggestionField({ className, describedBy, field, id, invalid, label, labelHidden = false, lists, onBlur, onChange, onChoose, suggest, value }: SuggestionFieldProps) {
   const listId = useId();
   const hintId = useId();
   const [options, setOptions] = useState<readonly string[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [listsState, setListsState] = useState<ListsState>({ status: 'idle' });
+  /* 22-30: the text typed since the list opened; null while it shows the whole list (opened, not yet typed in). */
+  const [typed, setTyped] = useState<string | null>(null);
   const request = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const listed = lists !== undefined && listsState.status !== 'failed';
 
   function close() {
     // Phase 20 review WC-08: a pending request is dropped with the list, so a closed field asks nothing.
@@ -72,12 +95,39 @@ export function SuggestionField({ className, describedBy, field, id, invalid, la
     request.current += 1;
     setOpen(false);
     setActive(-1);
+    setTyped(null);
+  }
+
+  /* 22-30: the lists are read once, on the field's first open; a failure leaves the field as X-67 had it. */
+  function loadLists() {
+    if (!lists || listsState.status !== 'idle') return;
+    setListsState({ status: 'loading' });
+    lists.load().then(
+      (divisions) => setListsState(divisions ? { status: 'ready', divisions } : { status: 'failed' }),
+      () => setListsState({ status: 'failed' }),
+    );
+  }
+
+  /* 22-30: opening without typing shows the whole list, the field's committed value under its group. */
+  function openLists() {
+    if (!lists || listsState.status === 'failed' || open) return;
+    loadLists();
+    setOptions([]);
+    setTyped(null);
+    setActive(-1);
+    setOpen(true);
   }
 
   function ask(text: string) {
     if (timer.current) clearTimeout(timer.current);
     const q = text.trim();
     if (q.length === 0) {
+      if (listed) {
+        request.current += 1;
+        setOptions([]);
+        setActive(-1);
+        return;
+      }
       close();
       setOptions([]);
       return;
@@ -89,9 +139,12 @@ export function SuggestionField({ className, describedBy, field, id, invalid, la
         const shown = values.slice(0, MAX_OPTIONS);
         setOptions(shown);
         setActive(-1);
-        setOpen(shown.length > 0);
+        setOpen(listed || shown.length > 0);
       }, () => {
-        if (request.current === attempt) close();
+        if (request.current !== attempt) return;
+        // T-22-30-02: a refused read shows no off-list group; the list's own entries stay.
+        if (listed) setOptions([]);
+        else close();
       });
     }, DEBOUNCE_MS);
   }
@@ -102,17 +155,35 @@ export function SuggestionField({ className, describedBy, field, id, invalid, la
     onChoose?.(option);
   }
 
+  /*
+   * 22-30 (§7.4): with the lists read, the groups for the text typed (none: the whole list, and the committed value under
+   * Not on the list when no entry names it). Otherwise X-67's values in use.
+   */
+  const groups: readonly ListFilterGroup[] = listed && listsState.status === 'ready'
+    ? listFilterOptions(
+        field === 'division' ? divisionFilterEntries(listsState.divisions) : businessUnitFilterEntries(listsState.divisions, lists?.division),
+        typed === null ? (value.trim() ? [value] : []) : options,
+        typed ?? '',
+      )
+    : [];
+  const flat: readonly ListFilterOption[] = listed ? groups.flatMap((group) => group.options) : options.map((option) => ({ value: option, label: option }));
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!open || options.length === 0) return;
+    if (!open && event.key === 'ArrowDown' && lists) {
+      event.preventDefault();
+      openLists();
+      return;
+    }
+    if (!open || flat.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActive((current) => (current + 1) % options.length);
+      setActive((current) => (current + 1) % flat.length);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActive((current) => (current <= 0 ? options.length - 1 : current - 1));
+      setActive((current) => (current <= 0 ? flat.length - 1 : current - 1));
     } else if (event.key === 'Enter' && active >= 0) {
       event.preventDefault();
-      choose(options[active]!);
+      choose(flat[active]!.value);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       close();
@@ -120,7 +191,7 @@ export function SuggestionField({ className, describedBy, field, id, invalid, la
   }
 
   const optionId = (index: number) => `${listId}-option-${index}`;
-  const expanded = open && options.length > 0;
+  const expanded = open && flat.length > 0;
 
   /*
    * Phase 20 review WC-03 (X-67): inside a popover or sheet, Radix dismisses the layer on Escape in the document's
@@ -148,29 +219,69 @@ export function SuggestionField({ className, describedBy, field, id, invalid, la
         autoComplete="off"
         id={id}
         onBlur={() => { close(); onBlur?.(); }}
-        onChange={(event) => { onChange(event.target.value); ask(event.target.value); }}
+        onChange={(event) => {
+          onChange(event.target.value);
+          if (lists && listsState.status !== 'failed') {
+            loadLists();
+            setTyped(event.target.value);
+            setActive(-1);
+            setOpen(true);
+          }
+          ask(event.target.value);
+        }}
+        onClick={openLists}
         onKeyDown={onKeyDown}
         ref={input}
         value={value}
       />
       <p className="text-xs text-foreground-secondary" id={hintId}>{SUGGESTION_HINT}</p>
-      <div hidden={!expanded} className="absolute left-0 right-0 top-full z-50 mt-1 rounded-md border border-border bg-surface p-1 shadow-overlay">
-        <p aria-hidden="true" className="micro-label px-2 py-1 text-foreground-secondary">In use</p>
-        <ul aria-label="In use" className="grid" id={listId} role="listbox">
-          {expanded ? options.map((option, index) => (
-            <li
-              aria-selected={index === active}
-              className={cn('cursor-pointer rounded-sm px-2 py-2 text-sm text-foreground max-md:min-h-11', index === active ? 'bg-surface-hover' : 'hover:bg-surface-hover')}
-              id={optionId(index)}
-              key={option}
-              onMouseDown={(event) => { event.preventDefault(); choose(option); }}
-              role="option"
-            >
-              {option}
-            </li>
-          )) : null}
-        </ul>
-      </div>
+      {listed ? (
+        <div hidden={!expanded} className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-overlay">
+          <div aria-label={label} className="grid" id={listId} role="listbox">
+            {expanded ? groups.map((group, groupIndex) => {
+              const start = groups.slice(0, groupIndex).reduce((count, previous) => count + previous.options.length, 0);
+              const rendered = group.options.map((option, index) => (
+                <div
+                  aria-selected={start + index === active}
+                  className={cn('cursor-pointer rounded-sm px-2 py-2 text-sm text-foreground max-md:min-h-11', start + index === active ? 'bg-surface-hover' : 'hover:bg-surface-hover')}
+                  id={optionId(start + index)}
+                  key={`${group.label ?? ''}:${option.value}`}
+                  onMouseDown={(event) => { event.preventDefault(); choose(option.value); }}
+                  role="option"
+                >
+                  {option.label}
+                </div>
+              ));
+              if (group.label === null) return rendered;
+              const headingId = `${listId}-group-${groupIndex}`;
+              return (
+                <div aria-labelledby={headingId} className={cn('grid', groupIndex > 0 && 'mt-1 border-t border-border pt-1')} key={`group:${group.label}`} role="group">
+                  <p className="micro-label px-2 py-1 text-foreground-secondary" id={headingId}>{group.label}</p>
+                  {rendered}
+                </div>
+              );
+            }) : null}
+          </div>
+        </div>
+      ) : (
+        <div hidden={!expanded} className="absolute left-0 right-0 top-full z-50 mt-1 rounded-md border border-border bg-surface p-1 shadow-overlay">
+          <p aria-hidden="true" className="micro-label px-2 py-1 text-foreground-secondary">In use</p>
+          <ul aria-label="In use" className="grid" id={listId} role="listbox">
+            {expanded ? options.map((option, index) => (
+              <li
+                aria-selected={index === active}
+                className={cn('cursor-pointer rounded-sm px-2 py-2 text-sm text-foreground max-md:min-h-11', index === active ? 'bg-surface-hover' : 'hover:bg-surface-hover')}
+                id={optionId(index)}
+                key={option}
+                onMouseDown={(event) => { event.preventDefault(); choose(option); }}
+                role="option"
+              >
+                {option}
+              </li>
+            )) : null}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
