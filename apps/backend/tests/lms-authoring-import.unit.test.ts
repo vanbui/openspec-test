@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDocx } from "../src/lms/docx/enrichment";
 import { buildFormulaDocx, buildInlineImageDocx, buildUnknownKnowledgePointDocx, buildOptionImageDocx } from "../src/lms/docx/fixtures/build-fixtures";
-import { ommlToLatex } from "../src/lms/docx/enrich/omml-to-latex";
 import { validateTree } from "../src/lms/authoring/service";
 test("equations convert locally; default enrichment is deterministic", async () => {
   const result = await importDocx(buildFormulaDocx(), {});

@@ -96,10 +96,12 @@ export function deriveTreatmentDueState(
   return deriveDateWindowState(governingTreatmentDate(facts), today, windowDays);
 }
 
-/** The methods the predicates call. Both knex's builder and the Risk Register's QueryBuilder satisfy them. */
-export type TreatmentDueStateQuery = {
-  whereRaw(sql: string, bindings?: unknown[]): unknown;
-};
+/** The one method the predicates call. Both knex's builder and the Risk Register's QueryBuilder satisfy it. */
+export type TreatmentDueStateQuery = { whereRaw: unknown };
+
+function whereRaw(query: TreatmentDueStateQuery, ...args: [sql: string, bindings?: unknown[]]): void {
+  (query.whereRaw as (...args: [sql: string, bindings?: unknown[]]) => unknown)(...args);
+}
 
 /*
  * The SQL fragments, on the outer query that aliases csrm_risks as `r`. Every fragment is a constant of this module and
@@ -148,7 +150,7 @@ export const TREATMENT_DERIVED_STATUS_SQL = `(CASE WHEN ${TREATMENT_NOT_APPLICAB
 
 /** Narrows `query` to the Risks whose treatment is applicable (isTreatmentApplicable). */
 export function applyTreatmentApplicablePredicate<T extends TreatmentDueStateQuery>(query: T): T {
-  query.whereRaw(TREATMENT_APPLICABLE_SQL);
+  whereRaw(query, TREATMENT_APPLICABLE_SQL);
   return query;
 }
 
@@ -168,21 +170,21 @@ export function applyTreatmentDueStatePredicate<T extends TreatmentDueStateQuery
   assertRuleInputs(today, windowDays);
   if (!TREATMENT_DUE_STATES.includes(state)) throw new RangeError("state must be a treatment due state.");
   if (state === "not-tracked") {
-    query.whereRaw(TREATMENT_NOT_APPLICABLE_SQL);
+    whereRaw(query, TREATMENT_NOT_APPLICABLE_SQL);
     return query;
   }
   applyTreatmentApplicablePredicate(query);
   if (state === "complete-or-closed") {
-    query.whereRaw(CLOSED_OR_COMPLETE_SQL);
+    whereRaw(query, CLOSED_OR_COMPLETE_SQL);
     return query;
   }
-  query.whereRaw(OPEN_INCOMPLETE_SQL);
+  whereRaw(query, OPEN_INCOMPLETE_SQL);
   const date = TREATMENT_GOVERNING_DATE_SQL;
   const windowEnd = addUtcDays(today, windowDays);
-  if (state === "no-target-date") query.whereRaw(`${date} IS NULL`);
-  else if (state === "overdue") query.whereRaw(`${date} < ?`, [today]);
-  else if (state === "due-soon") query.whereRaw(`(${date} >= ? AND ${date} <= ?)`, [today, windowEnd]);
-  else query.whereRaw(`${date} > ?`, [windowEnd]);
+  if (state === "no-target-date") whereRaw(query, `${date} IS NULL`);
+  else if (state === "overdue") whereRaw(query, `${date} < ?`, [today]);
+  else if (state === "due-soon") whereRaw(query, `(${date} >= ? AND ${date} <= ?)`, [today, windowEnd]);
+  else whereRaw(query, `${date} > ?`, [windowEnd]);
   return query;
 }
 
@@ -200,12 +202,12 @@ export function applyTreatmentStatusPredicate<T extends TreatmentDueStateQuery>(
   assertRuleInputs(today, 0);
   if (!TREATMENT_STATUS_FILTER_VALUES.includes(status)) throw new RangeError("status must be a treatment status filter.");
   if (status === "none") {
-    query.whereRaw(
+    whereRaw(query,
       `(${TREATMENT_DERIVED_STATUS_SQL} IS NULL OR ${TREATMENT_DERIVED_STATUS_SQL} NOT IN (?, ?, ?, ?))`,
       [today, today, ...PUBLISHED_TREATMENT_STATUSES],
     );
     return query;
   }
-  query.whereRaw(`${TREATMENT_DERIVED_STATUS_SQL} = ?`, [today, status]);
+  whereRaw(query, `${TREATMENT_DERIVED_STATUS_SQL} = ?`, [today, status]);
   return query;
 }

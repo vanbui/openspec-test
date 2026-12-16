@@ -3,7 +3,7 @@ import { aiInputsChangedSchema } from '@/features/ai-assistance/ai-generation-fa
 import { requestAttachmentSummarySchema } from '@/features/attachments/attachments-schema';
 import { requestAssignmentSchema } from '@/features/request-assignment/assignment-schema';
 import { notesClosedReasons } from '@/features/request-notes/notes-domain';
-import { REVERT_REASON_MAX_LENGTH, revertReasonSchema } from '@/lib/schemas/revert-reason';
+import { revertReasonSchema } from '@/lib/schemas/revert-reason';
 import { requestStages } from '@/features/reports/metrics-format';
 import {
   formatRequestDate,
@@ -55,7 +55,7 @@ export const requestListQuerySchema = z.object({
 const strapiString = z.string().trim().max(255);
 const strapiText = z.string().max(65_535);
 const documentIdSchema = z.string().trim().min(1).max(255);
-export { REVERT_REASON_MAX_LENGTH, revertReasonSchema };
+export { revertReasonSchema };
 export const requestRevertSchema = z.object({ documentId: documentIdSchema, reason: revertReasonSchema }).strip();
 const optionalDateSchema = z.union([z.literal(''), z.iso.date()])
   .transform((value) => value || undefined)

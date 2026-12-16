@@ -16,11 +16,6 @@ export const contextTooLargeFilesCopy = {
   unnamed: 'A file no longer on this request',
 } as const;
 
-/** Whether a job failure names the files that made the context too large (§7.2); otherwise Phase 12's copy stands. */
-export function contextTooLargeFilesOf(failure: { failureCode: string; failureAttachments?: readonly ContextTooLargeFile[] | undefined }): readonly ContextTooLargeFile[] | null {
-  return failure.failureCode === 'CONTEXT_TOO_LARGE' && failure.failureAttachments && failure.failureAttachments.length > 0 ? failure.failureAttachments : null;
-}
-
 function fileHref(requestId: string, fileId: string): string {
   return `/app/review/requests/${encodeURIComponent(requestId)}#file-${encodeURIComponent(fileId)}`;
 }

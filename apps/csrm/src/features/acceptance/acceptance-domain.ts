@@ -10,8 +10,7 @@ import type { ReturnedRoundOutcome } from './returned-round-lines';
 export type RiskRecommendation = NonNullable<ParticipantRiskListItem['recommendation']>;
 
 /* The few lines the editor's statically loaded code renders live in acceptance-lines.ts (17.1-14, ruling 30). */
-export { acceptancePausedLines, approverNotEligible, approverOf, approvesCardLine, approvesCount, awaitingDecisionOption, namedPartLine, viewerNamedPart, waitsOnName } from './acceptance-lines';
-export type { NamedAnalystPart } from './acceptance-lines';
+export { acceptancePausedLines, awaitingDecisionOption, namedPartLine, viewerNamedPart } from './acceptance-lines';
 
 /*
  * The analyst's acceptance surfaces (17.1-UI-SPEC §2.2, §4, §5; D-15 to D-17, D-22 to D-25, D-40 to D-42; X-46, X-47),
@@ -287,9 +286,6 @@ export function approverClearingLine(rating: string | null | undefined, approver
   if (!approver || !rating || neededAt.includes(rating)) return null;
   return `Saving with a ${rating} residual rating clears the executive approver, ${approver.displayName}, because the risk appetite doesn’t ask for one at ${rating}.`;
 }
-
-/** §2.6: what the save confirmation (10 §13.4) adds when the save cleared the approver. */
-export const APPROVER_CLEARED = ' Executive approver cleared.';
 
 /* ---- Deciding (§7; D-26 to D-38; X-44): the decider's half, 17.1-15 ---- */
 

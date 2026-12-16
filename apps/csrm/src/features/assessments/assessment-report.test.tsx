@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analystAcceptanceFacts, withRiskAcceptance } from '@/test/analyst-acceptance-fixtures';
 
+import { releasedAssessmentScopeSentence } from './assessment-report-model';
 import type {
   AnalystAssessmentDetail,
   AnalystRiskDetail,
@@ -722,7 +723,7 @@ describe('the analyst’s released assessment', () => {
   });
 
   it('drops a withdrawn Risk, so its count and paper equal the Requestor’s', async () => {
-    const { loadAnalystReleasedAssessment, releasedAssessmentScopeSentence, toAssessmentReportModel } = await loadModel();
+    const { loadAnalystReleasedAssessment, toAssessmentReportModel } = await loadModel();
     const detail = { ...analystDetail, risks: [...analystDetail.risks, withRiskAcceptance(analystRisk('risk-3', 'RSK-0003', withdrawal))] };
     // Defensive: even a list read that returned the withdrawn Risk gives a report without it.
     analystReadsReturn(detail, [riskTwo, withdrawnRisk, riskOne]);

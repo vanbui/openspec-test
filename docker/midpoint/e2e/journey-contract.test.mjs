@@ -6,7 +6,7 @@ import { main } from './journey.mjs';
 function fixture(overrides = {}) {
   const calls = []; let next = 0; let smtp = {}; const users = new Map(); const counts = new Map();
   const runtime = {
-    version: async () => '26.6.1',
+    version: async () => '26.8.3',
     queryContract: async () => ({ names: ['client_id', 'redirect_uri', 'lifespan'], unit: 'seconds', defaultSeconds: 43200,
       provenance: 'local-pinned-source', redirectRequiresClient: true, validClient: 'probe-client', validRedirect: 'http://localhost:3000/api/auth/callback/keycloak' }),
     snapshotSmtp: async () => ({ original: true }), setSmtp: async value => { smtp = value; },
@@ -38,7 +38,7 @@ test('all mandatory cases execute, clean fixtures and restore SMTP with closed o
   const result = await runKeycloakProbe(runtime, { runId: 'abcdef123456' });
   assert.deepEqual(result.cases.map(row => row.case), PROBE_CASES);
   assert.ok(result.cases.every(row => row.outcome === 'passed'));
-  assert.equal(result.keycloak, '26.6.1'); assert.equal(result.liveAcceptance, false);
+  assert.equal(result.keycloak, '26.8.3'); assert.equal(result.liveAcceptance, false);
   assert.equal(users.size, 0); assert.deepEqual(calls.at(-1), ['restore', { original: true }]);
   assert.ok(!JSON.stringify(result).includes('subject-'));
 });

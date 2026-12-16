@@ -45,6 +45,10 @@ on:
         type: boolean
         default: true
 
+# The job token only reads the repository.
+permissions:
+  contents: read
+
 # A second full run on the same branch waits for the first instead of doubling the cost.
 concurrency:
   group: ci-full-${{ github.ref }}
@@ -99,7 +103,7 @@ jobs:
       IDAMBOX_LMS_THEME: ${{ matrix.theme }}
       LMS_API_BASE_URL: http://127.0.0.1:3902/api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Install Playwright Chromium
         run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
@@ -116,7 +120,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Install Playwright Chromium
         run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
@@ -134,7 +138,7 @@ jobs:
       LMS_E2E_AUTH_MODE: oidc
       LMS_E2E_REAL_BACKEND: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Install Playwright Chromium
         run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
@@ -151,7 +155,7 @@ jobs:
     # 91 to 122 minutes locally (2026-12-01 to 12-04).
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
       - name: Install Playwright Chromium
         run: pnpm --filter @idambox/csrm exec playwright install --with-deps chromium
@@ -170,7 +174,7 @@ jobs:
     steps:
       # Full history: lms-role-migration boots the backend as committed at an earlier
       # release (git archive <revision>), which a single-commit checkout does not have.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup

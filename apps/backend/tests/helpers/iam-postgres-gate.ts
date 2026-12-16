@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { GateDeadline, GateFailure, readGateConnection, createIamGateHarness, assertGateProcesses, evidenceLine } from "./iam-gate-harness";
-import type { GateProcess, GateIdentity, GateCommand } from "./iam-process-runner";
+import type { GateIdentity, GateCommand } from "./iam-process-runner";
 
 export function parseGateArgs(args: string[]): number {
   if (args.length !== 2 || args[0] !== "--timeout-seconds" || !/^[1-9][0-9]*$/.test(args[1])) throw new GateFailure("arguments");

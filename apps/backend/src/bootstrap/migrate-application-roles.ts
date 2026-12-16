@@ -30,7 +30,6 @@ const USER = "api::idambox-user.idambox-user";
 
 /** Student, Tutor and Parent (lms-phase-20-families-consent item 13), from the LMS catalogue; recognised, never adopted. */
 const LMS_DRAFT_ROLE_NAMES = new Set(["Student", "Tutor", "Parent"]);
-const IAM_SERVICE_ROLE_NAME = "Identity Provisioning";
 
 type CatalogueRole = { name: string; application?: string; birthright?: boolean };
 

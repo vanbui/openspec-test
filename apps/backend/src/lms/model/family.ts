@@ -3,6 +3,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { effectiveRelationIds, persistedRelationIds } from "./effective-relations";
 import { LMS_WRITE_ACTIONS, LmsDomainError, type LmsDocumentRule, type LmsRow, type LmsRuleContext } from "./rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 /*
  * docs/contract-gaps/lms-phase-20-families-consent.md items 1 to 3: guardian links, learner consents, family
@@ -41,7 +42,7 @@ const trusted = (host: object, studentDocumentId: string | undefined) => {
 };
 async function databaseAuthority(host: Core.Strapi): Promise<FamilyWrite | null> {
   const cap = trustedWrites.getStore();
-  return cap?.active && cap.host === host && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx ? cap : null;
+  return cap?.active && cap.host === host && await isWithinTransaction(host, cap.trx) ? cap : null;
 }
 
 const value = (context: LmsRuleContext, current: LmsRow | null, field: string): unknown => {

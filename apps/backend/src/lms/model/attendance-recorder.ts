@@ -5,6 +5,7 @@ import { assertNoSelfAdministration, requireAdminActor, type AdminActor } from "
 import { requireAdminRequestMutation } from "../audit/replay";
 import { persistedRelationIds } from "./effective-relations";
 import { LmsDomainError } from "./rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const ATTENDANCE = "api::lms-attendance.lms-attendance";
 export const ADMIN_CORRECT_ROLL = "PUT:/api/v1/lms/admin/sessions/{sessionId}/roll";
@@ -31,7 +32,7 @@ export async function attendanceRecorderMatches(host: Core.Strapi, session: stri
 }
 export const attendanceDocumentWrite = new AsyncLocalStorage<Scope & { documentId?: string; creating: boolean }>();
 async function active(host: Core.Strapi, cap: Scope | undefined) {
-  return !!cap?.active && cap.host === host && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx;
+  return !!cap?.active && cap.host === host && await isWithinTransaction(host, cap.trx);
 }
 
 /** Issued only inside the admitted, locked replay mutation; no input flag or ambient Role grants this exception. */

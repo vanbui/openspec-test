@@ -6,18 +6,14 @@ import type { RequestAttachment, RequestAttachmentAddFacts, RequestAttachmentAiP
 import { TRANSFER_FAILED, fileKey, holdsRoom, type QueueRow } from './upload-queue-model';
 
 export {
-  TRANSFER_FAILED,
   fileKey,
   holdsRoom,
   queueCountLine,
   queueReducer,
   queueSettlement,
   shownInQueue,
-  waitingRow,
-  type QueueAction,
   type QueueRow,
   type QueueSettlement,
-  type QueueStage,
 } from './upload-queue-model';
 
 /*
@@ -31,7 +27,6 @@ export type { RequestAttachment } from './attachments-schema';
 export type AttachmentType = RequestAttachment['fileType'];
 export type AttachmentState = RequestAttachment['state'];
 export type AttachmentPart = RequestAttachment['uploaderPart'];
-export type AttachmentAddFacts = RequestAttachmentAddFacts;
 export type AttachmentWindow = RequestAttachmentAddFacts['window'];
 export type AttachmentAddRefusalReason = NonNullable<RequestAttachmentSummary['refusal']>;
 export type FilesViewer = 'requestor' | 'analyst';

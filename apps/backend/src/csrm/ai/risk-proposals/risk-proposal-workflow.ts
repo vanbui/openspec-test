@@ -777,6 +777,7 @@ export function activeRiskProposalJobs(strapi: RiskProposalStrapi, assessmentId:
 /**
  * The job once its current attempt has ended, as the registry holds it, or null when no such job is retained. For the
  * harness and in-process callers that must wait for a job; it authorises nothing, so no route may serve it.
+ * @public Backend tests load it by its compiled path.
  */
 export async function settledRiskProposalJob(strapi: RiskProposalStrapi, jobId: string): Promise<RiskProposalJob | null> {
   await registry(strapi).settled(jobId);

@@ -35,7 +35,7 @@ LMS itself must be on (`IDAMBOX_APP_LMS_ENABLED=true`). With the provider off, s
 
 ## Size and the upload route
 
-- One video of up to 500 MiB (524,288,000 bytes) per upload. The larger limit applies only to an authenticated admin `POST /upload` with LMS on, and any file above 50 MiB in it must be a video. Every other request keeps the global 50 MiB per file and 250 MiB total.
+- One video of up to 500 MiB (524,288,000 bytes) per upload. The larger limit applies only to an authenticated admin Media Library upload (`POST /upload`, `/upload/files` or `/upload/files/:id/replace`) with LMS on, and any file above 50 MiB in it must be a video. Every other request keeps the global 50 MiB per file and 250 MiB total.
 - The job streams the file from private storage (local directory, or a signed S3 range read) in 8 MiB chunks; it never loads the whole file.
 
 ## Slicing and attempt time

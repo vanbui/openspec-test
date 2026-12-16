@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import * as attachmentConfigModule from "../src/csrm/files/attachment-config";
+import { isWithinDirectory } from "../src/platform/files/config";
 import {
   assertAttachmentConfiguration,
   attachmentConfigOf,
@@ -229,12 +229,7 @@ function refusesNamingWith(action: () => unknown, variable: string, message: str
   }, message);
 }
 
-type IsWithinDirectory = (parent: string, candidate: string, platform?: NodeJS.Platform) => boolean;
-
 test("the public/ comparison folds case on Windows and on macOS, and on Linux compares exactly (IN-209)", () => {
-  const isWithinDirectory = (attachmentConfigModule as unknown as Record<string, unknown>).isWithinDirectory as IsWithinDirectory | undefined;
-  assert.equal(typeof isWithinDirectory, "function", "NO_PLATFORM_AWARE_PUBLIC_CHECK");
-  if (!isWithinDirectory) return;
   assert.equal(isWithinDirectory("/Users/jane/csrm/public", "/Users/jane/csrm/PUBLIC/attachments", "darwin"), true, "DARWIN_IS_CASE_SENSITIVE");
   assert.equal(isWithinDirectory("/Users/jane/csrm/public", "/Users/jane/csrm/Public", "darwin"), true, "DARWIN_IS_CASE_SENSITIVE_AT_THE_FOLDER");
   assert.equal(isWithinDirectory("C:\\csrm\\public", "c:\\CSRM\\PUBLIC\\files", "win32"), true, "WIN32_IS_CASE_SENSITIVE");

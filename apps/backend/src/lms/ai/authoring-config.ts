@@ -1,5 +1,4 @@
 export type AuthoringAiConfig = Readonly<{ provider: "deterministic" | "openai-compatible"; model: string; temperature: number; requestTimeoutMs: number; baseURL?: string; apiKey?: string }>;
-export type DocxConfig = AuthoringAiConfig;
 export type DocxConfigResult = { status: "available"; config: AuthoringAiConfig } | { status: "unavailable" };
 export type OmrConfigResult = DocxConfigResult;
 /** LMS_AI_DOCX_* settings (ai.docx). Unset means deterministic; anything malformed means unavailable. */

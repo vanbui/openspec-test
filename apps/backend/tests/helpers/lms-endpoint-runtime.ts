@@ -8,7 +8,7 @@ import type { Core } from "@strapi/strapi";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../../src/keycloak/development-fixture-subjects";
 import { createApplicationAccessTokenVerifier } from "../../src/keycloak/access-token-verifier";
-import { cancelScheduledJobs, createDisposableDatabase } from "./lms-disposable-database";
+import { createDisposableDatabase } from "./lms-disposable-database";
 
 export const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..", "..");
 const backendDir = path.join(repositoryDir, "apps/backend");
@@ -215,7 +215,6 @@ export async function bootLmsEndpointRuntime(label: string, environment: Record<
     strapi.cron.add = () => strapi.cron;
     await strapi.load();
     strapi.cron.destroy();
-    cancelScheduledJobs();
     // Tests drive the job runner themselves unless they opt in to the boot-started worker.
     if (!options.jobWorker) await stopBackgroundJobWorker(strapi);
     await new Promise<void>((resolve, reject) => {
@@ -259,7 +258,7 @@ export async function bootLmsEndpointRuntime(label: string, environment: Record<
         closed = true;
         try { await settleDatabase(strapi); await strapi.destroy(); }
         finally {
-          try { cancelScheduledJobs(); await database.cleanup(); }
+          try { await database.cleanup(); }
           finally { restore(); }
         }
       },
@@ -267,7 +266,7 @@ export async function bootLmsEndpointRuntime(label: string, environment: Record<
   } catch (error) {
     try { await instance?.destroy(); }
     finally {
-      try { cancelScheduledJobs(); await database.cleanup(); }
+      try { await database.cleanup(); }
       finally { restore(); }
     }
     throw error;
@@ -541,9 +540,9 @@ async function buildLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:
     if (typeof provider[name] === "function") t.mock.method(provider, name, async () => { calls.push(`upload:${name}`); throw new Error("Unexpected upload provider call"); });
   }
   const recording = await create("api::lms-class-recording.lms-class-recording", { title: "Matrix recording", module: module.documentId,
-    uploadStatus: "READY", videoProviderId: "12345", videoEmbedUrl: "https://private.example.test/matrix-embed" });
+    uploadStatus: "READY", videoProviderId: "12345" });
   const video = await create("api::lms-homework-video.lms-homework-video", { title: "Matrix walkthrough", module: module.documentId,
-    uploadStatus: "READY", videoProviderId: "12345", videoEmbedUrl: "https://private.example.test/matrix-embed" });
+    uploadStatus: "READY", videoProviderId: "12345" });
   const announcement = await create("api::lms-announcement.lms-announcement", { title: "Matrix notice", body: "Class notice", targetAudience: "ALL", classes: [classA.documentId] });
   const makeTest = async () => {
     const test = await create(TEST, { title: "Matrix test", testType: "MODULE", deliveryMode: "ONLINE", module: module.documentId });
@@ -564,7 +563,7 @@ async function buildLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:
     username: lead.contactEmail, email: lead.contactEmail, displayName: `${lead.firstName} ${lead.lastName}`, accountStatus: "active", protected: false, grantsGeneration: 0,
   } } as never) as unknown as { documentId: string });
   let sequence = 0;
-  const privateValues = [bytes.toString(), "Matrix private class material", "Matrix private Student writing", playbackUrl, "https://private.example.test/matrix-embed", "matrix-private-answer", "matrix-private-phone", "matrix-secret-contact@example.test", "matrix-secret-phone"];
+  const privateValues = [bytes.toString(), "Matrix private class material", "Matrix private Student writing", playbackUrl, "matrix-private-answer", "matrix-private-phone", "matrix-secret-contact@example.test", "matrix-secret-phone"];
   return {
     calls, privateValues, bytes, tokens, classA, dual, adminActors,
     one, two, tutor, module, homework, criterion, pair, stable, submitted, set, item, lead, campus, secondLead, secondCampus, makeTest, adminReadClass,

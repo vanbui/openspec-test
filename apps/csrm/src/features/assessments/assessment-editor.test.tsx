@@ -619,11 +619,6 @@ describe('analyst assessment editor contract', () => {
 
   /* 18-17 (W-4): 'retains a searched owner label after creating a Risk refreshes and remounts its editor' retired: the Overview's Add Risk left with the cards. Covered by this file › 'analyst assessment editor contract' › 'retains a searched owner outside initial options and submits its documentId', and cell-editors.test.tsx › 'a person comes from the hardened search and shows by name'. */
 
-
-
-
-
-
   /* 17.1-14 (17.1-UI-SPEC §2.6; D-44; UI-D17): the exemption is the executive's, written only at release. */
   it('offers no exemption field on an unreleased assessment and sends none with a save', async () => {
     render(<RiskEditor assessmentId="assessment/id" mode="edit" options={editorProps} risk={{ ...risk, isExempted: null, exemptionReviewDate: '2026-10-15T13:45:00Z' }} searchOwners={searchOwners} />);
@@ -1300,14 +1295,6 @@ describe('proposal review in the Risk form', () => {
 describe('the review state after a save or a decision, when the read that follows fails (WR-302)', () => {
   const refreshFailed = { ok: false, formError: 'The assessment service is unavailable. Please try again later.' };
   const facts = (...fields: string[]) => fields.map((field) => ({ field, state: 'proposed' as const, by: null, at: null, sources: [] }));
-  const suggested = {
-    key: 'UATA-001', control: { documentId: 'control-9', controlNumber: 'UATA-001', name: 'File integrity verification', description: null },
-    rationale: 'Applicable to Internet Exposure risks.', state: 'proposed' as const, by: null, at: null, implementation: null,
-  };
-  const proposedRisk = {
-    ...risk,
-    aiProvenance: { runId: 'run-1', proposalKey: 'proposal-risk-1', uncitedClaims: [], suggestions: [suggested], adjustments: [], outstanding: 2, fields: facts('issueStatement', 'treatmentPlan') },
-  };
   // Save assessment answers with the assessment details only (assessmentDetailSchema), never the analyst's AI facts.
   const { actor: _actor, risks: _risks, ownerLabels: _owners, releaseReadiness: _readiness, generation: _generation, aiProvenance: _facts, ...servedDetails } = assessment;
   const notRefreshed = ['Assessment not refreshed', expect.objectContaining({
@@ -1449,11 +1436,6 @@ describe('risk curation and AI proposals in the assessment editor (16-14)', () =
   const curatedEditor = (extra: Partial<Parameters<typeof AssessmentEditor>[0]> = {}) => (
     <AssessmentEditor {...editorProps} ownerKey="owner-a" proposals={proposalsRead()} risks={[risk, secondRisk, withdrawnRisk]} {...extra} />
   );
-  const noChangeRun: RiskAiRunFacts = {
-    runId: 'run-w', operation: 'risk-rewrite', initiatedBy: analyst, startedAt: '2026-10-15T01:00:00.000Z', completedAt: '2026-10-15T01:01:00.000Z',
-    providerName: null, providerVersion: null, instruction: null, focus: null, riskId: 'risk-1', outcome: 'no-change', counts: { items: 0, open: 0 }, adjustments: [],
-  };
-  const card = (riskId: string) => document.getElementById(`risk-${riskId}`)!;
 
   /*
    * A card's AI rewrite section and the Risk history sheet are code-split (D-48), and a first load transforms the module:

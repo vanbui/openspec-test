@@ -20,7 +20,7 @@ import {
   riskTreatmentDueStates,
   serializeRiskRegisterQuery,
 } from './risk-schema';
-import * as riskSchemaModule from './risk-schema';
+import * as riskDomain from './risk-domain';
 
 const item = {
   documentId: 'risk-1',
@@ -143,7 +143,7 @@ describe('Risk Register canonical schemas', () => {
     const dueStateParameter = operation.parameters.find((parameter: { name: string }) => parameter.name === 'dueState');
     expect(dueStateParameter?.schema.enum).toEqual([...riskTreatmentDueStates]);
     // D-35, research Pitfalls 11 and 21: the figure filters publish exactly the web's closed vocabularies.
-    const vocabulary = riskSchemaModule as Record<string, unknown>;
+    const vocabulary = riskDomain as Record<string, unknown>;
     const enumOf = (name: string) => operation.parameters.find((parameter: { name: string }) => parameter.name === name)?.schema.enum;
     expect(enumOf('inherentRating')).toEqual(vocabulary.riskRegisterRatingFilterValues);
     expect(enumOf('residualRating')).toEqual(vocabulary.riskRegisterRatingFilterValues);
@@ -177,7 +177,7 @@ describe('Risk Register canonical schemas', () => {
 
   /* D-02 item 3, D-35, G-16: the server's due state, filtered by the one rule; anything else lists every Risk. */
   it('parses and serializes the closed due state filter, ignoring anything else (D-35)', () => {
-    const labels = (riskSchemaModule as Record<string, unknown>).riskTreatmentDueStateLabels;
+    const labels = (riskDomain as Record<string, unknown>).riskTreatmentDueStateLabels;
     expect(labels).toEqual({
       overdue: 'Overdue',
       'due-soon': 'Due soon',
@@ -205,7 +205,7 @@ describe('Risk Register canonical schemas', () => {
    * with no impacted system. impactedSystem never travels with a chosen system, which Strapi refuses: the system wins.
    */
   it('parses and serializes the none, any, effectiveness and no-system filters, ignoring anything else (D-35)', () => {
-    const vocabulary = riskSchemaModule as Record<string, unknown>;
+    const vocabulary = riskDomain as Record<string, unknown>;
     expect(vocabulary.riskRegisterRatingFilterValues).toEqual(['Low', 'Moderate', 'High', 'Critical', 'none']);
     expect(vocabulary.riskRegisterTreatmentStatusFilterValues).toEqual(['Not Started', 'In Progress', 'Overdue', 'Complete', 'none']);
     // Phase 20 (ruling 14): not-provided, a mitigation control with no recorded status.

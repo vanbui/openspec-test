@@ -23,7 +23,6 @@ import { expectSettled, type SettledExpectation } from './helpers/settle';
  * is docs/accessibility/phase-08-wcag22-conformance.md.
  */
 
-type Width = 1440 | 375;
 type Guard = (label: string) => Promise<void>;
 type AxeResults = Awaited<ReturnType<AxeBuilder['analyze']>>;
 

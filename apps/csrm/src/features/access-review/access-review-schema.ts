@@ -124,9 +124,6 @@ export const roleHoldersResponseSchema = z.object({
 
 export type RoleHolders = z.infer<typeof roleHoldersResponseSchema>;
 export type RoleHolderPerson = z.infer<typeof roleHolderPerson>;
-export type RoleHolderRole = z.infer<typeof roleHolderRole>;
-export type RoleHolderReviewNote = z.infer<typeof roleHolderReviewNote>;
-export type RoleHolderRoleSummary = z.infer<typeof roleHolderRoleSummary>;
 
 /*
  * The two exports' filters (22-19; decision 12): what each list's address holds, minus the page, refused rather than

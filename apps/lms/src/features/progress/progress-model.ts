@@ -1,5 +1,4 @@
 
-import { centreDateText } from '@/lib/format';
 import type { PracticeSet } from '@/features/practice/practice-schema';
 import type { KnowledgePointName, MasteryRow, TrendPoint } from './progress-schema';
 import { practiceHref } from '@/features/practice/practice-links';
@@ -33,7 +32,6 @@ export function groupBySubject<T extends { knowledgePoint: KnowledgePointName }>
   return [...groups.entries()].sort(([a], [b]) => a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'en'))
     .map(([subject, members]) => ({ subject: subject || 'Other topics', rows: [...members].sort(byLabel) }));
 }
-export function dateText(value: string): string { return centreDateText(value) ?? ''; }
 /** Dates determine horizontal position; missing observations break the line. Ties keep the given (submitted) order. */
 export function trendGeometry(rows: TrendPoint[]) {
   const ordered = [...rows].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));

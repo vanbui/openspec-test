@@ -10,9 +10,6 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 /** A cell's value as the change set holds it: the field's text, or null for an empty field. */
 export type CellValue = string | null;
 
-/** A cell by its row's id and its column's key, never by A1 notation (18-UI-SPEC voice: cell references). */
-export type CellRef = { rowId: string; columnKey: string };
-
 /** One unsaved edit: the new value, the stored value it replaces, and the new value's display label. */
 export type PendingEdit = { value: CellValue; base: CellValue; label: string | null };
 
@@ -473,7 +470,6 @@ export const RISK_CHANGE_FIELDS = [
   'riskCommunicationDate', 'treatmentAction', 'treatmentPlan', 'treatmentOwner', 'treatmentResolveDate', 'treatmentStatus',
   'inherentRatingOverrideReason', 'residualRatingOverrideReason',
 ] as const;
-export type RiskChangeField = (typeof RISK_CHANGE_FIELDS)[number];
 const CHANGE_FIELDS: ReadonlySet<string> = new Set(RISK_CHANGE_FIELDS);
 
 /** A base or a stored value as the contract compares it (text trimmed, blank text as null). */

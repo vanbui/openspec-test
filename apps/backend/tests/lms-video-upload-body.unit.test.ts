@@ -138,10 +138,10 @@ async function gone(file: string): Promise<boolean> {
   return false;
 }
 
-test("with LMS on, an authenticated 60 MiB video upload to /upload is parsed in full and its temporary file removed", async () => {
+for (const route of ["/upload", "/upload/files", "/upload/files/12/replace"]) test(`with LMS on, an authenticated 60 MiB video upload to ${route} is parsed in full and its temporary file removed`, async () => {
   await withLms(true, () => serve(async (url, state) => {
     const { body, type } = upload(VIDEO);
-    const response = await send(url, { body, type });
+    const response = await send(url, { body, type, path: route });
     assert.equal(response.status, 200, JSON.stringify(response.json));
     assert.deepEqual(response.json, { files: [{ field: "files", size: VIDEO.length, mimetype: "video/mp4" }],
       body: { fileInfo: JSON.stringify({ name: "Lecture", caption: null }) } });
@@ -160,7 +160,7 @@ test("the same upload keeps the global limit with LMS off, without Authorization
   await withLms(true, () => serve(async (url, state) => {
     assert.equal((await send(url, { body, type, authorization: false })).status, 413);
     assert.equal((await send(url, { body, type, path: "/api/v1/csrm/attachments" })).status, 413);
-    assert.equal((await send(url, { body, type, path: "/upload/files" })).status, 413);
+    assert.equal((await send(url, { body, type, path: "/upload/files/12" })).status, 413);
     assert.equal(state.dedicated, 0);
     assert.equal(state.seen.length, 0);
   }));

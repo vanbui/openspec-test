@@ -12,7 +12,6 @@ import {
 } from "../src/csrm/stage-history/stage-derivation";
 import type { RequestStage, StageFacts } from "../src/csrm/stage-history/stage-derivation";
 import { STAGE_CAUSES, STAGE_CAUSE_ACTS, isStageCause } from "../src/csrm/stage-history/stage-causes";
-import type { StageCause } from "../src/csrm/stage-history/stage-causes";
 
 // Tests compile into `apps/backend/.tmp/tests-dist/tests`; five parents resolve the repository root.
 const repositoryRoot = path.resolve(__dirname, "..", "..", "..", "..", "..");

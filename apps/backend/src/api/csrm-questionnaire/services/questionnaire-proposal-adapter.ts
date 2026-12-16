@@ -206,7 +206,6 @@ const SAFE_REF = /^[QR][0-9]{1,4}$/;
 const refText = (ref: string): string => (SAFE_REF.test(ref) ? ref : "a question");
 
 const isSelectType = (answerType: string): boolean => answerType === "Single select" || answerType === "Multi select";
-const trimmed = (text: string | null): string => (text ?? "").trim();
 const isActive = (row: PreservationRow): boolean => row.question.deleted === undefined;
 
 /** A preservation row's fingerprinted values (the decision operation's staleness and `applied` facts read the same, 15-07). */

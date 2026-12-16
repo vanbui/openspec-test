@@ -1,8 +1,7 @@
 import type { ProfileField, ProfileResult } from './profile-service';
 import { SectionRefusal, type SectionRetry, StatePanel } from '@/features/shell/state-panel';
-import { EmptyState, FailureNotice, LoadingState } from '@/features/shell/states';
+import { EmptyState, FailureNotice } from '@/features/shell/states';
 import { canRetryFailure } from '@/features/shell/result';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/page/page-header';
 import { DescriptionList } from '@/components/page/description-list';
 
@@ -37,8 +36,3 @@ export function ProfileView({ identity, learner, retry, dashboardAllowed }: { id
   </>;
 }
 
-export function ProfileSkeleton() {
-  return <LoadingState label="your profile" className="">
-    <div className="grid gap-8 lg:grid-cols-2" aria-hidden="true">{[0, 1].map(group => <div className="grid gap-6" key={group}>{[0, 1, 2].map(row => <div className="grid gap-2" key={row}><Skeleton className="h-5 w-full" /><Skeleton className="h-6 w-full" /></div>)}</div>)}</div>
-  </LoadingState>;
-}

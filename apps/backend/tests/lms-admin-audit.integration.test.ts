@@ -8,7 +8,7 @@ import * as gate from "../src/platform/function-api-gate";
 import * as scope from "../src/policies/lms-record-scope";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 import { auditActor } from "./helpers/lms-admin-admission";
-import { auditDateRange, projectAuditEvent, serveAdminAudit, AUDIT_OPERATION, HISTORY_OPERATION } from "../src/lms/audit/reads";
+import { auditDateRange, projectAuditEvent, serveAdminAudit, AUDIT_OPERATION } from "../src/lms/audit/reads";
 import { validateLmsValue, LMS_SCHEMAS } from "../src/lms/http/schemas";
 import { bootLmsEndpointRuntime, createAdminMatrixActors } from "./helpers/lms-endpoint-runtime";
 

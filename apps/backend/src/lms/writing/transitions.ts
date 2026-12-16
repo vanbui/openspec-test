@@ -4,6 +4,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import type { AcademicContext } from "../http/academic";
 import { validateLmsInput } from "../http/schemas";
+import { isWithinTransaction } from "../../platform/database-transaction";
 import { admittedFunctionApiGrants } from "../../platform/function-api-gate";
 import { lmsScopeDecision } from "../../policies/lms-record-scope";
 import { appendLmsEvent } from "../audit/event-log";
@@ -60,9 +61,7 @@ export async function consumeReviewedWritingDatabaseWrite(event: {
   if (!cap || !cap.active || cap.consumed || cap.authority !== authority || event.action !== "beforeUpdate"
     || event.model !== cap.host.db.metadata.get(SUBMISSION) || event.params.data !== cap.data
     || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.target.id
-    || !cap.host.db.inTransaction()) return false;
-  const transactionObject = await cap.host.db.transaction();
-  if (transactionObject.get() !== cap.trx) return false;
+    || !await isWithinTransaction(cap.host, cap.trx)) return false;
   const allowed = cap.action === "reset" ? RESET_FIELDS : cap.action === "publish" ? PUBLISH_FIELDS : cap.action === "amend" ? AMEND_FIELDS : MARK_FIELDS;
   // The framework timestamp subscriber adds updatedAt before the guard runs.
   const actualFields = Object.keys(cap.data).filter(key => key !== "updatedAt");

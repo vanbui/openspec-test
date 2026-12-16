@@ -4,7 +4,7 @@ import path from "node:path";
 import { createPrivateLocalProvider } from "./private-local-provider";
 import { assertStorageKey, generatedStorageKey, PrivateStorageError, storageNamespace, storageObjectKey, type StorageNamespace } from "./namespace";
 
-export { PrivateStorageError, type PrivateStorageErrorCode } from "./namespace";
+export { PrivateStorageError } from "./namespace";
 
 export type StoredPrivateFile = { readonly fileId: number; readonly hash: string; readonly ext: string };
 export type PrivateFileRecord = Record<string, unknown> & { hash: string; ext: string };

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const TOKEN = "api::lms-exam-attempt-token.lms-exam-attempt-token";
 const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
@@ -56,8 +57,8 @@ export async function consumeExamDatabaseWrite(host: Core.Strapi, event: {
   action: string; model: unknown; params: { where?: Data; data?: Data };
 }): Promise<boolean> {
   const cap = store.getStore();
-  if (!cap?.active || cap.consumed || cap.host !== host || !host.db.inTransaction() || event.params.data !== cap.data) return false;
-  if ((await host.db.transaction()).get() !== cap.trx) return false;
+  if (!cap?.active || cap.consumed || cap.host !== host || event.params.data !== cap.data) return false;
+  if (!await isWithinTransaction(host, cap.trx)) return false;
   const creating = cap.purpose === "token-create";
   const assignment = cap.purpose.startsWith("assignment-");
   const uid = assignment ? ASSIGNMENT : TOKEN;

@@ -19,7 +19,7 @@ import { RiskTrendReportView } from './risk-trend-report';
 import { AiAssistanceReportView } from './ai-assistance-report';
 import { TreatmentPerformanceReportView } from './treatment-performance-report';
 
-export { ReportBreadcrumb, ReportDetailLoading, ReportDetailSkeleton } from './report-detail-skeleton';
+export { ReportDetailSkeleton } from './report-detail-skeleton';
 
 /*
  * The report detail frame (UI-SPEC §4.2): breadcrumb, header, the as-at line, the Summary strip and

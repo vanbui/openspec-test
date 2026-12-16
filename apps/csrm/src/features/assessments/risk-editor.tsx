@@ -53,7 +53,6 @@ import type {
   AnalystRisk,
   RiskAiProvenance,
   RiskWithdrawal,
-  Risk,
   RiskSaveInput,
   RiskType,
   RiskUpdateInput,

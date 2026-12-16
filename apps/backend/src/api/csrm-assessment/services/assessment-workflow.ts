@@ -15,12 +15,11 @@ import { parseAssessmentDraftProposal, type AssessmentDraftProposal, type Assess
 import { deterministicAssessmentDraftProvider } from "./deterministic-assessment-draft-provider";
 import { openaiCompatibleAssessmentDraftProvider } from "./openai-compatible-assessment-draft-provider";
 import { CSRM_AI_PROVIDER_MODE } from "../../../csrm/ai-provider-selection";
-import { isRiskRating, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, RISK_RATINGS, scaleLabel, type RatingWriteRefusal, type RiskAppetite, type RiskRating } from "../../../csrm/risk-scale";
+import { RATING_FIELDS, RATING_STAGES, resolveRatingWrite, RISK_RATINGS, scaleLabel, type RatingWriteRefusal, type RiskAppetite, type RiskRating } from "../../../csrm/risk-scale";
 import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
 import { activeRisks, isActiveRisk } from "../../../csrm/active-risk";
 import { DATA_CLASSIFICATIONS } from "../../../csrm/ai/data-policy";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../../csrm/generation-job-viewer";
-import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
 import type { Knex } from "knex";
 import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { parseReviewLog, REVIEW_EDIT_RISK_KINDS, REVIEW_LOG_MAX_ENTRIES, type ReviewEdit, type ReviewEditRiskKind, type ReviewLogEntry } from "../../../csrm/acceptance/review-currency";

@@ -78,6 +78,10 @@ export function assertSettings(env) {
   for (const key of ['AUTH_SECRET', 'LMS_AUTH_SECRET']) {
     if ((env.get(key) ?? '').length < 32) throw new Error(`showcase: ${key} needs at least 32 characters`);
   }
+  // Strapi's first administrator. Without one, anyone who reaches /admin/register-admin becomes it.
+  if ((env.get('STRAPI_ADMIN_PASSWORD') ?? '').length < 16) throw new Error('showcase: STRAPI_ADMIN_PASSWORD needs at least 16 characters; run the secrets command');
+  // The realm's password policy applies on import too: a shorter one stops Keycloak from starting.
+  if ((env.get('DEMO_PERSONA_PASSWORD') ?? '').length < 12) throw new Error('showcase: DEMO_PERSONA_PASSWORD needs at least 12 characters');
   if (stack === 'demo') assertDemoSettings(env);
   return { stack, domain: env.get('IDAMBOX_DOMAIN') };
 }

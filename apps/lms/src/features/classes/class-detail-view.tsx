@@ -4,10 +4,9 @@ import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 import { Pagination } from '@/components/ui/pagination';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Card } from '@/components/ui/card';
 import { SectionRefusal, type SectionRetry, StatePanel } from '@/features/shell/state-panel';
-import { EmptyState, FailureNotice, LoadingState } from '@/features/shell/states';
+import { EmptyState, FailureNotice } from '@/features/shell/states';
 import { type Result } from '@/features/shell/result';
 import type { ClassDetailModel, ModulesModel, PaginationModel } from './classes-service';
 import { ClassMetadata } from './class-card';
@@ -44,7 +43,4 @@ export function ClassDetailView({ model, pagination, retry, dashboardAllowed, an
   return <div className="grid min-w-0 gap-8 wrap-anywhere"><section className="grid gap-6"><PageHeader breadcrumb={<Breadcrumb current={model.summary.title} />} title={model.summary.title} headingTabIndex={-1} /><ClassMetadata item={model.summary} />
     {model.meeting ? <div className="grid gap-2"><a className="lms-button inline-flex w-fit items-center gap-2 rounded-full bg-primary text-primary-foreground" href={model.meeting} target="_blank" rel="noopener noreferrer">Join class<ExternalLink className="lms-icon" aria-hidden="true" /></a><p className="lms-metadata">Opens in a new tab</p></div> : <div><p>Meeting link not available</p><p>Check your class schedule or contact your learning centre.</p></div>}
     {model.description?.trim() && <p className="whitespace-pre-wrap">{model.description.trim()}</p>}</section>{announcements}<section aria-labelledby="modules-title" className="grid gap-6"><h2 className="lms-section-title" id="modules-title">Modules</h2><ModulesView result={model.modules} pagination={pagination} retry={retry} dashboardAllowed={dashboardAllowed} /></section></div>;
-}
-export function ClassDetailSkeleton() {
-  return <LoadingState label="modules" className="grid gap-6"><div aria-hidden="true" className="grid gap-6"><Skeleton className="h-8 w-full" /><Skeleton className="h-6 w-full" />{[0, 1, 2].map(row => <Card key={row} className="grid gap-4"><Skeleton className="h-7 w-full" /><Skeleton className="h-5 w-full" /></Card>)}</div></LoadingState>;
 }

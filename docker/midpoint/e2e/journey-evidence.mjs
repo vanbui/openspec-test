@@ -26,7 +26,7 @@ export function verifyJourneyEvidence(bundle) {
   trueFields(bundle.reset, ['idpVolumesRemoved', 'freshDatabase', 'exclusiveListeners', 'exclusiveCompiler', 'schedulesSuspended']);
   keys(bundle.versions, ['midpoint', 'connector', 'sourceCommit', 'keycloak']);
   for (const key of ['midpoint', 'connector', 'sourceCommit']) if (bundle.versions[key] !== PIN[key]) fail();
-  if (bundle.versions.keycloak !== '26.6.1') fail();
+  if (bundle.versions.keycloak !== '26.8.3') fail();
   if (!Array.isArray(bundle.stages) || bundle.stages.length !== STAGES.length) fail();
   let previousEnd = 0;
   const widthStarts = new Map();
@@ -107,7 +107,7 @@ export function verifyJourneyEvidence(bundle) {
 export function verifyContractEvidence(bundle) {
   keys(bundle, ['format', 'runId', 'date', 'provenance', 'keycloak', 'observations', 'cleanup']);
   if (bundle.format !== 1 || !runId(bundle.runId) || !instant(bundle.date)
-    || bundle.provenance !== 'live-keycloak-contract' || bundle.keycloak !== '26.6.1') fail();
+    || bundle.provenance !== 'live-keycloak-contract' || bundle.keycloak !== '26.8.3') fail();
   trueFields(bundle.observations, ['A1', 'A2', 'A3', 'A4']);
   if (bundle.cleanup !== true) fail();
   return true;
@@ -268,7 +268,7 @@ export function assembleJourneyEvidence({ runId, date, stages, tasks, links, acc
   });
   const bundle = { format: 1, runId, date, provenance: 'live-journey',
     reset: { idpVolumesRemoved: true, freshDatabase: true, exclusiveListeners: true, exclusiveCompiler: true, schedulesSuspended: true },
-    versions: { midpoint: PIN.midpoint, connector: PIN.connector, sourceCommit: PIN.sourceCommit, keycloak: '26.6.1' },
+    versions: { midpoint: PIN.midpoint, connector: PIN.connector, sourceCommit: PIN.sourceCommit, keycloak: '26.8.3' },
     stages: stages.map(row => Object.fromEntries(['stage', 'outcome', 'startedMs', 'durationMs'].map(key => [key, row[key]]))),
     tasks: tasks.map(row => Object.fromEntries(['stage', 'taskOid', 'invocation', 'triggeredAt', 'finishedAt', 'result',
       'nativeAuditId', 'scimCorrelationId', 'scimMethod', 'scimStatus', 'nativePaging', 'cadenceSeconds'].map(key =>

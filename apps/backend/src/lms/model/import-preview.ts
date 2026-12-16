@@ -4,12 +4,13 @@ import type { Knex } from "knex";
 import { requireAdminRequestMutation } from "../audit/replay";
 import type { AdminActor } from "../audit/admin-context";
 import { LMS_IMPORT_PREVIEW_UID, refuseImportPreviewWrite } from "./people";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 type Capability = { host: Core.Strapi; trx: Knex.Transaction; data: object; consumed: boolean; id?: number; active: boolean };
 const creating = new AsyncLocalStorage<Capability>();
 async function current(host: Core.Strapi) {
   const cap = creating.getStore();
-  if (!cap?.active || cap.host !== host || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) return refuseImportPreviewWrite();
+  if (!cap?.active || cap.host !== host || !await isWithinTransaction(host, cap.trx)) return refuseImportPreviewWrite();
   return cap;
 }
 /** Only the import mutation can issue this exact, single-create capability. Document Service stays closed. */
@@ -39,7 +40,7 @@ export async function commitPrivatePreview(host: Core.Strapi, actor: AdminActor,
 }
 async function commitCapability(host: Core.Strapi) {
   const cap = committing.getStore();
-  if (!cap?.active || cap.host !== host || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) return null;
+  if (!cap?.active || cap.host !== host || !await isWithinTransaction(host, cap.trx)) return null;
   return cap;
 }
 

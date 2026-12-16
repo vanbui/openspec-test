@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 import { navigationFor, routeRegistry, timetableCapability, familyCapability, currentHref } from '@/features/access/route-registry';
 import { consentStatusText, dueSoon, familyCardLines, scoreText, yearText } from './family-model';
 import { consentInputSchema, resultsResponseSchema } from './family-schema';
-import { familyFromValues, namesText, readFamilyValues, validateFamily } from '@/features/enrolment/family-state';
+import { familyFromValues, familyStateForOutcome, namesText, readFamilyValues, validateFamily } from '@/features/enrolment/family-state';
 
 const base = { displayName: 'Parent One', functions: [{ name: 'Dashboard', menuPath: 'Dashboard:Dashboard' }, { name: 'My Classes', menuPath: 'Classes:My Classes' }],
   operations: ['GET:/api/v1/me/access', 'GET:/api/v1/lms/classes'] };
@@ -74,6 +74,23 @@ describe('family enrolment form state (UI20-11)', () => {
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(Object.keys(checked.errors).sort()).toEqual(['child-0-yearLevel', 'child-1-dateOfBirth', 'privacy']);
   });
+  it('ignores posted keys the form does not have, and refuses a malformed email or a name over its limit', () => {
+    const { values, count } = readFamilyValues(form({ ...valid, enrolmentStatus: 'APPROVED', guardianEmail: 'nope', 'child-0-firstName': 'x'.repeat(121) }));
+    expect(values).not.toHaveProperty('enrolmentStatus');
+    const checked = validateFamily(values, count);
+    expect(checked.ok ? undefined : checked.errors).toEqual({ guardianEmail: 'Enter a valid email address.', 'child-0-firstName': 'Use 120 characters or fewer.' });
+  });
+
+  it('confirms with the children’s names and the reply address only, and keeps the entries when a submit fails', () => {
+    const { values, count } = readFamilyValues(form(valid));
+    const checked = validateFamily(values, count);
+    if (!checked.ok) throw new Error('Expected a valid form');
+    const confirmed = familyStateForOutcome({ status: 'submitted' }, values, count, checked.form);
+    expect(Object.keys(confirmed).sort()).toEqual(['email', 'learners', 'status']);
+    expect(confirmed).toMatchObject({ status: 'submitted', email: checked.form.guardian.email });
+    expect(familyStateForOutcome({ status: 'unavailable' }, values, count, checked.form)).toEqual({ status: 'unavailable', values, count });
+  });
+
   it('bounds the number of children and names them in the confirmation', () => {
     expect(readFamilyValues(form({ childCount: '9' })).count).toBe(1);
     expect(familyFromValues({}, 1).children).toHaveLength(1);

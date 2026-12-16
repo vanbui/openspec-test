@@ -129,15 +129,6 @@ export function moveUnit(divisions: readonly ListDivision[], divisionId: string,
   return { entries: divisions.map((entry) => (entry.id === divisionId ? { ...entry, businessUnits: moved.entries } : entry)), position: moved.position, total: moved.total };
 }
 
-/** A rename shown at once: the entry takes the new label where it stands. */
-export function renameEntry(divisions: readonly ListDivision[], target: EntryRef, label: string): ListDivision[] {
-  return divisions.map((division) => {
-    if (target.kind === 'division') return division.id === target.id ? { ...division, label } : division;
-    if (division.id !== target.divisionId) return division;
-    return { ...division, businessUnits: division.businessUnits.map((unit) => (unit.id === target.id ? { ...unit, label } : unit)) };
-  });
-}
-
 /**
  * Retiring or reinstating shown at once, as Strapi will apply it (orchestrator amendment 1): a division's retirement
  * takes its active units with it, marked retired with it; its reinstatement brings back only those units.

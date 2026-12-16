@@ -23,6 +23,8 @@ export const MAX_XML_ELEMENTS = 200000;
 export const MAX_XML_ELEMENT_DEPTH = 256;
 export const MAX_XML_ATTRIBUTES = 400000;
 export const MAX_XML_PROCESSING_INSTRUCTION_CHARS = 4096;
+// The validator's time grows with the square of a run of white space at the end of a tag: 80 KB takes 4 seconds.
+export const MAX_XML_TAG_WHITE_SPACE_RUN = 256;
 function createParser(partName: string): XMLParser {
     let elements = 0;
     return new XMLParser({
@@ -162,6 +164,7 @@ function scanXmlStructure(text: string, partName: string): void {
             index += 1;
         }
         let quote = '';
+        let whiteSpace = 0;
         let selfClosing = false;
         let terminated = false;
         while (index < length) {
@@ -173,6 +176,14 @@ function scanXmlStructure(text: string, partName: string): void {
                 }
                 continue;
             }
+            if (/\s/.test(character)) {
+                whiteSpace += 1;
+                if (whiteSpace > MAX_XML_TAG_WHITE_SPACE_RUN) {
+                    throw new DocxImportError('document-too-complex', `XML part ${JSON.stringify(partName)} contains a tag with more than ${MAX_XML_TAG_WHITE_SPACE_RUN} white-space characters in a row`);
+                }
+                continue;
+            }
+            whiteSpace = 0;
             if (character === '"' || character === "'") {
                 quote = character;
                 continue;

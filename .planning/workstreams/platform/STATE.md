@@ -4,18 +4,18 @@ created: 2026-12-16
 gsd_state_version: "1.0"
 milestone: v1.0
 milestone_name: Codebase health
-status: planning
-last_updated: "2026-12-16T00:56:11.092Z"
-last_activity: 2026-12-16
-stopped_at: "Phase 1 context gathered 2026-12-16; planning is next"
+status: ready_to_plan
+last_updated: "2026-12-17T08:40:00.000Z"
+last_activity: 2026-12-17
+stopped_at: "Phase 3 complete"
 progress:
   total_phases: 4
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
-current_phase: 1
-current_phase_name: Codebase cleanup
+  completed_phases: 3
+  total_plans: 23
+  completed_plans: 23
+  percent: 75
+current_phase: 4
+current_phase_name: Architecture
 ---
 
 # Project State
@@ -25,16 +25,28 @@ current_phase_name: Codebase cleanup
 See: `.planning/workstreams/platform/PROJECT.md` (updated 2026-12-16)
 
 **Core value:** There is less code to maintain, review and reason about, with no change in behaviour.
-**Current focus:** Phase 1: Codebase cleanup
+**Current focus:** Phase 4: Architecture
 
 ## Current Position
 
-Phase: 1 of 4 (Codebase cleanup)
-Plan: Not planned yet
-Status: Ready to plan
-Last activity: 2026-12-16 — Phase 1 context gathered
+Phase: 4 of 4 (Architecture)
+Plan: not planned yet
+Status: Phase 3 is complete (8 of 8 plans). Phase 4 is ready to discuss.
+Last activity: 2026-12-17 — Phase 3 verified and closed
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [████████░░] 75% (3 of 4 phases)
+
+**Left open by Phase 3:**
+
+- The Demo needs a deploy and a `reset` before the fixes apply there. Until then, check that the running Demo has a Strapi administrator.
+- The audit step and the pinned actions have not run on GitHub (HARD-07).
+- C3 of `docs/agents/test-suite-review-prompt.md` is deferred. Its preconditions hold now.
+
+**Left open by Phase 1:**
+
+- The CI half of CLEAN-08 is unproven until GitHub runs jobs again (D-16).
+- Before any deployment, run the three counts in `docs/contract-gaps/platform-phase-01-unused-schema-elements.md` on each database that must be kept. The next backend start drops those columns.
+- `phases/01-codebase-cleanup/01-CANDIDATES.md`, "Handed on", lists what csrm, lms and iam take over.
 
 ## Accumulated Context
 
@@ -52,22 +64,13 @@ None yet.
 
 ### Blockers/Concerns
 
-Start condition for executing Phase 1 (brief header), as checked on 2026-12-16 against the other workstreams' records:
-
-- Met: csrm v2.0 closed on 2026-12-15 and lms v2.0 on 2026-12-13, both as override closeouts with deferred UAT.
-- Met: the LMS PostgreSQL gate ran on 2026-12-13.
-- **Open:** the full backend suite has not been rerun whole since the 2026-12-13 fixes (`.planning/workstreams/lms/milestones/v2.0-MILESTONE-AUDIT.md`). It runs as this phase's baseline (D-12).
-- Check again before executing: no phase in any workstream is executing. The demo workstream's last phase, CI/CD and post-deploy smoke test, was still waiting for its discussion.
-
-For planning and execution:
-
-- **Operator action:** GitHub isn't running CI jobs because of an account billing or spending limit, so the CI half of CLEAN-08 can't be proven yet (D-16).
-- Dylan's decisions are needed before any CSRM screen or `RISKY` item goes (D-08).
-- The brief's figures were read at `a1216562`. The code has changed since, so plan 01-01 measures them again.
+- **Operator action:** GitHub isn't running CI jobs because of an account billing or spending limit (D-16).
+- **Operator action:** check that the running Demo has a Strapi administrator. If it has none, anyone can register the first one (`SECURITY_TASK.md`, High).
+- Phase 3 starts from `phases/02-security-review/02-VERIFICATION.md`, "For Phase 3, in order".
 
 ## Session Continuity
 
 Last session: 2026-12-16
-Stopped at: Phase 1 context gathered
-Resume file: `.planning/workstreams/platform/phases/01-codebase-cleanup/01-CONTEXT.md`
-Next: `/gsd-plan-phase 1 --ws platform`
+Stopped at: Phase 2 complete
+Resume file: `.planning/workstreams/platform/phases/02-security-review/02-VERIFICATION.md`
+Next: `/gsd-discuss-phase 3 --ws platform`

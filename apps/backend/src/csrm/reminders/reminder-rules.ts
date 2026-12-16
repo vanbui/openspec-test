@@ -32,7 +32,6 @@ export type PeriodicReminderKind = typeof PERIODIC_REMINDER_KINDS[number];
 
 /** Person kinds: in the app only, with no delivery row; the act that writes them is their idempotency. */
 export const EVENT_NOTIFICATION_KINDS = Object.freeze(["treatment-assigned", "decision-review-not-confirmed"] as const);
-export type EventNotificationKind = typeof EVENT_NOTIFICATION_KINDS[number];
 
 export type ReminderPart = RiskPart | "security-analyst";
 
@@ -279,4 +278,3 @@ export function collapseOnePerPerson(candidates: readonly ReminderCandidate[]): 
   });
   return [...chosen.values()].sort((a, b) => a.index - b.index).map((entry) => entry.candidate);
 }
-

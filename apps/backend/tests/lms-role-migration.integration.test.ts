@@ -3,7 +3,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { planRoleOwnershipMigration, type RoleOwnershipPlan } from "../src/bootstrap/migrate-application-roles";
-import { ROLE_REFUSALS, roleOwnershipSchema } from "../src/platform/register-role-invariants";
+import { ROLE_REFUSALS } from "../src/platform/register-role-invariants";
 import { bootDisposableStrapi, createDisposableDatabase } from "./helpers/lms-disposable-database";
 import {
   APPROVED_ROLE_ATTRIBUTES,

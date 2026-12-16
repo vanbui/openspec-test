@@ -20,7 +20,6 @@ const USER_UID = "api::idambox-user.idambox-user";
 const INVALID = "CSRM risk owner nomination is invalid.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-type Pair = { riskId: string; ownerId: string | null };
 type Nomination = { applied: Array<{ riskId: string; previousOwnerId: string | null; ownerId: string | null }>; unchanged: Array<{ riskId: string }> };
 type Documents = {
   findOne: (input: Record<string, unknown>) => Promise<Record<string, unknown> | null>;

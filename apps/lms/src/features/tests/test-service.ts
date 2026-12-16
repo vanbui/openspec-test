@@ -120,12 +120,7 @@ export const getTestList = cache(async (query: unknown) => {
   if (!await testIdentity()) return { status: 'refused' as const };
   return createTestService({ baseUrl: process.env.LMS_API_BASE_URL }).list(query);
 });
-/** The complete own-state test inventory for this request; joins and To do read it, never a browser guess. */
-export const getAllTests = cache(async (): Promise<Result<ListedTest[]>> => {
-  if (!await testIdentity()) return { status: 'refused' as const };
-  return readAllTests();
-});
-/** The same request-local complete read for a caller that has already checked the Student tests capability. */
+/** The complete own-state test inventory, read once per request, for a caller that has already checked the Student tests capability. */
 export const readAllTests = cache((): Promise<Result<ListedTest[]>> => createTestService({ baseUrl: process.env.LMS_API_BASE_URL }).all());
 export const getTestIntroduction = cache(async (testId: string, query: unknown = {}) => {
   if (!documentIdSchema.safeParse(testId).success || !testQuerySchema.omit({ page: true }).safeParse(query).success) return { status: 'not-found' as const };

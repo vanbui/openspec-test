@@ -1,0 +1,117 @@
+[
+  {
+    "id": "GHSA-x8j4-g9rr-8j87",
+    "package": "react-router",
+    "reason": "Strapi's admin panel needs react-router 6, which has no fix. The slow match runs in the browser of the person who opened the crafted address. Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-25mm-r35j-6hgm",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-343g-5v7x-x325",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-3wwj-8j6r-q339",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-4pf9-5fpx-xmr6",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-5qxq-cgm8-6j7r",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-6wwr-g865-f46r",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-72fp-85cc-g945",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-7c32-79xj-j3jp",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-9239-v992-p74f",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-98v3-7xjr-fg83",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-9hmx-4f52-v64x",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-ffhw-4r4q-5cwv",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-gvrf-jx37-rjv5",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-hqgx-p3r3-2cfg",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-jmj2-9c5q-vw73",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-mhqm-9wj8-w7r4",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-mpg7-vg3p-wc3m",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-qv2w-fc3h-pm27",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-rgjp-p5j7-w36x",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-wpwg-r92p-fjjh",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-xm6h-2993-3ch9",
+    "package": "tar",
+    "reason": "Only `strapi import` and `strapi transfer` from a file read an archive, and the only archives are an operator's own exports; no request reaches them. The fix is in tar 8, on which `strapi import` hangs (tried with 8.1.7, 2026-12-17). Re-check at the next @strapi/* upgrade."
+  },
+  {
+    "id": "GHSA-mrhx-c7xc-m3w5",
+    "package": "zod",
+    "reason": "The web applications use the fixed 4.6.7. The backend stays on 4.4.3 and never parses a request body with zod, only stored records and AI provider output; koa-body uses 3.25.76 for its own options. From 4.5 zod counts code points, which would loosen the writing length limit. Re-check when the backend first parses a request with zod."
+  }
+]

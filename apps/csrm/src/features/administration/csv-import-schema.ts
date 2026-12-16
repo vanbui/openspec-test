@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { administrationKinds, type AdministrationKind } from './administration-config';
 import {
   controlTypeValues,
   dataClassificationValues,
@@ -11,7 +10,6 @@ import {
 
 export const CSV_MAX_BYTES = 5_242_880;
 export const CSV_MAX_ROWS = 5_000;
-export const CSV_MAX_RECORD_BYTES = 65_536;
 export const CSV_MAX_ISSUES_PER_ROW = 20;
 export const CSV_MAX_CHANGES_PER_ROW = 16;
 
@@ -22,58 +20,6 @@ export const CSV_MAX_CHANGES_PER_ROW = 16;
 export const csvRowStates = ['create', 'update', 'unchanged', 'rejected', 'ambiguous', 'similar'] as const;
 export const csvRowStateSchema = z.enum(csvRowStates);
 export type CsvRowState = z.infer<typeof csvRowStateSchema>;
-
-export type CsvColumn = {
-  field: string;
-  required: boolean;
-  maxLength: number;
-  type: 'text' | 'boolean' | 'enum';
-  values?: readonly string[];
-};
-
-const text = (field: string, maxLength = 255, required = false): CsvColumn => ({ field, required, maxLength, type: 'text' });
-const boolean = (field: string): CsvColumn => ({ field, required: false, maxLength: 5, type: 'boolean' });
-const enumeration = (field: string, values: readonly string[]): CsvColumn => ({ field, required: false, maxLength: 255, type: 'enum', values });
-
-export const administrationCsvContracts = {
-  'risk-types': {
-    naturalKey: 'name',
-    columns: [text('name', 255, true), text('description', 10_000)],
-  },
-  controls: {
-    naturalKey: 'controlNumber',
-    columns: [
-      text('controlNumber', 255, true), text('name', 255, true), text('description', 10_000),
-      enumeration('controlType', controlTypeValues), text('controlReference', 500),
-      text('framework', 255, true), text('frameworkVersion'), text('frameworkSource', 2_000),
-    ],
-  },
-  'information-systems': {
-    naturalKey: 'name',
-    columns: [
-      text('name', 255, true), text('description', 10_000), text('systemType'),
-      enumeration('environment', systemEnvironmentValues), enumeration('deploymentModel', deploymentModelValues),
-      text('businessCriticality'), boolean('internetFacing'), boolean('externalAccessRequired'),
-      text('hostingLocation', 500), enumeration('lifecycleState', lifecycleStateValues),
-    ],
-  },
-  'information-assets': {
-    naturalKey: 'name',
-    columns: [
-      text('name', 255, true), text('description', 10_000), text('location', 500), text('type'),
-      enumeration('dataClassification', dataClassificationValues), text('confidentialityRating'),
-      text('integrityRating'), text('availabilityRating'), boolean('containsPersonalData'),
-      boolean('containsLegalData'), boolean('containsCreditCardData'), text('comments', 10_000),
-    ],
-  },
-} as const satisfies Record<AdministrationKind, { naturalKey: 'name' | 'controlNumber'; columns: readonly CsvColumn[] }>;
-
-export function getAdministrationCsvContract(kind: unknown) {
-  if (typeof kind !== 'string' || !administrationKinds.includes(kind as AdministrationKind)) {
-    throw new Error('Unsupported CSRM Administration CSV collection.');
-  }
-  return administrationCsvContracts[kind as AdministrationKind];
-}
 
 const csvScalarSchema = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
 export const csvImportIssueSchema = z.object({
@@ -146,22 +92,7 @@ export const csvImportResultSummarySchema = z.object(
   Object.fromEntries(csvImportResultSummaryKeys.map((key) => [key, rowCountSchema])) as Record<(typeof csvImportResultSummaryKeys)[number], typeof rowCountSchema>,
 ).strict();
 
-export const csvClientPreviewSchema = z.object({
-  rows: z.array(csvImportPreviewRowSchema).min(1).max(CSV_MAX_ROWS),
-  counts: csvImportCountsSchema,
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-  previewDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-}).strict().superRefine((preview, context) => {
-  const total = Object.values(preview.counts).reduce((sum, count) => sum + count, 0);
-  if (total !== preview.rows.length) context.addIssue({ code: 'custom', message: 'CSV row counts do not match the bounded row list.' });
-});
-
-export type CsvImportIssue = z.infer<typeof csvImportIssueSchema>;
-export type CsvImportChange = z.infer<typeof csvImportChangeSchema>;
 export type CsvImportPreviewRow = z.infer<typeof csvImportPreviewRowSchema>;
-export type CsvImportCounts = z.infer<typeof csvImportCountsSchema>;
-export type CsvImportResultSummary = z.infer<typeof csvImportResultSummarySchema>;
-export type CsvClientPreview = z.infer<typeof csvClientPreviewSchema>;
 
 const csvImportLimitsSchema = z.object({
   maxBytes: z.literal(CSV_MAX_BYTES),

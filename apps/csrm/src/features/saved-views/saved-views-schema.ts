@@ -12,8 +12,6 @@ import { z } from 'zod';
 export const SAVED_VIEW_KEYS = ['assessment-risks', 'risk-register'] as const;
 export const SAVED_VIEW_VISIBILITIES = ['personal', 'analysts'] as const;
 export const SAVED_VIEW_NAME_MAX_LENGTH = 80;
-/** 18-10's bound: a person keeps at most 50 views of a table. */
-export const SAVED_VIEWS_PER_OWNER = 50;
 
 const documentIdSchema = z.string().min(1).max(255);
 /** The envelope only; its entries are read fail safe against the offered columns where the view is applied. */

@@ -2,7 +2,7 @@
 #
 #   docker build -f docker/idambox-backend/Dockerfile -t idambox-backend:local .
 
-FROM node:24.21.0-bookworm-slim AS base
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 ENV CI=true
 RUN corepack enable
 
@@ -28,7 +28,7 @@ RUN pnpm --filter @idambox/backend --prod deploy --legacy /deploy \
  && mkdir -p /deploy/public/uploads /deploy/.tmp/attachments
 
 # --- Stage 4: runtime ------------------------------------------------------------
-FROM node:24.21.0-bookworm-slim
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ENV NODE_ENV=production
 ENV STRAPI_TELEMETRY_DISABLED=true
 ENV FLAG_NPS=false

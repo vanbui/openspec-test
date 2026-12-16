@@ -1,6 +1,5 @@
 /* Ported by intent from the EdBright Portal source (apps/backend/src/services/offline-exam-omr/recognize.ts and config.ts); retargeted to the lms-* model (Phase 8, D-20). */
 import { randomUUID } from "node:crypto";
-import type { requestJsonCompletion } from "../../csrm/openai-compatible-client";
 import type { OmrConfigResult } from "../ai/authoring-config";
 import { recognitionRunFromBatch, type RecognitionRunCodec } from "./run-proof";
 import { deriveRecognitionFlags } from "./review-flags";
@@ -14,9 +13,6 @@ export interface SheetRecognizer {
   readonly model: string;
   recognize(pageIndex: number, signal?: AbortSignal): Promise<VlmCandidate>;
 }
-
-/** The shared transport recognition would use. Its user prompt is text only (see the availability note below). */
-export type OmrTransport = typeof requestJsonCompletion;
 
 export type OmrAvailability =
   | { available: true; recognizer: SheetRecognizer }

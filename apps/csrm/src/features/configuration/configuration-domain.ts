@@ -1,6 +1,6 @@
 import type { ConfigurationChangeItem } from '../access-review/access-review-schema';
 import { AUTHORITY_LABELS } from '../acceptance/decision-record-model';
-import { COULD_NOT_BE_READ, changeLogSearch, changedByLabel, isUnreadableChange } from '../access-review/access-review-domain';
+import { changeLogSearch, changedByLabel, isUnreadableChange } from '../access-review/access-review-domain';
 import {
   AI_POLICY_PATHS,
   AUTHORITIES,
@@ -209,7 +209,6 @@ export const RECENT_CHANGES_HEADING = 'Recent changes';
 export const NO_CHANGES_TITLE = 'No changes yet';
 export const NO_CHANGES_DESCRIPTION = 'These are CSRM’s default values.';
 
-
 /** X-54's count: `{n} unsaved {change|changes}`. */
 export function unsavedLine(count: number): string {
   return plural(count, 'unsaved change', 'unsaved changes');
@@ -261,8 +260,6 @@ export function changedByName(setting: { changedAt: string | null; changedBy: Se
   if (newest === undefined || isUnreadableChange(newest)) return NAME_NOT_AVAILABLE;
   return changedByLabel(newest.changedBy);
 }
-
-export { COULD_NOT_BE_READ };
 
 /* ---- Values as flat fields ---- */
 

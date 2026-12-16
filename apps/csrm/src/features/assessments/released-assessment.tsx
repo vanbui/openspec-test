@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, FileSearch, Hourglass, Landmark, MessageSquareWarning, Sparkles, Table2 } from 'lucide-react';
+import { CheckCircle2, Hourglass, Landmark, MessageSquareWarning, Sparkles, Table2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 import { LocalInstant } from '@/components/csrm/local-time';
@@ -94,7 +94,6 @@ function LongDefinition({ label, marker, value }: { label: string; marker: React
  */
 /* UL-04 (17-UI-SPEC R1 item 3): the participant page's empty risk list, at every stage. */
 const NO_RISKS = 'No risks are available.';
-
 
 /*
  * UL-04, UL-05 (17-UI-SPEC §15): the page's error state, `We couldn’t load this risk assessment` with `Try again`, under

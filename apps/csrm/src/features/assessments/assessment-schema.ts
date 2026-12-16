@@ -56,7 +56,6 @@ export const requestInStageSchema = z.object({
   workingDays: z.number().int().nonnegative(),
   calendarDays: z.number().int().nonnegative(),
 }).strict();
-export type RequestInStage = z.infer<typeof requestInStageSchema>;
 
 export const assessmentRequestQueueItemSchema = z.object({
   documentId: documentIdSchema,
@@ -91,7 +90,6 @@ export const assessmentRequestQueueItemSchema = z.object({
   inStage: requestInStageSchema.nullable(),
 }).strict();
 export type AssessmentRequestQueueItem = z.infer<typeof assessmentRequestQueueItemSchema>;
-export type QueuePickUp = AssessmentRequestQueueItem['pickUp'];
 
 /*
  * D-18: every analyst on a request follows its jobs, so each job state says who started it (ActiveUserSummary, which
@@ -155,21 +153,6 @@ const questionnaireGenerationBaseShape = {
   queuedAt: timestampSchema,
   ...jobViewerShape,
 };
-
-const generatedByDocumentSchema = z.object({
-  documentId: documentIdSchema,
-  id: z.number().int().positive(),
-  email: z.string().email().max(255),
-  username: z.string().trim().min(1).max(255),
-  firstName: z.string().trim().max(255).optional(),
-  lastName: z.string().trim().max(255).optional(),
-  displayName: z.string().trim().min(1).max(255),
-  accountStatus: z.enum(['active', 'inactive']),
-  externalSubject: z.string().max(255).optional(),
-  createdAt: timestampSchema.optional(),
-  updatedAt: timestampSchema.optional(),
-  publishedAt: timestampSchema,
-}).strict();
 
 /*
  * Mirrors the bounded GeneratedQuestionnaireSummary the server projects. It is
@@ -318,17 +301,6 @@ export type MyRiskAssessmentFacts = {
  * modules that load this file carry only the type.
  */
 export type ReleasedAssessmentSummary = Omit<AssessmentSummary, 'readyToReleaseAndClose'> & MyRiskAssessmentFacts;
-
-/*
- * D-23, WR-304, D10: what the Requestor's released assessment list renders. Its page hands the Client Component this
- * and nothing else, so neither a generating analyst nor a field the list never shows reaches her browser.
- */
-export type ReleasedAssessmentListItem = Pick<ReleasedAssessmentSummary, 'documentId' | 'assessmentNumber' | 'requestTitle' | 'overallRating' | 'approvalDate'>;
-
-export function releasedAssessmentListItem(assessment: ReleasedAssessmentSummary): ReleasedAssessmentListItem {
-  const { documentId, assessmentNumber, requestTitle, overallRating, approvalDate } = assessment;
-  return { documentId, assessmentNumber, requestTitle, overallRating, approvalDate };
-}
 
 /*
  * Plan 17-18 (D-23, D-28; 17-UI-SPEC §14.1): what My risk assessments renders of each participation, and nothing else:
@@ -532,13 +504,6 @@ export type AssessmentRiskListItem = z.infer<typeof assessmentRiskListItemSchema
  */
 /** Why each rating departs from the matrix, on every risk read. */
 export type RatingOverrideReasons = Readonly<{ inherentRatingOverrideReason: string | null; residualRatingOverrideReason: string | null }>;
-/** One control implementation of a risk as the table's mitigation column names it (RiskControlSummary). */
-export type RiskControlSummary = Readonly<{
-  documentId: string;
-  controlNumber: string | null;
-  title: string | null;
-  status: 'Existing' | 'Planned' | 'Implemented' | 'Retired' | null;
-}>;
 /** The scale in use, from the analyst detail's riskScale (RiskScale). */
 export type PublishedRiskScale = Readonly<{
   schemaVersion: 1;
@@ -616,7 +581,6 @@ export const releaseReadinessSchema = z.object({
     }
   }),
 }).strict();
-export type ReleaseReadiness = z.infer<typeof releaseReadinessSchema>;
 
 /*
  * Phase 12 D-12, D-14 and D-21: the analyst's view of what the AI wrote, closed at every level. A source the
@@ -629,7 +593,6 @@ export const aiSourceCitationSchema = z.object({
   section: z.string().max(300).nullable(),
   classification: z.string().max(64).nullable(),
 }).strict();
-export type AiSourceCitation = z.infer<typeof aiSourceCitationSchema>;
 
 export const aiFieldReviewSchema = z.object({
   field: z.string().trim().min(1).max(64),
@@ -673,7 +636,6 @@ export const assessmentAiProvenanceSchema = z.object({
   adjustments: z.array(z.string().trim().min(1).max(255)).max(100),
   outstanding: z.number().int().nonnegative(),
 }).strict();
-export type AssessmentAiProvenance = z.infer<typeof assessmentAiProvenanceSchema>;
 
 /*
  * Phase 16 D-08, D-03 item 9: why, when and by whom a Risk was withdrawn (RiskWithdrawal), closed. Only the analyst's
@@ -723,7 +685,6 @@ export type { RiskTableMode };
  */
 export type AnalystRiskAcceptanceDetail = AnalystAcceptanceFacts['risks'][number];
 
-
 /*
  * Phase 17 (D-22 to D-27) and Phase 17.1 (17.1-09; D-26 to D-36, D-47 as amended): the participant detail and a
  * participant's risk list are parsed only in server-only code (assessment-server-schema.ts, ruling 9's pattern), so the
@@ -757,14 +718,12 @@ export const controlImplementationControlSummarySchema = z.object({
   name: z.string().min(1).max(255),
   framework: z.string().min(1).max(255),
 }).strict();
-export type ControlImplementationControlSummary = z.infer<typeof controlImplementationControlSummarySchema>;
 
 /*
  * D-31: a control that applies to a Risk Type, as the picker's Risk Type list serves it (RiskTypeApplicableControl).
  * It has the control summary's exact contract bounds, so it is the same object.
  */
 export const riskTypeApplicableControlSchema = controlImplementationControlSummarySchema;
-export type RiskTypeApplicableControl = z.infer<typeof riskTypeApplicableControlSchema>;
 
 export const riskTypeSchema = z.object({
   documentId: documentIdSchema,
@@ -832,12 +791,3 @@ export const assessmentRatingSummarySchema = z.object({
   Critical: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
 }).strict();
-
-export type AssessmentActionResult<T, V = never> =
-  | { ok: true; data: T }
-  | {
-      ok: false;
-      values?: V;
-      fieldErrors?: Record<string, string[] | undefined>;
-      formError: string;
-    };

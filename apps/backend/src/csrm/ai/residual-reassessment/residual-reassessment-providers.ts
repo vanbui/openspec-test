@@ -47,7 +47,7 @@ export interface ResidualReassessmentProvider {
 }
 
 let hold: Promise<unknown> | null = null;
-/** Holds every deterministic residual reassessment call before it returns, until the promise settles; null releases. Tests only. */
+/** Holds every deterministic residual reassessment call before it returns, until the promise settles; null releases. Tests only. @public Backend tests load it by its compiled path. */
 export function setDeterministicResidualReassessmentHold(promise: Promise<unknown> | null): void {
   hold = promise;
 }

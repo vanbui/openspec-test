@@ -1,0 +1,73 @@
+// Finds unused files, exports, types and dependencies. Run it with `pnpm exec knip`.
+// Every entry names code that something loads by convention, path or string. Fix an entry
+// rather than ignore a finding: `ignoreDependencies` holds only packages with a load path
+// that knip cannot see, and each one says what loads it.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Report a symbol only when nothing uses it, its own file included.
+  "ignoreExportsUsedInFile": true,
+  // An export tagged `@public` is loaded by its compiled path, which knip cannot follow.
+  // A type at zero is an error. Move a warning up once its count reaches zero.
+  "rules": {
+    "unlisted": "warn", // Strapi's own packages, resolved through @strapi/strapi
+    "duplicates": "warn" // aliases; Phase 4 of the platform workstream decides them
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.mjs", "docker/**/*.{mjs,ts}", "infra/**/*.mjs"],
+      "project": ["scripts/**/*.mjs", "docker/**/*.{mjs,ts}", "infra/**/*.mjs"]
+    },
+    "apps/csrm": {
+      // The Next.js, Vitest and Playwright plugins add their own entries.
+      "entry": [
+        "src/components/ui/*.tsx", // the shadcn/ui toolkit, kept whole (AGENTS.md)
+        "scripts/*.{mjs,mts}",
+        "e2e/**/*.{spec,setup}.ts"
+      ],
+      "project": ["app/**/*.{ts,tsx}", "src/**/*.{ts,tsx}", "*.ts", "e2e/**/*.ts", "scripts/**/*.{mjs,mts}"],
+      "playwright": {
+        "config": ["playwright.config.ts", "playwright.iam-journey.config.ts", "playwright.showcase.config.ts"]
+      },
+      "ignoreDependencies": [
+        "@idambox/design-tokens", // @import in app/globals.css
+        "tailwindcss" // @import in app/globals.css, compiled by @tailwindcss/postcss
+      ]
+    },
+    "apps/lms": {
+      "entry": [
+        "src/components/ui/*.tsx", // the shadcn/ui toolkit, kept whole (AGENTS.md)
+        "src/lib/theme/fonts.ts", // @lms-fonts in next.config.ts when IDAMBOX_LMS_THEME=bproton
+        "scripts/*.mjs",
+        "e2e/harness.ts", // globalSetup in playwright.config.ts, set only for OIDC runs
+        "e2e/**/*.{spec,test}.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "*.{ts,mjs}", "e2e/**/*.ts", "scripts/**/*.mjs"],
+      "ignoreDependencies": [
+        "@lms-theme.css", // an alias, not a package: next.config.ts resolves it for each theme
+        "tailwindcss" // @import in the theme stylesheets, compiled by @tailwindcss/postcss
+      ]
+    },
+    "apps/backend": {
+      // Strapi loads these by convention and knip has no Strapi plugin.
+      "entry": [
+        "src/index.ts",
+        "config/*.ts",
+        "src/api/*/controllers/*.ts",
+        "src/api/*/routes/*.ts",
+        "src/api/*/services/*.ts",
+        "src/middlewares/*.ts",
+        "src/policies/*.ts",
+        "src/admin/app.tsx",
+        "src/csrm/files/extraction-worker.ts", // new Worker(path) in src/csrm/files/extraction.ts
+        "src/lms/family/admin.ts", // scripts/lms/phase21-contract.mjs reads it to prove the old routes are gone
+        "scripts/**/*.{ts,mjs}",
+        "tests/**/*.test.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "config/**/*.ts", "scripts/**/*.{ts,mjs}", "tests/**/*.ts"],
+      "ignoreDependencies": [
+        "@strapi/plugin-users-permissions" // loaded by Strapi by name, configured in config/plugins.ts
+      ]
+    },
+    "packages/*": {}
+  }
+}

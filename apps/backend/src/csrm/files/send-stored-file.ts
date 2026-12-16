@@ -1,6 +1,6 @@
 import { verifyStoredBytes } from "../../platform/files/send-stored-file";
 
-export { contentDispositionFor, sendStoredFile, type DownloadContext, type VerifiedStoredFile } from "../../platform/files/send-stored-file";
+export { sendStoredFile, type DownloadContext, type VerifiedStoredFile } from "../../platform/files/send-stored-file";
 import type { VerifiedStoredFile } from "../../platform/files/send-stored-file";
 
 import { AttachmentStorageError, createAttachmentStorage, type AttachmentStorageStrapi } from "./storage-port";

@@ -242,7 +242,7 @@ describe('RiskDetailSheet (18-15 Task 2; §6; F-B19)', () => {
 
   it('moves in the table’s order with Next risk, Previous risk and Alt+ArrowDown, opens History, and closes with Close', async () => {
     loadRiskSheetAction.mockResolvedValue(sheetData());
-    const { onNavigate, onClose, sheet } = show(detail());
+    const { onNavigate, sheet } = show(detail());
     await screen.findByTestId('risk-editor');
     expect(within(sheet()).getByRole('button', { name: 'Previous risk' })).toBeDisabled();
     await userEvent.click(within(sheet()).getByRole('button', { name: 'Next risk' }));

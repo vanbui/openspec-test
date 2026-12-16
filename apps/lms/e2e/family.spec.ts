@@ -20,7 +20,6 @@ const children = [
 let consentConflict = false;
 let consents: { kind: string; status: string; recordedAt: string | null; recordedVia: string | null; updatedAt: string | null }[] = [];
 const body = (request: import('node:http').IncomingMessage) => new Promise<string>(resolve => { let text = ''; request.on('data', chunk => { text += chunk; }); request.on('end', () => resolve(text)); });
-const empty = { data: [], meta: { pagination: { page: 1, pageSize: 25, pageCount: 0, total: 0 }, counts: { present: 0, late: 0, absent: 0, excused: 0, notRecorded: 0 } } };
 
 test.beforeAll(async () => {
   if (!journeyEnabled) throw new Error('Family requires LMS_E2E_AUTH_MODE=oidc LMS_E2E_JOURNEY_FIXTURE=1.');

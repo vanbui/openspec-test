@@ -6,7 +6,6 @@ import { CENTRE_TIME_ZONE } from '@/lib/format';
  */
 const names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6; // Monday = 0
-export const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
 export function parseWeekday(text: string | undefined): Weekday | undefined {
   const match = text?.trim().match(/^([A-Za-z]+)(?=$|[\s,.:;–—-])/);

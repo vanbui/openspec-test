@@ -25,7 +25,6 @@ import {
   assertClosedAssessmentQuery,
   assertRequestorAssessmentScope,
   AssessmentScopeError,
-  type AssessmentRiskSummary,
   analystViewerDocumentId,
   buildAssessmentCollectionQuery,
   loadScopeSpellings,

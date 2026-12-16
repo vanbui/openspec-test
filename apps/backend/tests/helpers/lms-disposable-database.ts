@@ -80,16 +80,6 @@ const BOOT_VARIABLES = [
   "IDAMBOX_KEYCLOAK_PROVISIONING", "IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION",
 ] as const;
 
-/**
- * Strapi's cron jobs live in node-schedule's process-wide registry and can outlive the instance that scheduled them; a
- * job firing after its instance is destroyed crashes the test process on the missing global `strapi`. Cancel them all.
- */
-export function cancelScheduledJobs(): void {
-  const core = require.resolve("@strapi/core", { paths: [require.resolve("@strapi/strapi")] });
-  const schedule = require(require.resolve("node-schedule", { paths: [core] })) as { scheduledJobs: Record<string, { cancel: () => void }> };
-  for (const job of Object.values(schedule.scheduledJobs)) job.cancel();
-}
-
 type PoolHost = { db?: { connection?: { client?: { pool?: { numUsed: () => number; numPendingAcquires: () => number } } } } };
 
 /*
@@ -147,13 +137,15 @@ export async function bootDisposableStrapi<T extends { destroy: () => Promise<vo
     ...database.environment, ...environment,
   });
   const strapiPackage = require("@strapi/strapi") as {
-    compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
+    compileStrapi: (options: { appDir: string; ignoreDiagnostics: boolean }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => { load: () => Promise<T> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  // A migration runtime holds a past release's source, whose types need not match the libraries installed now.
+  const ignoreDiagnostics = path.basename(path.dirname(appDir)) === "lms-platform-migration";
+  const compiled = await strapiPackage.compileStrapi({ appDir, ignoreDiagnostics });
   const load = async () => {
     const created = strapiPackage.createStrapi(compiled) as unknown as {
-      load: () => Promise<T>; destroy?: () => Promise<void>; cron?: { add: (tasks: Record<string, unknown>) => unknown };
+      load: () => Promise<T>; destroy?: () => Promise<void>; cron?: { add: (tasks: Record<string, unknown>) => unknown; destroy: () => unknown };
     };
     // On a fresh database the upload plugin schedules its metrics job 15 s after boot, so a seeded boot outlives it and
     // its rejected promise reaches a destroyed instance. Test boots never send metrics: drop that one job.
@@ -165,12 +157,11 @@ export async function bootDisposableStrapi<T extends { destroy: () => Promise<vo
     try {
       const instance = await created.load();
       (instance as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
-      cancelScheduledJobs();
       return instance;
     } catch (error) {
-      // A refused boot still holds its database connection; release it so the test process can exit.
+      // A refused boot still holds its database connection and its scheduled jobs; release both so the test process can exit.
+      created.cron?.destroy();
       await created.destroy?.().catch(() => undefined);
-      cancelScheduledJobs();
       throw error;
     }
   };
@@ -188,7 +179,6 @@ export async function bootDisposableStrapi<T extends { destroy: () => Promise<vo
     restart: async () => {
       await settleDatabaseWork(strapi);
       await strapi?.destroy();
-      cancelScheduledJobs();
       strapi = undefined;
       strapi = await load();
       booted.strapi = strapi;
@@ -198,7 +188,6 @@ export async function bootDisposableStrapi<T extends { destroy: () => Promise<vo
       try {
         await settleDatabaseWork(strapi);
         await strapi?.destroy();
-        cancelScheduledJobs();
       } finally {
         await cleanupDatabase();
         restore();

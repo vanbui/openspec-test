@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
  */
 export type StatusTone = 'neutral' | 'info' | 'warning' | 'success' | 'danger';
 
-export type { AssessmentStatus, QuestionnaireServedState, RequestStatus };
+export type { QuestionnaireServedState };
 /** The served questionnaire state plus the release fact: an unreleased questionnaire is in analyst review. */
 export type QuestionnaireStatusValue = 'analyst-review' | QuestionnaireServedState;
 /** `CsrmTreatmentStatus`, displayed verbatim. */

@@ -2,7 +2,7 @@
 #
 #   docker build -f docker/idambox-csrm/Dockerfile -t idambox-csrm:local .
 
-FROM node:24.21.0-bookworm-slim AS base
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 ENV CI=true
 RUN corepack enable
 
@@ -26,7 +26,7 @@ RUN pnpm --filter @idambox/csrm build
 # --- Stage 3: runtime ------------------------------------------------------------
 # Standalone output holds only what the server traced, and leaves out the static
 # assets, which server.js serves when they are copied in beside it.
-FROM node:24.21.0-bookworm-slim
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0

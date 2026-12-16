@@ -22,7 +22,7 @@ type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : fals
  * rows (alert-service.ts, report-service.ts).
  */
 // The kind and urgency tuples live in the zod-free alert-domain.ts, so the Alerts list downloads no zod (plan 11-09).
-export { alertKinds, alertUrgencies, readAlertListUrlQuery, type AlertKind, type AlertListUrlQuery, type AlertUrgency } from './alert-domain';
+export { alertKinds, alertUrgencies, type AlertKind, type AlertListUrlQuery, type AlertUrgency } from './alert-domain';
 
 export const alertSourceTypes = [
   'risk',

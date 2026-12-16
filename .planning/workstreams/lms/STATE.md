@@ -60,6 +60,27 @@ Plan: —
 Status: Awaiting next milestone
 Last activity: 2026-12-13 — Milestone v2.0 completed and archived
 
+**Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 3 fixed or accepted every Phase 2 finding. It changes the shared platform on the working branch. No content type, grant or JSON operation changed. The summaries are in `.planning/workstreams/platform/phases/03-hardening/`.
+
+- **Uploads:** `global::multipart-boundary` answers 415, 413 or 401 before a body is kept. A new route that takes a file must be added to `UPLOAD_ROUTES` (`apps/backend/README.md`, "Upload routes").
+- **Strapi 5.66.0:** every Document Service write now runs in a savepoint with its own transaction object. A guard that ties a write to a transaction uses `isWithinTransaction` (`apps/backend/src/platform/database-transaction.ts`), never `===`.
+- **Keycloak 26.8.3:** a realm imported before 2026-12-16 needs a fresh import, or the backend's admin calls get 401 (`docker/README.md`). Accounts lock for 1 to 15 minutes after 10 failures, and passwords need 12 characters.
+- **CI:** `node scripts/check-audit.mjs` fails on a high or critical advisory that `scripts/audit-accepted.json` does not name.
+- **Next.js 16.4.6 and zod 4.6.7 (web):** a Server Action id that no build knows answers 409, or 400 when malformed; both were 404. A zod transform now runs after an unrecognised-key error, so it must not throw. The backend stays on zod 4.4.3.
+- **Public limiter:** on PostgreSQL it takes an advisory lock for each bucket, not a lock on the whole table.
+
+**Shared platform notice (2026-12-16, from the platform workstream):** platform Phase 2 reviewed the code and dependencies for security. It changed no code. The findings are in `SECURITY_TASK.md` and `docs/security/dependency-audit-platform-phase-02.md`, and platform Phase 3 plans the fixes. For this workstream:
+- **Low:** the public limiter locks its whole table for each claim.
+- A crafted Word file can hang the backend through `apps/backend/src/lms/docx/xml.ts`. It needs the authoring permission.
+- `next` 16.3.6 has a signed-out denial of service; the fix needs 16.4.5 or later.
+
+**Shared platform notice (2026-12-16, from the platform workstream):** platform Phase 1 removes code that nothing uses, on the working branch. No operation, grant, content type or response changed. The full list is in `.planning/workstreams/platform/phases/01-codebase-cleanup/01-CANDIDATES.md`.
+- **Removed from `apps/lms`:** the single-learner enrolment form, the LMS copy of the writing-feedback prompts and schemas (the backend's is the one in use), and 28 exports and types. `POST /api/v1/lms/enrolments` is still served.
+- **Removed from the backend:** the state module of the retired Strapi assignments page, and unused authoring, DOCX and OMR types.
+- **For v3.0:** R-1 to R-5 and R-7 in the candidate list ("Handed on") stay in the code for now. They include the `/tests/[testId]/analysis` redirect, two reads that nothing calls, and the old approval functions, whose tests must move first.
+- **`pnpm unused`** now fails on an unused file, export, type or dependency, and the `sanity` job runs it. A function that is loaded only by its compiled path needs an `@public` tag that says what loads it.
+- **Approved by vanbui on 2026-12-16:** Part A of `docs/contract-gaps/platform-phase-01-unused-schema-elements.md` drops `videoEmbedUrl` from the homework video and the class recording, with its columns. Part B was rejected for now, so both reads stay.
+
 ## Deferred Items
 
 Items acknowledged and deferred at milestone close, most recent first:

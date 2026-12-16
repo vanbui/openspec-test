@@ -210,8 +210,7 @@ entity CsrmQuestion {
   answerType CsrmAnswerType required,
   options AnyBlob, // Strapi json
   order Integer,
-  answer AnyBlob, // Strapi json
-  reviewComment TextBlob
+  answer AnyBlob // Strapi json
 }
 
 enum CsrmAnswerType {
@@ -499,7 +498,6 @@ entity LmsClassRecording {
   title String required,
   description TextBlob,
   videoProviderId String,
-  videoEmbedUrl String,
   videoThumbnailUrl String,
   videoDuration Integer,
   uploadDate Instant,
@@ -510,7 +508,6 @@ entity LmsHomeworkVideo {
   title String required,
   description TextBlob,
   videoProviderId String,
-  videoEmbedUrl String,
   videoThumbnailUrl String,
   videoDuration Integer,
   uploadDate Instant,

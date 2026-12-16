@@ -169,7 +169,8 @@ resource "aws_instance" "demo" {
   }
 
   # A hop limit of 2 lets the backend container reach the role for S3 attachments,
-  # whose credentials come only from the AWS chain (05-CONTEXT.md, D-08).
+  # whose credentials come only from the AWS chain (05-CONTEXT.md, D-08). The metadata
+  # guard that instance.mjs installs refuses the address to every other container.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"

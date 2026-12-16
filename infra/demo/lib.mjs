@@ -162,6 +162,8 @@ export const REPOSITORIES = Object.freeze({
 export const RELEASE_PATHS = Object.freeze(['docker', 'infra/demo']);
 export const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1';
 export const CONSOLE_GATE_USER = 'presenter';
+/** The edge's image, which also hashes the gate's password. docker/docker-compose.local.yaml names the same one. */
+export const CADDY_IMAGE = 'caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0';
 const SHA = /^[0-9a-f]{40}$/;
 
 export function assertSha(sha) {
@@ -260,6 +262,33 @@ export function showcaseScript(command) {
     'cd /opt/idambox/current',
     `SHOWCASE_ENV_FILE=/opt/idambox/demo.env node docker/showcase/showcase.mjs ${command}`,
   ];
+}
+
+/** idambox-backend's fixed address in docker/docker-compose.demo.yaml. */
+export const METADATA_CLIENT = '172.30.254.10';
+export const METADATA_GUARD = 'idambox-metadata-guard.service';
+
+/**
+ * The systemd unit that keeps the instance role's credentials from every container but the backend. Container traffic
+ * enters the host through PREROUTING and the host's own does not, so the deployment still reads its parameters. The
+ * rules have a chain of their own, filled again on every start, and exist before Docker starts a container.
+ */
+export function metadataGuardUnit(client = METADATA_CLIENT) {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(client)) throw new Error('demo: not an IPv4 address');
+  return `[Unit]
+Description=Refuse the instance metadata address to every container but idambox-backend
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'iptables -w -t raw -N IDAMBOX-IMDS 2>/dev/null || iptables -w -t raw -F IDAMBOX-IMDS; \\
+  iptables -w -t raw -A IDAMBOX-IMDS ! -i lo ! -s ${client}/32 -j DROP; \\
+  iptables -w -t raw -C PREROUTING -d 169.254.169.254/32 -j IDAMBOX-IMDS 2>/dev/null || iptables -w -t raw -I PREROUTING -d 169.254.169.254/32 -j IDAMBOX-IMDS'
+
+[Install]
+WantedBy=docker.service multi-user.target
+`;
 }
 
 export const TERMINAL_STATUSES = Object.freeze(['Success', 'Failed', 'Cancelled', 'TimedOut', 'Cancelling', 'Undeliverable', 'Terminated', 'InvalidPlatform', 'AccessDenied']);

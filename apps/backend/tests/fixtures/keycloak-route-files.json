@@ -1,0 +1,22 @@
+[
+  "apps/backend/src/api/csrm-current-user/routes/access.ts",
+  "apps/backend/src/api/csrm-assessment/routes/csrm-assessment.ts",
+  "apps/backend/src/api/csrm-information-asset/routes/selected.ts",
+  "apps/backend/src/api/csrm-assessment/routes/risk-proposals.ts",
+  "apps/backend/src/api/csrm-control-implementation/routes/csrm-control-implementation.ts",
+  "apps/backend/src/api/csrm-request-attachment/routes/request-attachments.ts",
+  "apps/backend/src/api/csrm-assessment-request/routes/my-requests.ts",
+  "apps/backend/src/api/csrm-ai-run/routes/ai-runs.ts",
+  "apps/backend/src/api/csrm-analyst-insight/routes/alerts.ts",
+  "apps/backend/src/api/csrm-request-note/routes/request-notes.ts",
+  "apps/backend/src/api/csrm-assessment-request/routes/my-request-status-summary.ts",
+  "apps/backend/src/api/csrm-analyst-insight/routes/dashboard.ts",
+  "apps/backend/src/api/csrm-assessment-request/routes/request-assignment.ts",
+  "apps/backend/src/api/csrm-risk/routes/risk-curation.ts",
+  "apps/backend/src/api/csrm-assessment-request/routes/csrm-assessment-request.ts",
+  "apps/backend/src/api/csrm-analyst-insight/routes/reports.ts",
+  "apps/backend/src/api/csrm-risk/routes/csrm-risk.ts",
+  "apps/backend/src/api/csrm-administration/routes/csrm-administration.ts",
+  "apps/backend/src/api/csrm-questionnaire/routes/csrm-questionnaire.ts",
+  "apps/backend/src/api/csrm-information-system/routes/selected.ts"
+]

@@ -20,8 +20,6 @@ import {
   type DecisionBlock,
 } from './decision-record-model';
 
-export { decisionEntryLabel } from './decision-record-model';
-
 /*
  * X-45, the decision record (Phase 17.1 D-51, D-52, D-64; 17.1-UI-SPEC §8, §9; docs/design/csrm-design-direction.md
  * "Decision record"). One component for every surface that shows a risk's decision: the released view, the A4 report,

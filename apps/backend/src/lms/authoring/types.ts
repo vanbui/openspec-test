@@ -147,24 +147,3 @@ export interface LoadedTestOutput {
   questions: LoadedQuestionOutput[];
 }
 
-export interface TestListItemOutput {
-  documentId: string;
-  title: string;
-  /** The stored authoring type; a missing legacy type is normalized to `module`. */
-  type: AuthoringTestType;
-  /** The stored delivery mode; a missing legacy value is normalized to `online`. */
-  deliveryMode: AuthoringDeliveryMode;
-  /** The persisted offline answer-key checkpoint, or null when unconfirmed. */
-  answerKeyConfirmedAt: string | null;
-  hasSubmissions: boolean;
-}
-
-export interface TestListResponse {
-  data: TestListItemOutput[];
-  pagination: {
-    page: number;
-    pageSize: number;
-    total: number;
-    hasMore: boolean;
-  };
-}

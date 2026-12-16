@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { assessmentRatingSchema, riskWithdrawalSchema } from '../assessments/assessment-schema';
-import { RISK_CHANGE_FIELDS, type RiskChangeField } from './risk-table-domain';
+import { RISK_CHANGE_FIELDS } from './risk-table-domain';
 
 /*
  * The risk table's save (18-UI-SPEC §3.4; D-13, D-14; 18-07's `POST /v1/risk_assessments/{assessmentId}/risk_changes`).
@@ -11,7 +11,7 @@ import { RISK_CHANGE_FIELDS, type RiskChangeField } from './risk-table-domain';
  * are erased at build, so the Risks route carries no schema code (08-13; form 15).
  */
 
-export { RISK_CHANGE_FIELDS, type RiskChangeField };
+export { RISK_CHANGE_FIELDS };
 
 const CONTROL_CHANGE_FIELDS = [
   'controlOwner', 'controlStatus', 'effectivenessRating', 'evidence', 'implementationDueDate', 'implementedDate', 'reviewDate',
@@ -106,7 +106,6 @@ const savedRiskSchema = z.object({
   withdrawal: riskWithdrawalSchema.nullable(),
   controlImplementations: z.array(riskControlSummarySchema).max(1_000),
 }).strict();
-export type SavedRisk = z.infer<typeof savedRiskSchema>;
 
 /**
  * RiskChangesResult (18-07): what one save did. `changed` false means every cell already held its value: nothing was
@@ -135,38 +134,6 @@ export const riskChangesResultSchema = z.object({
 export type RiskChangesResult = z.infer<typeof riskChangesResultSchema>;
 
 export const riskChangesResponseSchema = z.object({ data: riskChangesResultSchema }).strict();
-
-/** RiskCellReason: why one cell of a change set is invalid (closed list). */
-export const RISK_CELL_REASONS = [
-  'SCALE_VALUE_INVALID', 'RATING_SCALE_VALUES_REQUIRED', 'RATING_OVERRIDE_REASON_REQUIRED', 'DATE_INVALID', 'VALUE_REQUIRED',
-  'VALUE_TOO_LONG', 'VALUE_NOT_ALLOWED', 'RECORD_NOT_FOUND', 'OWNER_NOT_ELIGIBLE', 'OWNER_IS_ASSIGNED_ANALYST',
-  'EXECUTIVE_APPROVER_NOT_ELIGIBLE', 'EXECUTIVE_APPROVER_NOT_NEEDED', 'DECISION_FIELD_NOT_WRITABLE', 'CONTROL_ALREADY_ON_RISK',
-] as const;
-export type RiskCellReason = (typeof RISK_CELL_REASONS)[number];
-
-/** RiskCellConflict: one stale cell, its base and the value stored now, with who last changed it and when. */
-export const riskCellConflictSchema = z.object({
-  riskId: z.string().min(1).max(64),
-  field: z.string().min(1).max(64),
-  base: baseValue,
-  current: baseValue,
-  changedBy: z.object({ documentId: z.string().min(1).max(64), displayName: z.string().max(255) }).strict().nullable(),
-  changedAt: z.iso.datetime({ offset: true }).nullable(),
-}).strict();
-export type RiskCellConflict = z.infer<typeof riskCellConflictSchema>;
-
-/** One invalid cell of RISK_CHANGES_INVALID: its existing risk or new row, its field and its closed reason. */
-export const riskCellErrorSchema = z.object({
-  riskId: z.string().min(1).max(64).optional(),
-  newRowKey: z.string().min(1).max(64).optional(),
-  field: z.string().min(1).max(64),
-  reason: z.enum(RISK_CELL_REASONS),
-}).strict();
-export type RiskCellError = z.infer<typeof riskCellErrorSchema>;
-
-/** The served cell lists beside the two refusals that carry them (at most 5,000 each). */
-export const riskCellConflictListSchema = z.array(riskCellConflictSchema).min(1).max(5_000);
-export const riskCellErrorListSchema = z.array(riskCellErrorSchema).min(1).max(5_000);
 
 /* ---- The risk import (18-09's preview and commit; D-23) and the current view's export (D-24) ---- */
 

@@ -1,8 +1,6 @@
 import {
   privateStorageUploadPluginConfig,
   PrivateStorageConfigurationError,
-  PRIVATE_S3_ROOT_PATH,
-  PRIVATE_S3_SIGNED_URL_SECONDS,
   type PrivateStorageEnvironment,
 } from "../../platform/files/config";
 import { registerPrivateStorage, type PrivateStorageRegistrationStrapi, type PrivateLocalProviderFactory } from "../../platform/files/register-storage";
@@ -13,9 +11,6 @@ import { createPrivateLocalProvider } from "./private-local-provider";
 export function registerAttachmentStorage(strapi: PrivateStorageRegistrationStrapi, env: PrivateStorageEnvironment = process.env, createLocalProvider: PrivateLocalProviderFactory = createPrivateLocalProvider): void {
   attachmentConfiguration(() => registerPrivateStorage(strapi, env, createLocalProvider));
 }
-
-export const ATTACHMENT_S3_ROOT_PATH = PRIVATE_S3_ROOT_PATH;
-export const ATTACHMENT_S3_SIGNED_URL_SECONDS = PRIVATE_S3_SIGNED_URL_SECONDS;
 
 export function attachmentUploadPluginConfig(env: PrivateStorageEnvironment): Record<string, unknown> {
   return attachmentConfiguration(() => privateStorageUploadPluginConfig(env));

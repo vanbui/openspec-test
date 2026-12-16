@@ -6529,6 +6529,34 @@ test("Phase 17.1's six Functions are each API-only, granted both ways to exactly
   }
 });
 
+// docs/contract-gaps/platform-phase-01-unused-schema-elements.md (S-1) takes reviewComment out of the CRUD entries of the
+// CSRM question. It stood right after `answer` in all 24 places. This puts it back, so that the digest below still covers
+// everything else.
+function withReviewComment(legacy: JsonObject): JsonObject {
+  let restored = 0;
+  const restore = (node: unknown): unknown => {
+    if (Array.isArray(node)) {
+      return node.flatMap((item) => {
+        if (item === "answer") { restored++; return [item, "reviewComment"]; }
+        return [restore(item)];
+      });
+    }
+    if (!node || typeof node !== "object") return node;
+    return Object.fromEntries(Object.entries(node).flatMap(([key, value]) => {
+      if (key !== "answer") return [[key, restore(value)]];
+      restored++;
+      return [[key, value], ["reviewComment", { description: "A text field", type: "string" }]];
+    }));
+  };
+  const schema = "ApiCsrmQuestionCsrmQuestionDocument";
+  const paths = Object.fromEntries(Object.entries(legacy.paths as JsonObject)
+    .map(([key, value]) => [key, /^\/csrm-questions(\/|$)/.test(key) ? restore(value) : value]));
+  const schemas = Object.fromEntries(Object.entries(legacy.components.schemas as JsonObject)
+    .map(([key, value]) => [key, key === schema ? restore(value) : value]));
+  assert.equal(restored, 24, "REVIEW_COMMENT_PLACES");
+  return { ...legacy, paths, components: { ...legacy.components, schemas } };
+}
+
 test("IAM root SCIM contract is additive and preserves all existing operations and grants", () => {
   const specification = parseJsonFile(path.join(repositoryDir, "docs/references/specification.json"), "SCIM_SPEC");
   const catalogue = parseJsonFile(path.join(repositoryDir, "docs/references", catalogueFilename), "SCIM_CATALOGUE");
@@ -6710,9 +6738,10 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
   }
   assert.equal(lmsRows.filter(row => row.role.includes("public")).length, 3, "LMS_PHASE4_PUBLIC_COUNT");
   // LMS Phase 4's paths and Lms* schemas are removed first; Phase 22's, 21's, 20's, 18's, 17.2's, 17.1's, 19.1's and 17's deltas then come off.
-  const legacy = withoutPhase17Specification(withoutPhase19_1Specification(withoutPhase17_1Specification(withoutPhase17_2Specification(withoutPhase18Specification(withoutPhase20Specification(withoutPhase21Specification(withoutPhase22Specification({ ...legacy0,
+  assert.equal(JSON.stringify(specification).includes("reviewComment"), false, "REVIEW_COMMENT_REMOVED");
+  const legacy = withReviewComment(withoutPhase17Specification(withoutPhase19_1Specification(withoutPhase17_1Specification(withoutPhase17_2Specification(withoutPhase18Specification(withoutPhase20Specification(withoutPhase21Specification(withoutPhase22Specification({ ...legacy0,
     paths: withoutKeys(legacy0.paths, lmsPaths),
-    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, [...Object.keys(lmsLedger.schemas), ...laterLmsSchemas]) } }))))))));
+    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, [...Object.keys(lmsLedger.schemas), ...laterLmsSchemas]) } })))))))));
   const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
   // LMS record 6 (docs/contract-gaps/lms-effective-access.md) adds the optional application query to GET /me/access and
   // words its description and 400/403 responses for it. That exact delta is asserted, then removed, so the rest of the

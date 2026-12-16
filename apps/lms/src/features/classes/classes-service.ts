@@ -102,8 +102,6 @@ const defaultResourceAccess: ModuleResourceAccess = { studentTests: true, previe
 /** P10-01/02: an item the viewer cannot open is labelled text with a next step, never a dead-end link. */
 export type ModuleResource = { key: string; title: string; type: WorkKind; statuses?: WorkStatus[]; actionLabel?: string; actionable?: boolean }
   & ({ kind: 'link'; href: string } | { kind: 'note'; note: string });
-export const studentOnlyMaterialNote = 'Students open this from the class page.';
-export const studentOnlyHomeworkNote = 'Student homework. Review submissions from Marking.';
 
 type ResourceRow = { documentId?: string; title?: string };
 function moduleResources(row: { documentId?: string; materials?: ResourceRow[]; classRecordings?: ResourceRow[]; homeworkVideos?: ResourceRow[]; writingHomeworks?: ResourceRow[]; onlineTests?: ResourceRow[] }, classId?: string, access: ModuleResourceAccess = defaultResourceAccess): ModuleResource[] {

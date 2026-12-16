@@ -24,7 +24,7 @@ export function createRemoteObservation({ env, transport, now, scim, command } =
       admin ??= createLocalAdmin({ env, transport, now });
       const active = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]);
       if (!versionChecked) {
-        if (await readKeycloakVersion(command, active) !== '26.6.1') fail('JOURNEY_REMOTE_INVALID');
+        if (await readKeycloakVersion(command, active) !== '26.8.3') fail('JOURNEY_REMOTE_INVALID');
         versionChecked = true;
       }
       const row = await admin.json(`/users/${current.remoteSubject}`, active);

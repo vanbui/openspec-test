@@ -80,7 +80,7 @@ export async function check() {
     if (!(await readFile(path.join(ROOT, relative), 'utf8')).trim()) throw failure('JOURNEY_STATIC_INVALID');
   }
   const compose = await readFile(path.join(ROOT, 'docker/docker-compose.yaml'), 'utf8');
-  for (const text of ['name: iam', 'quay.io/keycloak/keycloak:26.6.1', 'idambox/midpoint:4.8.14-scim2-1.2.9']) {
+  for (const text of ['name: iam', 'quay.io/keycloak/keycloak:26.8.3', 'idambox/midpoint:4.8.14-scim2-1.2.9']) {
     if (!compose.includes(text)) throw failure('JOURNEY_STATIC_INVALID');
   }
   for (const [relative, key] of [['apps/backend/.env.example', 'IDAMBOX_KEYCLOAK_PROVISIONING'],

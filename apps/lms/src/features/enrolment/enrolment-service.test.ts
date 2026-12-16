@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 import { createEnrolmentService } from './enrolment-service';
 import { createLmsPublicClient } from '@/lib/api/public-client';
-import { readEnrolmentValues, stateForOutcome, validateEnrolment } from './enrolment-state';
+import { PRIVACY_NOTICE_VERSION, familyFormSchema } from './enrolment-schema';
 
 const baseUrl = 'https://strapi.example.test/api';
 const north = 'a'.repeat(24), south = 'b'.repeat(24), classOne = 'c'.repeat(24), foreign = 'd'.repeat(24);
@@ -21,13 +21,17 @@ function fixture(overrides: Partial<Record<string, () => Response>> = {}) {
     if (url.pathname === '/api/v1/lms/public/classes') {
       return Response.json({ data: [{ documentId: classOne, className: 'Year 6 Maths', campus: north }, { documentId: foreign, className: 'Hidden', campus: 'e'.repeat(24) }] });
     }
-    if (url.pathname === '/api/v1/lms/enrolments') return Response.json({ accepted: true });
+    if (url.pathname === '/api/v1/lms/family_enrolments') return Response.json({ accepted: true });
     return Response.json({}, { status: 404 });
   });
 }
 
-const valid = { firstName: ' Ada ', lastName: 'Lovelace', contactEmail: 'ada@example.test', contactPhone: '', guardianName: '',
-  guardianEmail: '', guardianPhone: '', campus: north };
+const consents = { AI_MARKING: true, MEDIA: false, COMMUNICATION: true };
+const valid = familyFormSchema.parse({
+  guardian: { firstName: ' Grace ', lastName: 'Hopper', email: 'grace@example.test', phone: '', relationship: 'PARENT' },
+  campus: north, privacyAccepted: true,
+  children: [{ firstName: ' Ada ', lastName: 'Lovelace', email: '', dateOfBirth: '2015-03-01', yearLevel: 'Y5', daySchool: '', consents }],
+});
 
 describe('public enrolment service', () => {
   it('reads campuses and classes anonymously and keeps labels and ids only', async () => {
@@ -55,20 +59,19 @@ describe('public enrolment service', () => {
 
   it('sends exactly the contract fields without empty values and returns a uniform outcome', async () => {
     const fetch = fixture();
-    const checked = validateEnrolment(valid);
-    expect(checked.ok).toBe(true);
-    if (!checked.ok) return;
-    expect(await createEnrolmentService({ baseUrl, fetch }).submit(checked.form)).toEqual({ status: 'submitted' });
+    expect(await createEnrolmentService({ baseUrl, fetch }).submitFamily(valid)).toEqual({ status: 'submitted' });
     const request = fetch.mock.calls[0]![0];
     expect(request.method).toBe('POST');
     expect(request.headers.get('authorization')).toBeNull();
-    expect(await request.json()).toEqual({ data: { firstName: 'Ada', lastName: 'Lovelace', contactEmail: 'ada@example.test', campus: north } });
+    expect(await request.json()).toEqual({ data: {
+      guardian: { firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.test', relationship: 'PARENT' },
+      campus: north, privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+      children: [{ firstName: 'Ada', lastName: 'Lovelace', dateOfBirth: '2015-03-01', yearLevel: 'Y5', consents }],
+    } });
   });
 
   it('maps submit failures without echoing details', async () => {
-    const checked = validateEnrolment(valid);
-    if (!checked.ok) throw new Error('fixture');
-    const submit = (status: number) => createEnrolmentService({ baseUrl, fetch: fixture({ '/api/v1/lms/enrolments': () => new Response('{}', { status }) }) }).submit(checked.form);
+    const submit = (status: number) => createEnrolmentService({ baseUrl, fetch: fixture({ '/api/v1/lms/family_enrolments': () => new Response('{}', { status }) }) }).submitFamily(valid);
     expect(await submit(400)).toEqual({ status: 'invalid' });
     expect((await submit(429)).status).toBe('rate-limited');
     expect(await submit(503)).toEqual({ status: 'unavailable' });
@@ -79,11 +82,9 @@ describe('public enrolment service', () => {
     const fetch = fixture();
     const service = createEnrolmentService({ baseUrl, fetch, clientAddress: '203.0.113.7' });
     await service.choices();
-    const checked = validateEnrolment(valid);
-    if (!checked.ok) throw new Error('Expected a valid form');
-    await service.submit(checked.form);
+    await service.submitFamily(valid);
     const requests = fetch.mock.calls.map(([request]) => request as Request);
-    expect(requests.map(r => new URL(r.url).pathname)).toEqual(['/api/v1/lms/public/campuses', '/api/v1/lms/public/classes', '/api/v1/lms/enrolments']);
+    expect(requests.map(r => new URL(r.url).pathname)).toEqual(['/api/v1/lms/public/campuses', '/api/v1/lms/public/classes', '/api/v1/lms/family_enrolments']);
     for (const request of requests) expect(request.headers.get('x-forwarded-for')).toBe('203.0.113.7');
   });
   it('keeps the first 1000 classes in server order and reports truncation instead of failing', async () => {
@@ -109,36 +110,5 @@ describe('public enrolment service', () => {
     const fetch = vi.fn(async () => Response.json({}));
     await expect(createLmsPublicClient({ baseUrl, fetch }).GET('/v1/lms/me/profile')).rejects.toThrow(/public LMS operations/);
     expect(fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe('enrolment form state', () => {
-  it('reads only contract fields and reports the first error per field', () => {
-    const form = new FormData();
-    form.set('firstName', '');
-    form.set('contactEmail', 'not-an-email');
-    form.set('campus', '');
-    form.set('enrolmentStatus', 'APPROVED');
-    const values = readEnrolmentValues(form);
-    expect(Object.keys(values)).toEqual(['firstName', 'contactEmail', 'campus']);
-    const checked = validateEnrolment(values);
-    expect(checked.ok).toBe(false);
-    if (checked.ok) return;
-    expect(checked.errors).toEqual({ firstName: 'Enter a first name.', lastName: expect.any(String), contactEmail: 'Enter a valid email address.', campus: 'Choose a campus.' });
-  });
-
-  it('accepts optional guardian details and refuses an invalid guardian email', () => {
-    expect(validateEnrolment({ ...valid, guardianEmail: 'guardian@example.test', guardianName: 'Byron' }).ok).toBe(true);
-    const bad = validateEnrolment({ ...valid, guardianEmail: 'nope' });
-    expect(bad.ok ? undefined : bad.errors.guardianEmail).toBe('Enter a valid guardian email address.');
-    const long = validateEnrolment({ ...valid, firstName: 'x'.repeat(121) });
-    expect(long.ok ? undefined : long.errors.firstName).toBe('Use 120 characters or fewer.');
-  });
-
-  it('never carries contact details into the confirmation', () => {
-    expect(stateForOutcome({ status: 'submitted' }, { contactEmail: 'ada@example.test' })).toEqual({ status: 'submitted', learner: '' });
-    // ENR-06: only the stored learner's name is confirmed, never the contact details.
-    expect(stateForOutcome({ status: 'submitted' }, { firstName: '  Freya ', lastName: 'Lindqvist', contactEmail: 'ada@example.test' })).toEqual({ status: 'submitted', learner: 'Freya Lindqvist' });
-    expect(stateForOutcome({ status: 'unavailable' }, { contactEmail: 'ada@example.test' })).toEqual({ status: 'unavailable', values: { contactEmail: 'ada@example.test' } });
   });
 });

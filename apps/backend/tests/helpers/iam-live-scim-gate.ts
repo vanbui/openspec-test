@@ -166,6 +166,7 @@ export async function startRefusalFixture() {
 }
 
 /** Live-only adapter: no local environment files are loaded by the control plane. */
+/** @public docker/midpoint/e2e/refusal-scim.mjs loads it by its compiled path. */
 export async function createLiveScimRuntime(env: NodeJS.ProcessEnv) {
   const { readLiveGateConfig, establishPkceSession } = await import("./iam-live-keycloak-gate");
   const { composeKeycloak, GateDeadline, cleanupGateResources } = await import("./iam-gate-harness");

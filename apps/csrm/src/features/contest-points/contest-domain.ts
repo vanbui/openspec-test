@@ -11,9 +11,9 @@ import { formatInstant } from '@/lib/time/format-instant';
 import { formatCount } from '@/lib/copy/english';
 
 import type { ContestActReason, ContestEntry, ContestOutcome, ContestPart, ContestPointSummary, ContestTargetInput } from './contest-schema';
-import { ASSESSMENT_DETAILS, contestMarkerAccessibleName, contestMarkerSearch, contestMarkerText, contestRiskCounts, contestRollUpSearch, contestTargetCounts, contestTargetKeyOf, panelFilterToSearchParams, type ContestCountFacts, type ContestMarkerCounts, type ContestTargetRef, type PanelFilter, type PanelPoints } from './contest-marker-text';
+import { ASSESSMENT_DETAILS, contestMarkerAccessibleName, contestMarkerSearch, contestMarkerText, contestRollUpSearch, contestTargetCounts, contestTargetKeyOf, panelFilterToSearchParams, type ContestCountFacts, type ContestMarkerCounts, type ContestTargetRef, type PanelFilter, type PanelPoints } from './contest-marker-text';
 
-export { ASSESSMENT_DETAILS, contestMarkerAccessibleName, contestMarkerSearch, contestMarkerText, contestRiskCounts, contestRollUpSearch, contestTargetCounts, contestTargetKeyOf, panelFilterToSearchParams, type ContestCountFacts, type ContestMarkerCounts, type ContestTargetRef, type PanelFilter, type PanelPoints };
+export { ASSESSMENT_DETAILS, contestMarkerAccessibleName, contestMarkerSearch, contestMarkerText, contestRollUpSearch, contestTargetCounts, contestTargetKeyOf, panelFilterToSearchParams, type ContestCountFacts, type ContestMarkerCounts, type ContestTargetRef, type PanelFilter, type PanelPoints };
 
 /** §3.2: the reason's bound, after trimming, as RaiseContestPointRequest publishes it. */
 export const CONTEST_REASON_MAX_LENGTH = 2_000;

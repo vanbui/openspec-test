@@ -176,7 +176,7 @@ export function ageBandCountColumns(connection: Knex, today: string, idColumn: s
   const [at2, at5, at10] = [utcDateToInstant(c2), utcDateToInstant(c5), utcDateToInstant(c10)];
   const request = `${name}.request_id`;
   const entered = `${name}.entered_at`;
-  const count = (condition: string, bindings: unknown[], band: AgeBand) => connection.raw(
+  const count = (condition: string, bindings: (string | Date)[], band: AgeBand) => connection.raw(
     `COUNT(DISTINCT CASE WHEN ${condition} THEN ?? END) AS ??`, [...bindings, idColumn, band],
   );
   return [

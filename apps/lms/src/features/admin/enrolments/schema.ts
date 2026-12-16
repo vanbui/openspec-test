@@ -72,9 +72,6 @@ export const contactInputSchema = z.object({
 }).strict().refine(value => (value.channel === 'EMAIL') === (value.sendReference !== undefined), {
   path: ['sendReference'], message: 'A completed decision email is required. Record a successful phone or in-person contact instead.',
 });
-export type ApproveInput = z.infer<typeof approveInputSchema>;
-export type RejectInput = z.infer<typeof rejectInputSchema>;
-export type ContactInput = z.infer<typeof contactInputSchema>;
 
 /** The approved query keys only (UI-SPEC "Enrolment query keys"); anything else is dropped, never forwarded. */
 export const enrolmentQuerySchema = z.object({

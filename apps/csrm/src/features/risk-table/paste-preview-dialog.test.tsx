@@ -4,7 +4,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AnalystRiskDetail } from '@/features/assessments/assessment-schema';
 import { PastePreviewDialog } from './paste-preview-dialog';
 import type { RiskTableProps } from './risk-table';
 import type { BridgeRef, ClipboardBridge } from './risk-table-clipboard-ui';

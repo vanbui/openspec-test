@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 /**
  * Single-use advisory write capabilities (approved record lms-writing-feedback-completion.md). Two purposes exist:
@@ -79,9 +80,7 @@ export async function consumeAdvisoryDatabaseWrite(event: {
   if (!cap || cap.issuer !== issuer || !cap.active || cap.consumed || event.action !== "beforeUpdate"
     || event.model !== cap.host.db.metadata.get(SUBMISSION) || event.params.data !== cap.data
     || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.target.id
-    || !cap.host.db.inTransaction()) return false;
-  const transaction = await cap.host.db.transaction();
-  if (transaction.get() !== cap.trx) return false;
+    || !await isWithinTransaction(cap.host, cap.trx)) return false;
   // The framework timestamp subscriber may add updatedAt; nothing else may appear or change.
   const keys = Object.keys(cap.data).filter(key => key !== "updatedAt");
   if (keys.length !== Object.keys(cap.fields).length || keys.some(key => cap.data[key] !== cap.fields[key])) return false;

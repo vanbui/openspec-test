@@ -343,7 +343,7 @@ test("playback HTTP: both resources require complete class membership before det
     ] as const) {
       const row = await strapi.documents(uid).create({ data: {
         title: "Scoped playback", description: "Safe description", module: moduleA.documentId, uploadStatus: "READY",
-        videoProviderId: "12345", videoEmbedUrl: "https://private-owner.test/embed/server-token",
+        videoProviderId: "12345",
         videoThumbnailUrl: "https://private-owner.test/thumbnail/server-token", videoDuration: 999,
       } }) as Row;
       fixtures.push({ uid, route, row });

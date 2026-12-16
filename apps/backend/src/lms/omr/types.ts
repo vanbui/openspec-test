@@ -63,10 +63,6 @@ export interface ReviewFlag {
   question?: number;
 }
 
-export function isBlockingReviewFlag(flag: Pick<ReviewFlag, 'code'>): boolean {
-  return isBlockingReviewFlagCode(flag.code);
-}
-
 /** Canonical signed/UI acknowledgement identity for one machine-review flag. */
 export function reviewFlagKey(flag: Pick<ReviewFlag, 'code' | 'question'>): string {
   return flag.question === undefined ? flag.code : `${flag.code}:${flag.question}`;
@@ -173,37 +169,6 @@ export interface RecognitionBatch {
   targetFingerprint: string;
 }
 
-export interface RecognitionStartedEvent {
-  type: 'started';
-  pageCount: number;
-  vlmConcurrency: number;
-  recognitionRunId: string;
-}
-
-export interface RecognitionPageEvent {
-  type: 'page';
-  page: RecognitionPage;
-  completed: number;
-  total: number;
-}
-
-export interface RecognitionCompleteEvent {
-  type: 'complete';
-  batch: RecognitionBatch;
-}
-
-export interface RecognitionFatalEvent {
-  type: 'fatal';
-  code: string;
-  message: string;
-}
-
-export type RecognitionEvent =
-  | RecognitionStartedEvent
-  | RecognitionPageEvent
-  | RecognitionCompleteEvent
-  | RecognitionFatalEvent;
-
 export interface ConfirmSheetInput {
   pageIndex: number;
   studentNumber: string;
@@ -230,30 +195,6 @@ export interface ConfirmResult {
   correctedExistingOmrCount: number;
   excludedPages: number[];
   submissionDocumentIds?: string[];
-}
-
-export interface RasterPage {
-  pageIndex: number;
-  width: number;
-  height: number;
-  canvas: unknown;
-  idPng: Buffer;
-  answersPng: Buffer;
-  release(): void;
-}
-
-export interface PdfSource {
-  pageCount: number;
-  renderPage(pageIndex: number): Promise<RasterPage>;
-  destroy(): Promise<void>;
-}
-
-export interface VlmRecognizer {
-  recognize(page: RasterPage, signal?: AbortSignal): Promise<VlmCandidate>;
-}
-
-export interface CvRecognizer {
-  recognize(page: RasterPage, signal?: AbortSignal): Promise<CvCandidate> | CvCandidate;
 }
 
 export class OmrError extends Error {

@@ -439,7 +439,6 @@ export async function servePractice(host: Core.Strapi, ctx: AcademicContext, act
   const admitted = lmsScopeDecision(ctx.state);
   if (!admitted || admitted.operation !== operation || !admitted.projection || !admitted.branches.includes("student")) return denied();
   const caller = admitted.projection.decision.callerDocumentId;
-  const reader = strapiScopeReader(host);
   const decision = { branches: ["student"] as const, callerDocumentId: caller };
   if (action === "create-practice-attempt") {
     const data = (input.body as { data: PracticeInput }).data;

@@ -98,13 +98,6 @@ export const LMS_ROUTE_INVENTORY: readonly LmsRouteEntry[] = [
   { route: '/marking/[submissionId]', actor: 'tutor', kind: 'rendered', states: standard, coveredBy: ['tutor-accessibility.spec.ts'], mode: 'journey' },
 ];
 
-/** The environment each run mode needs; the sweep runs every mode once per theme. */
-export const LMS_RUN_MODE_ENV: Readonly<Record<LmsRunMode, Readonly<Record<string, string>>>> = {
-  journey: { LMS_E2E_AUTH_MODE: 'oidc', LMS_E2E_JOURNEY_FIXTURE: '1' },
-  enrol: { LMS_E2E_ENROL_FIXTURE: '1', LMS_API_BASE_URL: 'http://127.0.0.1:3905/api' },
-  auth: {},
-};
-
 /** `src/app/(group)/a/[id]/page.tsx` → `/a/[id]`. */
 export function routeOfPage(file: string): string {
   const relative = file.replace(/\\/g, '/').replace(/^.*?src\/app\//, '').replace(/(^|\/)page\.tsx$/, '');

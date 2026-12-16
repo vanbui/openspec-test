@@ -4,23 +4,50 @@
 	tls internal
 }
 
+# The body limits are the Demo edge's (Caddyfile.demo).
 csrm.{$IDAMBOX_DOMAIN} {
 	import internal_tls
+	@adds_files path_regexp ^/app/(requests/[^/]+(/edit)?|review/requests/[^/]+)/?$
+	@other not path_regexp ^/app/(requests/[^/]+(/edit)?|review/requests/[^/]+)/?$
+	request_body @adds_files {
+		max_size 27MiB
+	}
+	request_body @other {
+		max_size 6MiB
+	}
 	reverse_proxy idambox-csrm:3000
 }
 
 lms.{$IDAMBOX_DOMAIN} {
 	import internal_tls
+	request_body {
+		max_size 4MiB
+	}
 	reverse_proxy idambox-lms:3001
 }
 
 auth.{$IDAMBOX_DOMAIN} {
 	import internal_tls
+	request_body {
+		max_size 1MiB
+	}
 	reverse_proxy keycloak:8080
 }
 
 api.{$IDAMBOX_DOMAIN} {
 	import internal_tls
+	@library path /upload /upload/*
+	@lms_admin path /lms/*
+	@other not path /upload /upload/* /lms/*
+	request_body @library {
+		max_size 501MiB
+	}
+	request_body @lms_admin {
+		max_size 51MiB
+	}
+	request_body @other {
+		max_size 6MiB
+	}
 	reverse_proxy idambox-backend:1337
 }
 

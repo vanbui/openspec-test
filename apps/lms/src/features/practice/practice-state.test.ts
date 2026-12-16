@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beginAnswer, choose, initialPracticeState, nextQuestion, settleAnswer } from './practice-state';
 import { dueItems } from './practice-schema';
-import { acknowledgement, settledAcknowledgement, set } from './practice-test-data';
+import { settledAcknowledgement, set } from './practice-test-data';
 const due = dueItems([set])[0];
 describe('practice state', () => {
   it('does not record or advance without explicit selection and acknowledgment', () => {

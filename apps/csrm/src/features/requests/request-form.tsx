@@ -9,14 +9,11 @@ import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
 import { FormSection } from '@/components/csrm/form-section';
-import { DetailSection } from '@/components/csrm/detail-section';
 import { LocalInstant } from '@/components/csrm/local-time';
 import { nativeSelectClassName } from '@/components/csrm/native-select';
 import { cn } from '@/lib/utils';
 import { GuardedLink, useLeaveGuard } from '@/components/csrm/navigation-guard';
-import { RecordLink } from '@/components/csrm/record-link';
 import { StatusBadge } from '@/components/csrm/status-badge';
-import { RiskRatingBadge } from '@/components/csrm/risk-rating-badge';
 import { SaveStatus, type SaveStatusValue } from '@/components/csrm/save-status';
 import { filesCopy, filesIntakeCopy, filesNotAddedAlert, requestLeaveCopy, savedRequestLeaveCopy } from '@/features/attachments/attachments-domain';
 import { useFilesInFlight, useKeptFiles } from '@/features/attachments/file-store';
@@ -24,7 +21,6 @@ import { FilesPanel, type FilesSectionProps } from '@/features/attachments/files
 import { UploadQueue, type UploadQueueHandle } from '@/features/attachments/upload-queue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
@@ -33,7 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { createRequestAction, searchInformationAssetsAction, searchInformationSystemsAction, submitRequestAction, updateRequestAction, type RequestActionResult } from './request-actions';
 import { RelationMultiSelect, type RelationSearchInput, type RelationSearchResult, type RelationSelection } from '../assessments/owner-combobox';
-import { type RequestAssessmentRelation, type RequestQuestionnaireRelation, type RequestRelationSummary } from './request-domain';
+import { type RequestRelationSummary } from './request-domain';
 import {
   businessUnitChoices, businessUnitWaits, divisionChoices, noDivisionsListed, type ListChoice, type ListChoices, type RequestFormDivision,
 } from './request-list-choices';
@@ -494,84 +490,5 @@ export function RequestForm({ assets, defaultValues, divisions = [], documentId,
         ) : null}
       </form>
     </Form>
-  );
-}
-
-const ratingOrder = ['Low', 'Moderate', 'High', 'Critical'] as const;
-
-export function AssessmentRelationshipTile({ assessment, assessmentHref }: { assessment?: RequestAssessmentRelation; assessmentHref?: string }) {
-  if (!assessmentHref || !assessment || assessment.availability !== 'available') return null;
-  return (
-    <Card className="relative transition-transform duration-150 hover:-translate-y-px hover:border-foreground/30">
-      <CardHeader>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Risks by residual rating
-        </p>
-        <CardTitle>
-          <RecordLink
-            className="inline-flex min-h-11 items-center text-text-link underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:inset-0 after:content-['']"
-            href={assessmentHref}
-          >
-            {assessment.assessmentNumber ?? 'Risk assessment'}
-          </RecordLink>
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">Open risk assessment</p>
-      </CardHeader>
-      <CardContent>
-        <dl className="grid grid-cols-2 gap-2 min-[560px]:grid-cols-4">
-          {ratingOrder.map((rating) => (
-            <div className="flex items-center justify-between gap-2" key={rating}>
-              <dt><RiskRatingBadge rating={rating} /></dt>
-              <dd
-                aria-label={`${rating} residual Risks: ${assessment.residualRiskCounts[rating]}`}
-                className="font-medium tabular-nums"
-              >
-                {assessment.residualRiskCounts[rating]}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function RequestRelationships({ assessment, assessmentHref, questionnaire, questionnaireHref }: { assessment: RequestAssessmentRelation; assessmentHref?: string; questionnaire: RequestQuestionnaireRelation; questionnaireHref?: string }) {
-  const showQuestionnaire = questionnaire.availability === 'absent' || (questionnaire.availability === 'available' && Boolean(questionnaireHref));
-  const showAssessment = assessment.availability === 'available' && Boolean(assessmentHref);
-  if (!showQuestionnaire && !showAssessment) return null;
-  return (
-    <DetailSection
-      description="Related records are shown only when they are authorised for this request."
-      title="Questionnaire and assessment"
-    >
-      <div className="grid gap-4 lg:grid-cols-2">
-        {showQuestionnaire ? (
-          <Card>
-            <CardHeader><CardTitle className="text-base">Questionnaire</CardTitle></CardHeader>
-            <CardContent>
-              {questionnaire.availability === 'available' && questionnaireHref ? (
-                <div className="space-y-1">
-                  <RecordLink
-                    className="inline-flex min-h-11 items-center text-text-link underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    href={questionnaireHref}
-                  >
-                    {questionnaire.title ?? questionnaire.questionnaireNumber ?? 'Questionnaire'}
-                  </RecordLink>
-                  <p className="text-sm text-muted-foreground">{questionnaire.state ?? 'State not recorded'}</p>
-                </div>
-              ) : null}
-              {questionnaire.availability === 'absent' ? (
-                <Alert>
-                  <AlertTitle>No questionnaire is linked</AlertTitle>
-                  <AlertDescription>A questionnaire will appear here when one is created for this request.</AlertDescription>
-                </Alert>
-              ) : null}
-            </CardContent>
-          </Card>
-        ) : null}
-        <AssessmentRelationshipTile assessment={assessment} assessmentHref={assessmentHref} />
-      </div>
-    </DetailSection>
   );
 }

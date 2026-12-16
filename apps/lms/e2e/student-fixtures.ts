@@ -5,7 +5,7 @@ import type { components } from '../src/lib/api/generated/schema';
 import type { Server } from 'node:http';
 import { test } from '@playwright/test';
 import { journeyEnabled, seed, startApiFixture, state, type JourneyExtension } from './fixtures';
-export { signIn, openNavigation, journeyEnabled, seed, state } from './fixtures';
+export { signIn, openNavigation, seed, state } from './fixtures';
 
 export const homeworkA = 'h'.repeat(24);
 export const homeworkB = 'i'.repeat(24);

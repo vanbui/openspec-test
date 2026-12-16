@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { test } from "node:test";
 import { bootLmsEndpointRuntime, repositoryDir } from "./helpers/lms-endpoint-runtime";
 import type { Core } from "@strapi/strapi";
-import type { EnrolmentProvisioner } from "../src/lms/enrolment/approve";
 import { LMS_SCHEMAS, validateLmsValue } from "../src/lms/http/schemas";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 

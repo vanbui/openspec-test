@@ -592,16 +592,3 @@ export async function takeTreatmentAct(input: Readonly<{
     throw error;
   });
 }
-
-type ActInput = Omit<Parameters<typeof takeTreatmentAct>[0], "act">;
-
-/** PUT …/treatment/progress: Not Started or In Progress (D-08). */
-export const setTreatmentProgress = (input: ActInput) => takeTreatmentAct({ ...input, act: "set-progress" });
-/** POST …/treatment/notes: a progress note (D-11). */
-export const addProgressNote = (input: ActInput) => takeTreatmentAct({ ...input, act: "add-note" });
-/** POST …/treatment/completion: Complete on an evidence statement (D-10). */
-export const completeTreatment = (input: ActInput) => takeTreatmentAct({ ...input, act: "complete" });
-/** POST …/treatment/reopening: the completer's Undo, or a reopening with a reason (D-10). */
-export const reopenTreatment = (input: ActInput) => takeTreatmentAct({ ...input, act: "reopen" });
-/** PATCH …/treatment: the resolve date, plan or treatment owner, with a reason (D-12). */
-export const changeTreatment = (input: ActInput) => takeTreatmentAct({ ...input, act: "change" });

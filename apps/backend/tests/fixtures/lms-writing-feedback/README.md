@@ -16,7 +16,7 @@ The 16 baseline cases cover narrative/persuasive × years 3/6/8/10 × developing
 
 ## Prompt adaptations
 
-Preparation is implemented only in the pure LMS-local `feedback-prompt-contract.ts`. It does not seed settings or activate generation. Administrator metadata templates are combined with versioned advisory/data-isolation instructions, genre/year calibration and final strict JSON output instructions. Original source format directives are deliberately replaced rather than used verbatim.
+Preparation is implemented in `apps/backend/src/lms/writing/feedback-prompts.ts`. The corpus itself does not seed settings or activate generation. Administrator metadata templates are combined with versioned advisory/data-isolation instructions, genre/year calibration and final strict JSON output instructions. Original source format directives are deliberately replaced rather than used verbatim.
 
 | Generator | Preserved intent | Adaptation |
 | --- | --- | --- |
@@ -48,12 +48,10 @@ No live provider, media, mail or storage calls are involved. Provider quality, a
 
 ## Pure checks
 
-Run from the repository root with installed workspace dependencies:
+`apps/backend/tests/lms-writing-feedback-eval.unit.test.ts` runs every case and variant against the backend's prompts and schemas, and `lms-writing-feedback-prompts` and `lms-writing-feedback-schema` hold the rules themselves. From `apps/backend`, with the test build compiled:
 
 ```sh
-pnpm --dir apps/lms exec vitest run src/features/marking/feedback-output-schema.test.ts src/features/marking/feedback-prompt-contract.test.ts src/features/marking/feedback-evaluation.test.ts
-pnpm --dir apps/lms typecheck
-pnpm --dir apps/lms lint
+node --test .tmp/tests-dist/tests/lms-writing-feedback-{eval,prompts,schema}.unit.test.js
 ```
 
 No source checkout is needed for these commands. Do not regenerate cases from source submissions. Deliberate fixture or prompt/schema changes require version/provenance review and fresh structural checks; semantic review remains separate.

@@ -1,7 +1,6 @@
 import path from "node:path";
 
-import { PRIVATE_DEFAULT_LOCAL_DIR, PRIVATE_DEFAULT_S3_REGION, PrivateStorageConfigurationError, readPrivateStorageConfig, type PrivateStorageConfig } from "../../platform/files/config";
-export { isWithinDirectory } from "../../platform/files/config";
+import { PRIVATE_DEFAULT_LOCAL_DIR, PrivateStorageConfigurationError, readPrivateStorageConfig, type PrivateStorageConfig } from "../../platform/files/config";
 
 import { isDevelopmentRuntime } from "../ai/data-policy";
 
@@ -45,7 +44,6 @@ export class AttachmentConfigurationError extends Error {
 }
 
 export const ATTACHMENT_DEFAULT_LOCAL_DIR = PRIVATE_DEFAULT_LOCAL_DIR;
-export const ATTACHMENT_DEFAULT_S3_REGION = PRIVATE_DEFAULT_S3_REGION;
 export const CLAMAV_DEFAULT_TIMEOUT_MS = 60_000;
 export const CLAMAV_TIMEOUT_RANGE_MS = Object.freeze({ min: 1_000, max: 600_000 });
 

@@ -23,7 +23,6 @@ export const RISK_TABLE_VIEW_SCHEMA_VERSION = 1;
 export const RISK_TABLE_VIEW_KEYS = Object.freeze(["assessment-risks", "risk-register"] as const);
 export type RiskTableViewKey = typeof RISK_TABLE_VIEW_KEYS[number];
 export const RISK_TABLE_FILTER_KINDS = Object.freeze(["contains", "oneOf", "dateRange", "isEmpty", "present"] as const);
-export type RiskTableFilterKind = typeof RISK_TABLE_FILTER_KINDS[number];
 
 /** The record's bounds (18-01): 1 to 60 columns, 0 to 3 sort keys, 0 to 30 filters, 16,384 bytes serialised. */
 export const RISK_TABLE_VIEW_MAX_BYTES = 16_384;

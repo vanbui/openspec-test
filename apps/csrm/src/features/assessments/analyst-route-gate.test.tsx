@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -564,4 +564,3 @@ describe('the analyst risk import route and the record layout (WR-12)', () => {
     expectNoRecordRead();
   });
 });
-

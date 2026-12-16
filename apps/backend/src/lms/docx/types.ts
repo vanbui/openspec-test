@@ -111,20 +111,6 @@ export interface DocxParseResult {
     draft: DocxImportDraft;
     assets: Map<string, DocxImageAsset>;
 }
-export interface DocxEnrichmentInput {
-    result: DocxParseResult;
-    target: DocxEnrichmentTarget;
-}
-export type DocxEnrichmentTarget = {
-    type: 'module';
-    moduleDocumentId: string;
-} | {
-    type: 'entrance';
-    subjectLevelDocumentId: string;
-};
-export interface DocxEnrichmentResult {
-    draft: DocxImportDraft;
-}
 export type DocxImportErrorCode = 'file-too-large' | 'not-a-zip' | 'zip-unsupported' | 'zip-too-many-entries' | 'zip-too-large' | 'zip-unsafe-path' | 'zip-corrupt' | 'not-a-docx' | 'xml-doctype-rejected' | 'xml-malformed' | 'document-too-complex';
 export class DocxImportError extends Error {
     readonly code: DocxImportErrorCode;

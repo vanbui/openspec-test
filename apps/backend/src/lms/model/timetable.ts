@@ -4,6 +4,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { effectiveRelationIds, persistedRelationIds } from "./effective-relations";
 import { LMS_WRITE_ACTIONS, LmsDomainError, type LmsDocumentRule, type LmsRow, type LmsRuleContext } from "./rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 /*
  * docs/contract-gaps/lms-phase-19-timetable-attendance.md items 1 and 2: the invariants of sessions and attendance.
@@ -35,7 +36,7 @@ export async function withTrustedSessionChange<T>(host: Core.Strapi, documentId:
 async function trusted(host: Core.Strapi, documentId: string | undefined) {
   const cap = trustedChanges.getStore();
   return !!documentId && !!cap?.active && cap.host === host && cap.ids.has(documentId)
-    && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx;
+    && await isWithinTransaction(host, cap.trx);
 }
 // Document creates bind their generated id in beforeCreate; updates hold the parent class lock.
 // The scope admits initial attachments or unchanged fields, never changes to protected fields.
@@ -230,9 +231,9 @@ export function registerSessionChangeGuard(host: Core.Strapi, translate: (error:
       const create = sessionDocumentWrite.getStore();
       // Strapi assigns the new documentId after beforeCreate; bind the create scope to the row it just inserted.
       if (attach && row && create?.active && create.creating && create.host === host && create.documentId === undefined
-        && host.db.inTransaction() && (await host.db.transaction()).get() === create.trx) create.documentId = row.documentId as string;
+        && await isWithinTransaction(host, create.trx)) create.documentId = row.documentId as string;
       const managed = row && create?.active && create.host === host && create.documentId === row.documentId
-        && host.db.inTransaction() && (await host.db.transaction()).get() === create.trx;
+        && await isWithinTransaction(host, create.trx);
       if (row && !await trusted(host, row.documentId) && !(managed && create?.creating)) {
         // A raw "no-op" can race the trusted writer between lifecycle check and SQL. Only the class-locked
         // Document Service scope may prove unchanged fields; unmanaged protected-field writes always refuse.

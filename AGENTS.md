@@ -32,6 +32,8 @@ IdamBox Cyber Risk Manager (CSRM) is a Turborepo application with Strapi at `app
 - Add automated tests with every material workflow.
 - Do not introduce a dependency without a concrete reason.
 - Prefer maintainability and clarity over clever abstractions.
+- Before writing a helper, search the app's shared modules and `packages/*` for one that does the job.
+- Before removing a backend operation, or a web call to one, check the other side: both web apps, the backend tests, `docs/references/served-operations.json` and midPoint's SCIM calls. `pnpm unused` finds unused files, exports, types and dependencies; it can't see an operation that nothing calls.
 
 ## Non-Negotiables
 

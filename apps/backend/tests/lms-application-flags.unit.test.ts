@@ -14,7 +14,6 @@ import {
   isApplicationUsable,
   readApplicationEnablement,
 } from "../src/platform/application-config";
-import { cancelScheduledJobs } from "./helpers/lms-disposable-database";
 
 /*
  * Plan 01-04 (docs/contract-gaps/lms-application-flags.md, P1-16, P1-17): one parser for the application flags, the
@@ -247,9 +246,10 @@ test("production content types stay registered and the generic gate is mounted u
     await rm(databaseFilename, { force: true });
     const compiled = await strapiPackage.compileStrapi({ appDir });
     const boot = async () => {
-      const strapi = await strapiPackage.createStrapi(compiled).load();
-      (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
-      return strapi;
+      const created = strapiPackage.createStrapi(compiled) as unknown as { load: () => Promise<RunningStrapi>; cron: { destroy: () => void } };
+      // A refused boot has already scheduled Strapi's telemetry job, whose timer would keep this process alive.
+      try { return await created.load(); }
+      finally { created.cron.destroy(); }
     };
 
     const registrations: string[][] = [];
@@ -273,7 +273,6 @@ test("production content types stay registered and the generic gate is mounted u
           assert.ok(mounted.some((route) => route.method === "GET" && route.path === "/v1/me/access"), "API_ROUTES_NOT_COLLECTED");
         } finally {
           await strapi.destroy();
-          cancelScheduledJobs();
         }
       });
     }
@@ -282,11 +281,9 @@ test("production content types stay registered and the generic gate is mounted u
 
     await withFlags({ IDAMBOX_APP_CSRM_ENABLED: "true", IDAMBOX_APP_LMS_ENABLED: "yes" }, async () => {
       await assert.rejects(boot(), /IDAMBOX_APP_LMS_ENABLED must be exactly/, "MALFORMED_FLAG_BOOTED");
-      cancelScheduledJobs();
     });
     await withFlags({ csrmAppIsEnabled: "true" }, async () => {
       await assert.rejects(boot(), /csrmAppIsEnabled was renamed to IDAMBOX_APP_CSRM_ENABLED/, "RETIRED_FLAG_BOOTED");
-      cancelScheduledJobs();
     });
   } finally {
     await rm(databaseFilename, { force: true });

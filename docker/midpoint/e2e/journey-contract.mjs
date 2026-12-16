@@ -26,7 +26,7 @@ export async function readLocalContractReferences(directory) {
     const { stdout } = await promisify(execFile)('git', ['-C', root, 'rev-parse', 'HEAD'], { timeout: 3000 });
     const commit = stdout.trim(); requireFact(/^[0-9a-f]{40}$/.test(commit), 'JOURNEY_CONTRACT_SOURCES');
     const pom = await readFile(path.join(root, 'pom.xml'), 'utf8');
-    requireFact(/<version>26\.6\.1<\/version>/.test(pom), 'JOURNEY_CONTRACT_SOURCES');
+    requireFact(/<version>26\.8\.3<\/version>/.test(pom), 'JOURNEY_CONTRACT_SOURCES');
     const file = 'services/src/main/java/org/keycloak/services/resources/admin/UserResource.java';
     const target = await realpath(path.join(root, file));
     requireFact(target.startsWith(`${root}${path.sep}`), 'JOURNEY_CONTRACT_SOURCES');
@@ -35,7 +35,7 @@ export async function readLocalContractReferences(directory) {
     return needles.map(term => {
       const line = lines.findIndex(value => value.includes(term)) + 1;
       requireFact(line > 0, 'JOURNEY_CONTRACT_SOURCES');
-      return { version: '26.6.1', commit, file, line };
+      return { version: '26.8.3', commit, file, line };
     });
   } catch { throw error('JOURNEY_CONTRACT_SOURCES'); }
 }
@@ -142,7 +142,7 @@ export async function runKeycloakProbe(runtime, { runId = randomBytes(6).toStrin
     requireFact(receipt?.received === true && receipt.fresh === true, 'JOURNEY_CONTRACT_MAIL'); return receipt;
   }
   try {
-    requireFact(await call('version') === '26.6.1', 'JOURNEY_CONTRACT_VERSION');
+    requireFact(await call('version') === '26.8.3', 'JOURNEY_CONTRACT_VERSION');
     original = await call('snapshotSmtp'); snapshot = true;
     await call('setSmtp', smtp);
     await status(await person()); cases.push({ case: 'A1', outcome: 'passed', status: 204 });
@@ -199,7 +199,7 @@ export async function runKeycloakProbe(runtime, { runId = randomBytes(6).toStrin
     if (cleanupFailed) { if (first) first.cleanupCode = 'JOURNEY_CONTRACT_CLEANUP'; else first = error('JOURNEY_CONTRACT_CLEANUP'); }
   }
   if (first) throw first;
-  return { keycloak: '26.6.1', cases, cleanup: true, liveAcceptance: false };
+  return { keycloak: '26.8.3', cases, cleanup: true, liveAcceptance: false };
 }
 
 export async function probeKeycloak({ env, runtime, ...options }) {

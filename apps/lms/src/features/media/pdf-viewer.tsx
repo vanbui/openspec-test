@@ -167,4 +167,3 @@ function Reader({ fileId, scope }: { fileId: string; scope: string }) {
 function IconButton({ label, children, ...props }: { label: string; children: ReactNode } & Omit<ComponentProps<typeof Button>, 'aria-label' | 'title' | 'variant'>) {
   return <Button variant="outline" className="lms-icon-button" aria-label={label} title={label} {...props}>{children}</Button>;
 }
-export { PdfViewer as PDFViewer };

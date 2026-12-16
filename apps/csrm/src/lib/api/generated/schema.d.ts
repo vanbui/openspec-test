@@ -13905,8 +13905,6 @@ export interface components {
             order?: number;
             /** @description A JSON field */
             answer?: unknown;
-            /** @description A text field */
-            reviewComment?: string;
             /** @description A datetime field */
             createdAt?: string;
             /** @description A datetime field */
@@ -24180,7 +24178,7 @@ export interface operations {
     "csrm-question/get/csrm_questions": {
         parameters: {
             query?: {
-                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[];
+                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[];
                 filters?: {
                     [key: string]: unknown;
                 };
@@ -24199,7 +24197,7 @@ export interface operations {
                     /** @description Maximum number of entries to return */
                     limit: number;
                 });
-                sort?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt") | ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[] | {
+                sort?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt") | ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[] | {
                     [key: string]: "asc" | "desc";
                 } | {
                     [key: string]: "asc" | "desc";
@@ -24241,8 +24239,6 @@ export interface operations {
                             order?: number;
                             /** @description A JSON field */
                             answer?: unknown;
-                            /** @description A text field */
-                            reviewComment?: string;
                             /** @description A datetime field */
                             createdAt?: string;
                             /** @description A datetime field */
@@ -24298,7 +24294,7 @@ export interface operations {
     "csrm-question/post/csrm_questions": {
         parameters: {
             query?: {
-                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[];
+                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[];
                 populate?: "*" | "questionnaire" | "questionnaire"[];
             };
             header?: never;
@@ -24324,8 +24320,6 @@ export interface operations {
                         order?: number;
                         /** @description A JSON field */
                         answer?: unknown;
-                        /** @description A text field */
-                        reviewComment?: string;
                         /**
                          * @description A datetime field
                          * @default 2026-08-08T10:27:09.897Z
@@ -24370,8 +24364,6 @@ export interface operations {
                             order?: number;
                             /** @description A JSON field */
                             answer?: unknown;
-                            /** @description A text field */
-                            reviewComment?: string;
                             /** @description A datetime field */
                             createdAt?: string;
                             /** @description A datetime field */
@@ -24427,12 +24419,12 @@ export interface operations {
     "csrm-question/get/csrm_questions_by_id": {
         parameters: {
             query?: {
-                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[];
+                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[];
                 populate?: "*" | "questionnaire" | "questionnaire"[];
                 filters?: {
                     [key: string]: unknown;
                 };
-                sort?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt") | ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[] | {
+                sort?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt") | ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[] | {
                     [key: string]: "asc" | "desc";
                 } | {
                     [key: string]: "asc" | "desc";
@@ -24475,8 +24467,6 @@ export interface operations {
                             order?: number;
                             /** @description A JSON field */
                             answer?: unknown;
-                            /** @description A text field */
-                            reviewComment?: string;
                             /** @description A datetime field */
                             createdAt?: string;
                             /** @description A datetime field */
@@ -24532,7 +24522,7 @@ export interface operations {
     "csrm-question/put/csrm_questions_by_id": {
         parameters: {
             query?: {
-                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[];
+                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[];
                 populate?: "*" | "questionnaire" | "questionnaire"[];
             };
             header?: never;
@@ -24560,8 +24550,6 @@ export interface operations {
                         order?: number;
                         /** @description A JSON field */
                         answer?: unknown;
-                        /** @description A text field */
-                        reviewComment?: string;
                         /**
                          * @description A datetime field
                          * @default 2026-08-08T10:27:09.901Z
@@ -24606,8 +24594,6 @@ export interface operations {
                             order?: number;
                             /** @description A JSON field */
                             answer?: unknown;
-                            /** @description A text field */
-                            reviewComment?: string;
                             /** @description A datetime field */
                             createdAt?: string;
                             /** @description A datetime field */
@@ -24663,7 +24649,7 @@ export interface operations {
     "csrm-question/delete/csrm_questions_by_id": {
         parameters: {
             query?: {
-                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "reviewComment" | "createdAt" | "updatedAt" | "publishedAt")[];
+                fields?: ("questionText" | "helpText" | "answerType" | "options" | "order" | "answer" | "createdAt" | "updatedAt" | "publishedAt")[];
                 populate?: "*" | "questionnaire" | "questionnaire"[];
                 filters?: {
                     [key: string]: unknown;
@@ -24706,8 +24692,6 @@ export interface operations {
                             order?: number;
                             /** @description A JSON field */
                             answer?: unknown;
-                            /** @description A text field */
-                            reviewComment?: string;
                             /** @description A datetime field */
                             createdAt?: string;
                             /** @description A datetime field */

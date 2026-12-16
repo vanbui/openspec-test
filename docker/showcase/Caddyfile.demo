@@ -1,8 +1,9 @@
 # The Demo environment's edge (EDGE-01, EDGE-02). Let's Encrypt certificates over the
 # HTTP-01 challenge on port 80, which otherwise redirects to https. One shared password
 # guards the consoles: midPoint, Mailpit, Strapi's /admin and Keycloak's admin console.
-# SCIM never comes this way; midPoint reaches the backend on the Compose network.
-# See infra/demo/README.md and 05-CONTEXT.md, D-05.
+# SCIM never comes this way: midPoint reaches the backend on the Compose network, and the
+# edge refuses the path. See infra/demo/README.md, 05-CONTEXT.md, D-05, and platform
+# 03-CONTEXT.md, D-04 and D-05.
 (public) {
 	header Strict-Transport-Security "max-age=31536000"
 }
@@ -23,8 +24,13 @@
 
 # An admin console's own API calls carry its Bearer token in the Authorization header,
 # where basic auth would need it, so those pass to the console, which checks the token.
-# Everything else under /admin, the sign-in page included, is behind the gate.
+# Everything else under /admin is behind the gate. The paths in @sign_in take no token:
+# the console answers them for anyone, so a Bearer header never opens the gate for them.
 (admin_gate) {
+	@sign_in path {args[1:]}
+	handle @sign_in {
+		import gated_proxy {args[0]}
+	}
 	@admin_ui {
 		path /admin /admin/*
 		not header Authorization "Bearer *"
@@ -37,24 +43,59 @@
 	}
 }
 
+# Body limits, so a large body is refused before an application holds it (R-08-04). The
+# four pages that add files take a 25 MiB file; apps/backend/README.md has the table.
 csrm.{$IDAMBOX_DOMAIN} {
 	import public
+	@adds_files path_regexp ^/app/(requests/[^/]+(/edit)?|review/requests/[^/]+)/?$
+	@other not path_regexp ^/app/(requests/[^/]+(/edit)?|review/requests/[^/]+)/?$
+	request_body @adds_files {
+		max_size 27MiB
+	}
+	request_body @other {
+		max_size 6MiB
+	}
 	reverse_proxy idambox-csrm:3000
 }
 
 lms.{$IDAMBOX_DOMAIN} {
 	import public
+	request_body {
+		max_size 4MiB
+	}
 	reverse_proxy idambox-lms:3001
 }
 
 auth.{$IDAMBOX_DOMAIN} {
 	import public
-	import admin_gate keycloak:8080
+	request_body {
+		max_size 1MiB
+	}
+	# The master realm signs in the bootstrap administrator and nobody else.
+	import admin_gate keycloak:8080 /realms/master /realms/master/*
 }
 
 api.{$IDAMBOX_DOMAIN} {
 	import public
-	import admin_gate idambox-backend:1337
+	# The Media Library takes a video, and the LMS admin pages a scanned PDF.
+	@library path /upload /upload/*
+	@lms_admin path /lms/*
+	@other not path /upload /upload/* /lms/*
+	request_body @library {
+		max_size 501MiB
+	}
+	request_body @lms_admin {
+		max_size 51MiB
+	}
+	request_body @other {
+		max_size 6MiB
+	}
+	# Bootstrap creates the first administrator, so nobody registers one from outside.
+	@refused path /scim /scim/* /admin/register-admin /admin/register-admin/*
+	handle @refused {
+		respond 404
+	}
+	import admin_gate idambox-backend:1337 /admin/login /admin/login/* /admin/register /admin/register/* /admin/registration-info /admin/registration-info/* /admin/forgot-password /admin/forgot-password/* /admin/reset-password /admin/reset-password/*
 }
 
 midpoint.{$IDAMBOX_DOMAIN} {

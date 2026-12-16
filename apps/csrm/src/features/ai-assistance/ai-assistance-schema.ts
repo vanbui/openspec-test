@@ -126,7 +126,6 @@ export const aiRunContextSummarySchema = z.object({
   instruction: aiRunContextInstructionSchema.nullable(),
   riskProposals: aiRunContextRiskProposalsSchema.nullable(),
 }).strict();
-export type AiRunContextSummary = z.infer<typeof aiRunContextSummarySchema>;
 
 /* D-25: what an AI run used and how it ended. Never the proposal. */
 export const aiRunSchema = z.object({

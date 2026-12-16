@@ -4,6 +4,7 @@ import type { Knex } from "knex";
 import { admittedFunctionApiGrants, type GateState } from "../../platform/function-api-gate";
 import { lmsScopeDecision } from "../../policies/lms-record-scope";
 import { LmsDomainError } from "../model/rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 export type AdminActor = Readonly<{ kind: "idambox"; documentId: string; operation: string }>;
 const actors = new WeakMap<AdminActor, Core.Strapi>();
@@ -58,7 +59,7 @@ export async function consumeAdminEvent(host: Core.Strapi, data: object, targetT
   const cap = intents.getStore();
   if (!cap || !cap.active || cap.consumed || cap.host !== host || cap.data !== data || cap.targetType !== targetType
     || cap.targetDocumentId !== targetDocumentId || cap.actor.documentId !== actorId || cap.operation !== cap.actor.operation
-    || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) {
+    || !await isWithinTransaction(host, cap.trx)) {
     throw new LmsDomainError("LMS_ADMIN_CONTEXT_REQUIRED", "A transaction-bound event capability is required.");
   }
   await requireAdminActor(host, cap.actor);

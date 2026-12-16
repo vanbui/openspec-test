@@ -6,7 +6,7 @@
 
 # --- Stage 1: build the connector bundle from the pinned tag -------------------
 # The connector's Gradle 7.2 wrapper needs a JDK no newer than 16.
-FROM gradle:7.2-jdk11 AS connector
+FROM gradle:7.2-jdk11@sha256:cc469186ac553a03be40cd95dee129357e2476573e4194e1285674f38dcfc3d1 AS connector
 
 ARG SCIM2_CONNECTOR_TAG=V1.2.9
 ARG SCIM2_CONNECTOR_COMMIT=05c404bbecf9c28938e2183411c7b04b4f8f4226
@@ -29,7 +29,7 @@ RUN BUILD_NUMBER=0 gradle --no-daemon --quiet fatJar -x test \
  && git rev-parse HEAD > /out/source-commit.txt
 
 # --- Stage 2: midPoint runtime ------------------------------------------------
-FROM evolveum/midpoint:4.8.14-alpine
+FROM evolveum/midpoint:4.8.14-alpine@sha256:1a2642d5d6810297f6bc3bb2affbd1ae2c538a2c73df37c5f7d936e0c802af2c
 
 # psql lets init.sh probe the repository and audit schemas directly.
 RUN apk add --no-cache postgresql16-client

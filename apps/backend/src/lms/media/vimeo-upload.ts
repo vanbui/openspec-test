@@ -99,7 +99,6 @@ function assertProviderId(providerId: string): void {
 
 export type VimeoUploadState = { status: string; uploadLink?: string };
 export type VimeoVideoDetails = { videoThumbnailUrl?: string; videoDuration?: number };
-export type VimeoUploadClient = ReturnType<typeof createVimeoUploadClient>;
 
 export function createVimeoUploadClient(config: VideoUploadConfiguration | null | undefined, transport: typeof fetch = globalThis.fetch) {
   const configured = videoUploadConfigured(config);

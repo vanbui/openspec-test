@@ -12515,7 +12515,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -12541,7 +12540,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -12650,7 +12648,6 @@
                     "options",
                     "order",
                     "answer",
-                    "reviewComment",
                     "createdAt",
                     "updatedAt",
                     "publishedAt"
@@ -12667,7 +12664,6 @@
                       "options",
                       "order",
                       "answer",
-                      "reviewComment",
                       "createdAt",
                       "updatedAt",
                       "publishedAt"
@@ -12685,7 +12681,6 @@
                       "options",
                       "order",
                       "answer",
-                      "reviewComment",
                       "createdAt",
                       "updatedAt",
                       "publishedAt"
@@ -12712,7 +12707,6 @@
                         "options",
                         "order",
                         "answer",
-                        "reviewComment",
                         "createdAt",
                         "updatedAt",
                         "publishedAt"
@@ -12823,10 +12817,6 @@
                           "answer": {
                             "description": "A JSON field"
                           },
-                          "reviewComment": {
-                            "description": "A text field",
-                            "type": "string"
-                          },
                           "createdAt": {
                             "description": "A datetime field",
                             "type": "string"
@@ -12905,7 +12895,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13003,10 +12992,6 @@
                         },
                         "answer": {
                           "description": "A JSON field"
-                        },
-                        "reviewComment": {
-                          "description": "A text field",
-                          "type": "string"
                         },
                         "createdAt": {
                           "description": "A datetime field",
@@ -13106,10 +13091,6 @@
                       "answer": {
                         "description": "A JSON field"
                       },
-                      "reviewComment": {
-                        "description": "A text field",
-                        "type": "string"
-                      },
                       "publishedAt": {
                         "description": "A datetime field",
                         "default": "2026-08-08T10:27:09.897Z",
@@ -13174,7 +13155,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13235,7 +13215,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13262,7 +13241,6 @@
                     "options",
                     "order",
                     "answer",
-                    "reviewComment",
                     "createdAt",
                     "updatedAt",
                     "publishedAt"
@@ -13279,7 +13257,6 @@
                       "options",
                       "order",
                       "answer",
-                      "reviewComment",
                       "createdAt",
                       "updatedAt",
                       "publishedAt"
@@ -13297,7 +13274,6 @@
                       "options",
                       "order",
                       "answer",
-                      "reviewComment",
                       "createdAt",
                       "updatedAt",
                       "publishedAt"
@@ -13324,7 +13300,6 @@
                         "options",
                         "order",
                         "answer",
-                        "reviewComment",
                         "createdAt",
                         "updatedAt",
                         "publishedAt"
@@ -13397,10 +13372,6 @@
                         },
                         "answer": {
                           "description": "A JSON field"
-                        },
-                        "reviewComment": {
-                          "description": "A text field",
-                          "type": "string"
                         },
                         "createdAt": {
                           "description": "A datetime field",
@@ -13491,7 +13462,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13589,10 +13559,6 @@
                         },
                         "answer": {
                           "description": "A JSON field"
-                        },
-                        "reviewComment": {
-                          "description": "A text field",
-                          "type": "string"
                         },
                         "createdAt": {
                           "description": "A datetime field",
@@ -13692,10 +13658,6 @@
                       "answer": {
                         "description": "A JSON field"
                       },
-                      "reviewComment": {
-                        "description": "A text field",
-                        "type": "string"
-                      },
                       "publishedAt": {
                         "description": "A datetime field",
                         "default": "2026-08-08T10:27:09.901Z",
@@ -13753,7 +13715,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13814,7 +13775,6 @@
                   "options",
                   "order",
                   "answer",
-                  "reviewComment",
                   "createdAt",
                   "updatedAt",
                   "publishedAt"
@@ -13878,10 +13838,6 @@
                         },
                         "answer": {
                           "description": "A JSON field"
-                        },
-                        "reviewComment": {
-                          "description": "A text field",
-                          "type": "string"
                         },
                         "createdAt": {
                           "description": "A datetime field",
@@ -69198,10 +69154,6 @@
           },
           "answer": {
             "description": "A JSON field"
-          },
-          "reviewComment": {
-            "description": "A text field",
-            "type": "string"
           },
           "createdAt": {
             "description": "A datetime field",

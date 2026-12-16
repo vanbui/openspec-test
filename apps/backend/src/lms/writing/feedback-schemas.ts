@@ -68,7 +68,6 @@ export function feedbackCriteriaSchema(limits: FeedbackLimits = FEEDBACK_LIMITS)
     if (!Number.isSafeInteger(maximum)) ctx.addIssue({ code: "custom", message: "Unsafe possible rubric total" });
   });
 }
-export type FeedbackCriteria = z.infer<ReturnType<typeof feedbackCriteriaSchema>>;
 
 /** The structural (transport-representable) shapes, before dynamic criterion membership is applied. */
 function structuralShapes(limits: FeedbackLimits) {

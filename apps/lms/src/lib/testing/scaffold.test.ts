@@ -12,7 +12,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 describe('LMS scaffold configuration', () => {
   it('pins the application stack and strict compiler', () => {
     expect(packageJson.name).toBe('@idambox/lms');
-    expect(packageJson.dependencies.next).toBe('16.3.6');
+    expect(packageJson.dependencies.next).toBe('16.4.6');
     expect(packageJson.dependencies.react).toBe('19.2.4');
     expect(packageJson.dependencies['react-dom']).toBe('19.2.4');
     expect(tsconfig.compilerOptions.strict).toBe(true);

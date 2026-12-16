@@ -666,7 +666,8 @@ const roleCookiesSet = (response: APIResponse) => response.headersArray()
 
 test('a cross-origin Server Action request is refused before any action runs', async ({ page }) => {
   const webOrigin = new URL(requireRunValue('CSRM_E2E_WEB_ORIGIN')).origin;
-  const fetchAction = { 'Next-Action': '0'.repeat(40), 'Content-Type': 'text/plain;charset=UTF-8' };
+  // 42 characters, the length of a real action id: Next answers any other length 400 before it looks the id up.
+  const fetchAction = { 'Next-Action': '0'.repeat(42), 'Content-Type': 'text/plain;charset=UTF-8' };
 
   // The fetch-action probe: refused on origin (500) before the unknown id is even looked up.
   const foreign = await page.request.post('/sign-in', { headers: { ...fetchAction, Origin: 'https://evil.example' }, data: '[]', maxRedirects: 0 });
@@ -674,7 +675,7 @@ test('a cross-origin Server Action request is refused before any action runs', a
   expect(roleCookiesSet(foreign), 'the refused request sets no session cookie').toEqual([]);
   const sameOrigin = await page.request.post('/sign-in', { headers: { ...fetchAction, Origin: webOrigin }, data: '[]', maxRedirects: 0 });
   expect(sameOrigin.status(), 'the same request from the web origin passes the origin check').not.toBe(500);
-  expect(sameOrigin.status(), 'and is then refused only because no such action exists').toBe(404);
+  expect(sameOrigin.status(), 'and is then refused only because no such action exists').toBe(409);
 
   // The real sign-in form action, posted the way a cross-site form would post it.
   const signInHtml = await (await page.request.get('/sign-in?returnTo=%2Fapp')).text();

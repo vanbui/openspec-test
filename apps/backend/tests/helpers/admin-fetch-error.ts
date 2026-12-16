@@ -1,4 +1,4 @@
-// Mirrors @strapi/admin 5.51 dist/admin/admin/src/utils/getFetchClient.mjs lines 129-136 and 220-223:
+// Mirrors @strapi/admin 5.66 dist/admin/admin/src/utils/getFetchClient.js, `FetchError` and the `!response.ok` branch:
 // `new FetchError(result.error.message, { data: result })`, then `fetchError.status = response.status`.
 export function fetchError(status: number, message?: string) {
   const data = { data: null, error: { status, name: "Error", message: message ?? "" } };

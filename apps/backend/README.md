@@ -102,6 +102,10 @@ For development without Keycloak, keep web OIDC and backend token verification o
 
 `GET /api/v1/me/access` uses the same strategy for both applications (default `application=csrm`) and returns the caller's own display name, menu Functions and granted FunctionApi operations. Every Role holds it, and the web derives its navigation from it.
 
+## Upload routes
+
+`global::multipart-boundary` refuses a multipart request before anything reads its body: 415 on a path that takes no file, and 413 over the route's own limit plus 1 MiB. A body without a declared length, which is how both web applications send a form, is counted as it arrives and stopped at the same limit. The admin Media Library takes the largest files, so its uploads also answer 401 here without an active administrator session. **A new route that takes a file must be added to `UPLOAD_ROUTES`** in `src/middlewares/multipart-boundary.ts`. A unit test fails when the list and the code that reads `request.files` differ.
+
 ## Request attachments (Phase 14)
 
 Requestors and Security Analysts add files to a request (COLLAB-02). Strapi screens every file (type by content, size, name, malware scan), stores it privately byte for byte, and serves it only through `GET /api/v1/assessment_requests/{requestId}/attachments/{attachmentId}/content` to a person who may read the request. No storage URL ever leaves Strapi. The design and its decisions are in `docs/contract-gaps/phase-14-request-attachments.md` and `.planning/workstreams/csrm/phases/14-request-attachments/14-CONTEXT.md` (D-06 to D-25).
@@ -197,7 +201,9 @@ The web's Server Action body limit is 26 MB so that a file can be added, and the
 | `/app/requests/new`, `/app/requests/{id}`, `/app/requests/{id}/edit`, `/app/review/requests/{id}` | 27 MiB |
 | Everything else | 6 MiB |
 
-Strapi is never reached by browsers. If a proxy sits between the web and Strapi, it must allow 27 MiB on `POST /api/v1/assessment_requests/{id}/attachments`; Strapi refuses any file over 26,214,400 bytes itself.
+`docker/showcase/Caddyfile.demo` does this for the Demo environment, with limits for Strapi and Keycloak as well, because that edge also publishes them.
+
+CSRM's and LMS's browsers never reach Strapi; administrators' browsers do. If a proxy sits between the web and Strapi, it must allow 27 MiB on `POST /api/v1/assessment_requests/{id}/attachments`; Strapi refuses any file over 26,214,400 bytes itself.
 
 ### Strapi administrators and the Media Library
 

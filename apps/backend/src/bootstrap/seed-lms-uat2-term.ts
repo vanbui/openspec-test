@@ -22,7 +22,6 @@ import { centreDay } from "../lms/timetable/centre-time";
  * are server-owned and are created through the product instead (see the UAT JOURNEYS.md).
  */
 
-export const UAT2_PREFIX = "UAT2:";
 export const UAT2_EMAIL_DOMAIN = "example.test";
 
 const USER = "api::idambox-user.idambox-user";

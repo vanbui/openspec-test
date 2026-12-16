@@ -12,7 +12,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv, renderDemoEnv } from '../../docker/showcase/lib.mjs';
-import { assertSha, PARAMETER_PATH, REGION } from './lib.mjs';
+import { assertSha, METADATA_GUARD, metadataGuardUnit, PARAMETER_PATH, REGION } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ENV_FILE = '/opt/idambox/demo.env';
@@ -36,8 +36,18 @@ function readParameters() {
   return answer.Parameters.map(({ Name, Value }) => [Name, Value]);
 }
 
+/** Before the stack starts, so no container it starts ever reaches the role's credentials (platform 03-CONTEXT D-06). */
+function guardMetadata() {
+  writeFileSync(`/etc/systemd/system/${METADATA_GUARD}`, metadataGuardUnit(), { mode: 0o644 });
+  run('systemctl', ['daemon-reload']);
+  run('systemctl', ['enable', METADATA_GUARD], { name: 'enabling the metadata guard' });
+  run('systemctl', ['restart', METADATA_GUARD], { name: 'starting the metadata guard' });
+  log('only the backend container can reach the instance role');
+}
+
 function deploy(sha) {
   assertSha(sha);
+  guardMetadata();
   const previous = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, 'utf8')) : new Map();
   const text = renderDemoEnv(readFileSync(path.join(ROOT, 'docker/showcase/showcase.env.example'), 'utf8'),
     { parameters: readParameters(), imageTag: sha, previous });

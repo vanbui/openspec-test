@@ -18,7 +18,6 @@ import {
   type SettingKey,
   type SettingProblem,
   type SettingSummary,
-  type SettingValue,
 } from './configuration-domain';
 
 /*
@@ -125,5 +124,4 @@ export type ConfigurationSettingDetailResponse = z.infer<typeof configurationSet
 /* The parsed shapes are the domain module's types, which the client modules read without this module. */
 export const asSettingSummary = (setting: z.infer<typeof configurationSettingSchema>): SettingSummary => setting as SettingSummary;
 export const asSettingDetail = (setting: z.infer<typeof configurationSettingDetailSchema>): SettingDetail => setting as SettingDetail;
-export const asSettingValue = (value: z.infer<typeof settingValueSchema>): SettingValue => value;
 export const asSettingProblems = (problems: z.infer<typeof settingProblemsSchema>): SettingProblem[] => problems;

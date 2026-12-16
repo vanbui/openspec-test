@@ -65,7 +65,6 @@ export const markingSaveInputSchema = z.strictObject({
 export const markingReadInputSchema = z.strictObject({ submissionId: documentIdSchema, scope: z.string().min(1).max(128) });
 /** TUT-12 (lms-phase-17-amend-published-mark): the complete new mark and the required note to the Student. */
 export const markingAmendInputSchema = markingSaveInputSchema.extend({ finalScore: points, amendmentNote: z.string().trim().min(1).max(500) });
-export type MarkingAmendInput = z.infer<typeof markingAmendInputSchema>;
 export type TutorMarking = z.infer<typeof tutorMarkingResponseSchema>['data'];
 export type MarkingCriterion = z.infer<typeof markingCriterionSchema>;
 export type MarkingSaveInput = z.infer<typeof markingSaveInputSchema>;

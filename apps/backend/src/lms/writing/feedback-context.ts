@@ -52,7 +52,6 @@ const storedContextSchema = z.object({
   }),
   settings: z.object({ feedbackPrompt: z.string().nullish(), correctionPrompt: z.string().nullish(), rubricPrompt: z.string().nullish() }).nullish(),
 });
-export type StoredFeedbackContext = z.input<typeof storedContextSchema>;
 
 /** Reads the submission (with homework → criteria/tiers and module → class → subjectLevel → level) and the writing settings. */
 export type FeedbackContextReader = (submissionDocumentId: string) => Promise<unknown>;

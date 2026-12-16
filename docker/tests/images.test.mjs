@@ -1,7 +1,7 @@
 // Static guardrails for the production images and the base Compose file. No Docker needed:
 //   node --test docker/tests/images.test.mjs
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -23,6 +23,29 @@ const appServices = [...serviceBlock.matchAll(/^  ([a-z][a-z_-]*):$/gm)]
   .map(([, name]) => name)
   .filter((name) => !infrastructure.includes(name) && !optIn.includes(name));
 const images = [...composeFile.matchAll(/dockerfile: docker\/(idambox-[a-z]+)\/Dockerfile/g)].map(([, image]) => image);
+
+test('every third-party image is pinned by version and digest', async () => {
+  const files = ['docker/docker-compose.yaml', 'docker/docker-compose.local.yaml', 'docker/docker-compose.demo.yaml'];
+  const built = /^(idambox-(backend|csrm|lms):local|idambox\/midpoint:\S+|\$\{IDAMBOX_REGISTRY:\?\}\/\S+)$/;
+  for (const file of files) {
+    for (const [, image] of (await read(file)).matchAll(/^    image: (\S+)$/gm)) {
+      if (!built.test(image)) assert.match(image, /^[a-z.\/]+:v?\d[^@]*@sha256:[0-9a-f]{64}$/, `${file}: ${image}`);
+    }
+  }
+  for (const [, image] of (await read('docker/midpoint/Dockerfile')).matchAll(/^FROM (\S+)/gm)) assert.match(image, /@sha256:[0-9a-f]{64}$/, image);
+});
+
+test('workflows run actions pinned by commit, with read-only rights', async () => {
+  const workflows = (await readdir(new URL('../../.github/workflows/', import.meta.url))).map((name) => `.github/workflows/${name}`);
+  for (const file of [...workflows, '.github/actions/setup/action.yml']) {
+    const text = await read(file);
+    for (const [, action] of text.matchAll(/uses: (\S+)/g)) {
+      if (!action.startsWith('./')) assert.match(action, /@[0-9a-f]{40}$/, `${file}: ${action}`);
+    }
+    if (workflows.includes(file)) assert.match(text, /^permissions:\n  contents: read\n/m, file);
+    assert.doesNotMatch(text, /: write\b|write-all/, file);
+  }
+});
 
 test('the compose file names the application services and images', () => {
   for (const name of ['backend_data', 'idambox-backend', 'idambox-csrm', 'idambox-lms']) assert.ok(appServices.includes(name), name);
@@ -77,7 +100,7 @@ for (const image of images) {
     const dockerfile = await read(`docker/${image}/Dockerfile`);
     const froms = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map(([, from]) => from).filter((from) => !['base', 'prune', 'build'].includes(from));
     assert.ok(froms.length > 0);
-    for (const from of froms) assert.match(from, /^node:\d+\.\d+\.\d+-bookworm-slim$/);
+    for (const from of froms) assert.match(from, /^node:\d+\.\d+\.\d+-bookworm-slim@sha256:[0-9a-f]{64}$/);
     const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
     assert.match(runtime, /^ENV NODE_ENV=production$/m);
     assert.match(runtime, /^USER node$/m);

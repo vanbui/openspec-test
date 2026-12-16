@@ -8,6 +8,15 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "verifyEmail": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined)",
   "smtpServer": {
     "host": "mailpit",
     "port": "1025",
@@ -29,8 +38,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "jane",
-          "temporary": false
+          "secretData": "{\"value\":\"QZM3XkNbPWA1Wj85tB8u7qAK++0zhXnAXDyx1b9vu/o=\",\"salt\":\"OnqGp7dao+rBMSnYzhmP8A==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -46,8 +55,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "bob",
-          "temporary": false
+          "secretData": "{\"value\":\"cnfRWs2D/+b+nhKKNwpGCOOEB6G65StO8yNi0Mskjzc=\",\"salt\":\"ookM8ZC3qngPddjer32cIw==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -63,8 +72,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "riley",
-          "temporary": false
+          "secretData": "{\"value\":\"Tbhfx1jB5WiU9feBRjMhSpLu2WkfDRp/CtNV7MzN9gA=\",\"salt\":\"6o3gF//U9EEmK9pzfR062Q==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -80,8 +89,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "morgan",
-          "temporary": false
+          "secretData": "{\"value\":\"TJTNZZSrlNT8kQXD8N3OCtbtBJYAGtMGu2aQsDW0y4o=\",\"salt\":\"sqBH0mJF2dK1J9o5B3ogNQ==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -97,8 +106,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "avery",
-          "temporary": false
+          "secretData": "{\"value\":\"OaSh9qyHqWWi4OG9YW9kuWpWO3j51fufMaskLNK9w9I=\",\"salt\":\"3y5uHdvRthTpRQkGzdZC9A==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -114,8 +123,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "student.one",
-          "temporary": false
+          "secretData": "{\"value\":\"7/Jm683E/ED9Lb001SheJ+OFB1irSvh35kB7XZXUWI0=\",\"salt\":\"r0dv8VxyNzBhoeQNWTcuRQ==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -131,8 +140,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "student.two",
-          "temporary": false
+          "secretData": "{\"value\":\"Avcd6AMfi4AGa4aLQPB2GN7T+C1DqKuz3GlUVFPJCQI=\",\"salt\":\"jltVHru+ON7IU6iTnyWPog==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -148,8 +157,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "tutor",
-          "temporary": false
+          "secretData": "{\"value\":\"OmzNk9DqlhiEbd5zQsCWKuKqlMFohdrOZD5vuLWO3Gs=\",\"salt\":\"67S/LDiadAHISDYjP0UFHA==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -165,8 +174,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "tutor.analyst",
-          "temporary": false
+          "secretData": "{\"value\":\"PuSteEd0wmelwntp5R6bpGDWqMIhoDleQ8oYhj2CEXA=\",\"salt\":\"HbsVo9hXVCDL7Rb0T1iQzg==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -182,8 +191,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "student.year2",
-          "temporary": false
+          "secretData": "{\"value\":\"+sqcWX/Nu5fgYOn9EYB3n5nC9g+wqmaukQ1nlMrhklQ=\",\"salt\":\"eT507OO2OQfJzLzOWWNvYg==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -199,8 +208,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "student.year11",
-          "temporary": false
+          "secretData": "{\"value\":\"15WCC9eYAuh9K6WP99x4skYk5N3LlDMAs1CFTjfQR9k=\",\"salt\":\"BL6dt6/CktNhpSBHC35bgw==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -216,8 +225,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "tutor.two",
-          "temporary": false
+          "secretData": "{\"value\":\"WdnIP8ql3EAfA1hra02wQBpwLRHeA2i6DUPLNA0QqXg=\",\"salt\":\"ihTAdnW2MrbMvGshu3zrVQ==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -233,8 +242,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "parent",
-          "temporary": false
+          "secretData": "{\"value\":\"RXgZgU1s0zElXZ/rcMks/fdjNjDLAk3dN53rA35r3/Q=\",\"salt\":\"9OEOmyOSeclhPeVG4LCX4Q==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -250,8 +259,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "student.new",
-          "temporary": false
+          "secretData": "{\"value\":\"pYva7raowl53qMEf6MuG6ugvclDi4T/G/g8iJNcQFBE=\",\"salt\":\"4JUgFxTk/ojZoj1TtnzFkQ==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -267,8 +276,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "adminone",
-          "temporary": false
+          "secretData": "{\"value\":\"ty6RcIBgdAwSDwEKvN5HnCYO5j658DiyBDxF57atuQI=\",\"salt\":\"EoqCssHn9TVEPJ9f8TkOVw==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -284,8 +293,8 @@
       "credentials": [
         {
           "type": "password",
-          "value": "admintwo",
-          "temporary": false
+          "secretData": "{\"value\":\"unyqUGR0WRiEj2sE3VJph4FliRpFvYOpCUZ+AnqM5Ow=\",\"salt\":\"x7lYe2ls7NrWnitmS5af3w==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":5,\"algorithm\":\"argon2\",\"additionalParameters\":{\"hashLength\":[\"32\"],\"memory\":[\"7168\"],\"type\":[\"id\"],\"version\":[\"1.3\"],\"parallelism\":[\"1\"]}}"
         }
       ]
     },
@@ -427,6 +436,7 @@
       "redirectUris": [],
       "webOrigins": [],
       "defaultClientScopes": [
+        "kc-admin-api",
         "roles",
         "email",
         "profile"

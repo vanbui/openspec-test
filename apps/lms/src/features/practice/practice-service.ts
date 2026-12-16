@@ -126,12 +126,6 @@ export function createPracticeService(options: LmsServerClientOptions, identity:
 }
 export type PracticeAcknowledgement = Omit<Acknowledgement, 'explanation'> & { explanationHtml: SafeMathHtml | null };
 export type PracticeOutcome = Result<PracticeAcknowledgement>;
-export const getPracticePage = cache(async (subjectId?: string, query: unknown = {}) => {
-  const actor = await practiceIdentity();
-  if (!actor || (subjectId && !actor.operations.includes('GET:/api/v1/lms/practice/{subjectId}'))) return { status: 'refused' as const };
-  const result = await createPracticeService({ baseUrl: process.env.LMS_API_BASE_URL }).read(subjectId, query);
-  return result.status === 'available' ? { ...result, scope: actor.scope } : result;
-});
 
 /** /practice: the complete enrolled subject choices for an admitted Student. */
 export const getPracticeChoices = cache(async (): Promise<Result<SubjectChoice[]> & { scope?: string }> => {

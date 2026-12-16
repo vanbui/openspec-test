@@ -1,7 +1,7 @@
 import 'server-only';
 import { createLmsPublicClient, type LmsPublicClientOptions } from '@/lib/api/public-client';
 import { responseFailure, type Result } from '@/features/shell/result';
-import { PRIVACY_NOTICE_VERSION, enrolmentAcceptedSchema, publicCampusesSchema, publicClassesSchema, type EnrolmentForm, type FamilyForm } from './enrolment-schema';
+import { PRIVACY_NOTICE_VERSION, enrolmentAcceptedSchema, publicCampusesSchema, publicClassesSchema, type FamilyForm } from './enrolment-schema';
 
 export type CampusOption = { id: string; name: string };
 export type ClassOption = { id: string; name: string; campusId: string };
@@ -62,21 +62,5 @@ export function createEnrolmentService(options: LmsPublicClientOptions) {
         return { status: 'unavailable' };
       }
     },
-    async submit(form: EnrolmentForm): Promise<SubmitOutcome> {
-      try {
-        const { data, response } = await client().POST('/v1/lms/enrolments', { body: { data: withoutEmpty(form) } });
-        if (response.status === 400) return { status: 'invalid' };
-        const failure = responseFailure(response);
-        if (failure?.status === 'rate-limited') return failure.retryAt === undefined ? { status: 'rate-limited' } : { status: 'rate-limited', retryAt: failure.retryAt };
-        if (failure) return { status: 'unavailable' };
-        return enrolmentAcceptedSchema.safeParse(data).success ? { status: 'submitted' } : { status: 'unavailable' };
-      } catch {
-        return { status: 'unavailable' };
-      }
-    },
   };
-}
-
-function withoutEmpty(form: EnrolmentForm): EnrolmentForm {
-  return Object.fromEntries(Object.entries(form).filter(([, value]) => value !== undefined && value !== '')) as EnrolmentForm;
 }

@@ -5,7 +5,7 @@ import { createOidcAuthOptions } from '@idambox/web-auth/oidc';
 import { keycloakTokenTransport } from '@/lib/api/transport/keycloak-token-client';
 import type { OidcConfiguration } from './oidc-configuration';
 
-export { ACCESS_TOKEN_REFRESH_MARGIN_SECONDS, accessTokenNeedsRefresh } from '@idambox/web-auth/oidc';
+export { ACCESS_TOKEN_REFRESH_MARGIN_SECONDS } from '@idambox/web-auth/oidc';
 
 /** Supplies CSRM configuration and transport while preserving the public session shape. */
 export function oidcAuthOptions(config: OidcConfiguration, now: () => number = Date.now): NextAuthConfig {

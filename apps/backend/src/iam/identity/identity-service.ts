@@ -274,21 +274,3 @@ export function createIdentityService(strapi: Core.Strapi) {
     readForSource, listForSource,
   };
 }
-export const createFromSource = (strapi: Core.Strapi, principal: SourcePrincipal, input: SourceIdentityInput) => createIdentityService(strapi).createFromSource(principal, input);
-export function patchFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: IdentityPatchInput): Promise<IdentityOutcome<SourceIdentity>>;
-export function patchFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: SourceIdentityReduction): Promise<PatchOutcome>;
-export function patchFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: IdentityPatchInput | SourceIdentityReduction): Promise<PatchOutcome> {
-  const service = createIdentityService(strapi);
-  return isReduction(input) ? service.patchFromSource(principal, target, input)
-    : service.patchFromSource(principal, target, input as IdentityPatchInput);
-}
-export const readForSource = (strapi: Core.Strapi, principal: SourcePrincipal, documentId: string) => createIdentityService(strapi).readForSource(principal, documentId);
-export const listForSource = (strapi: Core.Strapi, principal: SourcePrincipal, input?: SourceIdentityListInput) => createIdentityService(strapi).listForSource(principal, input);
-export function replaceFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: SourceIdentityInput): Promise<IdentityOutcome<SourceIdentity>>;
-export function replaceFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: SourceIdentityReplacement): Promise<PatchOutcome>;
-export function replaceFromSource(strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, input: SourceIdentityInput | SourceIdentityReplacement): Promise<PatchOutcome> {
-  const service = createIdentityService(strapi);
-  return isReplacement(input) ? service.replaceFromSource(principal, target, input)
-    : service.replaceFromSource(principal, target, input as SourceIdentityInput);
-}
-export const deactivateFromSource = (strapi: Core.Strapi, principal: SourcePrincipal, target: SourceIdentityTarget, sourceDeletion = false) => createIdentityService(strapi).deactivateFromSource(principal, target, sourceDeletion);

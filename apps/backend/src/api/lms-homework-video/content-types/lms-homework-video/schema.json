@@ -9,7 +9,6 @@
     "description": { "type": "text" },
     "videoFile": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["videos"], "private": true },
     "videoProviderId": { "type": "string" },
-    "videoEmbedUrl": { "type": "string" },
     "videoThumbnailUrl": { "type": "string" },
     "videoDuration": { "type": "integer" },
     "uploadDate": { "type": "datetime" },

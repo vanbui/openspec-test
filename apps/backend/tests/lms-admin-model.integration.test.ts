@@ -78,7 +78,6 @@ bothEngines("administrative model blocks unmanaged lifecycle and association wri
     const previewData = { actor: "missing", kind: "STUDENTS", digest: "a".repeat(64), status: "READY", expiresAt: new Date().toISOString(), normalizedRows: [], diagnostics: [] };
     await assert.rejects(() => strapi.documents(preview as never).create({ data: previewData } as never), /LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN/);
     await assert.rejects(() => strapi.db.query(preview as never).create({ data: previewData }), /LMS_IMPORT_PREVIEW_WRITE_FORBIDDEN/);
-    const { appendLmsEvent } = require(path.resolve(__dirname, "../../../dist/src/lms/audit/event-log")) as typeof import("../src/lms/audit/event-log");
     const actor = await strapi.documents("api::idambox-user.idambox-user").create({ data: {
       username: "audit-actor", email: "actor@example.test", displayName: "Actor", accountStatus: "active", protected: false, grantsGeneration: 0,
     } });

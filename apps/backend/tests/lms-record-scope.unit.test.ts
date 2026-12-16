@@ -462,7 +462,7 @@ test("materialise accepts only one owned submitted attempt with a complete eligi
 
 test("nested module media projections contain safe summaries and namespaced files only", () => {
   const file = { documentId: id("file"), name: "lesson.pdf", mime: "application/pdf", size: 12, url: "private", provider: "secret", hash: "secret" };
-  const video = { documentId: id("video"), title: "Lesson", videoProviderId: "secret", videoEmbedUrl: "private", videoThumbnailUrl: "private", videoFile: file };
+  const video = { documentId: id("video"), title: "Lesson", videoProviderId: "secret", videoThumbnailUrl: "private", videoFile: file };
   const decision = { branches: ["student"] as const, callerDocumentId: s1.documentId };
   const out = projectForCaller("module", { documentId: mA.documentId, classRecordings: [video], homeworkVideos: [video], materials: [{ pdf: file }] }, decision);
   assert.equal(JSON.stringify(out).includes("secret"), false);

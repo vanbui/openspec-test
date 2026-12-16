@@ -569,6 +569,7 @@ test("ADMIN-05 D-46 fix 3b: each PSPF title an earlier seed wrote stays listed a
   const missing = CORRECTED_PSPF_TITLES
     .filter(([controlNumber, earlier]) => !(superseded[controlNumber] ?? []).includes(earlier))
     .map(([controlNumber, earlier]) => `${controlNumber}: ${earlier}`);
+  assert.deepEqual(missing, [], "earlier seeded PSPF titles the seed could not recognise");
   assert.equal(PSPF_NEWLY_SUPERSEDED_IN_3C.length, 5);
   assert.equal(
     Object.keys(superseded).length,

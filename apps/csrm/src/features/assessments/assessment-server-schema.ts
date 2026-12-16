@@ -416,8 +416,6 @@ const analystAcceptanceShape = {
 const analystAcceptanceSchema = z.object({ ...analystAcceptanceShape, risks: z.array(analystRiskReadSchema).max(1_000) }).strict();
 /** The analyst detail's acceptance facts, typed for client modules through AnalystAssessmentDetail (erased at build). */
 export type AnalystAcceptanceFacts = z.infer<typeof analystAcceptanceSchema>;
-/** One analyst risk with its decision facts (AnalystRiskDetail as served since 17.1-09). */
-export type AnalystRiskRead = z.infer<typeof analystRiskReadSchema>;
 
 /*
  * Phase 18 (D-05; F-W3): the risk table's mode, the guard's own answer for the reading analyst (RiskTableMode), parsed
@@ -458,7 +456,6 @@ const riskScaleSchema = z.object({
     maxScore: z.number().int().min(1).max(25),
   }).strict()).max(4),
 }).strict();
-export type PublishedRiskScaleRead = z.infer<typeof riskScaleSchema>;
 
 export const analystAssessmentReadSchema = analystAssessmentDetailSchema.extend({
   released: z.boolean(),

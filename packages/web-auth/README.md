@@ -5,9 +5,9 @@ Private, strict TypeScript authentication core configured independently by each 
 The existing `@idambox/web-auth/oidc` entry is server-only. It exports
 `createOidcAuthOptions`, `accessTokenNeedsRefresh`, `REFRESH_TOKEN_ERROR`, the
 refresh/session constants and `OidcConfiguration`, `OidcFactoryOptions` and
-`OidcDisplayIdentity` types. The root entry re-exports these and adds
-`createReturnToValidator`, `ReturnToConfiguration` and the closed
-`OidcSessionError` type. Root imports also load the server-only authentication
+`OidcDisplayIdentity` types. The root entry re-exports only `createOidcAuthOptions`
+and `REFRESH_TOKEN_ERROR` from it, and adds `createReturnToValidator`, the proxy
+refresh helpers and the closed `OidcSessionError` type. Root imports also load the server-only authentication
 module; keep them on the server and use a dynamic import where the consumer's
 authentication initialization requires it. There is no separate return-path
 subpath export in this task. The underlying return-path module accesses no

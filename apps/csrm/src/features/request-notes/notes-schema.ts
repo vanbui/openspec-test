@@ -63,8 +63,6 @@ export const addNoteInputSchema = z.object({
   changesAiInputs: z.boolean().optional(),
 }).strict();
 
-export type AddNoteInput = z.input<typeof addNoteInputSchema>;
-
 export const markReadInputSchema = z.object({ requestId, throughNoteId: z.string().min(1).max(255) }).strict();
 
 /** The AI-input mark's input (D-26): the request, the note and the contract's `RequestNoteAiInputRequest` value. */

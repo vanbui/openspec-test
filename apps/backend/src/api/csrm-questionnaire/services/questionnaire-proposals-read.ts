@@ -41,7 +41,6 @@ import {
 type Row = Record<string, unknown>;
 
 const QUESTIONNAIRE_UID = "api::csrm-questionnaire.csrm-questionnaire";
-const RUN_UID = "api::csrm-ai-run.csrm-ai-run";
 const NOTE_UID = "api::csrm-request-note.csrm-request-note";
 const ATTACHMENT_UID = "api::csrm-request-attachment.csrm-request-attachment";
 const PROPOSAL_RUN_OPERATIONS: readonly QuestionnaireProposalOperation[] = ["questionnaire-proposals", "question-rewrite"];

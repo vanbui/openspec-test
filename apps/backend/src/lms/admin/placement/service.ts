@@ -10,6 +10,7 @@ import { checkVersion, lockedLead, lockRecord, refuse, writeLifecycle } from "..
 import { validateLmsInput } from "../../http/schemas";
 import { studentTestKey } from "../../model/attempt";
 import type { LmsRow } from "../../model/rules";
+import { isWithinTransaction } from "../../../platform/database-transaction";
 
 export const ASSIGNMENT = "api::lms-online-test-assignment.lms-online-test-assignment";
 export const TEST = "api::lms-online-test.lms-online-test";
@@ -23,15 +24,13 @@ const bindings = new AsyncLocalStorage<Binding>();
 export async function consumePlacementBinding(host: Core.Strapi, event: { action?: string; params: { where?: Record<string, unknown>; data?: unknown } }): Promise<boolean> {
   const cap = bindings.getStore();
   if (!cap?.active || cap.consumed || cap.host !== host || event.action !== "beforeUpdate" || event.params.data !== cap.data
-    || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.id || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) return false;
+    || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.id || !await isWithinTransaction(host, cap.trx)) return false;
   cap.consumed = true;
   return true;
 }
 export async function placementBindingRelations(host: Core.Strapi, id: unknown): Promise<boolean> {
   const cap = bindings.getStore();
-  return !!cap?.active && cap.consumed && cap.host === host && cap.id === id && host.db.inTransaction()
-    && (await host.db.transaction()).get() === cap.trx;
+  return !!cap?.active && cap.consumed && cap.host === host && cap.id === id && await isWithinTransaction(host, cap.trx);
 }
 async function bind(host: Core.Strapi, actor: AdminActor, assignment: LmsRow, lead: LmsRow) {
   await requireAdminRequestMutation(host, actor);

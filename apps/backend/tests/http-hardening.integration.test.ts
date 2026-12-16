@@ -264,12 +264,18 @@ test("the upload plugin's content-API routes are unmounted for every caller, the
   ];
   for (const probe of UPLOAD_CONTENT_API_PROBES) {
     for (const [label, caller] of callers) {
-      const init: RequestInit = probe.method === "POST" ? { method: "POST", body: new FormData() } : { method: probe.method };
+      // JSON, so the answer comes from the router: global::multipart-boundary refuses a form here before routing.
+      const init: RequestInit = probe.method === "POST"
+        ? { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } : { method: probe.method };
       const response = await harness.request({ path: probe.path, ...caller, init });
       const text = await response.text();
       assert.equal(response.status, probe.status, `UPLOAD_CONTENT_API_MOUNTED_${probe.method}_${probe.path}_${label}: ${text.slice(0, 200)}`);
     }
   }
+  const form = new FormData();
+  form.set("files", new Blob(["x"]), "x.txt");
+  const refused = await harness.request({ path: "/api/upload", init: { method: "POST", body: form } });
+  assert.equal(refused.status, 415, "UPLOAD_CONTENT_API_FORM_NOT_REFUSED");
   assert.equal(await harness.countUploadFileRecords(), before, "UPLOAD_FILE_RECORDS_CHANGED");
 });
 
@@ -293,8 +299,8 @@ function temporaryProbeFiles(since: number): string[] {
 }
 
 /*
- * WR-304: the probes cover both outcomes. Three are refused (the unmounted upload routes under both part names, and a CSV
- * import the policy refuses before its route runs), and one is accepted: Jane adds a probe-sized text file to a fresh
+ * WR-304: the probes cover both outcomes. Three are refused (a path that takes no file, before its body is parsed, and a
+ * CSV import the policy refuses after parsing but before its route runs, under both part names), and one is accepted: Jane adds a probe-sized text file to a fresh
  * draft of hers through the attachment upload, 201. Each answers its own expected status, and no temporary file of the
  * probe's size survives any of them.
  */
@@ -310,10 +316,10 @@ test("no multipart temporary file survives a request, whatever the part name and
   // Text the content check accepts, exactly the probe's size.
   const acceptedText = Buffer.alloc(PROBE_PART_BYTES, "Probe line for the temporary file check.\n", "utf8");
   const probes: Array<[label: string, path: string, form: FormData, status: number, identity?: string]> = [
-    ["UPLOAD_FILE_PART", "/api/upload", part("file", "probe.bin", "application/octet-stream"), 405],
-    ["UPLOAD_FILES_PART", "/api/upload", part("files", "probe.bin", "application/octet-stream"), 405],
+    ["UNPARSED_FORM", "/api/upload", part("files", "probe.bin", "application/octet-stream"), 415],
     // No identity: the policy refuses the import before its route runs.
     ["REFUSED_CSV_IMPORT", "/api/v1/risk_types/import/preview", part("file", "probe.csv", "text/csv"), 403],
+    ["REFUSED_CSV_IMPORT_FILES_PART", "/api/v1/risk_types/import/preview", part("files", "probe.csv", "text/csv"), 403],
     ["ACCEPTED_ATTACHMENT", `/api/v1/assessment_requests/${encodeURIComponent(draft)}/attachments`, part("file", "probe.txt", "text/plain", acceptedText), 201, harness.identities.owner],
   ];
   for (const [label, requestPath, form, status, identity] of probes) {
@@ -322,4 +328,32 @@ test("no multipart temporary file survives a request, whatever the part name and
     assert.equal(response.status, status, `MULTIPART_PROBE_${label}_UNEXPECTED_STATUS: ${text.slice(0, 200)}`);
     assert.deepEqual(temporaryProbeFiles(since), [], `MULTIPART_TEMPORARY_FILE_LEFT_${label}`);
   }
+});
+
+/*
+ * The web applications forward a form as a stream, so it arrives chunked with no declared length. It must be accepted, and
+ * still stop at the route's limit (platform D-11). The oversized body is 30 parts of 1 MiB, so neither of
+ * strapi::body's own limits stops it.
+ */
+test("an upload without a declared length is accepted within its route's limit and refused over it", async () => {
+  const harness = await harnessPromise;
+  const draft = await harness.createAssessmentRequestFixture({ requestNumber: "HARDEN-CHUNKED-001", title: "Chunked upload", requestStatus: "draft", requestor: "owner" });
+  const requestPath = `/api/v1/assessment_requests/${encodeURIComponent(draft)}/attachments`;
+  const send = async (form: FormData) => {
+    const encoded = new Request("http://form.invalid", { method: "POST", body: form });
+    return harness.request({ path: requestPath, identity: harness.identities.owner,
+      init: { method: "POST", headers: { "content-type": encoded.headers.get("content-type")! }, body: encoded.body, duplex: "half" } as RequestInit });
+  };
+  const small = new FormData();
+  small.set("file", new File(["A line of text.\n"], "chunked.txt", { type: "text/plain" }));
+  const accepted = await send(small);
+  assert.equal(accepted.status, 201, (await accepted.text()).slice(0, 200));
+
+  const before = new Set(readdirSync(os.tmpdir()));
+  const large = new FormData();
+  for (let index = 0; index < 30; index += 1) large.append("file", new File([new Uint8Array(1_048_576)], `part-${index}.txt`, { type: "text/plain" }));
+  const refused = await send(large);
+  assert.equal(refused.status, 413, (await refused.text()).slice(0, 200));
+  const left = readdirSync(os.tmpdir()).filter((name) => !before.has(name) && /^[0-9a-f]{25}$|^[0-9a-z]{25}$/.test(name));
+  assert.deepEqual(left, [], "the refused body left temporary files");
 });

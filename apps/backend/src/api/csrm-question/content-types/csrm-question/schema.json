@@ -41,9 +41,6 @@
     "answer": {
       "type": "json"
     },
-    "reviewComment": {
-      "type": "text"
-    },
     "questionnaire": {
       "type": "relation",
       "relation": "manyToOne",

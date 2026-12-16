@@ -5,7 +5,7 @@ name: iam
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.6.1
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     container_name: keycloak
     command:
       - start-dev
@@ -20,7 +20,7 @@ services:
       - ./keycloak/import:/opt/keycloak/data/import:ro
 
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     container_name: clamav
     ports:
       - "127.0.0.1:3310:3310"
@@ -29,7 +29,7 @@ services:
 
   # Disposable backend PostgreSQL, opt-in only; never shares midPoint's repository.
   iam_pg_gate:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
     profiles: ["iam-pg-gate"]
     ports:
       - "127.0.0.1:15432:5432"
@@ -47,7 +47,7 @@ services:
 
   # midPoint's native PostgreSQL repository (and audit). Internal only.
   midpoint_data:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
     container_name: midpoint_data
     environment:
       POSTGRES_DB: ${MIDPOINT_DB_NAME:?set MIDPOINT_DB_NAME in docker/.env}
@@ -134,7 +134,7 @@ services:
 
   # Local mail catcher for Keycloak's set-password email (iam Phase 5).
   mailpit:
-    image: axllent/mailpit:v1.31.5
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     container_name: mailpit
     ports:
       - "127.0.0.1:8025:8025"
@@ -143,7 +143,7 @@ services:
   # stays infrastructure-only for apps run on the host: docker compose --profile apps up -d
   # PostgreSQL for idambox-backend. Internal only; never shares midPoint's repository.
   backend_data:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
     profiles: ["apps"]
     environment:
       POSTGRES_DB: ${BACKEND_DB_NAME:-}
@@ -252,7 +252,7 @@ services:
 
   # Phase 1 connector spike only: docker compose --profile scim-spike up -d
   scim_stub:
-    image: nginx:1.28.0-alpine
+    image: nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284
     container_name: scim_stub
     profiles: ["scim-spike"]
     volumes:

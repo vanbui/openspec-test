@@ -1115,7 +1115,8 @@ function otherPluginRows(): MatrixRow[] {
       family: "plugin",
       plugin: true,
       unmounted: true,
-      request: () => ({ path: "/api/upload", init: emptyMultipart() }),
+      // JSON, so the router answers: global::multipart-boundary refuses a form here with 415 before routing.
+      request: () => ({ path: "/api/upload", init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }),
       expect: unmountedRoute(405),
       persistence: uploadRecordsUnchanged,
       seeAlso: [UPLOAD_UNMOUNTED_PROOF],

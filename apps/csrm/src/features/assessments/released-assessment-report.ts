@@ -21,14 +21,10 @@ import {
 } from './assessment-service';
 
 export {
-  analystReportHref,
   releasedAssessmentActions,
-  releasedAssessmentScopeSentence,
   requestorReportHref,
   toAssessmentReportModel,
-  type AssessmentReportModel,
   type ControlsByRisk,
-  type ReleasedAssessmentActions,
 } from './assessment-report-model';
 
 /*

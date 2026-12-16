@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { captureStudentAction, replayStudentAction } from './student-actions';
-import { announcementA, announcementB, closureState, homeworkA, homeworkB, materialA, onlineTestA, onlineTestState, ownSubmissionId, practiceSubjectA, releaseFixture, seed, signIn, state, useStudentFixture, writingState } from './student-fixtures';
+import { announcementA, announcementB, closureState, homeworkA, homeworkB, materialA, onlineTestA, onlineTestState, practiceSubjectA, releaseFixture, seed, signIn, state, useStudentFixture, writingState } from './student-fixtures';
 
 useStudentFixture();
 test.setTimeout(120_000);

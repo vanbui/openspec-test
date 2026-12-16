@@ -21,7 +21,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.30.0",
-    "next": "16.3.6",
+    "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",
     "pdfjs-dist": "6.5.438",
     "radix-ui": "1.6.7",
@@ -29,7 +29,7 @@
     "react-dom": "19.2.4",
     "server-only": "0.0.1",
     "tailwind-merge": "3.4.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",

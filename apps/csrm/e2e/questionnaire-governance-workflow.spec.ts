@@ -10,7 +10,6 @@ const unreleasedTitle = 'Customer portal questionnaire awaiting release';
 const unreleasedRequestTitle = 'Customer portal mobile app and public API';
 const serviceNameQuestion = 'What is the name of the service being assessed?';
 const serviceDescriptionQuestion = 'Describe what the service does and who relies on it.';
-const personalDataQuestion = 'Will the service handle personal information?';
 const personalDataTypesQuestion = 'Which categories of personal information will be handled?';
 const hostingQuestion = 'Where will the service be hosted?';
 const deletedQuestion = 'What production URL or network location will users access?';

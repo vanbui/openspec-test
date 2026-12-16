@@ -95,7 +95,7 @@ for (const enabled of ["true", "false"]) {
         await t.test(`${table} round-trips provider-neutral video metadata`, async () => {
           assert.equal(strapi.db.metadata.get(uid as never).tableName, table);
           const row = await docs(uid).create({ data: {
-            title: "Lesson video", description: "Walkthrough", videoProviderId: "provider-123", videoEmbedUrl: "https://video.invalid/embed/123",
+            title: "Lesson video", description: "Walkthrough", videoProviderId: "provider-123",
             videoThumbnailUrl: "https://video.invalid/thumb/123.jpg", videoDuration: 754, uploadDate: "2026-02-03T04:05:06.000Z",
             uploadStatus: "READY", module: lesson.documentId,
           } });

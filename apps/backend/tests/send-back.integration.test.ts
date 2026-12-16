@@ -627,13 +627,6 @@ async function releaseReadinessOf(h: Harness, assessmentId: string): Promise<{ r
   return detail.releaseReadiness as { ready: boolean; requirements: Json[] };
 }
 
-/* The release-and-close tokens the analyst page reads: the open round and its newest decision. */
-async function releaseTokensOf(h: Harness, assessmentId: string): Promise<{ roundNumber: number; lastDecisionId: string }> {
-  const detail = ok(await send(h, h.identities.analyst, "GET", base(assessmentId)), 200, "ANALYST_DETAIL");
-  const round = detail.acceptanceRound as Json;
-  return { roundNumber: (round.current as Json).number as number, lastDecisionId: round.lastDecisionId as string };
-}
-
 const answerPoint = async (h: Harness, fixture: Fixture, number: number, outcome: "changed" | "kept", label: string): Promise<void> => {
   ok(await send(h, h.identities.analyst, "POST", `${pointsPath(fixture.assessmentId)}/${number}/answers`, { outcome, body: `Answered ${outcome} for point ${number}.`, expectedSequence: 0 }), 201, label);
 };

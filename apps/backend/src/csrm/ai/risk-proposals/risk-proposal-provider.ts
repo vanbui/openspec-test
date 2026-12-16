@@ -15,7 +15,7 @@ import { openAiCompatibleRiskProposalProvider } from "./openai-compatible-risk-p
  * the call that sends them; both are re-exported here, the providers' one entry point, so no module cycle forms.
  */
 export { riskRewriteWireSchema, riskSuggestionsWireSchema } from "./risk-proposal-adapter";
-export { RISK_PROPOSAL_SYSTEM_INSTRUCTIONS, RISK_REWRITE_TASK, RISK_SUGGESTIONS_TASK } from "./openai-compatible-risk-proposal-provider";
+export { RISK_PROPOSAL_SYSTEM_INSTRUCTIONS } from "./openai-compatible-risk-proposal-provider";
 
 export type RiskProposalProviderInput = {
   context: AssessmentContext;

@@ -13,11 +13,13 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "unused": "knip",
     "showcase": "node docker/showcase/showcase.mjs",
     "demo": "node infra/demo/demo.mjs",
     "verify:csrm-seed": "node scripts/verify-csrm-seed.mjs && node scripts/verify-csrm-seed-runtime.mjs"
   },
   "devDependencies": {
+    "knip": "6.56.0",
     "turbo": "2.11.3"
   }
 }

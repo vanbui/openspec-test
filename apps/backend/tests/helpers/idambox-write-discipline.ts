@@ -7,7 +7,7 @@ import type { Core } from "@strapi/strapi";
 import ts from "typescript";
 
 const USER = "api::idambox-user.idambox-user";
-const ENTRY_HASH = "f2d7335c713fec9e145f715065cb0e1e03a53f2a8d1952f07ef3de24699014f0";
+const ENTRY_HASH = "95a9a58293fbca86097d7cad8e2587f797abb46600c7cd34b5055dcb3da7e8c4";
 const operations = ["create", "update", "delete", "createMany", "updateMany", "deleteMany", "attachRelations", "updateRelations", "deleteRelations"];
 type Callable = (...args: any[]) => any;
 type Permit = { active: boolean; uid: string; operation: string; tables: Set<string>; row: number | null; fields: Set<string> };
@@ -32,15 +32,15 @@ function normalize(file: string | null): string { return (file ?? "").split("\\"
 export function installIdamboxWriteDiscipline(strapi: Core.Strapi): WriteDiscipline {
   const coreRoot = path.dirname(require.resolve("@strapi/core/package.json", { paths: [path.dirname(require.resolve("@strapi/strapi"))] }));
   const entriesPath = path.join(coreRoot, "dist/services/document-service/entries.js");
-  assert.equal(JSON.parse(readFileSync(path.join(coreRoot, "package.json"), "utf8")).version, "5.51.0", "Pinned persistence version drift");
+  assert.equal(JSON.parse(readFileSync(path.join(coreRoot, "package.json"), "utf8")).version, "5.66.0", "Pinned persistence version drift");
   const source = readFileSync(entriesPath, "utf8");
   assert.equal(createHash("sha256").update(source).digest("hex"), ENTRY_HASH, "Pinned entries persistence drift");
   const databaseRoot = normalize(path.dirname(require.resolve("@strapi/database/package.json")));
   assert.equal(createHash("sha256").update(readFileSync(`${databaseRoot}/dist/entity-manager/regular-relations.js`)).digest("hex"),
-    "a3989ae8b2e5ae5d3c59ef5e8738252325fc53b78ec743cab099b2d5fb9defec", "Pinned relation persistence drift");
+    "6d03344eb73d0e3e9a400cedd8dd452d04349deb0c436105e7f4d40dd95e21e7", "Pinned relation persistence drift");
   const factory = require(entriesPath).createEntriesService;
   assert.equal(typeof factory, "function", "Missing genuine entries persistence callable");
-  assert.equal(createHash("sha256").update(factory.toString()).digest("hex"), "b2a42b2c64fc74ad37c7016c6a73ecc7d033c144ded1747a868951e0ed476f39", "Pinned entries callable drift");
+  assert.equal(createHash("sha256").update(factory.toString()).digest("hex"), "1f59e256bcd24f624b7ba20668e0eded3511d2b6f48419b3ec7759a97746b141", "Pinned entries callable drift");
   const ast = ts.createSourceFile(entriesPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const entryLines = new Map<number, string>();
   function visit(node: ts.Node) {

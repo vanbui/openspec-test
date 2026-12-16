@@ -65,7 +65,7 @@ const ACCEPT_WORD = /\baccept\b/i;
 const REWORDING_VOCABULARY = ["oversight", "escalation", "ownership", "unclear", "inconsistent", "periodic", "sampling", "exceptions", "handover", "weekend", "contractor", "turnover", "backlog", "fatigue", "informal", "undocumented", "legacy", "tooling", "visibility", "reporting", "thresholds", "alerts", "triage", "workload", "rotation", "coverage", "training", "awareness", "budget", "priorities", "renewal", "findings", "drift", "baseline", "staffing", "deadlines", "approvals", "complexity", "dependencies", "documentation"];
 
 let hold: Promise<unknown> | null = null;
-/** Holds every deterministic risk proposal call before it returns, until the promise settles; null releases. Tests only. */
+/** Holds every deterministic risk proposal call before it returns, until the promise settles; null releases. Tests only. @public Backend tests load it by its compiled path. */
 export function setDeterministicRiskProposalHold(promise: Promise<unknown> | null): void {
   hold = promise;
 }

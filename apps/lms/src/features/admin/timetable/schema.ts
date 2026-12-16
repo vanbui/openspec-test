@@ -6,7 +6,6 @@ import { parseWeek, weekRange } from '@/features/timetable/timetable-model';
 const instant = z.iso.datetime({ offset: true });
 export const rangeSchema = z.strictObject({ from: z.iso.date(), to: z.iso.date(), classId: id.optional(), campusId: id.optional() })
   .refine(value => { const days = (Date.parse(value.to) - Date.parse(value.from)) / 86400000; return days >= 0 && days <= 42; }, 'Choose a range of at most 42 days.');
-export type SessionRange = z.infer<typeof rangeSchema>;
 export function parseTimetableQuery(raw: Record<string, string | string[] | undefined>, now = new Date()) {
   if (raw.week !== undefined && (typeof raw.week !== 'string' || !z.iso.date().safeParse(raw.week).success)) return undefined;
   const week = parseWeek(raw.week, now);

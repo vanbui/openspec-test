@@ -287,7 +287,6 @@ describe('a risk owner responds on their risk (17-17 Task 1; §6.1, §6.3, §6.4
   });
 
   it('submits from any response field with Ctrl Enter', async () => {
-    const user = userEvent.setup();
     const complete: ResponseDraft = { schemaVersion: 1, nothingToAdd: false, risks: [{ riskId: 'risk-1', controls: [], comment: 'We already run quarterly access reviews.' }] };
     renderParticipantPage({ mine: myResponse({ status: 'draft', savedAt: '2026-11-07T02:05:00.000Z', draft: complete }) });
     const own = riskCard('RSK-0042');

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
-import { applyDemoBootstrap, assertDemoStack, DEMO_IDENTITY_SOURCE, parseDemoPersonas } from "../src/iam/demo/bootstrap-cli";
+import { applyDemoBootstrap, assertDemoStack, DEMO_IDENTITY_SOURCE, DEMO_STRAPI_ADMINISTRATOR, ensureStrapiAdministrator,
+  parseAdministratorPassword, parseDemoPersonas } from "../src/iam/demo/bootstrap-cli";
 import * as sourceRegistration from "../src/iam/identity/source-registration";
 
 const ready = { NODE_ENV: "production", IDAMBOX_STACK: "local", IDAMBOX_KEYCLOAK_PROVISIONING: "true", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "true" };
@@ -91,4 +92,22 @@ test("refuses an unlinked persona, an unknown or ambiguous Role and two matching
   await assert.rejects(applyDemoBootstrap(fakeStrapi([
     { documentId: "a", email: persona.email, username: "other" }, { documentId: "b", email: "other@idambox.test", username: persona.username },
   ]).strapi, [persona]), /IAM_DEMO_PERSONA_CONFLICT/);
+});
+
+test("creates the first Strapi administrator once, and leaves an existing one alone", async () => {
+  const created: unknown[] = [];
+  const strapi = { service: (uid: string) => {
+    assert.equal(uid, "admin::user");
+    return { exists: async () => created.length > 0, createFirstAdmin: async (attributes: unknown) => { created.push(attributes); } };
+  } } as unknown as Core.Strapi;
+  assert.deepEqual(await ensureStrapiAdministrator(strapi, "Qz7abcdefghijklmnop"), { created: true });
+  assert.deepEqual(await ensureStrapiAdministrator(strapi, "Other7abcdefghijklmnop"), { created: false });
+  assert.deepEqual(created, [{ ...DEMO_STRAPI_ADMINISTRATOR, password: "Qz7abcdefghijklmnop" }]);
+});
+
+test("the administrator's password is one strong line", () => {
+  assert.equal(parseAdministratorPassword("Qz7abcdefghijklmnop\n"), "Qz7abcdefghijklmnop");
+  for (const text of ["", "\n", "Qz7short", "qz7abcdefghijklmnop", "QZ7ABCDEFGHIJKLMNOP", "Qzabcdefghijklmnopq", "Qz7abcdefgh ijklmnop", "Qz7abcdefghijklmnop\nsecond", `Qz7${"a".repeat(80)}`]) {
+    assert.throws(() => parseAdministratorPassword(text), /IAM_DEMO_ADMIN_PASSWORD_INVALID/);
+  }
 });

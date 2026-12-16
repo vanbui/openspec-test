@@ -176,21 +176,17 @@ test("startCsrmReminders with no settings creates no sender, so nothing flushes;
 
 /*
  * 20-review BT-18 (pilot ruling C, 2026-12-03): boot checks the rule's shape, not that it ever fires (record 2's
- * amendment), so the shipped default is checked here with the library Strapi's cron schedules it with. @strapi/core's
- * cron service hands `{ rule, tz }` to node-schedule's Job.schedule, which parses the rule with cron-parser's
- * parseExpression(rule, { currentDate, tz }). Both are resolved through @strapi/core, so they are the instances boot uses.
+ * amendment), so the rules are checked here with Strapi's own cron service and the croner library it schedules with. Both
+ * are resolved through @strapi/core, so they are the instances boot uses.
  */
-type CronInterval = { next: () => { toDate: () => Date } };
-type CronParser = { parseExpression: (rule: string, options: { currentDate: Date; tz: string }) => CronInterval };
-type ScheduledJob = { schedule: (spec: { rule: string; tz: string }) => boolean; nextInvocation: () => { toDate: () => Date } | null; cancel: () => boolean };
-type NodeSchedule = { Job: new (task: () => void) => ScheduledJob };
+type CronJob = { nextRun: (from?: Date) => Date | null; stop: () => void };
+type CronService = { add: (tasks: unknown) => unknown; jobs: { name: string; job: CronJob }[]; destroy: () => unknown };
 
 // @strapi/core is @strapi/strapi's dependency, not the backend's own: pnpm links it beside @strapi/strapi only, so it is
 // resolved from there (a bare require.resolve("@strapi/core") from this package is MODULE_NOT_FOUND, 2026-12-04).
-const strapiRequire = createRequire(createRequire(require.resolve("@strapi/strapi")).resolve("@strapi/core"));
-const nodeSchedulePath = strapiRequire.resolve("node-schedule");
-const nodeSchedule = strapiRequire(nodeSchedulePath) as NodeSchedule;
-const cronParser = createRequire(nodeSchedulePath)("cron-parser") as CronParser;
+const coreEntry = createRequire(require.resolve("@strapi/strapi")).resolve("@strapi/core/package.json");
+const { Cron } = createRequire(coreEntry)("croner") as { Cron: new (rule: string, options: { timezone: string; paused: boolean }) => CronJob };
+const createCronService = require(join(coreEntry, "../dist/services/cron.js")) as () => CronService;
 const HOUR_MS = 60 * 60 * 1000;
 
 test("BT-18: the shipped default rule parses with Strapi's cron parser in Etc/UTC and fires within 25 hours of any instant", () => {
@@ -200,25 +196,28 @@ test("BT-18: the shipped default rule parses with Strapi's cron parser in Etc/UT
   assert.equal(rule, REMINDER_SCHEDULE_DEFAULT);
   for (const at of ["2026-12-03T00:04:59.000Z", "2026-12-03T00:05:00.000Z", "2026-12-03T12:00:00.000Z", "2027-02-28T23:59:00.000Z", "2028-02-29T00:05:30.000Z"]) {
     const instant = new Date(at);
-    const next = cronParser.parseExpression(rule, { currentDate: instant, tz: REMINDER_TIME_ZONE }).next().toDate();
-    const gap = next.getTime() - instant.getTime();
-    assert.ok(gap > 0 && gap <= 25 * HOUR_MS, `THE_DEFAULT_RULE_DOES_NOT_FIRE_WITHIN_25_HOURS_OF ${at}: ${next.toISOString()}`);
+    const next = new Cron(rule, { timezone: REMINDER_TIME_ZONE, paused: true }).nextRun(instant);
+    const gap = (next?.getTime() ?? 0) - instant.getTime();
+    assert.ok(gap > 0 && gap <= 25 * HOUR_MS, `THE_DEFAULT_RULE_DOES_NOT_FIRE_WITHIN_25_HOURS_OF ${at}: ${next?.toISOString()}`);
   }
 });
 
-test("BT-18: the job registerReminderJob adds for the default rule schedules on node-schedule, as Strapi's cron.start does, with a next invocation", () => {
-  const { added, strapi } = fakeStrapi();
-  assert.equal(registerReminderJob(strapi, readReminderSchedule({}, PROD), async () => undefined), true);
-  const options = added[0][REMINDER_JOB_NAME].options;
-  const job = new nodeSchedule.Job(() => undefined);
-  try {
-    const before = Date.now();
-    assert.equal(job.schedule(options), true, "NODE_SCHEDULE_DID_NOT_SCHEDULE_THE_DEFAULT_RULE");
-    const next = job.nextInvocation();
-    assert.ok(next, "THE_DEFAULT_RULE_HAS_NO_NEXT_INVOCATION");
-    const gap = next.toDate().getTime() - before;
-    assert.ok(gap > 0 && gap <= 25 * HOUR_MS, `THE_DEFAULT_RULE_DOES_NOT_FIRE_WITHIN_25_HOURS: ${next.toDate().toISOString()}`);
-  } finally {
-    job.cancel();
+test("BT-18: Strapi's cron service schedules the job registerReminderJob adds, for the default and every other accepted form", () => {
+  const before = Date.now();
+  const nextRun = (environment: Record<string, string>): Date | null | undefined => {
+    const { added, strapi } = fakeStrapi();
+    assert.equal(registerReminderJob(strapi, readReminderSchedule(environment, PROD), async () => undefined), true);
+    const cron = createCronService();
+    try {
+      cron.add(added[0]);
+      return cron.jobs.find(({ name }) => name === REMINDER_JOB_NAME)?.job.nextRun();
+    } finally {
+      cron.destroy();
+    }
+  };
+  const gap = (nextRun({})?.getTime() ?? 0) - before;
+  assert.ok(gap > 0 && gap <= 25 * HOUR_MS, "THE_DEFAULT_RULE_DOES_NOT_FIRE_WITHIN_25_HOURS");
+  for (const rule of ["0 6 * * 1-5", "*/15 * * * *", "0,30 8-17 * * 1-5", "5 0 1 1,4,7,10 *", "59 23 31 12 0", "0 0 * * 7", "0-30/10 * * * *", "5/15 * * * *"]) {
+    assert.ok(nextRun({ CSRM_REMINDER_SCHEDULE: rule }), rule);
   }
 });

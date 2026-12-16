@@ -10,7 +10,7 @@ import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
 import { captureSecurityEvents } from "./helpers/attachment-http";
 import { readExportCsv, readExportWorkbook } from "./helpers/export-files";
 import { is1, rt2Headers, rt3Cp1252 } from "./helpers/spreadsheet-fixtures";
-import { startAuthorizationHttpHarness, type AdministrationFixtureKind } from "./helpers/strapi-http-harness";
+import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 const harnessPromise = startAuthorizationHttpHarness();
 after(async () => (await harnessPromise).close());
@@ -1740,7 +1740,6 @@ test("22-04 the Security Analyst is refused every reference write family with no
     assert.deepEqual(await harness.getAdministrationRecord("risk-types", fixtures.riskTypes.update), record, `ANALYST_${family}_CHANGED`);
   }
 });
-
 
 /*
  * Phase 22 (22-08 Task 2; D-06, D-12, D-18, D-21; SC3; record 2): every import apply records one change row per record

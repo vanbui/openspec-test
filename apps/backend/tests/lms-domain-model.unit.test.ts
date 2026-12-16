@@ -22,6 +22,7 @@ const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..");
 const read = (relativePath: string) => fs.readFileSync(path.join(repositoryDir, relativePath), "utf8");
 const record = read("docs/contract-gaps/lms-domain-jdl.md").replace(/\r\n/g, "\n");
 const phase19Record = read("docs/contract-gaps/lms-phase-19-timetable-attendance.md").replace(/\r\n/g, "\n");
+const unusedElementsRecord = read("docs/contract-gaps/platform-phase-01-unused-schema-elements.md").replace(/\r\n/g, "\n");
 const phase20Record = read("docs/contract-gaps/lms-phase-20-families-consent.md").replace(/\r\n/g, "\n");
 /* docs/contract-gaps/lms-phase-20-families-consent.md items 1 to 3, transcribed from the record's field tables (the record has no JDL block). */
 const PHASE20_JDL = `enum LmsGuardianRelationship { PARENT, GUARDIAN, CARER }
@@ -158,7 +159,12 @@ entity LmsImportPreview {
 enum LmsImportKind { STUDENTS, FAMILIES, CLASSES }
 enum LmsImportPreviewStatus { READY, INVALID, COMMITTED, EXPIRED }`)
     .replace('  LmsEventLog{actor} to IdamBoxUser', '  LmsEventLog{actor} to IdamBoxUser\n  LmsImportPreview{actor required} to IdamBoxUser');
-  assert.equal(jdl.slice(jdl.indexOf(begin)), `${phase21}\n`);
+  // docs/contract-gaps/platform-phase-01-unused-schema-elements.md Part A (S-2, S-3): videoEmbedUrl leaves the two video entities.
+  assert.match(unusedElementsRecord, /^Operator approval: `Part A: approved  Part B: rejected for now  Date: \d{4}-\d{2}-\d{2}`$/m);
+  const embedLine = "  videoEmbedUrl String,\n";
+  assert.equal(phase21.split(embedLine).length - 1, 2);
+  const current = phase21.split(embedLine).join("");
+  assert.equal(jdl.slice(jdl.indexOf(begin)), `${current}\n`);
   assert.ok(jdl.slice(0, jdl.indexOf(begin)).endsWith(`${insertionLine}\n\n`));
   assert.equal([...section.matchAll(/^entity Lms\w+ \{/gm)].length, 30);
   assert.equal([...section.matchAll(/^enum Lms\w+ \{/gm)].length, 15);

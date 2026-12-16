@@ -23,8 +23,6 @@ export const pageHeadings = {
   myRisks: 'My risks and treatments',
 } as const;
 
-export type PageHeadingKey = keyof typeof pageHeadings;
-
 /** The document title of a page headed `heading`: `{heading} | IdamBox CSRM`. */
 export function routeTitle(heading: string): string {
   return `${heading} | IdamBox CSRM`;

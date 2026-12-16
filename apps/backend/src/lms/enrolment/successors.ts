@@ -10,6 +10,7 @@ import { appendDecisionContact } from "./contacts";
 import { checkVersion, LEAD, lockedLead, lockRecord, refuse, writeLifecycle } from "./lifecycle";
 import { connectEnrolledLearner, disconnectClosedLearner } from "./membership";
 import { cleanupEnrolmentPlacement } from "./placement-cleanup";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const CLASS = "api::lms-class.lms-class";
 const REENROL = "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/reenrol";
@@ -27,7 +28,7 @@ const ref = (row: LmsRow | null | undefined, field: string) => ((row?.[field] ??
 /** Read-only for the Document Service rule; the database guard consumes the single create. */
 export async function successorWrite(host: Core.Strapi, data: Record<string, unknown>, consume = false): Promise<boolean> {
   const cap = writes.getStore();
-  if (!cap || !cap.active || cap.consumed || cap.host !== host || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx
+  if (!cap || !cap.active || cap.consumed || cap.host !== host || !await isWithinTransaction(host, cap.trx)
     || MATCHED.some(key => data[key] !== cap.data[key])) return false;
   if (consume) cap.consumed = true;
   return true;
@@ -35,8 +36,7 @@ export async function successorWrite(host: Core.Strapi, data: Record<string, unk
 /** Relation persistence of the one successor row created under the capability. */
 export async function successorRelationWrite(host: Core.Strapi, id: unknown): Promise<boolean> {
   const cap = writes.getStore();
-  if (!cap || !cap.active || !cap.consumed || cap.host !== host || typeof id !== "number" || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx || (cap.createdId !== undefined && cap.createdId !== id)) return false;
+  if (!cap || !cap.active || !cap.consumed || cap.host !== host || typeof id !== "number" || !await isWithinTransaction(host, cap.trx) || (cap.createdId !== undefined && cap.createdId !== id)) return false;
   cap.createdId = id;
   return true;
 }

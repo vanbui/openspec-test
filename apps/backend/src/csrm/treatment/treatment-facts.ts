@@ -18,9 +18,6 @@ import { isUtcDate } from "../insights/utc-date";
 export const TREATMENT_PROGRESS_VALUES = Object.freeze(["Not Started", "In Progress", "Complete"] as const);
 export type TreatmentProgress = typeof TREATMENT_PROGRESS_VALUES[number];
 
-/** The statuses this rule derives for a tracked treatment: a progress value or Overdue. */
-export type DerivedTreatmentStatus = TreatmentProgress | "Overdue";
-
 /** Every key is required, so no caller can omit a fact by accident (the treatment-due-state.ts discipline). */
 export type TreatmentApplicabilityFacts = {
   released: boolean;

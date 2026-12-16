@@ -19,8 +19,6 @@ import type { AiRunRecordOutcome, AiRunRow, RecordsReportKey, ReportRecords, Rep
 /** The page sizes the drill-down offers (Strapi's REPORT_RECORDS_PAGE_SIZES) and the size it reads by default. */
 export const drillDownPageSizes = [5, 10, 25, 50] as const;
 export const drillDownDefaultPageSize = 25;
-/** The visually hidden name of the drill-down's loading skeleton (§12). */
-export const drillDownLoadingLabel = 'Loading records';
 
 /** The columns a drill-down may show, keyed so the table island renders each cell from a row view's text. */
 export type RecordsColumnKey = 'record' | 'title' | 'round' | 'entered' | 'left' | 'at' | 'value' | 'assessment' | 'ratingThen' | 'ratingNow' | 'released'

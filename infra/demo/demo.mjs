@@ -26,12 +26,11 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv, randomSecret, SECRET_LENGTH } from '../../docker/showcase/lib.mjs';
-import { aiParameters, assertSha, checkDns, configName, CONSOLE_GATE_USER, deployScript, describeInstance, DOH_URL, ec2Args, imageRef,
+import { aiParameters, assertSha, CADDY_IMAGE, checkDns, configName, CONSOLE_GATE_USER, deployScript, describeInstance, DOH_URL, ec2Args, imageRef,
   INSTANCE_FILTERS, PARAMETER_PATH, parseCommand, parseDohCaa, pickInstance, planSecrets, pushEnvironment, REGION, RELEASE_PATHS, REPOSITORIES, secretName,
   showcaseScript, TERMINAL_STATUSES } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const CADDY_IMAGE = 'caddy:2.10.2-alpine';
 const DOCKER_FILE_STORE_CONFIG = { auths: { 'idambox.invalid': {} } };
 // The AWS CLI on Windows writes in the console's code page unless Python runs in UTF-8 mode.
 const AWS_ENV = { ...process.env, PYTHONUTF8: '1' };

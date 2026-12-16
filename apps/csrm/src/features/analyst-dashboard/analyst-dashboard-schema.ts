@@ -190,7 +190,6 @@ export const dashboardSummaryResponseSchema = z.object({ data: dashboardSummaryS
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 export type DashboardReviewQueue = z.infer<typeof dashboardReviewQueueSchema>;
 export type DashboardRiskExposure = z.infer<typeof dashboardRiskExposureSchema>;
-export type DashboardRiskRow = z.infer<typeof dashboardRiskRowSchema>;
 export type DashboardFailedAiRuns = z.infer<typeof dashboardFailedAiRunsSchema>;
 export type DashboardQueueAgeing = z.infer<typeof dashboardQueueAgeingSchema>;
 export type DashboardReviewsDue = z.infer<typeof dashboardReviewsDueSchema>;

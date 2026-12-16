@@ -7,7 +7,7 @@ import { recordPracticeAnswer } from './practice-actions';
 import { SafeMath } from '@/features/content/safe-math';
 import { renderMathMarkdown } from '@idambox/math-markdown/render-math-markdown';
 import { PracticeSession } from './practice-session';
-import { acknowledgement, settledAcknowledgement, scope, set, subjectId } from './practice-test-data';
+import { settledAcknowledgement, scope, set, subjectId } from './practice-test-data';
 import { dueItems } from './practice-schema';
 import type { PracticeOutcome } from './practice-service';
 const props = { scope, subjectId, optionContent: set.items.map(item => item.question.options.map((option, index) => <SafeMath key={index} label={option.text} html={renderMathMarkdown(option.text)} />)), items: dueItems([set]), content: [<p key="one">First safe question</p>, <p key="two">Second safe question</p>], more: false };

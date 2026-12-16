@@ -8,11 +8,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PageHeader } from '@/components/csrm/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/csrm/confirm-dialog';
-import { RecordLink } from '@/components/csrm/record-link';
 import { StatusBadge } from '@/components/csrm/status-badge';
 import { Button } from '@/components/ui/button';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { analystRequestLifecycle, canRevertRequestToDraft, offersQuestionnaireGeneration, questionnaireGenerationAction, type CsrmAssessmentRequest, type RequestLifecycle } from '@/features/requests/request-domain';
 import { RequestContextDetails } from '@/features/requests/request-context-details';

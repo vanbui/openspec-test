@@ -148,9 +148,14 @@ function issueScimToken() {
 }
 
 async function bootstrap() {
-  const { stack, domain } = up({ wait: false });
+  const { env, stack, domain } = up({ wait: false });
   log('waiting for Keycloak, the backend and midPoint');
   compose(['up', '-d', '--wait', '--wait-timeout', '900']);
+
+  // First, and the password on stdin: without an administrator Strapi lets its first caller become one.
+  const administrator = compose(['exec', '-T', 'idambox-backend', 'node', DEMO_CLI, 'strapi-admin'],
+    { capture: true, input: `${env.get('STRAPI_ADMIN_PASSWORD')}\n`, name: 'Strapi administrator' });
+  log(`Strapi administrator: ${administrator.stdout.trim()}`);
 
   log('registering the Identity Source and linking Demo personas');
   const manifest = readFileSync(path.join(HERE, 'personas.json'), 'utf8');

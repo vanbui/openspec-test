@@ -45,7 +45,6 @@ export const manualStartFactSchema = z.object({
   at: z.iso.datetime({ offset: true }),
   reason: z.enum(['AI_CLASSIFICATION_ABOVE_CEILING', 'AI_POLICY_NOT_CONFIGURED', 'CONTEXT_TOO_LARGE', 'GENERATION_FAILED', 'GENERATION_INTERRUPTED']),
 }).strict();
-export type ManualStartFact = z.infer<typeof manualStartFactSchema>;
 
 export const aiGenerationFactsSchema = z.object({
   generatedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -59,4 +58,3 @@ export const aiGenerationFactsSchema = z.object({
   // 22-15 (D-23; X-80): how a record nobody generated began; null for a generated one.
   manualStart: manualStartFactSchema.nullable(),
 }).strict();
-export type AiGenerationFacts = z.infer<typeof aiGenerationFactsSchema>;

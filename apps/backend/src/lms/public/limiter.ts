@@ -70,23 +70,24 @@ export function createPublicLimiter(host: LimiterHost, options: Options = {}) {
         try {
           await host.db.connection.transaction(async trx => {
             const table = () => host.db.getConnection(meta.tableName).transacting(trx);
-            if (host.db.dialect.client === "postgres") {
-              // Serialize missing-row creation even before the separately installed physical unique key.
-              const schema = host.db.getSchemaName();
-              const qualified = schema ? `${schema}.${meta.tableName}` : meta.tableName;
-              await trx.raw("LOCK TABLE ?? IN SHARE ROW EXCLUSIVE MODE", [qualified]);
-            } else if (host.db.dialect.client !== "sqlite") throw new Error("LMS_PUBLIC_UNSUPPORTED_DATABASE");
+            const postgres = host.db.dialect.client === "postgres";
+            if (!postgres && host.db.dialect.client !== "sqlite") throw new Error("LMS_PUBLIC_UNSUPPORTED_DATABASE");
             // SQLite's first statement is a write: acquire the writer lock before any read/insert race.
             // Bounded cleanup: each claim deletes at most one batch of buckets past expiresAt + 24h, so a large
             // expired backlog drains over later claims instead of refusing ordinary requests.
             const cutoff = new Date(instant - RETENTION_MS).toISOString();
-            await table().whereIn(id, table().select(id).where(expires, "<", cutoff).orderBy(id).limit(CLEANUP_LIMIT)).delete();
+            const expired = table().select(id).where(expires, "<", cutoff).orderBy(id).limit(CLEANUP_LIMIT);
+            // Rows another claim is already removing are its own: never wait for them.
+            await table().whereIn(id, postgres ? expired.forUpdate().skipLocked() : expired).delete();
             for (const { budget, value } of budgets) {
               const windowStart = new Date(Math.floor(instant / budget.windowMs) * budget.windowMs).toISOString();
               const windowEnd = Date.parse(windowStart) + budget.windowMs;
               const bucketKey = createHmac("sha256", secret).update(JSON.stringify([
                 budget.dimension, value, budget.routeGroup, windowStart,
               ])).digest("hex");
+              // Only claims on the same bucket wait for each other, the missing-row case included, with or without the
+              // separately installed unique key. Budgets are claimed in one order, so two claims can't deadlock.
+              if (postgres) await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [bucketKey]);
               const rows = await table().where(key, bucketKey).select(id, count).limit(2);
               if (rows.length > 1) throw new Error("LMS_PUBLIC_DUPLICATE_BUCKET");
               if (rows.length === 0) {

@@ -123,7 +123,7 @@ export type QuestionnaireAnswerInput = z.infer<typeof questionnaireAnswerInputSc
 export const questionAiOriginSchema = z.enum(['generated', 'generated-edited', 'analyst-added', 'proposal-confirmed', 'proposal-edited']);
 export type QuestionAiOrigin = z.infer<typeof questionAiOriginSchema>;
 
-export { aiGenerationFactsSchema, type AiGenerationFacts } from '@/features/ai-assistance/ai-generation-facts-schema';
+export { aiGenerationFactsSchema } from '@/features/ai-assistance/ai-generation-facts-schema';
 
 const questionnaireQuestionTransportSchema = z.object({
   documentId: z.string().trim().min(1).max(255).optional(),
@@ -278,9 +278,11 @@ export const questionnaireDefinitionSchema = z.array(questionnaireQuestionTransp
     }
   })
   .transform((questions) => questions.map((question) => {
+    // The check above has already reported an envelope that doesn't parse. A refused key doesn't stop this transform, and
+    // a throw here would escape the caller's safeParse.
     const parsedAnswer = question.answer === null || question.answer === undefined
       ? null
-      : answerEnvelopeSchema(question.answerType).parse(question.answer);
+      : answerEnvelopeSchema(question.answerType).safeParse(question.answer).data ?? null;
     return {
       ...(question.documentId ? { documentId: question.documentId } : {}),
       questionText: question.questionText,

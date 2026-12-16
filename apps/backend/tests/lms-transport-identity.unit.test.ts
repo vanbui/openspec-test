@@ -175,8 +175,7 @@ test('register selects the named content-API strategy and every served human rou
     registerKeycloakAuthStrategy({ get: () => ({ register: (type: string, strategy: { name: string }) => registrations.push(`${type}:${strategy.name}`) }), log: { warn: () => undefined } } as unknown as Core.Strapi);
     assert.deepEqual(registrations, ['content-api:idambox-keycloak']);
     const root = path.resolve(__dirname, '../../../../..');
-    const plan = readFileSync(path.join(root, '.planning/workstreams/lms/phases/02-shared-platform-packages-and-the-job-runner/02-07-PLAN.md'), 'utf8');
-    const routes = plan.match(/<files>(.*?)<\/files>/)![1].split(', ').filter(file => file.includes('/routes/'));
+    const routes = JSON.parse(readFileSync(path.join(root, 'apps/backend/tests/fixtures/keycloak-route-files.json'), 'utf8')) as string[];
     assert.equal(routes.length, 20);
     let settings = 0;
     for (const file of routes) {

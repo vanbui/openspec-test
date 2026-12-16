@@ -30,6 +30,25 @@ See: `.planning/workstreams/iam/PROJECT.md` (updated 2026-10-19)
 
 ## Current Position
 
+**Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 3 fixed or accepted every Phase 2 finding. It changes the shared platform on the working branch. No content type, grant or JSON operation changed. The summaries are in `.planning/workstreams/platform/phases/03-hardening/`.
+
+- **Uploads:** `global::multipart-boundary` answers 415, 413 or 401 before a body is kept. A new route that takes a file must be added to `UPLOAD_ROUTES` (`apps/backend/README.md`, "Upload routes").
+- **Strapi 5.66.0:** every Document Service write now runs in a savepoint with its own transaction object. A guard that ties a write to a transaction uses `isWithinTransaction` (`apps/backend/src/platform/database-transaction.ts`), never `===`.
+- **Keycloak 26.8.3:** a realm imported before 2026-12-16 needs a fresh import, or the backend's admin calls get 401 (`docker/README.md`). Accounts lock for 1 to 15 minutes after 10 failures, and passwords need 12 characters.
+- **CI:** `node scripts/check-audit.mjs` fails on a high or critical advisory that `scripts/audit-accepted.json` does not name.
+- **`kc-admin-api`:** `idambox-strapi-admin` needs this default scope from Keycloak 26.8.2 on. The midPoint journey's version pins and realm digest moved; the live journey was not run.
+- **Open:** Strapi still accepts a 6-character password for an IdamBox User, which Keycloak refuses. Raising it changes a content type, so it needs a contract-gap record.
+
+**Shared platform notice (2026-12-16, from the platform workstream):** platform Phase 2 reviewed the code and dependencies for security. It changed no code. The findings are in `SECURITY_TASK.md` and `docs/security/dependency-audit-platform-phase-02.md`, and platform Phase 3 plans the fixes. For this workstream:
+- **Medium:** the realm has no brute-force protection or password policy.
+- Keycloak 26.6.1 is past its end of life and has a critical account takeover (CVE-2026-18963). `resetPasswordAllowed: false` blocks it, so keep password reset off until the upgrade.
+
+**Shared platform notice (2026-12-16, from the platform workstream):** platform Phase 1 removes code that nothing uses, on the working branch. No operation, grant, content type or response changed. The full list is in `.planning/workstreams/platform/phases/01-codebase-cleanup/01-CANDIDATES.md`.
+- **`apps/backend/src/iam/identity/identity-service.ts`** loses six standalone wrappers (`createFromSource` and the others). Every caller already uses the methods of `createIdentityService`, which are unchanged.
+- **`@idambox/web-auth`** no longer re-exports eight names from its root. The `/oidc`, `/return-to` and `/proxy-refresh` entries are unchanged.
+- **`pnpm unused`** now fails on an unused file, export, type or dependency, and the `sanity` job runs it. A function that is loaded only by its compiled path needs an `@public` tag that says what loads it.
+- **Approved by vanbui on 2026-12-16:** Part A of `docs/contract-gaps/platform-phase-01-unused-schema-elements.md` touches no grant. Part B was rejected for now, so no FunctionAPI goes.
+
 **Shared platform notice (2026-12-06, from the csrm pilot's ruling P22-E1):** csrm Phase 22 (the Admin role and configurable lists) changes the shared platform on the working branch. Each item names the csrm plan that lands it; iam's milestone is closed, so iam's items are a reviewed exception, disclosed here.
 - **The six other-workstream files** (22-04): iam's `apps/backend/tests/iam-human-selectors.integration.test.ts` (its administration system-owner test writes as the Admin) and `docker/midpoint/e2e/journey-seed.test.mjs` (its realm digest re-pinned after proving the realm's diff since `d7bd49f76` is exactly lms's `2cc21984b` and `45ebba53b` plus avery.quinn: the pin was already stale at csrm's base); lms's `apps/backend/tests/lms-domain-development-people.integration.test.ts` (realm users 14 to 15); and the shared `docker/keycloak/import/idambox-realm.json` (the realm user avery.quinn), `apps/backend/src/keycloak/development-fixture-subjects.ts` (her fixed subject …5e05) and `docker/README.md` (her rows). lms's served count in `apps/backend/tests/lms-transport-identity.unit.test.ts` rises from 197 to 223 across the phase; its settings count stays 133.
 - **The Administration writes move to the Admin** (22-04): the 24 reference writes (create, import, import preview, import template, import error report and update of Risk Types, Controls, Information Systems and Information Assets) leave `role.security_analyst` for the new `role.admin`; Security Analysts keep the reads.

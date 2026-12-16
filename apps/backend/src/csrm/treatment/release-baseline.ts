@@ -31,15 +31,10 @@ import { buildReleaseBaselineChanges, type RiskHistorySource } from "../risk-his
 import { RELEASE_TRACKED_RISK_FIELDS } from "./release-baseline-overlay";
 
 export {
-  loadReleaseBaselineOfRisk,
-  loadReleaseBaselines,
   overlayReleaseBaseline,
   overlayReleaseBaselineControls,
-  overlayReleaseBaselines,
   RELEASE_TRACKED_CONTROL_FIELDS,
   RELEASE_TRACKED_RISK_FIELDS,
-  type ReleaseTrackedControlField,
-  type ReleaseTrackedRiskField,
 } from "./release-baseline-overlay";
 
 const RISK_UID = "api::csrm-risk.csrm-risk";

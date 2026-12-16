@@ -10,6 +10,7 @@ import type { ImportRow } from "../admin/imports/templates";
 import { LMS_CLASS_UID } from "./class";
 import { validateOperationalTutors } from "./tutor-authority";
 import { LMS_IMPORT_PREVIEW_UID } from "./people";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const OPERATION = "POST:/api/v1/lms/admin/imports/{previewId}/commit";
 const USER = "api::idambox-user.idambox-user";
@@ -37,7 +38,7 @@ export async function lockImportClassParents(host: Core.Strapi, rows: ImportRow[
 export async function consumeImportClassWrite(host: Core.Strapi, uid: string, id: unknown, data: unknown, stage?: "create" | "attach"): Promise<boolean> {
   const cap = writes.getStore();
   if (!stage || !cap?.active || cap.host !== host || uid !== LMS_CLASS_UID || cap.data !== data || JSON.stringify(data) !== cap.expected || cap.actor.operation !== OPERATION
-    || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) return false;
+    || !await isWithinTransaction(host, cap.trx)) return false;
   await requireAdminRequestMutation(host, cap.actor, { type: "import-preview", documentId: cap.previewId });
   if (stage === "create") {
     if (id !== undefined) return false;

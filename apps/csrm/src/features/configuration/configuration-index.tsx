@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 
 import { LocalInstant } from '@/components/csrm/local-time';
 import { ErrorState, PermissionDeniedState } from '@/components/states/states';
-import { Skeleton } from '@/components/ui/skeleton';
 
 import {
   ACTIVE_RISK_TYPES,
@@ -68,15 +67,6 @@ export function ConfigurationIndex({ settings }: { settings: readonly SettingSum
       <Card href="/app/admin/divisions" title={DIVISIONS_HEADING}>
         <p className="text-sm text-foreground-secondary">{DIVISIONS_DESCRIPTION}</p>
       </Card>
-    </ul>
-  );
-}
-
-/** §5's loading state: seven card skeletons in the final grid. */
-export function ConfigurationIndexLoading() {
-  return (
-    <ul aria-busy="true" className="grid gap-6 lg:grid-cols-2" role="list">
-      {Array.from({ length: 7 }, (_, index) => <li key={index}><Skeleton className="h-32 w-full" /></li>)}
     </ul>
   );
 }

@@ -318,7 +318,6 @@ export const riskTrendReportSchema = z.object({
  */
 /** Phase 12's run operations (the contract's AiRunRow operation), in the server's order. */
 export const aiRunOperations = ['questionnaire-generation', 'assessment-draft', 'questionnaire-proposals', 'question-rewrite', 'risk-suggestions', 'risk-rewrite', 'residual-reassessment'] as const;
-export type AiRunOperation = (typeof aiRunOperations)[number];
 const rateSchema = z.number().nonnegative().nullable();
 
 export const aiRunRowSchema = z.object({
@@ -408,10 +407,6 @@ export type TreatmentPerformanceReport = z.infer<typeof treatmentPerformanceRepo
 export type AssessmentThroughputReport = z.infer<typeof assessmentThroughputReportSchema>;
 export type ControlEffectivenessReport = z.infer<typeof controlEffectivenessReportSchema>;
 export type CycleTimesReport = z.infer<typeof cycleTimesReportSchema>;
-export type StageTimes = CycleTimesReport['stages'][number];
-export type SlowestItem = StageTimes['slowest'][number];
-export type RoundMeasure = CycleTimesReport['rounds'][number];
-export type AgeingTable = CycleTimesReport['queueAgeing']['team'];
 export type RiskTrendReport = z.infer<typeof riskTrendReportSchema>;
 export type RiskTrendMonth = RiskTrendReport['months'][number];
 export type AiAssistanceReport = z.infer<typeof aiAssistanceReportSchema>;
@@ -600,7 +595,6 @@ export type ReportRecords = z.infer<typeof reportRecordsResponseSchema>;
 export type StageEpisodeRecord = z.infer<typeof stageEpisodeRecordSchema>;
 export type RoundMeasureRecord = z.infer<typeof roundMeasureRecordSchema>;
 export type TrendPointRecord = z.infer<typeof trendPointRecordSchema>;
-export type AiRunRecords = z.infer<typeof aiRunRecordsSchema>;
 
 /**
  * One drill-down query, validated before any request: for cycle-times exactly one of a stage (every stage but released)

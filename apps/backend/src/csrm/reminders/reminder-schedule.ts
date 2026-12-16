@@ -7,7 +7,7 @@
  * calendar date. Unset, the run is off under the development identity (every browser suite runs under it, so a run
  * spanning 00:05 UTC never re-evaluates mid-suite, and apps/csrm/playwright.config.ts stays unchanged) and runs at
  * `5 0 * * *` elsewhere. Anything else fails boot with ReminderScheduleError, naming the setting and never its value,
- * because node-schedule silently ignores a rule it cannot parse. The start-up and per-act runs do not depend on it.
+ * because Strapi only logs a rule it cannot parse and starts without the job. The start-up and per-act runs do not depend on it.
  *
  * Pure: the caller passes the environment and the development identity.
  */

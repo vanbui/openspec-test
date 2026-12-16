@@ -1,5 +1,4 @@
 
-import { centreDateText } from '@/lib/format';
 import 'server-only';
 import { z } from 'zod';
 import { getShellAccess } from '@/features/access/access-service';
@@ -20,10 +19,6 @@ export const announcementSchema = z.strictObject({
 });
 const listSchema = z.strictObject({ data: z.array(announcementSchema).max(25), meta: z.strictObject({ pagination: paginationSchema }).optional() });
 const detailSchema = z.strictObject({ data: announcementSchema });
-/** Supplied instants use centre time; absent dates have no text. */
-export function announcementDate(value: string): string {
-  return centreDateText(value) ?? '';
-}
 export type Announcement = z.infer<typeof announcementSchema>;
 export type AnnouncementPage = { rows: Announcement[]; page: number; pageCount?: number; total?: number };
 /** R9: the list page's own query; a class filter is checked against the complete enrolled classes before any read. */

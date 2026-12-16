@@ -42,7 +42,6 @@ async function boundedResponse(response: Response, allowedMime: readonly string[
   return new Response(bytes, { status: 200, headers: response.headers });
 }
 export const privateFileInputSchema = z.strictObject({ fileId: z.string().regex(/^[a-z0-9]{24}$/), scope: z.string().regex(/^[a-f0-9]{64}$/) });
-export type PrivateFileInput = z.infer<typeof privateFileInputSchema>;
 export type PrivateBytes = { bytes: Uint8Array<ArrayBuffer>; mime: string };
 export type PrivateIdentity = { scope: string; operations: readonly string[] };
 export async function privateFileIdentity(): Promise<PrivateIdentity | undefined> {

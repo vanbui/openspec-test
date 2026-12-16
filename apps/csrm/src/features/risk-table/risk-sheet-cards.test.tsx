@@ -601,13 +601,6 @@ describe('the review state on the sheet after a save or a decision (WR-302; move
     ...risk,
     aiProvenance: { runId: 'run-1', proposalKey: 'proposal-risk-1', uncitedClaims: [], suggestions: [suggested], adjustments: [], outstanding: 2, fields: facts('issueStatement', 'treatmentPlan') },
   };
-  // Save assessment answers with the assessment details only (assessmentDetailSchema), never the analyst's AI facts.
-  const { actor: _actor, risks: _risks, ownerLabels: _owners, releaseReadiness: _readiness, generation: _generation, aiProvenance: _facts, ...servedDetails } = assessment;
-  const notRefreshed = ['Assessment not refreshed', expect.objectContaining({
-    description: 'We couldn’t load this assessment’s latest review state and release readiness, so the page may be out of date. Try again.',
-    duration: Infinity,
-    action: expect.objectContaining({ label: 'Try again' }),
-  })] as const;
   let warning: MockInstance<typeof toast.warning>;
   let success: MockInstance<typeof toast.success>;
 
@@ -682,7 +675,6 @@ describe('the AI review UI on the sheet (WR-404; moved from the Overview, 18-17 
       fields: [fact('issueStatement'), fact('riskStatement', 'proposed', [answerSource]), fact('riskCause', 'accepted')],
     },
   };
-  const detailFacts = { runId: 'run-1', adjustments: [], outstanding: 2, fields: [fact('summary', 'proposed', [answerSource]), fact('overallRating'), fact('recommendationsSummary', 'accepted')] };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -965,9 +957,7 @@ describe('the locked states on the sheet (16-14; moved from the Overview, 18-17 
     assessmentId: 'assessment/id', editable: true, openCount: 0, openByRisk: [], lastAskedAt: null,
     actions: { suggest: allowed, rewrite: allowed, decide: allowed }, runs: [], items: [], jobs: [],
   };
-  const highRisk = { ...risk, residualRating: 'High' as const };
   const withdrawnCritical = { ...risk, documentId: 'risk-3', riskNumber: 'RSK-0044', residualRating: 'Critical' as const, withdrawal: { at: '2026-10-14T01:00:00.000Z', by: analyst, reason: 'Duplicate' } };
-  const hintLine = 'The highest residual rating among the active risks is High. The overall rating is Moderate.';
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1243,7 +1233,6 @@ describe('between rounds on the sheet (17.1-14; §2.2, §5.3; moved from the Ove
 
 describe('the analyst recommends, on the sheet (17.1-14; §2.6, §9; moved from the Overview, 18-17 W-4)', () => {
   const round1 = { number: 1, openedAt: '2026-11-10T01:00:00.000Z', openedBy: analyst, message: null, closedAt: null, closedBy: null, outcome: null, outcomeReason: null, closedByParts: null };
-  const sam = { documentId: 'sam-id', displayName: 'Sam Reyes' };
   const reviewedAt = '2026-08-29T03:00:00.000Z';
   const releasedReview = {
     ...releasedAssessment,

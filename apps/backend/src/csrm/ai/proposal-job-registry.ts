@@ -101,8 +101,6 @@ function safeFailure(error: unknown): ProposalJobFailureRecord {
   return { code: error.code, message: error.safeMessage, ...(ids.length ? { attachmentDocumentIds: ids } : {}) };
 }
 
-export type ProposalJobRegistry<TInput, TTarget extends ProposalJobTarget = QuestionnaireProposalJobTarget> = ReturnType<typeof createProposalJobRegistry<TInput, TTarget>>;
-
 const nullableId = (value: unknown): value is string | null => value === null || nonBlank(value);
 const scopeOf = (target: ProposalJobTarget): string => target.kind === "questionnaire" ? target.questionnaireId : target.assessmentId;
 

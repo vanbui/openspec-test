@@ -21,7 +21,6 @@ export type RequestStage = (typeof requestStages)[number];
 
 /** The stages a request waits in: the queue's stage filter and ageing read these only. */
 export const openRequestStages = Object.freeze(['intake', 'questionnaire', 'drafting', 'response', 'rework', 'acceptance'] as const satisfies readonly RequestStage[]);
-export type OpenRequestStage = (typeof openRequestStages)[number];
 
 /** Working days in the current stage, by band; `not-recorded` when the stage began before its history (D-08, D-12). */
 export const ageBands = Object.freeze(['0-2', '3-5', '6-10', 'over-10', 'not-recorded'] as const);

@@ -1,14 +1,14 @@
 #!/bin/bash
 # Claude Cloud environment setup for IdamBox CSRM.
 # Toolchain (mirrors the verified local workstation, 2026-10-12):
-#   Node 24.21.0 (repo engines: >=24.19.0 <25), pnpm 11.24.0 (packageManager),
+#   Node 24.24.0 (repo engines: >=24.19.0 <25), pnpm 11.24.0 (packageManager),
 #   GSD Core 1.15.0 (@opengsd/gsd-core — replaces the deprecated get-shit-done-cc),
 #   Playwright 1.58.2 Chromium (matches apps/csrm @playwright/test).
 # Keycloak and ClamAV (docker/) are not needed: the example env runs CSRM in
 # dev-identity mode with the development attachment scanner.
 set -uo pipefail
 
-NODE_VERSION=24.21.0
+NODE_VERSION=24.24.0
 PNPM_VERSION=11.24.0
 GSD_CORE_VERSION=1.15.0
 PLAYWRIGHT_VERSION=1.58.2

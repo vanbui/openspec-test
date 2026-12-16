@@ -1559,7 +1559,7 @@ test('COLLAB02_LARGE_UPLOAD: a 12 MiB file is added to Jane’s draft and downlo
  * answered 413 by the proxy before Next reads the body. That holds for the shapes Next treats as a possible Server Action
  * without `Next-Action` (a multipart or an urlencoded body) and for a post carrying a prefetch header, which once skipped
  * the proxy. On an attachment page only a multipart post may be larger: the proxy admits a 7 MB multipart action post,
- * and Next then answers it 404 for its unknown action id before it reads the body, so the gate, not Next's 26 MB limit,
+ * and Next then answers it 409 for its unknown action id before it reads the body, so the gate, not Next's 26 MB limit,
  * is what this proves; a 7 MB text action post there is refused. The 12 MiB upload above proves a large file arrives.
  * Each check is soft, so a run names every shape that gets through. Desktop only.
  */
@@ -1568,7 +1568,9 @@ test('ACTION_BODY_LIMIT_OUTSIDE_ATTACHMENT_PAGES: a 7 MB post is refused outside
   await switchTo(page, 'Requestor');
   const label = 'ACTION_BODY_LIMIT';
   const body = Buffer.alloc(7_000_000, 'x');
-  const textAction = { 'next-action': '0', 'content-type': 'text/plain;charset=UTF-8' };
+  // 42 characters, the length of a real action id: Next answers any other length 400 before it looks the id up.
+  const unknownAction = '0'.repeat(42);
+  const textAction = { 'next-action': unknownAction, 'content-type': 'text/plain;charset=UTF-8' };
   const evidence = { file: { name: 'vendor-evidence.txt', mimeType: 'text/plain', buffer: body } };
   const outside: [string, Parameters<typeof page.request.post>[1]][] = [
     ['a 7 MB Server Action post', { headers: textAction, data: body }],
@@ -1582,8 +1584,8 @@ test('ACTION_BODY_LIMIT_OUTSIDE_ATTACHMENT_PAGES: a 7 MB post is refused outside
     expect.soft(response.status(), `${label}: the request list refuses ${what}`).toBe(413);
   }
 
-  const multipartInside = await page.request.post('/app/requests/new', { headers: { 'next-action': '0' }, multipart: evidence, maxRedirects: 0 });
-  expect.soft(multipartInside.status(), `${label}: the gate admits a 7 MB multipart action post on the new-request form, which Next answers 404 for its unknown action before reading the body (IN-602)`).toBe(404);
+  const multipartInside = await page.request.post('/app/requests/new', { headers: { 'next-action': unknownAction }, multipart: evidence, maxRedirects: 0 });
+  expect.soft(multipartInside.status(), `${label}: the gate admits a 7 MB multipart action post on the new-request form, which Next answers 409 for its unknown action before reading the body (IN-602)`).toBe(409);
   const textInside = await page.request.post('/app/requests/new', { headers: textAction, data: body, maxRedirects: 0 });
   expect.soft(textInside.status(), `${label}: the new-request form refuses a 7 MB text action post, which is not multipart (IN-401)`).toBe(413);
 });

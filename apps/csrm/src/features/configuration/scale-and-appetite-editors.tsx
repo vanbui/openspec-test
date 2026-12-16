@@ -54,10 +54,6 @@ const BOUNDARIES = [
 const highestFirst = <T extends LikelihoodLevel | ConsequenceLevel>(levels: readonly T[]): T[] => [...levels].reverse();
 const levelLabel = (level: LikelihoodLevel | ConsequenceLevel) => `${level} (${LEVEL_SCORES[level]})`;
 
-function describedBy(...ids: (string | undefined)[]): string | undefined {
-  return ids.filter(Boolean).join(' ') || undefined;
-}
-
 /** One description's textarea, named by its table's heading and its level (`Financial Minor (2)`). */
 function DescriptionField({ headingId, level, path, text, field, onChange }: {
   headingId: string;

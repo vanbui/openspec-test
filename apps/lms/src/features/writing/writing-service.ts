@@ -1,5 +1,4 @@
 
-import { centreDateText } from '@/lib/format';
 import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
@@ -93,7 +92,4 @@ export function homeworkPagination(model: WritingList) {
   if (!pagination || !model.classId) return pagination;
   const suffix = `&classId=${model.classId}`;
   return { ...pagination, previous: pagination.previous ? pagination.previous + suffix : undefined, next: pagination.next ? pagination.next + suffix : undefined };
-}
-export function homeworkDate(value: string | undefined) {
-  return centreDateText(value);
 }

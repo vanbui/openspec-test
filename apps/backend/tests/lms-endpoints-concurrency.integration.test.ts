@@ -18,8 +18,6 @@ const CLASS = "api::lms-class.lms-class";
 const ITEM = "api::lms-question-set-item.lms-question-set-item";
 const PRACTICE = "api::lms-question-attempt.lms-question-attempt";
 const BUCKET = "api::lms-public-rate-limit-bucket.lms-public-rate-limit-bucket";
-const USER = "api::idambox-user.idambox-user";
-const PROFILE = "api::lms-learner-profile.lms-learner-profile";
 type Row = { id: number; documentId: string; [key: string]: unknown };
 
 bothEngines("cross-cutting transactional HTTP races", async (dialect, t) => {

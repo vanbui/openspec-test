@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Core } from "@strapi/strapi";
-import type { Knex } from "knex";
 import { Database } from "@strapi/database";
 import { createJobStore, jobDatabaseNow, type EnqueueJob } from "../src/platform/jobs/store";
 import { assertJobDatabaseInvariants, jobDatabaseLayout } from "../src/platform/jobs/database-invariants";

@@ -159,7 +159,6 @@ export type RiskOwnerNominationResult = {
   readonly unchanged: readonly { readonly riskId: string }[];
 };
 
-export type ResponseStage = AnalystResponseStage;
 export type Participant = AnalystResponseStage['participants'][number];
 export type ResponseRounds = AnalystResponseStage['responseRounds'];
 export type ReleaseForResponseReadiness = AnalystResponseStage['releaseForResponseReadiness'];
@@ -429,11 +428,6 @@ export function everyProposalDecidedLine(roundNumber: number): string {
   return `Every proposal from round ${formatCount(roundNumber)} is decided.`;
 }
 
-/** §3.1's caption under an outstanding `Responses decided`. */
-export function awaitingDecisionCaption(count: number): string {
-  return `${formatCount(count)} awaiting decision`;
-}
-
 /* ---- The participant's own response (17-UI-SPEC §6.3, §6.4, §7; D-31 to D-35; 17-17) ---- */
 
 /** One proposed mitigation control in the participant's own words (ResponseDraftControl), as the form holds it. */
@@ -523,9 +517,6 @@ function canonical(value: unknown): unknown {
 export function sameDraft(a: ResponseDraft, b: ResponseDraft): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
-
-/** An empty draft: nothing proposed, and Nothing to add not chosen (D-35). */
-export const EMPTY_RESPONSE_DRAFT: ResponseDraft = { schemaVersion: 1, nothingToAdd: false, risks: [] };
 
 const text = (value: string | undefined): string => value?.trim() ?? '';
 

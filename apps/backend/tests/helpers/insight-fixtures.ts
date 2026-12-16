@@ -107,10 +107,6 @@ export async function createInsightRequest(harness: AuthorizationHttpHarness, fi
   });
 }
 
-export async function setInsightRequestStatus(harness: AuthorizationHttpHarness, requestDocumentId: string, status: string): Promise<void> {
-  await update(harness, INSIGHT_FIXTURE_UIDS.request, requestDocumentId, { requestStatus: status });
-}
-
 export type AssessmentFixture = {
   requestDocumentId: string;
   number: string;

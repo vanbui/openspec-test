@@ -50,6 +50,11 @@ services:
 
   idambox-backend:
     restart: *restart
+    # The one address the instance's metadata guard lets through, for S3's credentials
+    # (METADATA_CLIENT in infra/demo/lib.mjs).
+    networks:
+      default:
+        ipv4_address: 172.30.254.10
     image: ${IDAMBOX_REGISTRY:?}/idambox-backend:${IDAMBOX_IMAGE_TAG:?}
     environment:
       NODE_EXTRA_CA_CERTS: ""
@@ -72,3 +77,11 @@ services:
     image: ${IDAMBOX_REGISTRY:?}/idambox-lms:${IDAMBOX_IMAGE_TAG:?}
     environment:
       NODE_EXTRA_CA_CERTS: ""
+
+# Addresses Docker hands out start at .128, so none can be the backend's.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.254.0/24
+          ip_range: 172.30.254.128/25

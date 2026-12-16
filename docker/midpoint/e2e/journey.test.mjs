@@ -127,7 +127,7 @@ function fixture() {
   const at = ms => new Date(Date.parse('2026-10-17T00:00:00.000Z') + ms).toISOString();
   return { format: 1, runId, date: '2026-10-17T00:00:00.000Z', provenance: 'live-journey',
     reset: { idpVolumesRemoved: true, freshDatabase: true, exclusiveListeners: true, exclusiveCompiler: true, schedulesSuspended: true },
-    versions: { midpoint: PIN.midpoint, connector: PIN.connector, sourceCommit: PIN.sourceCommit, keycloak: '26.6.1' },
+    versions: { midpoint: PIN.midpoint, connector: PIN.connector, sourceCommit: PIN.sourceCommit, keycloak: '26.8.3' },
     stages: STAGES.map((stage, index) => ({ stage, outcome: 'passed', startedMs: index * 10000 + (stage === 'evidence' ? 390000 : 0), durationMs: stage === 'in03-conflict' ? 400000 : 10000 })),
     tasks: [...[1440, 375].flatMap(width => ['joiner', 'mover', 'leaver'].map(kind => `${kind}-${width}`)), 'in03-conflict', 'in03-recovery']
       .map((stage, index) => ({ stage, taskOid: index === 7 ? '00000000-0000-4000-8000-000000000007' : `11000000-0000-4000-8000-000000000${stage.startsWith('joiner-') ? '310' : '300'}`, invocation: index === 7 ? 'native-retry-scanner' : 'on-demand',
@@ -296,7 +296,7 @@ for (const [name, mutate] of Object.entries(mutations)) test(`evidence rejects $
 
 test('contract selector requires all four actual observations and cleanup', () => {
   const value = { format: 1, runId, date: '2026-10-17T00:00:00.000Z', provenance: 'live-keycloak-contract',
-    keycloak: '26.6.1', observations: { A1: true, A2: true, A3: true, A4: true }, cleanup: true };
+    keycloak: '26.8.3', observations: { A1: true, A2: true, A3: true, A4: true }, cleanup: true };
   assert.equal(verifyContractEvidence(value), true);
   value.observations.A4 = false;
   assert.throws(() => verifyContractEvidence(value), /JOURNEY_EVIDENCE_INVALID/);

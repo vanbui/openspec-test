@@ -8,7 +8,7 @@ x-stack-label: &stack-label
 services:
   # Terminates https for the browser and, under the same names, for the servers.
   edge:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: idambox-edge
     labels: *stack-label
     ports:
@@ -35,7 +35,7 @@ services:
 
   # One-shot: hands the servers the edge's root certificate, and never its key.
   edge_trust:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: idambox-edge-trust
     labels: *stack-label
     command: ["sh", "-c", "cp /data/caddy/pki/authorities/local/root.crt /trust/root.crt && chmod 0644 /trust/root.crt"]

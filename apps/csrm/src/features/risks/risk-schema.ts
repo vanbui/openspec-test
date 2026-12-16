@@ -30,26 +30,17 @@ import {
 // The vocabularies live in the zod-free risk-domain.ts, so client components can read them without zod.
 export {
   formatRiskTargetDate,
-  riskRegisterEffectivenessLabels,
-  riskRegisterEffectivenessValues,
-  riskRegisterImpactedSystemValues,
-  riskRegisterMitigationStatusLabels,
   riskRegisterMitigationStatuses,
-  riskRegisterRatingFilterValues,
   riskRegisterRatings,
   riskRegisterSortValues,
   riskRegisterStageLabels,
   riskRegisterStages,
   riskRegisterStateLabels,
   riskRegisterStates,
-  riskRegisterTreatmentStatusFilterValues,
   riskRegisterTreatmentStatuses,
   riskTreatmentActions,
-  riskTreatmentDueStateLabels,
   riskTreatmentDueStates,
   type RiskPickerOption,
-  type RiskRegisterStage,
-  type RiskTreatmentAction,
   type RiskTreatmentDueState,
 } from './risk-domain';
 
@@ -526,8 +517,4 @@ export function mergeSelectedRiskPickerOption(
 ): RiskPickerOption[] {
   if (!selected || options.some((option) => option.documentId === selected.documentId)) return [...options];
   return [selected, ...options];
-}
-
-export function riskRatingRank(rating: (typeof riskRegisterRatings)[number] | null): number {
-  return rating === null ? riskRegisterRatings.length : riskRegisterRatings.indexOf(rating);
 }

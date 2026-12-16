@@ -37,7 +37,6 @@ const phase7UnderAssessmentRiskNumbers = ['RSK-E2E-P7-OVERDUE-001', 'RSK-E2E-P7-
 const phase7ReleasedRiskNumber = 'RSK-E2E-P7-RELEASED-001';
 // D-35: the seeded overdue Risk (target 30 days ago) and due-soon Risk (target 7 days ahead), both open and in treatment.
 const phase7OverdueRiskNumber = 'RSK-E2E-P7-OVERDUE-001';
-const phase7DueSoonRiskNumber = 'RSK-E2E-P7-DUESOON-001';
 // Phase 20 (P20-E2; D-04): the released, tracked pair, the only Phase 7 Risks with a due state.
 const phase7TrackedOverdueRiskNumber = 'RSK-E2E-P7-TRACKED-OVERDUE-001';
 const phase7TrackedDueSoonRiskNumber = 'RSK-E2E-P7-TRACKED-DUESOON-001';

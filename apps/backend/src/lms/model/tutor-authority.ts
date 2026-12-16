@@ -4,6 +4,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { LmsDomainError } from "./rules";
 import { seedClassMembershipWrite } from "../enrolment/membership";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const USER = "api::idambox-user.idambox-user", ROLE = "api::role.role", CLASS = "api::lms-class.lms-class";
 type Authority = { host: Core.Strapi; trx: Knex.Transaction; uid: string; documentId?: string; active: boolean };
@@ -12,7 +13,7 @@ const tutorWrites = new AsyncLocalStorage<Authority>();
 const fail = (): never => { throw new LmsDomainError("LMS_OPERATIONAL_WRITE_FORBIDDEN", "LMS Roles and class Tutors require their trusted workflow."); };
 async function authorized(host: Core.Strapi, storage: AsyncLocalStorage<Authority>, uid: string, id: unknown) {
   const cap = storage.getStore();
-  if (!cap?.active || cap.host !== host || cap.uid !== uid || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) return false;
+  if (!cap?.active || cap.host !== host || cap.uid !== uid || !await isWithinTransaction(host, cap.trx)) return false;
   if (!cap.documentId) return true; // Internal Document Service create; beforeCreate binds its generated documentId.
   const row = await host.db.query(uid as UID.ContentType).findOne({ where: { id }, select: ["documentId"] });
   return row?.documentId === cap.documentId;

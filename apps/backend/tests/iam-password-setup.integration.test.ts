@@ -276,7 +276,7 @@ test("fresh post-commit eligibility skips a newly inactive or deleted user", asy
 
 test("throwing identity and invitation diagnostics cannot change a successful sourced create", async () => {
   await harness.backend(async backend => {
-    const { identity, source } = modules();
+    const { source } = modules();
     const principal = await source.resolveSourcePrincipal(backend, harness.primary.documentId); assert.ok(principal);
     const original = backend.log.info;
     backend.log.info = ((message: unknown) => {

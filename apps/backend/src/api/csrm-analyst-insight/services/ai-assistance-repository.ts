@@ -469,7 +469,7 @@ export function createAiAssistanceRepository(strapi: unknown, options: { healthR
     const { start, end } = windowOf(today, period, "period");
     const counted = () => inWindow(runsInScope(), start, end).whereIn("run.status", [...STATUS_OUTCOMES.any]);
     const failed = [...AI_FAILED_STATUSES];
-    const countWhen = (condition: string, bindings: unknown[], alias: string) => connection.raw(
+    const countWhen = (condition: string, bindings: (string | Date)[], alias: string) => connection.raw(
       `COUNT(DISTINCT CASE WHEN ${condition} THEN ?? END) AS ??`, [...bindings, "run.id", alias],
     );
     const [monthRow, groupRows] = await Promise.all([

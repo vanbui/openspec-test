@@ -1167,8 +1167,6 @@ test.describe('detail sheet', () => {
       await api.dispose();
     }
   });
-
-  const statementCell = (page: Page, row = 0) => grid(page).locator('[data-grid-cell][data-column-id="riskStatement"]').nth(row);
   const numberOf = async (page: Page, row = 0) => (await grid(page).locator('[data-grid-cell][data-column-id="riskNumber"]').nth(row).innerText()).trim();
   const sheet = (page: Page, riskNumber: string) => page.getByRole('dialog', { name: riskNumber, exact: true });
   /* The seeded released assessment's Risks route, read-only (never changed). */

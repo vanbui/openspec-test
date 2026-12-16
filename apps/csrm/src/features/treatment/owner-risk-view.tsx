@@ -21,7 +21,7 @@ import { ProgressNotes } from './progress-notes';
 import { TrackingPanel } from './tracking-panel';
 import { formatTreatmentDate, servedDecisionReviewer, treatmentSectionOf, type TrackingFacts } from './treatment-domain';
 import type { OwnerRiskDetail } from './treatment-schema';
-import { partLabel, riskPartLabels, riskStatePresentation } from './treatment-status-presentation';
+import { riskPartLabels, riskStatePresentation } from './treatment-status-presentation';
 
 /*
  * Phase 20 (20-16; D-20, D-29; 20-UI-SPEC §3.1): the owner risk page, a single-column reading page: the header, then

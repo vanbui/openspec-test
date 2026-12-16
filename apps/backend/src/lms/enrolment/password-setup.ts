@@ -81,7 +81,7 @@ type LeadRow = { documentId: string; enrolmentStatus?: string; provisionedUser?:
   documentId: string; accountStatus?: string; protected?: boolean; externalSubject?: string | null;
   sourceExternalId?: string | null; sourceIdentityKey?: string | null; identitySource?: unknown } | null };
 
-/** Resend for an APPROVED enrolment whose LMS-enrolled user can still set a password; at most once a minute. */
+/** Resend for an APPROVED enrolment whose LMS-enrolled user can still set a password; at most once a minute. @public Backend tests load it by its compiled path. */
 export async function resendEnrolmentPasswordSetup(host: Core.Strapi, enrolmentDocumentId: unknown): Promise<PasswordSetupOutcome> {
   if (typeof enrolmentDocumentId !== "string" || !/^[a-z0-9]{24}$/.test(enrolmentDocumentId)) return refusal(400, "Invalid request.");
   const lead = await host.db.query(LEAD).findOne({ where: { documentId: enrolmentDocumentId },

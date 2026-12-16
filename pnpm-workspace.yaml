@@ -13,7 +13,7 @@ ignoredOptionalDependencies:
 overrides:
   '@types/react': 19.2.7
   '@types/react-dom': 19.2.3
-  tar: 7.5.22
-  js-yaml: 4.3.2
-  nodemailer: 9.1.1
-  sharp: 0.35.4
+  sharp: 0.35.6
+  # Both lift an exact pin (Strapi's, Redocly's) off a high advisory. Remove one when `pnpm why` shows the fixed version without it.
+  tar: 7.5.24
+  js-yaml@4: 4.3.3

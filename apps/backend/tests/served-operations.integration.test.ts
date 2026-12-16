@@ -797,7 +797,6 @@ test("IAM serves every root SCIM operation with source authentication and no exi
   assert.deepEqual(apis.map((entry: JsonObject) => entry.url).sort(), [...IAM_SCIM_RESERVATIONS].sort());
   assert.deepEqual(capability.functionApiIds, apis.map((entry: JsonObject) => entry.id));
   const harness = await harnessPromise;
-  const mounted = harness.listMountedContentApiRoutes();
   for (const url of IAM_SCIM_RESERVATIONS) {
     const row = inventory.served.find((entry) => entry.catalogueUrl === url);
     assert.ok(row, url);
@@ -999,7 +998,6 @@ test("the checked-in served-operations inventory matches the mounted Strapi", as
   const difference = firstDifference(withoutGeneratedAt(checkedIn), withoutGeneratedAt(inventory));
   assert.equal(difference, null, `SERVED_OPERATIONS_DRIFT: run ${WRITE_COMMAND} (${difference})`);
 });
-
 
 test("root inventory rejects missing, duplicate, aliased and unprotected SCIM routes", async () => {
   const routes = (await harnessPromise).listMountedContentApiRoutes();

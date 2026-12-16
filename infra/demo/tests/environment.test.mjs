@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { assertSettings, parseEnv, renderDemoEnv, renderEnv } from '../../../docker/showcase/lib.mjs';
-import { aiParameters, deployScript, imageRef, planSecrets, pushEnvironment, showcaseScript } from '../lib.mjs';
+import { aiParameters, CADDY_IMAGE, deployScript, imageRef, METADATA_CLIENT, metadataGuardUnit, planSecrets, pushEnvironment, showcaseScript } from '../lib.mjs';
 
 const read = (file) => readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
 const tfNames = (await readdir(new URL('../../../infra/demo', import.meta.url))).filter(name => name.endsWith('.tf'));
@@ -166,8 +166,11 @@ test('the demo edge gates the consoles, publishes 80 and 443, and keeps SCIM off
   assert.doesNotMatch(site('csrm'), /gate/);
   assert.match(site('lms'), /reverse_proxy idambox-lms:3001/);
   assert.doesNotMatch(site('lms'), /gate/);
-  assert.match(site('api'), /import admin_gate idambox-backend:1337/);
-  assert.match(site('auth'), /import admin_gate keycloak:8080/);
+  // docker/showcase/tests/edge.container.mjs sends requests through this file; these lines only guard its shape.
+  assert.match(site('api'), /@refused path \/scim \/scim\/\* \/admin\/register-admin \/admin\/register-admin\/\*\n\s*handle @refused \{\n\s*respond 404/);
+  assert.match(site('api'), /import admin_gate idambox-backend:1337 .*\/admin\/login /);
+  assert.match(site('auth'), /import admin_gate keycloak:8080 \/realms\/master \/realms\/master\/\*/);
+  for (const name of ['csrm', 'lms', 'auth', 'api']) assert.match(site(name), /request_body/, name);
   // Only an admin console's own Bearer calls pass the gate under /admin; the console checks the token.
   assert.match(caddy, /@admin_ui \{\n\s*path \/admin \/admin\/\*\n\s*not header Authorization "Bearer \*"\n\s*\}\n\s*handle @admin_ui \{\n\s*import gated_proxy \{args\[0\]\}/);
   assert.doesNotMatch(caddy, /tls internal/);
@@ -185,6 +188,22 @@ test('the demo edge gates the consoles, publishes 80 and 443, and keeps SCIM off
   assert.ok(local.includes('./showcase/clamd.conf:/etc/clamav/clamd.conf:ro'));
   const clamd = await read('docker/showcase/clamd.conf');
   for (const line of ['StreamMaxLength 30M', 'MaxFileSize 30M', 'MaxScanSize 256M', 'AlertExceedsMax yes']) assert.match(clamd, new RegExp(`^${line}$`, 'm'));
+});
+
+test('only the backend\'s fixed address passes the metadata guard', async () => {
+  const overlay = await read('docker/docker-compose.demo.yaml');
+  assert.deepEqual(overlay.match(/ipv4_address: (\S+)/g), [`ipv4_address: ${METADATA_CLIENT}`]);
+  assert.match(overlay, new RegExp(`\\n  idambox-backend:\\n(?: {4}.*\\n)*? {8}ipv4_address: ${METADATA_CLIENT.replaceAll('.', '\\.')}\\n`));
+  assert.match(overlay, /subnet: 172\.30\.254\.0\/24\n\s+ip_range: 172\.30\.254\.128\/25/);
+  const unit = metadataGuardUnit();
+  assert.ok(unit.includes(`! -s ${METADATA_CLIENT}/32 -j DROP`));
+  assert.match(unit, /Before=docker\.service/);
+  assert.throws(() => metadataGuardUnit('x; reboot'), /IPv4/);
+});
+
+test('the edge and the password hash use the same Caddy', async () => {
+  const local = await read('docker/docker-compose.local.yaml');
+  assert.deepEqual(new Set([...local.matchAll(/image: (caddy:\S+)/g)].map(([, image]) => image)), new Set([CADDY_IMAGE]));
 });
 
 test('no resource or data block is declared twice across the stack', () => {

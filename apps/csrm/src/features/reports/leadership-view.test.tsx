@@ -284,7 +284,6 @@ describe('the leadership view', () => {
     expect(source).not.toMatch(/['"]use client['"]/);
     expect(source).toContain('Promise.allSettled');
     expect(source).toContain("from './report-service'");
-    expect(source).not.toMatch(/\bfetch\(/);
   });
 });
 

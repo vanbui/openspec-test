@@ -18,7 +18,6 @@ import { activeQuestionnaireProposalJobs, QUESTIONNAIRE_PROPOSAL_RUN_LIMIT, type
 type Row = Record<string, unknown>;
 type GateStrapi = ProposalWorkflowStrapi & { log?: { warn?: (message: string) => unknown } };
 
-const RUN_UID = "api::csrm-ai-run.csrm-ai-run";
 const PROPOSAL_RUN_OPERATIONS: readonly QuestionnaireProposalOperation[] = ["questionnaire-proposals", "question-rewrite"];
 
 export type OpenProposalSummary = { openCount: number; activeJob: boolean; damagedRunIds: string[] };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { exportCsv, literalText } from "../src/lms/admin/exports/csv";
 import { exportXlsx, UTC_HEADER_NOTE, UTC_INSTANT_FORMAT } from "../src/lms/admin/exports/xlsx";
-import { EXPORT_HEADERS, fixedRow, type ExportKind } from "../src/lms/admin/exports/projection";
+import { EXPORT_HEADERS, fixedRow } from "../src/lms/admin/exports/projection";
 import { XLSX_CELL_MAX_LENGTH } from "../src/csrm/spreadsheets/xlsx-writer";
 import { readExportCsv, readExportWorkbook, readSheetXml } from "./helpers/export-files";
 import { readZipDirectory, readZipEntry } from "../src/csrm/files/zip-archive";

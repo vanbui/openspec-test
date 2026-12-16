@@ -8,7 +8,6 @@ const instant = z.iso.datetime({ offset: true });
 const named = z.strictObject({ documentId: documentIdSchema, name: z.string() });
 export const consentKinds = ['AI_MARKING', 'MEDIA', 'COMMUNICATION'] as const;
 export type ConsentKind = (typeof consentKinds)[number];
-export const yearLevels = ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12'] as const;
 
 export const childRowSchema = z.strictObject({
   documentId: documentIdSchema, firstName: z.string(), lastName: z.string(), yearLevel: z.string().nullable(),

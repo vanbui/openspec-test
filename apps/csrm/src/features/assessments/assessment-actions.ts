@@ -19,7 +19,6 @@ import {
   deleteControlImplementation,
   getAssessmentDraftJob,
   getAnalystAssessment,
-  listControlImplementations,
   releaseAssessment,
   searchActiveUsers,
   retryAssessmentDraftJob,
@@ -42,7 +41,6 @@ import {
   documentIdSchema,
   riskCreateInputSchema,
   riskSaveInputSchema,
-  riskUpdateInputSchema,
   type AssessmentDetail,
   type AnalystAssessmentDetail,
   type AssessmentDraftJob,
@@ -284,15 +282,6 @@ export async function refreshAnalystAssessmentAction(input: unknown): Promise<As
   const result = await getAnalystAssessment(parsed.data.assessmentId);
   if (result.error) return serviceFailure(result.error.status);
   return { ok: true, data: result.data };
-}
-
-/* A Risk's mitigation controls, read again after an AI suggestion adds or removes one (12-UI-SPEC §5). */
-export async function listControlImplementationsAction(input: unknown): Promise<AssessmentServerActionResult<readonly ControlImplementation[]>> {
-  const parsed = z.object({ riskId: documentIdSchema }).strict().safeParse(input);
-  if (!parsed.success) return validationFailure(parsed.error, input);
-  const result = await listControlImplementations(parsed.data.riskId);
-  if (result.error) return serviceFailure(result.error.status);
-  return { ok: true, data: result.data ?? [] };
 }
 
 export async function retryAssessmentDraftJobAction(input: unknown): Promise<AssessmentServerActionResult<AssessmentDraftJob>> {

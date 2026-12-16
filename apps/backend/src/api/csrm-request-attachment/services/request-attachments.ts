@@ -4,7 +4,7 @@ import { evaluateAiDataPolicy, readAiDataPolicyConfiguration, type AiPolicyDecis
 import { isSecurityEventIdentifier, logSecurityEvent, type SecurityEventActor, type SecurityEventLogReason } from "../../../csrm/audit/security-event-log";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { attachmentConfigOf } from "../../../csrm/files/attachment-config";
-import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, attachmentRetentionYears, TEXT_BEARING_ATTACHMENT_TYPES, type AttachmentType } from "../../../csrm/files/attachment-policy";
+import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES, ATTACHMENT_TYPES, attachmentRetentionYears, type AttachmentType } from "../../../csrm/files/attachment-policy";
 import { ExtractionBusyError, extractAttachmentText, type TextBearingType } from "../../../csrm/files/extraction";
 import { createRescanScheduler, type RescanOutcome, type RescanScheduler } from "../../../csrm/files/rescan-scheduler";
 import { selectMalwareScanner, type MalwareScanner, type ScanVerdict } from "../../../csrm/files/scanner";
@@ -795,8 +795,6 @@ const AI_INPUT_READ = {
   fields: [...ATTACHMENT_READ.fields, "sha256", "eventLog"],
   populate: ATTACHMENT_READ.populate,
 } as const;
-
-const TEXT_BEARING_TYPES: ReadonlySet<string> = new Set(TEXT_BEARING_ATTACHMENT_TYPES);
 
 /** The request's AI data policy, as generation would apply it now (Phase 12 D-26, D-28): its assets' classification. */
 async function requestAiPolicy(strapi: AttachmentsStrapi, requestDocumentId: string): Promise<AiPolicyDecision> {

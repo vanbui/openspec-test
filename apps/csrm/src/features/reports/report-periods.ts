@@ -29,8 +29,6 @@ export const REPORT_PARAMETERS = Object.freeze({
 
 /** The reports that take a period. */
 export type PeriodReportKey = { [K in ReportKey]: (typeof REPORT_PARAMETERS)[K]['period'] extends true ? K : never }[ReportKey];
-/** The reports that take the request scope. */
-export type ScopedReportKey = { [K in ReportKey]: (typeof REPORT_PARAMETERS)[K]['scope'] extends true ? K : never }[ReportKey];
 
 /**
  * Each period report's period when the URL names none (Strapi's REPORT_DEFAULT_PERIODS): six months, and twelve for the

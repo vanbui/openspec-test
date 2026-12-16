@@ -4,7 +4,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../../src/api/csrm-assessment-request/operations";
 import { seedCsrmData } from "../../src/bootstrap/seed-csrm-data";
 import { readCsrmEmailConfig } from "../../src/csrm/email/email-config";
 import { createEmailSender, emailSender } from "../../src/csrm/email/email-sender";

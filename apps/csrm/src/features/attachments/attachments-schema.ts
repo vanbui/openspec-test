@@ -153,7 +153,6 @@ export const requestAttachmentAiTextResponseSchema = z.object({
 export type RequestAttachment = z.output<typeof requestAttachmentSchema>;
 export type RequestAttachmentListMeta = z.output<typeof requestAttachmentListMetaSchema>;
 export type RequestAttachmentAddFacts = z.output<typeof requestAttachmentAddFactsSchema>;
-export type RequestAttachmentAi = z.output<typeof requestAttachmentAiSchema>;
 export type RequestAttachmentAiPolicy = z.output<typeof requestAttachmentAiPolicySchema>;
 export type RequestAttachmentAiText = z.output<typeof requestAttachmentAiTextResponseSchema>['data'];
 export type RequestAttachmentsPage = { attachments: RequestAttachment[]; meta: RequestAttachmentListMeta };

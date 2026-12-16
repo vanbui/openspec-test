@@ -5,6 +5,7 @@ import type { Knex } from "knex";
 import { requireAdminActor, type AdminActor } from "./admin-context";
 import { appendAdminEvent, type AdminEventInput, LMS_EVENT_LOG_UID } from "./event-log";
 import { LmsDomainError } from "../model/rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 type Scalar = string | number | boolean | null;
 /** References/recipes only. Services reconstruct their current safe DTO; no identity or work snapshots. */
@@ -54,7 +55,7 @@ export async function replayMetadataForAppend(host: Core.Strapi, event: AdminEve
   const cap = pending.getStore();
   if (!cap) return null;
   if (!cap.active || cap.consumed || cap.host !== host || cap.event !== event || cap.key !== event.dedupeKey
-    || !host.db.inTransaction() || (await host.db.transaction()).get() !== cap.trx) throw new Error("LMS_REPLAY_APPEND_FORBIDDEN");
+    || !await isWithinTransaction(host, cap.trx)) throw new Error("LMS_REPLAY_APPEND_FORBIDDEN");
   cap.consumed = true;
   const metadata = structuredClone(cap.metadata);
   issuedMetadata.set(metadata, { host, key: cap.key });
@@ -68,8 +69,7 @@ export async function replayMetadataForAppend(host: Core.Strapi, event: AdminEve
 const linkedAppend = new AsyncLocalStorage<Pending>();
 export async function appendLinkedAdminEvent(host: Core.Strapi, actor: AdminActor, event: Omit<AdminEventInput, "requestId" | "dedupeKey">, suffix: string) {
   const cap = linkedAppend.getStore();
-  if (!cap || !cap.active || !cap.consumed || cap.host !== host || !/^[a-z0-9-]{1,64}$/.test(suffix) || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) throw new Error("LMS_REPLAY_APPEND_FORBIDDEN");
+  if (!cap || !cap.active || !cap.consumed || cap.host !== host || !/^[a-z0-9-]{1,64}$/.test(suffix) || !await isWithinTransaction(host, cap.trx)) throw new Error("LMS_REPLAY_APPEND_FORBIDDEN");
   const linked: AdminEventInput = { ...event, requestId: cap.event.requestId, dedupeKey: `${cap.key}:${suffix}` };
   return linkedAppend.exit(() => appendAdminEvent(host, actor, linked));
 }
@@ -94,8 +94,7 @@ const mutation = new AsyncLocalStorage<Mutation>();
 export async function requireAdminRequestMutation(host: Core.Strapi, actor: AdminActor, target?: AdminRequest["target"]): Promise<void> {
   const cap = mutation.getStore();
   if (!cap?.active || cap.host !== host || cap.actor !== actor
-    || (target && (target.type !== cap.target.type || target.documentId !== cap.target.documentId)) || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) throw new Error("LMS_ADMIN_REQUEST_MUTATION_REQUIRED");
+    || (target && (target.type !== cap.target.type || target.documentId !== cap.target.documentId)) || !await isWithinTransaction(host, cap.trx)) throw new Error("LMS_ADMIN_REQUEST_MUTATION_REQUIRED");
   await requireAdminActor(host, actor);
 }
 

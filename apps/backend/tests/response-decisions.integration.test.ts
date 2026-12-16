@@ -314,7 +314,6 @@ test("changing a proposed value while accepting needs a reason, the item records
  * Owner proposals, Undo, the refusals and the lapse (D-21, D-38 to D-40, D-43)
  * ------------------------------------------------------------------------------------------------------------------- */
 
-const ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round";
 const RESPONSE_UID = "api::csrm-round-response.csrm-round-response";
 
 type ReadinessRow = { scope: string; key: string; label: string; state: string; destination?: string };

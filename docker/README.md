@@ -4,12 +4,12 @@ This directory holds the local-only identity platform for IdamBox development, c
 
 | Service | Image | Address | Purpose |
 | --- | --- | --- | --- |
-| `keycloak` | `quay.io/keycloak/keycloak:26.6.1` | `http://127.0.0.1:8080` | Sign-in (OIDC) for IdamBox products |
-| `clamav` | `clamav/clamav:stable` | `127.0.0.1:3310` | Attachment scanning |
+| `keycloak` | `quay.io/keycloak/keycloak:26.8.3` | `http://127.0.0.1:8080` | Sign-in (OIDC) for IdamBox products |
+| `clamav` | `clamav/clamav:1.5.5` | `127.0.0.1:3310` | Attachment scanning |
 | `midpoint_server` (container `midpoint`) | `idambox/midpoint:4.8.14-scim2-1.2.9`, built from `midpoint/Dockerfile` | `http://127.0.0.1:8081/midpoint` | Identity engine ([ADR 0005](../docs/adr/0005-midpoint-identity-engine-and-strapi-scim.md), [ADR 0006](../docs/adr/0006-midpoint-lts-and-community-scim2-connector.md)) |
-| `midpoint_data` | `postgres:16-alpine` | internal only | midPoint repository and audit |
+| `midpoint_data` | `postgres:16.16-alpine` | internal only | midPoint repository and audit |
 | `midpoint_init` | same image as `midpoint_server` | one-shot | Prepares midPoint's home, repository schema and connector, then exits |
-| `mailpit` | `axllent/mailpit:v1.31.5` | `http://127.0.0.1:8025` (SMTP `mailpit:1025` inside the network) | Catches local email |
+| `mailpit` | `axllent/mailpit:v1.35.1` | `http://127.0.0.1:8025` (SMTP `mailpit:1025` inside the network) | Catches local email |
 | `scim_stub` | `nginx:1.28.0-alpine` | internal only, profile `scim-spike` | Static SCIM discovery stub for the connector check |
 
 The committed Keycloak realm passwords and client secrets listed below are intentionally easy local development values and must not be reused outside local development. Every other credential lives in the git-ignored `docker/.env`.
@@ -112,7 +112,7 @@ Until then the old volumes stay intact as a fallback.
 | `idambox-backend` | `idambox-backend:local` | `idambox-backend/Dockerfile` | `http://127.0.0.1:1337` |
 | `idambox-csrm` | `idambox-csrm:local` | `idambox-csrm/Dockerfile` | `http://127.0.0.1:3000` |
 | `idambox-lms` | `idambox-lms:local` | `idambox-lms/Dockerfile` | `http://127.0.0.1:3001` |
-| `backend_data` | `postgres:16-alpine` | none | internal only |
+| `backend_data` | `postgres:16.16-alpine` | none | internal only |
 
 Stop any host-run app on those ports first. A `docker/.env` created before this section needs the values under "The production application images" in `.env.example`, each a fresh random value such as `openssl rand -hex 16`. A missing one stops the container, not the infrastructure.
 
@@ -176,9 +176,9 @@ node docker/showcase/showcase.mjs verify
 
 | Command | What it does |
 | --- | --- |
-| `secrets` | Writes the git-ignored `docker/.env.showcase` from `showcase/showcase.env.example`, with fresh secrets and sign-in on. An existing file keeps every value it has and gains only the settings the example has added since, such as LMS's. `--force` replaces the whole file, and a forced file needs a `reset`. |
+| `secrets` | Writes the git-ignored `docker/.env.showcase` from `showcase/showcase.env.example`, with fresh secrets and sign-in on. An existing file keeps every value it has and gains only the settings the example has added since, such as LMS's. `--force` replaces the whole file, and a forced file needs a `reset`. A file from before `STRAPI_ADMIN_PASSWORD` was added needs `secrets` once before the next `up`. |
 | `up` | Renders the realm and starts every component. |
-| `bootstrap` | Does what `up` does, then registers the Identity Source, links the Demo personas, loads the CSRM Risk Types, issues midPoint's SCIM token, applies midPoint's objects and loads the HR reference data. It is safe to repeat: a working SCIM token is kept, and existing people are left alone. |
+| `bootstrap` | Does what `up` does, then creates the first Strapi administrator (`strapi-admin@idambox.test`, password `STRAPI_ADMIN_PASSWORD` in `docker/.env.showcase`) if there is none, registers the Identity Source, links the Demo personas, loads the CSRM Risk Types, issues midPoint's SCIM token, applies midPoint's objects and loads the HR reference data. It is safe to repeat: a working SCIM token is kept, and existing people are left alone. |
 | `verify` | Signs each Demo persona in to CSRM through a browser (from `apps/csrm`) and checks they see their part, then checks the same Keycloak session opens LMS. |
 | `scenarios` | Runs the Showcase scenarios against this stack ("Showcase scenarios" below). |
 | `reset` | Demo reset: deletes the Keycloak, midPoint and backend data and the attachments, then runs `bootstrap`. It takes about five minutes. |
@@ -382,7 +382,7 @@ Mailpit catches all mail sent to it. Services in the compose network send throug
 
 ## ClamAV
 
-The compose file runs `clamav/clamav:stable` as container `clamav`. Its scanner port is bound only to `127.0.0.1:3310`. The named Docker volume `clamav-db` stores the signature database at `/var/lib/clamav` and survives container recreation and `docker compose down` (but not `down -v`).
+The compose file runs `clamav/clamav:1.5.5` as container `clamav`. Its scanner port is bound only to `127.0.0.1:3310`. The named Docker volume `clamav-db` stores the signature database at `/var/lib/clamav` and survives container recreation and `docker compose down` (but not `down -v`).
 
 ```bash
 docker compose up -d clamav
@@ -482,6 +482,12 @@ The import file is `keycloak/import/idambox-realm.json`. Docker Compose mounts i
 | Fixed user ids          | `jane.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e01`, `bob.doe` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e02`, `riley.chen` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e03`, `morgan.lee` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e04`, `avery.quinn` `5d0f1c3a-6b1e-4c2a-9f0e-1a2b3c4d5e05` |
 
 The scope, audience and fixed ids let Strapi verify the web's forwarded access token and map its `sub` to the seeded IdamBox User's `externalSubject` (`docs/adr/0004-strapi-verifies-keycloak-access-tokens.md`). The ids must stay in step with `apps/backend/src/keycloak/development-fixture-subjects.ts`.
+
+The realm locks an account for a while after 10 failed sign-ins (one minute at first, 15 at most, never for good), and a password needs at least 12 characters and can't be the username or email. The fixtures' short passwords above are older than that rule, so the file holds their hashes: Keycloak checks the policy only when it is given a password. To change one, set it in a running Keycloak with the policy off, export the realm with `kc.sh export` and copy the user's `credentials`.
+
+With provisioning on, a password set on an IdamBox User in Strapi must meet the same policy. Strapi itself accepts 6 characters, so a shorter one fails at Keycloak and the save rolls back.
+
+From 26.8.2, Keycloak answers 401 to an admin API call unless the client has the `kc-admin-api` scope, so `idambox-strapi-admin` lists it. **A realm imported before 2026-12-16 lacks the scope, the lockout and the policy.** Import it again as described below, or provisioning stops.
 
 Keycloak startup import skips a realm that already exists in the persisted `keycloak_data` Docker volume. Normal restarts keep admin changes. To apply changes from `keycloak/import/idambox-realm.json` as a clean import, run `docker compose down -v` from this directory before starting again.
 

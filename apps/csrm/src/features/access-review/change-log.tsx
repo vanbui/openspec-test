@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 
 import { DataTable, type DataTableColumn, type DataTableFilter } from '@/components/csrm/data-table';
@@ -33,7 +33,6 @@ import {
   fieldCountLine,
   hasChangeLogFilters,
   isUnreadableChange,
-  readChangeLogQuery,
   subjectHref,
   unreadableChangeCells,
   unreadablePageNote,
@@ -427,11 +426,4 @@ export function ChangeLog({ changes, pagination, query, searchPeople, state, unr
       {open ? <ChangeDetailsSheet item={open.item} onClose={() => setOpen(null)} /> : null}
     </div>
   );
-}
-
-/** The change log's loading layout under the current address's filters, which stay disabled until the log arrives. */
-export function ChangeLogLoading() {
-  const searchParams = useSearchParams();
-  const query = readChangeLogQuery(Object.fromEntries(searchParams.entries()));
-  return <ChangeLog changes={[]} pagination={{ page: query.page, pageSize: query.pageSize, pageCount: 0, total: 0 }} query={query} state="loading" unreadable={0} />;
 }

@@ -275,9 +275,7 @@ function parentLock(value: unknown): "mutable" | "released" {
  * module's QueryBuilder and knex's own builder satisfy it, so the alert and
  * report repositories reuse the rule rather than copy it.
  */
-export type DisclosableParentQuery = {
-  whereExists(callback: (parent: QueryBuilder) => void): unknown;
-};
+export type DisclosableParentQuery = { whereExists: unknown };
 
 /** The parent's approver link, which the release facts require and a mutable parent must not carry. */
 function approverLink(approvedBy: QueryBuilder): void {
@@ -302,7 +300,7 @@ function releasedParent(parent: QueryBuilder): void {
 
 /** Adds one parent subquery whose parent row must satisfy `eligible`. The outer query aliases csrm_risks as `r`. */
 function whereParent<T extends DisclosableParentQuery>(query: T, eligible: (parent: QueryBuilder) => void): T {
-  query.whereExists((parent) => {
+  (query.whereExists as (callback: (parent: QueryBuilder) => void) => unknown)((parent) => {
     parent.from("csrm_risks_assessment_lnk as risk_assessment")
       .leftJoin("csrm_assessments as assessment_parent", "risk_assessment.csrm_assessment_id", "assessment_parent.id")
       .whereRaw("risk_assessment.csrm_risk_id = r.id")
@@ -348,9 +346,7 @@ export function applyDisclosableParent<T extends DisclosableParentQuery>(query: 
  * The one method the active-risk helpers call on the outer query. Both this module's QueryBuilder and knex's own
  * builder satisfy it, so the insight repositories apply the rule beside applyDisclosableParent.
  */
-export type ActiveRiskQuery = {
-  whereRaw(sql: string, bindings?: unknown[]): unknown;
-};
+export type ActiveRiskQuery = { whereRaw: unknown };
 
 /**
  * Phase 16 D-13: the SQL form of the one active-risk rule (active-risk.ts), beside the disclosure predicate and
@@ -358,7 +354,7 @@ export type ActiveRiskQuery = {
  * counts or rates Risks from `csrm_risks as r` applies it. The outer query must alias csrm_risks as `r`.
  */
 export function applyActiveRisk<T extends ActiveRiskQuery>(query: T): T {
-  query.whereRaw(activeRiskSql("r"));
+  (query.whereRaw as (sql: string) => unknown)(activeRiskSql("r"));
   return query;
 }
 
@@ -367,7 +363,7 @@ export function applyActiveRisk<T extends ActiveRiskQuery>(query: T): T {
  * must alias csrm_risks as `r`.
  */
 export function applyWithdrawnRisk<T extends ActiveRiskQuery>(query: T): T {
-  query.whereRaw(withdrawnRiskSql("r"));
+  (query.whereRaw as (sql: string) => unknown)(withdrawnRiskSql("r"));
   return query;
 }
 

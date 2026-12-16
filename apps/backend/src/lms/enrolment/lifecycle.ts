@@ -12,6 +12,7 @@ import type { LmsRow } from "../model/rules";
 import { approveFamilyGuardian, provisionAdminEnrolmentUser } from "./approve";
 import { claimPasswordSetupAttempt, sendEnrolmentPasswordSetup } from "./password-setup";
 import { trustedSuccessor } from "./successors";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 export const LEAD = "api::lms-enrolment.lms-enrolment";
 const USER = "api::idambox-user.idambox-user";
@@ -28,14 +29,12 @@ const writes = new AsyncLocalStorage<Intent>();
 /** A capability covers one exact database write and its relation persistence in the same transaction. */
 export async function lifecycleRelationWrite(host: Core.Strapi, id: unknown): Promise<boolean> {
   const cap = writes.getStore();
-  return !!cap && cap.active && cap.consumed && cap.host === host && cap.id === id && host.db.inTransaction()
-    && (await host.db.transaction()).get() === cap.trx;
+  return !!cap && cap.active && cap.consumed && cap.host === host && cap.id === id && await isWithinTransaction(host, cap.trx);
 }
 export async function consumeLifecycleWrite(host: Core.Strapi, event: { action?: string; params: { where?: Record<string, unknown>; data?: Record<string, unknown> } }): Promise<boolean> {
   const cap = writes.getStore();
   if (!cap || !cap.active || cap.consumed || cap.host !== host || event.action !== "beforeUpdate" || event.params.data !== cap.data
-    || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.id || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) return false;
+    || Object.keys(event.params.where ?? {}).length !== 1 || event.params.where?.id !== cap.id || !await isWithinTransaction(host, cap.trx)) return false;
   await requireAdminActor(host, cap.actor);
   cap.consumed = true;
   return true;

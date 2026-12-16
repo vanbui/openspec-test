@@ -19,11 +19,13 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
     },
   },
   'strapi::query',
+  // Platform D-11: refuses an upload on a path that takes no file, or over its route's limit, before any parser reads it.
+  'global::multipart-boundary',
   'global::lms-public-body',
   // B-WR-05: authoring saves up to 4 MiB; every other request keeps strapi::body unchanged.
   'global::lms-import-body',
   'global::lms-authoring-body',
-  // Quick task 261119-cxl (D-02): with LMS on, an admin Media Library video upload (POST /upload) may carry up to
+  // Quick task 261119-cxl (D-02): with LMS on, an admin Media Library video upload may carry up to
   // 500 MiB; every other request keeps strapi::body and its limits unchanged.
   'global::lms-video-upload-body',
   {

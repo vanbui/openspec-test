@@ -25,7 +25,6 @@ import type { ManualStartReason, ManualStartUnavailableBecause } from "./manual-
 
 type RecordValue = Record<string, unknown>;
 
-export { MANUAL_START_REASONS, MANUAL_START_UNAVAILABLE_BECAUSE, isManualStartReason } from "./manual-start-reasons";
 export type { ManualStartReason, ManualStartUnavailableBecause } from "./manual-start-reasons";
 
 export type ManualStartKind = "questionnaire" | "assessment-draft";

@@ -15,6 +15,7 @@ export type WorkerDependencies = KeycloakHandlerDependencies & {
 export function workerCoordinationMs(config: KeycloakSyncConfig): number {
   return Math.max(1, Math.min(1000, Math.floor((config.leaseMs - config.attemptMs) / 16)));
 }
+/** @public Backend tests load it by its compiled path. */
 export function workerShutdownMs(config: KeycloakSyncConfig): number { return config.leaseMs; }
 
 export async function runOneDeactivation(strapi: Core.Strapi, config: KeycloakSyncConfig,

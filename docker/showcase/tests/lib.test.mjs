@@ -39,6 +39,10 @@ test('generated settings fill every placeholder, turn sign-in on and meet each l
   assert.throws(() => assertSettings(new Map(env).set('AUTH_SECRET', 'short')), /AUTH_SECRET/);
   assert.ok(env.get('LMS_AUTH_SECRET').length >= 32);
   assert.throws(() => assertSettings(new Map(env).set('LMS_AUTH_SECRET', 'short')), /LMS_AUTH_SECRET/);
+  assert.match(env.get('STRAPI_ADMIN_PASSWORD'), /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{16,72}$/);
+  assert.throws(() => assertSettings(new Map(env).set('STRAPI_ADMIN_PASSWORD', '')), /STRAPI_ADMIN_PASSWORD/);
+  assert.ok(env.get('DEMO_PERSONA_PASSWORD').length >= 12);
+  assert.throws(() => assertSettings(new Map(env).set('DEMO_PERSONA_PASSWORD', 'elevenchars')), /DEMO_PERSONA_PASSWORD/);
   assert.throws(() => assertSettings(new Map(env).set('LMS_AUTH_OIDC_ENABLED', 'false')), /LMS_AUTH_OIDC_ENABLED/);
 });
 
@@ -67,7 +71,8 @@ test('a value is replaced literally, and an unknown key is refused', () => {
 });
 
 test('the rendered realm carries the stack, not the committed local values', () => {
-  const text = renderRealm(realm, realmOptions());
+  const options = realmOptions();
+  const text = renderRealm(realm, options);
   const rendered = JSON.parse(text);
   assert.doesNotMatch(text, /-local-secret|http:\/\/|localhost:\d/);
   assert.deepEqual(rendered.clients.map(client => client.clientId), ['idambox-csrm', 'idambox-lms', 'idambox-strapi-admin']);
@@ -81,12 +86,18 @@ test('the rendered realm carries the stack, not the committed local values', () 
   assert.deepEqual(csrm.webOrigins, ['https://csrm.idambox.localhost']);
   assert.equal(csrm.attributes['post.logout.redirect.uris'], 'https://csrm.idambox.localhost');
   assert.equal(csrm.attributes['pkce.code.challenge.method'], 'S256');
+  // Lockout and the password policy come from the committed realm, so no stack runs without them (platform 03-CONTEXT D-13).
+  assert.equal(rendered.bruteForceProtected, true);
+  assert.equal(rendered.permanentLockout, false);
+  assert.match(rendered.passwordPolicy, /length\(12\)/);
+  // Keycloak 26.8 refuses an admin API call whose token lacks this scope.
+  assert.ok(rendered.clients[2].defaultClientScopes.includes('kc-admin-api'));
   assert.deepEqual(rendered.users.map(user => user.username),
     ['jane.doe', 'bob.doe', 'sam.reyes', 'dana.ortiz', 'service-account-idambox-strapi-admin']);
   for (const user of rendered.users.slice(0, 4)) {
     assert.deepEqual(user.requiredActions, []);
     assert.equal(user.credentials[0].temporary, false);
-    assert.notEqual(user.credentials[0].value, 'jane');
+    assert.equal(user.credentials[0].value, options.env.get('DEMO_PERSONA_PASSWORD'));
   }
 });
 
@@ -113,6 +124,12 @@ test('a sample person whose seed is off gets no Keycloak account', () => {
   assert.ok(!usernames(noCsrmUat).includes('riley.chen'));
   assert.throws(() => renderRealm(realm, { env: local(), personas, samplePeople: [{ username: 'nobody', seed: 'lms' }], domain: 'idambox.localhost' }), /no sample person nobody/);
   assert.throws(() => renderRealm(realm, { env: local(), personas, samplePeople: [{ username: 'lms.tutor', seed: 'other' }], domain: 'idambox.localhost' }), /unknown seed/);
+});
+
+test('the committed fixtures carry hashes, because the policy refuses their short passwords', () => {
+  for (const user of realm.users.filter(candidate => !candidate.serviceAccountClientId)) {
+    assert.deepEqual(Object.keys(user.credentials[0]).sort(), ['credentialData', 'secretData', 'type'], user.username);
+  }
 });
 
 test('rendering stops on a committed local value or a missing secret', () => {
@@ -146,6 +163,16 @@ test('a reset runs only on a stack that says it is one, on this machine', () => 
     [{ env: new Map(local()).set('IDAMBOX_STACK', 'production') }, /IDAMBOX_STACK/],
     [{ env: new Map(local()).set('IDAMBOX_DOMAIN', 'csrm.bproton.com') }, /IDAMBOX_DOMAIN/],
   ]) assert.throws(() => assertResettable(resettable(change)), message);
+});
+
+test('bootstrap makes the Strapi administrator before anything else, with the password on stdin', async () => {
+  const script = await read('docker/showcase/showcase.mjs');
+  const bootstrap = script.slice(script.indexOf('async function bootstrap()'));
+  assert.ok(bootstrap.indexOf("'strapi-admin'") > 0 && bootstrap.indexOf("'strapi-admin'") < bootstrap.indexOf("'personas'"));
+  assert.match(bootstrap, /input: `\$\{env\.get\('STRAPI_ADMIN_PASSWORD'\)\}/);
+  for (const file of ['docker/docker-compose.yaml', 'docker/docker-compose.local.yaml', 'docker/docker-compose.demo.yaml']) {
+    assert.doesNotMatch(await read(file), /STRAPI_ADMIN_PASSWORD/);
+  }
 });
 
 test('the stack check needs containers that all say so', () => {

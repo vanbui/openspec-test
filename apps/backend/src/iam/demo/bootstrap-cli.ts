@@ -102,7 +102,34 @@ export async function applyDemoReferenceData(strapi: Core.Strapi) {
   }
 }
 
-const COMMANDS = new Set(["personas", "reference-data", "scim-token"]);
+export const DEMO_STRAPI_ADMINISTRATOR = Object.freeze({ firstname: "IdamBox", lastname: "Administrator", email: "strapi-admin@idambox.test" });
+
+type AdminUserService = {
+  exists: () => Promise<boolean>;
+  createFirstAdmin: (attributes: { firstname: string; lastname: string; email: string; password: string }) => Promise<unknown>;
+};
+
+/** The password is the one line on stdin, and must satisfy Strapi's own rule for an administrator's password. */
+export function parseAdministratorPassword(text: string): string {
+  const password = text.replace(/\r?\n$/, "");
+  if (!/^[\x21-\x7e]{16,72}$/.test(password) || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+    throw new Error("IAM_DEMO_ADMIN_PASSWORD_INVALID");
+  }
+  return password;
+}
+
+/**
+ * Creates the first Strapi administrator, so /admin/register-admin never waits for a stranger. Idempotent: with any
+ * administrator present it changes nothing, so a password changed in the panel stays.
+ */
+export async function ensureStrapiAdministrator(strapi: Core.Strapi, password: string): Promise<{ created: boolean }> {
+  const users = strapi.service("admin::user") as unknown as AdminUserService;
+  if (await users.exists()) return { created: false };
+  await users.createFirstAdmin({ ...DEMO_STRAPI_ADMINISTRATOR, password });
+  return { created: true };
+}
+
+const COMMANDS = new Set(["strapi-admin", "personas", "reference-data", "scim-token"]);
 
 async function readStdin(): Promise<string> {
   let text = "";
@@ -119,11 +146,13 @@ export async function main() {
     const command = process.argv[2];
     if (!COMMANDS.has(command ?? "")) throw new Error("IAM_DEMO_USAGE");
     const personas = command === "personas" ? parseDemoPersonas(await readStdin()) : [];
+    const password = command === "strapi-admin" ? parseAdministratorPassword(await readStdin()) : "";
     // Seeds, fixtures and workers would race the running server's database; the command needs none of them.
     markAdministrationBoot();
     const runtime: typeof import("@strapi/strapi") = require("@strapi/strapi");
     const strapi = await runtime.createStrapi({ appDir: process.cwd(), distDir: path.join(process.cwd(), "dist") }).load();
-    const result = command === "personas" ? JSON.stringify(await applyDemoBootstrap(strapi, personas))
+    const result = command === "strapi-admin" ? JSON.stringify(await ensureStrapiAdministrator(strapi, password))
+      : command === "personas" ? JSON.stringify(await applyDemoBootstrap(strapi, personas))
       : command === "reference-data" ? JSON.stringify(await applyDemoReferenceData(strapi)) : await issueDemoScimToken(strapi);
     await new Promise<void>((resolve, reject) => { output(`${result}\n`, error => error ? reject(error) : resolve()); });
   } catch (error) {

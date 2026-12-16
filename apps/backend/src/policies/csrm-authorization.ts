@@ -964,19 +964,6 @@ function notificationAnalystKinds(roles: RoleGrant[]): NotificationKind[] {
   });
 }
 
-function isCanonicalPickerPaginationQuery(query: Record<string, unknown>): boolean {
-  const entries = Object.entries(query);
-  if (entries.length === 0) return true;
-  const values = new Map(entries);
-  if (values.size !== entries.length || [...values.keys()].some((key) => key !== "page" && key !== "pageSize")) return false;
-  const page = values.get("page");
-  const pageSize = values.get("pageSize");
-  if (page !== undefined && (typeof page !== "string" || !/^[1-9]\d*$/.test(page)
-    || !Number.isSafeInteger(Number(page)) || Number(page) > 1_000_000)) return false;
-  if (pageSize !== undefined && (typeof pageSize !== "string" || ![10, 25, 50, 100].includes(Number(pageSize)))) return false;
-  return true;
-}
-
 function setAssessmentRequestActor(context: AuthorizationContext, actor: AssessmentRequestActor): void {
   context.state.csrmAuthorization = {
     ...context.state.csrmAuthorization,
@@ -1044,7 +1031,6 @@ export async function applyCsrmRecordScope(
   grants: EffectiveGrants,
 ): Promise<boolean> {
   const identity = policyContext.state.idamboxUser;
-  const requestQuery = policyContext.query ?? policyContext.request?.query ?? {};
   const operation = routeOperation(policyContext, config);
   if (!isIdamBoxIdentity(identity) || !operation) {
     return deny(policyContext, "CSRM FunctionAPI access is denied.");

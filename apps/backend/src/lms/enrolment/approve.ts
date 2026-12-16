@@ -11,6 +11,7 @@ import { claimPasswordSetupAttempt, sendEnrolmentPasswordSetup, type PasswordSet
 import { recordConsent } from "../family/consents";
 import { assignParentRole, linkGuardian } from "../family/links";
 import { LMS_CONSENT_KINDS } from "../model/family";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const LEAD = "api::lms-enrolment.lms-enrolment";
 const USER = "api::idambox-user.idambox-user";
@@ -45,13 +46,12 @@ async function provisionEnrolmentUser(host: Core.Strapi, lead: LockedEnrolment, 
 export async function provisionAdminEnrolmentUser(host: Core.Strapi, actor: import("../audit/admin-context").AdminActor, lead: LockedEnrolment, trx: Knex.Transaction) {
   const { requireAdminActor, assertNoSelfAdministration } = await import("../audit/admin-context");
   const stored = await requireAdminActor(host, actor);
-  if (actor.operation !== "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve" || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== trx) throw new Error("IAM_IDENTITY_FORBIDDEN");
+  if (actor.operation !== "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/approve" || !await isWithinTransaction(host, trx)) throw new Error("IAM_IDENTITY_FORBIDDEN");
   assertNoSelfAdministration(stored, { applicantEmail: lead.contactEmail });
   return provisionEnrolmentUser(host, lead, trx);
 }
 
-/** In-process test transport only; no request field can select or bypass the identity boundary. */
+/** In-process test transport only; no request field can select or bypass the identity boundary. @public Backend tests load it by its compiled path. */
 export function setEnrolmentProvisionerForTests(host: Core.Strapi, provision: EnrolmentProvisioner): () => void {
   if (process.env.NODE_ENV !== "test") throw new Error("LMS_TEST_PROVISIONER_FORBIDDEN");
   const previous = overrides.get(host);
@@ -71,8 +71,7 @@ const identityCreate = new AsyncLocalStorage<IdentityCreate>();
 /** Only this workflow constructs the single-use, transaction-bound locked-lead intent. */
 export async function consumeEnrolmentIdentityCreate(host: Core.Strapi) {
   const cap = identityCreate.getStore();
-  if (!cap || !cap.active || cap.consumed || cap.host !== host || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) throw new Error("IAM_IDENTITY_FORBIDDEN");
+  if (!cap || !cap.active || cap.consumed || cap.host !== host || !await isWithinTransaction(host, cap.trx)) throw new Error("IAM_IDENTITY_FORBIDDEN");
   cap.consumed = true;
   const email = cap.lead.contactEmail.trim().toLowerCase();
   // Amendment 1, section 1: the lead's names, so Keycloak does not ask for them at first sign-in.
@@ -91,7 +90,7 @@ export async function isEnrolmentApprovalWrite(context: LmsRuleContext, current:
   const cap = transition.getStore();
   return !!cap && cap.active && !cap.consumed && cap.host === context.strapi && context.uid === LEAD
     && context.action === "update" && current?.id === cap.lead.id && context.params.data === cap.data
-    && cap.host.db.inTransaction() && (await cap.host.db.transaction()).get() === cap.trx;
+    && await isWithinTransaction(cap.host, cap.trx);
 }
 
 /** Consume one database write, bound to the exact lead, admin, transaction, field set and user. */
@@ -101,8 +100,7 @@ export async function consumeEnrolmentApprovalWrite(host: Core.Strapi, event: {
   const cap = transition.getStore();
   if (!cap || !cap.active || cap.consumed || cap.host !== host || event.action !== "beforeUpdate"
     || event.params.data !== cap.data || Object.keys(event.params.where ?? {}).length !== 1
-    || event.params.where?.id !== cap.lead.id || !host.db.inTransaction()
-    || (await host.db.transaction()).get() !== cap.trx) return false;
+    || event.params.where?.id !== cap.lead.id || !await isWithinTransaction(host, cap.trx)) return false;
   if (Object.keys(cap.data).some(key => !["enrolmentStatus", "provisionedUser", "lifecycleStatus", "updatedAt"].includes(key))
     || cap.data.lifecycleStatus !== null || cap.data.enrolmentStatus !== "APPROVED" || cap.data.provisionedUser !== cap.userId) return false;
   const current = await host.db.query(LEAD).findOne({ where: { id: cap.lead.id }, populate: ["provisionedUser"] });
@@ -113,6 +111,7 @@ export async function consumeEnrolmentApprovalWrite(host: Core.Strapi, event: {
 }
 
 type ApprovalInput = { params?: unknown; query?: unknown; body?: unknown; querystring?: string };
+/** @public Backend tests load it by its compiled path. */
 export async function approveEnrolment(host: Core.Strapi, adminId: number, input: ApprovalInput) {
   const valid = validateLmsInput("lms/legacy-admin-approve-enrolment", input);
   if (!isApplicationEnabled("lms")) return fail(403, "LMS application behavior is disabled.");
@@ -233,5 +232,5 @@ export async function approveFamilyGuardian(host: Core.Strapi, trx: Knex.Transac
 export async function approvalRelationWrite(host: Core.Strapi, id: unknown): Promise<boolean> {
   const cap = transition.getStore();
   return !!cap && cap.active && cap.consumed && cap.host === host && cap.lead.id === id
-    && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx;
+    && await isWithinTransaction(host, cap.trx);
 }

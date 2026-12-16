@@ -125,11 +125,8 @@ export type ContestPart = z.infer<typeof contestPartSchema>;
 export type ContestPointStatus = z.infer<typeof contestPointStatusSchema>;
 export type ContestOutcome = z.infer<typeof contestOutcomeSchema>;
 export type ContestActReason = z.infer<typeof contestActReasonSchema>;
-export type ContestTargetView = z.infer<typeof contestTargetViewSchema>;
 export type ContestPointSummary = z.infer<typeof contestPointSummarySchema>;
 export type ContestEntry = z.infer<typeof contestEntrySchema>;
-export type ContestSnapshot = z.infer<typeof contestSnapshotSchema>;
-export type ContestViewerActs = z.infer<typeof contestViewerActsSchema>;
 export type ContestPointDetail = z.infer<typeof contestPointDetailSchema>;
 
 /*

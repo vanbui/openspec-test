@@ -13,7 +13,7 @@ import { getMyRequestStatusSummary, listMyRequests } from '../requests/request-s
 import type { ContractResponseParser } from '../assessments/assessment-service';
 import { treatmentWork, type AwaitedAcceptanceRound, type AwaitedResponseList, type RequestorHomeReleased, type RequestorHomeSection, type RequestorHomeState, type TreatmentWorkList, type WithOthersLists } from './requestor-home-presentation';
 
-export type { RequestorHomeSection, RequestorHomeState } from './requestor-home-presentation';
+export type { RequestorHomeState } from './requestor-home-presentation';
 
 /** The Home composes already parsed service results; it parses no transport response itself. */
 export const responseParserModule = {

@@ -31,7 +31,6 @@ export const RELEASE_TRACKED_RISK_FIELDS = Object.freeze([
   "residualRatingOverrideReason", "residualRatingRationale", "controlEffectiveness", "closureDate", "closedBy", "closureReason",
   "isExempted", "exemptionReviewDate", "decisionReviewDate", "decisionReviewOutcome",
 ] as const);
-export type ReleaseTrackedRiskField = typeof RELEASE_TRACKED_RISK_FIELDS[number];
 
 /**
  * The one writer of a released risk's fields (D-06; BT-20): every post-release writer (the treatment acts, the analyst
@@ -49,7 +48,6 @@ export async function writeReleasedRiskFields(strapi: unknown, riskDocumentId: s
 
 /** A control implementation's delivery facts (D-16): the only control implementation fields a released risk changes. */
 export const RELEASE_TRACKED_CONTROL_FIELDS = RELEASE_BASELINE_CONTROL_FIELDS;
-export type ReleaseTrackedControlField = typeof RELEASE_TRACKED_CONTROL_FIELDS[number];
 
 /** The tracked fields that are relations to an IdamBox User, stored in the baseline as `{ documentId, label }`. */
 const PERSON_FIELDS: ReadonlySet<string> = new Set(["treatmentOwner", "treatmentCompletedBy", "closedBy"]);

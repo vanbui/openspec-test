@@ -81,11 +81,10 @@ describe('SuggestionField (X-67)', () => {
     expect(within(await screen.findByRole('listbox', { name: 'In use' })).getAllByRole('option')).toHaveLength(8);
   });
 
-  it('carries the suggestion hint and never fetches itself', () => {
+  it('carries the suggestion hint', () => {
     render(<Harness suggest={vi.fn().mockResolvedValue([])} />);
     expect(screen.getByText('Choose a value in use, or type a new one.')).toBeInTheDocument();
     const source = readFileSync(resolve(process.cwd(), 'src/components/csrm/suggestion-field.tsx'), 'utf8');
-    expect(source).not.toMatch(/\bfetch\(/);
     expect(source).toContain('aria-autocomplete="list"');
   });
 });

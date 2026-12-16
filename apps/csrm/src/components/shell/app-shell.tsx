@@ -6,7 +6,7 @@ import type { NavigationCounts } from '@/config/navigation/navigation';
 import type { NotificationSummary } from '@/features/notifications/notifications-domain';
 import { quickFindViewer } from '@/features/quick-find/quick-find-domain';
 import { AttachmentFileStoreProvider } from '@/features/attachments/file-store';
-export { PageHeader, type PageHeaderProps } from '@/components/csrm/page-header';
+export { PageHeader } from '@/components/csrm/page-header';
 import { AccountMenu } from './account-menu';
 import { CapabilityNavigation, MobileNavigation, RouteSkipLinks } from './capability-navigation';
 import { NotificationTrigger } from './notification-trigger';

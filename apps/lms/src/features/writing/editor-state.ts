@@ -1,5 +1,4 @@
 
-import { centreDateText } from '@/lib/format';
 import { z } from 'zod';
 import { documentIdSchema } from './writing-schema';
 
@@ -27,8 +26,4 @@ export function characterNotice(characters: number): string | undefined {
 export function draftAcknowledged(text: string, revision: number, acceptedRevision: number, outcome: WritingOutcome) {
   return outcome.status === 'saved' && outcome.writing.submissionStatus === 'DRAFT'
     && outcome.writing.submissionText === text && revision === acceptedRevision;
-}
-/** Submission instant displayed in centre time. */
-export function submittedLabel(value: string) {
-  return centreDateText(value) ?? '';
 }

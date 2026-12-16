@@ -35,7 +35,6 @@ const iso = (value: unknown): string | null => {
   const parsed = value instanceof Date ? value.getTime() : typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 };
-const rel = (row: Row, key: string) => row[key] as Row | undefined;
 const list = (row: Row, key: string) => (Array.isArray(row[key]) ? row[key] : []) as Row[];
 const byText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 /** Newest first by submittedAt (then startedAt), with documentId as the stable tie-break. */

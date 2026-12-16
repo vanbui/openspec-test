@@ -154,12 +154,14 @@ The instance runs the same stack as the local showcase (`docker/README.md`, "Loc
 | --- | --- | --- |
 | `https://csrm.demo.bproton.com` | CSRM | Anyone, then Keycloak sign-in |
 | `https://lms.demo.bproton.com` | LMS | Anyone, then Keycloak sign-in |
-| `https://auth.demo.bproton.com` | Keycloak | Anyone; its `/admin` console behind the console gate |
-| `https://api.demo.bproton.com` | Strapi's API | Anyone; `/admin` behind the console gate |
+| `https://auth.demo.bproton.com` | Keycloak | Anyone; its `/admin` console and the `master` realm behind the console gate |
+| `https://api.demo.bproton.com` | Strapi's API | Anyone; `/admin` behind the console gate; `/scim` and `/admin/register-admin` refused |
 | `https://midpoint.demo.bproton.com` | midPoint's console | Console gate |
 | `https://mail.demo.bproton.com` | Mailpit | Console gate |
 
-The console gate is one shared user (`presenter`) and password, in Caddy's basic auth. Under `/admin`, Strapi's and Keycloak's consoles send their own Bearer token, so a request carrying one passes to the console, which checks it; the sign-in pages need the gate. midPoint reaches the backend's SCIM endpoint on the Compose network, never through the edge. Mail goes to Mailpit, whose SMTP port is published nowhere, and the backend's mail provider is `stub`, so no email leaves the instance.
+The console gate is one shared user (`presenter`) and password, in Caddy's basic auth. Under `/admin`, Strapi's and Keycloak's consoles send their own Bearer token, so a request carrying one passes to the console, which checks it. The sign-in, registration and password-reset calls check no token, so they need the gate whatever the request carries. midPoint reaches the backend's SCIM endpoint on the Compose network, and the edge refuses that path. The edge also limits the size of a request body (`docker/showcase/Caddyfile.demo`). Mail goes to Mailpit, whose SMTP port is published nowhere, and the backend's mail provider is `stub`, so no email leaves the instance.
+
+Only the backend container can take the instance role's credentials, which it needs for S3. `deploy` installs a systemd unit, `idambox-metadata-guard.service`, that refuses the metadata address to every other container, before Docker starts them. The backend has a fixed address for this in `docker/docker-compose.demo.yaml`.
 
 Secrets never reach Terraform or a command line. `demo.mjs` writes them to SSM Parameter Store as SecureStrings through a temporary owner-only file, and `deploy` reads `/idambox/demo/` on the instance into the owner-only `/opt/idambox/demo.env`. The realm is rendered from the committed one by the same code as locally, which stops if a `*-local-secret` value or a localhost redirect URI would reach it.
 
@@ -197,7 +199,7 @@ Secrets never reach Terraform or a command line. `demo.mjs` writes them to SSM P
    node infra/demo/demo.mjs deploy
    ```
 
-6. **Bootstrap**, once after the first deployment and safe to repeat. It registers the Identity Source, links the Demo personas, issues midPoint's SCIM token (kept in `/opt/idambox/demo.env` across deployments), applies midPoint's objects and loads the HR reference data.
+6. **Bootstrap**, once after the first deployment and safe to repeat. It creates the first Strapi administrator (`strapi-admin@idambox.test`, password in SSM as `STRAPI_ADMIN_PASSWORD`) when there is none, registers the Identity Source, links the Demo personas, issues midPoint's SCIM token (kept in `/opt/idambox/demo.env` across deployments), applies midPoint's objects and loads the HR reference data.
 
    ```bash
    node infra/demo/demo.mjs bootstrap
@@ -214,6 +216,14 @@ Secrets never reach Terraform or a command line. `demo.mjs` writes them to SSM P
    ```bash
    node infra/demo/demo.mjs stack-status
    ```
+
+### Taking the hardened edge on a running Demo environment
+
+A Demo environment deployed before 2026-12-16 may have no Strapi administrator, and then anyone can register the first one. Until the steps below are done, check it: open `https://api.demo.bproton.com/admin` through the console gate. If it offers to create an administrator, create one straight away.
+
+1. `node infra/demo/demo.mjs secrets` writes `STRAPI_ADMIN_PASSWORD`, which SSM lacks, and leaves the others alone. `deploy` refuses to start without it.
+2. `publish`, then `deploy`, for a commit that has the change. Compose recreates its network for the backend's fixed address, so the stack stops for a few minutes.
+3. `node infra/demo/demo.mjs reset`, which discards the demo's data. Keycloak 26.8 refuses the backend's calls until its client has a new scope, and only a fresh import brings that scope, the lockout and the password policy. Reset also creates the Strapi administrator.
 
 ### Adding LMS to a running Demo environment
 

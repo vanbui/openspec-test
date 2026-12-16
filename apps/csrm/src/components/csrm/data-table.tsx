@@ -27,7 +27,6 @@ import {
   tableHeaderMicroClassName,
   type DataTableContainerWidth,
   type DataTableDensity,
-  type DataTableSkeletonColumn,
 } from '@/components/csrm/data-table-skeleton';
 import {
   horizontalOverflowAttributes,
@@ -39,7 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
-export { DataTableSkeleton, tableHeaderMicroClassName, type DataTableContainerWidth, type DataTableDensity, type DataTableSkeletonColumn };
+export { DataTableSkeleton, tableHeaderMicroClassName, type DataTableContainerWidth, type DataTableDensity };
 
 /*
  * 18-03 (X-61; F-B20): the column chooser loads on demand, and only for a list that passes `columnChoice`, so a table

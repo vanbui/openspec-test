@@ -21,14 +21,6 @@ export const routeRegistry = [
 
 export const announcementCapability = { menuPath: 'Classes:Announcements', operation: 'GET:/api/v1/lms/announcements' } as const;
 
-/** Integration seams only: no future route, href or control is published. */
-export const futureCapabilities = [
-  { menuPath: 'Classes:Materials', operation: 'GET:/api/v1/lms/materials', studentOnly: false },
-  { menuPath: 'Homework:Submission', operation: 'POST:/api/v1/lms/writing_submissions', studentOnly: true },
-  { menuPath: 'Submissions:Submission Details', operation: 'GET:/api/v1/lms/writing_submissions', studentOnly: false },
-  { menuPath: 'Marking:Marking Workspace', operation: 'PUT:/api/v1/lms/writing_submissions/{submissionId}/marking', studentOnly: false },
-] as const;
-
 export function hasCapability(access: EffectiveAccess, capability: { menuPath: string; operation: string }): boolean {
   return access.functions.some(fn => fn.menuPath === capability.menuPath) && access.operations.includes(capability.operation);
 }

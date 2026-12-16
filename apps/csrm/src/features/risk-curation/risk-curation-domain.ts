@@ -413,7 +413,7 @@ export function overallRatingHint(input: {
  * The bounded word diff lives beside X-24's comparison, which marks it (16-12), so the comparison's module carries no Risk
  * rules; it is re-exported here for the curation callers that read it with the other rules.
  */
-export { WORD_DIFF_MAX_LENGTH, wordDiff, type WordDiffSegment } from '../ai-assistance/field-comparison-domain';
+export { wordDiff } from '../ai-assistance/field-comparison-domain';
 
 /* ---- Field and change labels (UI-SPEC §4.3; the editor's labels in risk-editor.tsx) ---- */
 

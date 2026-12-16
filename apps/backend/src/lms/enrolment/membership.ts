@@ -3,6 +3,7 @@ import type { Core, UID } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { requireAdminActor, type AdminActor } from "../audit/admin-context";
 import { LmsDomainError, type LmsRow } from "../model/rules";
+import { isWithinTransaction } from "../../platform/database-transaction";
 
 const CLASS = "api::lms-class.lms-class";
 const LEAD = "api::lms-enrolment.lms-enrolment";
@@ -12,7 +13,7 @@ const writes = new AsyncLocalStorage<Intent>();
 async function trusted(host: Core.Strapi, id?: unknown): Promise<boolean> {
   const cap = writes.getStore();
   return !!cap && cap.active && cap.host === host && (cap.classId === undefined || cap.classId === id)
-    && host.db.inTransaction() && (await host.db.transaction()).get() === cap.trx;
+    && await isWithinTransaction(host, cap.trx);
 }
 
 /** Bootstrap and fixture callers explicitly scope their trusted seed writes to one transaction. */

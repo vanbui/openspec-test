@@ -130,7 +130,6 @@ function projectEvidence(record: RecordValue, admitted: Admitted): TreatmentEvid
   const uploader = idOf(record.uploadedBy);
   const remover = idOf(record.removedBy);
   const open = !isClosed(admitted.risk);
-  const viewer = admitted.viewer.documentId;
   return {
     id: String(record.documentId),
     fileName: typeof record.fileName === "string" ? record.fileName : "",

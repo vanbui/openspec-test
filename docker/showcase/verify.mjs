@@ -12,7 +12,7 @@ export const PARTS = Object.freeze({
 });
 
 /** What LMS's signed-in shell offers every person: each is a Student there, its birthright Role. */
-export const LMS_OFFERED = 'My Classes';
+export const LMS_OFFERED = 'My classes';
 
 export async function verifySignIn({ root, domain, personas, password, screenshotDir }) {
   const { chromium } = createRequire(path.join(root, 'apps/csrm/package.json'))('@playwright/test');

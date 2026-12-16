@@ -67,11 +67,6 @@ export function sameMarkingContext(base: TutorMarking, latest: TutorMarking) {
     && markingEditable(latest) && !(base.markedAt && !latest.markedAt)
     && (base.updatedAt === latest.updatedAt || !!latest.markedAt);
 }
-export function markingPersistence(state: MarkingEditorState, busy: boolean, failed: boolean) {
-  if (busy) return 'Saving marking…';
-  if (failed) return 'Marking not saved. Your edits are still on this page. Try saving again before leaving.';
-  return state.sequence !== state.acceptedSequence ? 'Editing — changes not saved' : state.base.markedAt ? 'Marking saved' : 'No marking saved yet.';
-}
 /** Readable rubric selections for comparison and recovery; never exposes record identifiers. */
 export function rubricLines(criteria: MarkingCriterion[] | undefined, rubric: ReviewedDraft['tutorRubric'] | null | undefined): string[] {
   // Without the rubric (recovery copies), the saved points are shown as they are; with it, "n out of m" and the tier's text.

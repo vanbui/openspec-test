@@ -39,7 +39,6 @@ import {
   riskSchema,
   riskTypeSchema,
   riskSaveInputSchema,
-  riskUpdateInputSchema,
   type ActiveUser,
   type AnalystAssessmentDetail,
   type AssessmentDetail,
@@ -61,7 +60,6 @@ import {
   type RiskCreateInput,
   type RiskType,
   type RiskSaveInput,
-  type RiskUpdateInput,
 } from './assessment-schema';
 import {
   analystAssessmentReadSchema,
