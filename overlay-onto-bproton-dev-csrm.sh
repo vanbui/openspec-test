@@ -41,6 +41,7 @@ git diff apps/backend/.env.example
 git diff apps/csrm/.env.example
 git diff apps/lms/.env.example
 git diff docker/.env.example
+git diff docker/showcase/showcase.env.example
 
 echo "Overlay complete. Please review the changes above and commit them if everything looks good."
 echo "Check the .env diffs above to see if there is any newly introduced environment variables."
