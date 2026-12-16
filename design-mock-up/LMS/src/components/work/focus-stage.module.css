@@ -1,0 +1,109 @@
+/*
+  Styles only the focused stages use (sitting a test, writing homework).
+  Colours come from the tokens in globals.css; nothing here is hard-coded.
+*/
+
+/* A question arrives from the side it was asked for: Next from the right, Previous from the left */
+.fromNext {
+  animation: fromNext 0.25s var(--ease-out) both;
+}
+.fromPrev {
+  animation: fromPrev 0.25s var(--ease-out) both;
+}
+@keyframes fromNext {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes fromPrev {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+/* The task panel slides in beside the page */
+.panelIn {
+  animation: panelIn 0.25s var(--ease-out) both;
+}
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+
+/* A flag lands on its number */
+.flagIn {
+  animation: flagIn 0.25s var(--ease-out) both;
+}
+@keyframes flagIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fromNext,
+  .fromPrev,
+  .panelIn,
+  .flagIn {
+    animation: none;
+  }
+}
+
+/*
+  Generous type for the one question on stage. QuestionView (the shared kit)
+  keeps its markup; the stage only scales it up.
+*/
+.generous legend > span:last-child {
+  font-family: var(--font-newsreader), Georgia, ui-serif, serif;
+  font-size: clamp(1.375rem, 1.05rem + 1.15vw, 1.875rem);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.generous fieldset > p {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+}
+.generous ul {
+  margin-top: 1rem;
+  gap: 0.625rem;
+}
+.generous label {
+  min-height: 3.5rem;
+  padding: 0.875rem 1rem;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.generous label > span:first-of-type {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.75rem;
+}
+
+/* The number strip scrolls sideways without a scrollbar; its edges fade where there is more */
+.strip {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+.strip[data-more='end'] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+}
+.strip[data-more='start'] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 2rem), transparent);
+}
+.strip[data-more='both'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+}

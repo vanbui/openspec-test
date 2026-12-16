@@ -1,8 +1,23 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/**
+ * Types `term` into an X-40 person picker and chooses `option` once its results list shows it. Straight after a
+ * navigation the picker may not have hydrated, so the typed letters sit in the box while no search runs: the term is
+ * typed again until the option shows, and a pick is only ever made once (openWith's lost-interaction pattern).
+ */
+export async function choosePickerOption(picker: Locator, term: string, option: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await option.isVisible())) {
+      await picker.fill('');
+      await picker.fill(term);
+    }
+    await expect(option).toBeVisible({ timeout: 5_000 });
+  }, `typing “${term}” lists the option to choose`).toPass({ timeout: 45_000 });
+  await option.click();
+}
+
 export async function selectOwner(ownerPicker: Locator): Promise<void> {
-  await ownerPicker.fill('Jane');
-  await ownerPicker.page().getByRole('option', { name: 'Jane Doe' }).click();
+  await choosePickerOption(ownerPicker, 'Jane', ownerPicker.page().getByRole('option', { name: 'Jane Doe' }));
 }
 
 /*
@@ -346,8 +361,7 @@ export async function decideEveryRisk(decider: Page, records: AcceptanceRecords)
       await area.getByRole('textbox', { name: 'Treatment plan' }).fill(DECIDED_TREATMENT_PLAN);
       if (await area.getByText(/^Selected treatment owner: /).count() === 0) {
         const owner = area.getByRole('combobox', { name: 'Treatment owner', exact: true });
-        await owner.fill('Ja');
-        await decider.getByRole('listbox', { name: 'Treatment owner results' }).getByRole('option', { name: /^Jane Doe\b/ }).first().click();
+        await choosePickerOption(owner, 'Ja', decider.getByRole('listbox', { name: 'Treatment owner results' }).getByRole('option', { name: /^Jane Doe\b/ }).first());
       }
       const resolveBy = area.getByLabel('Resolve by');
       if ((await resolveBy.inputValue()) === '') await resolveBy.fill(new Date(Date.now() + 180 * DAY_MS).toISOString().slice(0, 10));

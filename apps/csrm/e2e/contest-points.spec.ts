@@ -4,6 +4,7 @@ import { strapiHealthUrl } from './harness-urls';
 import {
   ACCEPT_ADVICE,
   assessmentIdOf,
+  choosePickerOption,
   counted,
   decideEveryRisk,
   openRiskSheet,
@@ -91,8 +92,7 @@ const RILEY: Person = { term: 'Riley', name: 'Riley Chen' };
 
 /** Chooses `person` in the X-40 picker labelled `label` inside `form` (assessment-release.ts's selectOwner form). */
 async function pickPerson(bob: Page, form: Locator, label: string, person: Person): Promise<void> {
-  await form.getByRole('combobox', { name: label, exact: true }).fill(person.term);
-  await bob.getByRole('option', { name: person.name }).first().click();
+  await choosePickerOption(form.getByRole('combobox', { name: label, exact: true }), person.term, bob.getByRole('option', { name: person.name }).first());
 }
 
 /**

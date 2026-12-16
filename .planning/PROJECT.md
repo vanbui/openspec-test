@@ -30,8 +30,9 @@ Planning uses GSD workstreams (from 2026-10-04). Each application under `apps/` 
 | `iam`      | none: platform workstream (midPoint identity engine in `docker/midpoint/`, Strapi SCIM in `apps/backend`) | `.planning/workstreams/iam/`  |
 | `lms`      | `apps/lms` (IdamBox LMS)                                                                                  | `.planning/workstreams/lms/`  |
 | `demo`     | none: platform workstream (container images, Compose, Terraform and CI/CD for the Demo environment)       | `.planning/workstreams/demo/` |
+| `platform` | none: platform workstream (codebase health across `apps/backend`, `apps/csrm`, `apps/lms` and `packages/*`) | `.planning/workstreams/platform/` |
 
-A new application gets its own folder under `apps/` and its own workstream (`/gsd-workstreams create <app>`), named after the folder. `apps/backend` never gets a workstream of its own: each backend change is planned in the workstream of the application that needs it. The exceptions are two platform workstreams with no application folder: `iam` plans the identity engine (`docker/midpoint/`) and the backend SCIM provisioning it needs, and `demo` plans the container images, Compose, Terraform and CI/CD for the Demo environment.
+A new application gets its own folder under `apps/` and its own workstream (`/gsd-workstreams create <app>`), named after the folder. `apps/backend` never gets a workstream of its own: each backend change is planned in the workstream of the application that needs it. The exceptions are three platform workstreams with no application folder: `iam` plans the identity engine (`docker/midpoint/`) and the backend SCIM provisioning it needs, `demo` plans the container images, Compose, Terraform and CI/CD for the Demo environment, and `platform` plans cross-application cleanup, security, hardening and architecture work, and the backend changes it needs.
 
 **What lives where:**
 

@@ -3742,7 +3742,7 @@ export interface paths {
         };
         /**
          * Suggest divisions and business units in use
-         * @description Phase 20 (D-22), for every person through the Requestor birthright and for human Security Analysts; the service identity is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical: a human Security Analyst reads every request but another person's draft, anyone else only the requests they raised.
+         * @description Phase 20 (D-22), narrowed in Phase 22 (D-19): human Security Analysts only; every other caller, the service identity and the Admin among them, is 403. At most eight distinct trimmed values containing q, case-insensitively, alphabetical, from every request but another person's draft.
          */
         get: operations["assessment-requests/list-request-field-suggestions"];
         put?: never;
@@ -6483,7 +6483,7 @@ export interface paths {
         put?: never;
         /**
          * Hand a shared view to a new owner (Admin only)
-         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { ownerId, expectedUpdatedAt } hands the shared view to an active person who holds the human Security Analyst role (any other new owner is 409 VIEW_OWNER_NOT_ELIGIBLE); { ownerId, undoOf } hands it back to the previous owner without that check, as the Undo, only while undoOf is this Admin's own transferred change log entry, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED). The act takes the owner locks of every owner it touches (the current owner and, for a transfer, the new owner) in a fixed order by owner id, then the view row, and reads the view again (ruling 20): an owner changed since the request was read, or a view no longer shared, is 409 SHARED_VIEW_CHANGED. The new owner's name uniqueness for the view's table and 50-view limit are checked under the new owner's lock. The view stays shared and its definition untouched. The act and its transferred change log entry (the owner's display names and ids) are written in one transaction; meta.changeId is that entry's id, which the Undo sends as undoOf. A refusal writes nothing.
+         * @description Admin only (Phase 22 D-02, D-20; docs/contract-gaps/phase-22-lists-risk-types-and-asset-owner.md "Shared View Governance"), through function.saved_views.governance_api; every other person, the service identity and an identity no IdamBox User resolves are refused before any view is read. { ownerId, expectedUpdatedAt } hands the shared view to an active person who holds the human Security Analyst role (any other new owner is 409 VIEW_OWNER_NOT_ELIGIBLE); { ownerId, undoOf } hands it back to the previous owner, as the Undo, only while undoOf is this Admin's own transferred change log entry, the view's newest, and names that owner (else 409 SHARED_VIEW_CHANGED), and only while that owner is still an active human Security Analyst (else 409 VIEW_OWNER_NOT_ELIGIBLE, the same check). The act takes the owner locks of every owner it touches (the current owner and, for a transfer, the new owner) in a fixed order by owner id, then the view row, and reads the view again (ruling 20): an owner changed since the request was read, or a view no longer shared, is 409 SHARED_VIEW_CHANGED. The new owner's name uniqueness for the view's table and 50-view limit are checked under the new owner's lock. The view stays shared and its definition untouched. The act and its transferred change log entry (the owner's display names and ids) are written in one transaction; meta.changeId is that entry's id, which the Undo sends as undoOf. A refusal writes nothing.
          */
         post: operations["configuration/transfer-shared-view"];
         delete?: never;
@@ -9368,7 +9368,7 @@ export interface components {
             /** @constant */
             schemaVersion: 1;
             /**
-             * @description The highest information classification the AI provider is approved for; null leaves the deployment's value in force.
+             * @description The highest information classification the AI provider is approved for. Once recorded the setting governs whole: null records no ceiling, which refuses every generation outside development and admits every classification in development.
              * @enum {string|null}
              */
             ceiling: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
@@ -9410,6 +9410,13 @@ export interface components {
              * @enum {string}
              */
             source?: "setting" | "deployment" | "none";
+            /**
+             * @description ai-data-policy only (22 review F HI-01): the ceiling every AI path applies now: the Admin's recorded ceiling once one is recorded (null included), else the deployment's, else null (none).
+             * @enum {string|null}
+             */
+            ceilingInForce?: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+            /** @description ai-data-policy only (22 review F MD-01): whether Strapi runs as development by its own rule (NODE_ENV and CSRM_ENVIRONMENT both development), where no ceiling admits every classification; elsewhere no ceiling refuses every generation. */
+            developmentRuntime?: boolean;
         };
         /** @description Phase 22 (D-12): one change log entry: who or what made the change, when, its subject, its action, each changed field's old and new value and the reason. */
         ConfigurationChange: {
@@ -9495,6 +9502,13 @@ export interface components {
              * @enum {string}
              */
             source?: "setting" | "deployment" | "none";
+            /**
+             * @description ai-data-policy only (22 review F HI-01): the ceiling every AI path applies now: the Admin's recorded ceiling once one is recorded (null included), else the deployment's, else null (none).
+             * @enum {string|null}
+             */
+            ceilingInForce?: "Public" | "Internal" | "Restricted" | "Critical Infrastructure Sensitive" | null;
+            /** @description ai-data-policy only (22 review F MD-01): whether Strapi runs as development by its own rule (NODE_ENV and CSRM_ENVIRONMENT both development), where no ceiling admits every classification; elsewhere no ceiling refuses every generation. */
+            developmentRuntime?: boolean;
             /** @description The setting's five most recent changes, newest first. */
             recentChanges: components["schemas"]["ConfigurationChangeItem"][];
         };
@@ -12021,10 +12035,12 @@ export interface components {
             };
             total: number;
         };
-        /** @description Phase 21 (D-12): the open requests by stage, one row per open stage holding any, in process order. total counts every open request, those whose stage began before the stage history included, so total less the rows' totals is the Not recorded count. */
+        /** @description Phase 21 (D-12): the open requests by stage, one row per open stage holding any, in process order. total counts every open request, those whose stage began before the stage history included. Phase 22 (22-23; LW-06): notRecorded is served, the open requests with no stage row, equal to the review queue filtered by ageBand=not-recorded; it is never total less the rows' totals, so when an open request's latest stage row is outside the open stages the rows and notRecorded fall short of total and the gap stays visible. */
         AgeingTable: {
             rows: components["schemas"]["AgeingRow"][];
             total: number;
+            /** @description The open requests with no stage row: the review queue filtered by ageBand=not-recorded (with assignee=me for yours). */
+            notRecorded: number;
         };
         /** @description Phase 21 (D-12, D-18): the review queue's open requests now, by stage and working days in it: team for every open request in scope, yours for those assigned to the reading Security Analyst. */
         QueueAgeing: {
@@ -13002,6 +13018,10 @@ export interface components {
              * @enum {string|null}
              */
             withheldReason: "own-request" | "holds-part" | null;
+            /** @description Phase 22 (22 verification gap 1; D-14): the residual ratings the current risk appetite makes the executive approver's time-limited exception, in scale order, so the residual review judges a rating chosen and not yet saved by the Admin's appetite: a review that takes an exempted risk to any other rating ends its exception. */
+            exceptionRatings: ("Low" | "Moderate" | "High" | "Critical")[];
+            /** @description Phase 22 (22 verification gap 1; 22-26): the residual ratings the current risk appetite gives an executive approver, in scale order, so the residual review judges a rating chosen and not yet saved by the Admin's appetite. */
+            executiveApproverRatings: ("Low" | "Moderate" | "High" | "Critical")[];
         };
         RiskDetailResponse: {
             data: components["schemas"]["RiskDetail"];
@@ -33751,6 +33771,8 @@ export interface operations {
             query: {
                 q?: string;
                 sort?: "name:asc" | "name:desc" | "updatedAt:asc" | "updatedAt:desc";
+                /** @description The Administration list's Risk Type status filter, as the list read takes it (22 review R MD-01; D-18): active, retired or all (the default, which adds no filter). The About this export sheet names it as Show. */
+                status?: "active" | "retired" | "all";
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Risk Types sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
                 /** @description Comma-separated column keys of the Risk Types export vocabulary, 1 to 40 unique keys, written in the list's canonical order whatever order is named. Absent: every column, the import columns then the read-only columns. An unknown or repeated key is a 400. */
@@ -49723,6 +49745,8 @@ export interface operations {
                 status?: "any" | "active" | "inactive";
                 /** @description any: only people with a review note; none: only people without one; absent: no filter. */
                 notes?: "any" | "none";
+                /** @description One IdamBox User's documentId (1 to 64 of A-Z, a-z, 0-9, _ and -): only that person, when they are in the review and the other filters select them, so the total is 0 or 1. A reference to no one, or to someone outside the review, selects no one rather than a refusal. Any other value, or the parameter repeated, is rejected with 400. */
+                person?: string;
                 page?: number;
                 pageSize?: 10 | 25 | 50 | 100;
             };
@@ -49778,6 +49802,8 @@ export interface operations {
                 status?: "any" | "active" | "inactive";
                 /** @description any: only people with a review note; none: only people without one; absent: no filter. */
                 notes?: "any" | "none";
+                /** @description The read's person filter: only that person, when they are in the review and the other filters select them. Any other value, or the parameter repeated, is rejected with 400. */
+                person?: string;
                 /** @description The file format: csv (UTF-8 with a BOM) or xlsx (a workbook with the Role holders sheet and an About this export sheet). */
                 format: "csv" | "xlsx";
                 /** @description Comma-separated column keys of the Role holders closed export vocabulary, 1 to 40 unique keys, written in the view's canonical order whatever order is named. Absent: every column. An unknown or repeated key is a 400. */
@@ -50356,7 +50382,7 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentWorkflowErrorResponse"];
                 };
             };
-            /** @description VIEW_OWNER_NOT_ELIGIBLE: the new owner is not an active human Security Analyst; SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, it is no longer shared, or undoOf is not this Admin's newest transfer of the view back to ownerId; SAVED_VIEW_NAME_TAKEN: the new owner already has a view of that table with the name, ignoring case; SAVED_VIEW_LIMIT: the new owner already keeps 50 views of that table. Nothing is written. */
+            /** @description VIEW_OWNER_NOT_ELIGIBLE: the new owner, or for the Undo the previous owner, is not an active human Security Analyst; SHARED_VIEW_CHANGED: the view changed since the page loaded (expectedUpdatedAt), its owner changed, it is no longer shared, or undoOf is not this Admin's newest transfer of the view back to ownerId; SAVED_VIEW_NAME_TAKEN: the new owner already has a view of that table with the name, ignoring case; SAVED_VIEW_LIMIT: the new owner already keeps 50 views of that table. Nothing is written. */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1,0 +1,19 @@
+/*
+  The mastery map's fills rise once on load, a beat apart. Transform only;
+  under reduced motion they are simply there.
+*/
+.fill {
+  transform-origin: center bottom;
+  animation: fillRise 0.6s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes fillRise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    animation: none;
+  }
+}

@@ -40,9 +40,10 @@ test('Tutor requests real suggestions, adopts them locally, saves, publishes and
   await expect(page.getByRole('link', { name: new RegExp(`Open marking for .*: ${homeworkTitle}`) }).first()).toBeVisible();
   await page.goto(`/marking/${id}`);
   const section = page.getByRole('region', { name: 'AI suggestions' });
+  // On phones the workspace opens on the Marking tab; the AI region exists only once its tab is shown.
+  await showMarkingTab(page, 'AI');
   await expect(section.getByRole('status')).toHaveText('No AI suggestions requested.');
   expect(await runtime.feedbackJobs(id)).toBe(0);
-  await showMarkingTab(page, 'AI');
   await section.getByRole('button', { name: 'Request AI suggestions' }).click();
   await expect(section.getByRole('status')).toHaveText('AI suggestions ready — review before adopting.', { timeout: 90_000 });
   expect(await runtime.feedbackJobs(id)).toBe(1);

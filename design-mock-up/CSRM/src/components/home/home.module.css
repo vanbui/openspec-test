@@ -1,0 +1,36 @@
+/* Home only: the tracker's journey line draws out to the current step, once. */
+.draw {
+  transform-origin: left;
+  animation: draw 0.6s var(--ease-out) 0.15s both;
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* The current step settles in as the line reaches it. Scale only, so the
+   step is never hidden if the animation has not run yet. */
+.arrive {
+  animation: arrive 0.25s var(--ease-out) 0.55s both;
+}
+
+@keyframes arrive {
+  from {
+    transform: scale(0.6);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw,
+  .arrive {
+    animation: none;
+  }
+}

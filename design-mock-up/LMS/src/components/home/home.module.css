@@ -1,0 +1,49 @@
+/*
+  Motion for Home only. Transform and opacity, the one curve, each played
+  once on load; nothing moves under reduced motion.
+*/
+
+/* Session progress: the line grows from the start of the class to now */
+.track {
+  container-type: inline-size;
+}
+
+.fill {
+  transform-origin: left center;
+  animation: fillGrow 0.5s var(--ease-out) 0.1s both;
+}
+@keyframes fillGrow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The "now" marker rides the end of the line: --p is the share elapsed, 0 to 100 */
+.marker {
+  animation: markerTravel 0.5s var(--ease-out) 0.1s both;
+}
+@keyframes markerTravel {
+  from {
+    transform: translateX(calc(var(--p, 0) * -1cqw));
+  }
+}
+
+/* Runway items arrive once, lightly staggered and done inside 600ms: --i is the item's place in the week */
+.arrive {
+  animation: arrive 0.3s var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 35ms);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill,
+  .marker,
+  .arrive {
+    animation: none;
+  }
+}

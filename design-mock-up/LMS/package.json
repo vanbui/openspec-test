@@ -1,0 +1,31 @@
+{
+  "name": "lms-redesign-mockup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Design exploration: a runnable UI/UX redesign mock-up of the LMS with invented data. No backend.",
+  "scripts": {
+    "dev": "next dev -p 4788",
+    "build": "next build",
+    "start": "next start -p 4788",
+    "typecheck": "tsc --noEmit",
+    "contrast": "node scripts/check-contrast.mjs"
+  },
+  "dependencies": {
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.30.0",
+    "next": "16.3.6",
+    "radix-ui": "1.6.7",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwind-merge": "3.4.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "24.10.0",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3"
+  }
+}

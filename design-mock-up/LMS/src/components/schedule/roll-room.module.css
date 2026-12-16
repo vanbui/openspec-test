@@ -1,0 +1,29 @@
+/*
+  Motion for the roll only. A chosen state lands with a small pop. "Mark
+  everyone present" sweeps across the room: each tile takes its colour a beat
+  after the one before it (the delay is set inline, per tile).
+*/
+
+.pop {
+  animation: rollPop 0.3s var(--ease-out) backwards;
+}
+
+@keyframes rollPop {
+  0% {
+    opacity: 0.3;
+    transform: scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
+}
