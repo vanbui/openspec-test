@@ -12,6 +12,7 @@ import {
   FAKE_KEYCLOAK_REALM,
   startFakeKeycloakServer,
 } from "./helpers/fake-keycloak-server";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Boots the real application with provisioning enabled against an in-memory
@@ -77,7 +78,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   compiledDir = compiled.distDir;
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();

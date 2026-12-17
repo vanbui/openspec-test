@@ -2,7 +2,7 @@ import { attachmentAnalystCounts, type AttachmentAnalystCounts } from "../../csr
 import { loadNotesRequest, summarizeRequestNotes, type NotesStrapi } from "../../csrm-request-note/services/request-notes";
 import { requestAssessmentOwnership } from "./request-assignment";
 import { pickUpState, type PickUpState } from "./request-assignment-policy";
-import { PERSON_FIELDS, projectPerson, type Person } from "./request-people";
+import { PERSON_FIELDS, projectPerson, type Person } from "../../../csrm/people/request-people";
 
 /*
  * The request summary the analyst questionnaire and assessment reads carry (Phase 13 D-16, D-25; REQ-08 criterion 1):

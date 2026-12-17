@@ -3,15 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { approvedMembership } from "./helpers/lms-endpoint-runtime";
+import { approvedMembership, operationKey } from "./helpers/lms-endpoint-runtime";
 import { createDisposableDatabase } from "./helpers/lms-disposable-database";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
 
 // Compiled to .tmp/tests-dist/tests; the gate is called from the build the backend loaded.
 const backendDir = path.resolve(__dirname, "..", "..", "..");
-const phase21 = require(path.resolve(backendDir, "../../scripts/lms/phase21-contract.mjs")) as {
-  PHASE21_ROWS: Array<{ method: string; path: string; functionAPI: string }>;
-  withoutPhase21Catalogue<T>(catalogue: T): T;
+const register = JSON.parse(readFileSync(path.resolve(backendDir, "../../scripts/contract/lms-register.json"), "utf8")) as {
+  operations: { method: string; path: string; functionAPI?: string }[]; secondGrants: { url: string }[];
 };
 const servedGate = () => require(path.join(backendDir, "dist", "src", "platform", "function-api-gate.js")) as typeof import("../src/platform/function-api-gate");
 
@@ -63,17 +62,13 @@ bothEngines("LMS catalogue seed", async (dialect, t) => {
     });
 
     await t.test("only the approved membership operation is added under both profile roles", () => {
-      const historical = JSON.parse(readFileSync(path.resolve(backendDir, "../../docs/contract-gaps/lms-endpoint-contract.md"), "utf8")
-        .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: { method: string; path: string; functionAPI: string | null }[] };
-      const expected = historical.operations.filter(row => row.functionAPI).map(row => `${row.method}:${row.path}`);
-      assert.equal(expected.length, 43);
-      // Phase 17 adds its approved FunctionAPIs: four new URLs and the two existing homework URLs granted to Tutors.
-      assert.deepEqual(rows.functionApis.map(api => api.url).sort(), [...expected, approvedMembership.operationKey, approvedTestDetail.operationKey, approvedPracticeTopics.operationKey,
-        ...approvedPhase17.map(([, , url]) => url), ...approvedPhase19.map(([, , url]) => url), ...approvedPhase20.map(([, , url]) => url), ...phase21.PHASE21_ROWS.map(row => `${row.method}:${row.path}`)].sort());
+      // Each approved operation with a grant, and the two homework reads that are also granted to Tutors.
+      const expected = [...register.operations.filter(operation => operation.functionAPI).map(operationKey), ...register.secondGrants.map(grant => grant.url)];
+      assert.deepEqual(rows.functionApis.map(api => api.url).sort(), expected.sort());
       const profile = rows.functions.find(fn => fn.name === "Profile")!;
       assert.ok(profile);
       assert.deepEqual((profile.functionApis as Row[]).map(api => api.url).sort(),
-        ["GET:/api/v1/lms/me/profile", "PUT:/api/v1/lms/me/profile", approvedMembership.operationKey].sort());
+        ["GET:/api/v1/lms/me/profile", "PUT:/api/v1/lms/me/profile", operationKey(approvedMembership)].sort());
       // Student and Tutor hold Profile; the Parent Role holds only its two family Functions (the Parent reaches Profile through the birthright).
       for (const role of rows.roles.filter(row => row.name !== "Parent")) assert.ok((role.functions as Row[]).some(fn => fn.documentId === profile.documentId));
     });
@@ -229,7 +224,7 @@ bothEngines("LMS catalogue seed isolation", async (dialect, t) => {
       const additions = current.functionApis.filter((api) => api.documentId !== access.documentId && !oldUrls.has(String(api.url)));
       // Five Phase 4 additions, the approved Phase 5 membership, Phase 6 test-detail and Phase 16 practice-topics operations.
       assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedTestDetail.operationKey), [approvedTestDetail.operationKey]);
-      assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedMembership.operationKey), [approvedMembership.operationKey]);
+      assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === operationKey(approvedMembership)), [operationKey(approvedMembership)]);
       assert.deepEqual(additions.map((api) => String(api.url)).filter((url) => url === approvedPracticeTopics.operationKey), [approvedPracticeTopics.operationKey]);
       // Phase 17 adds four operations with new URLs (gradebook, Student page, insights, amend); Phase 19 four more.
       // Phase 20 adds the eight Parent operations.
@@ -324,18 +319,25 @@ const approvedPhase20 = [
 const approvedPhase20Functions: readonly string[] = ["function.family.children", "function.family.consents"];
 
 test("the approved catalogue preserves Phase 3 roles and grants except the exact five additions, approved membership and access correction", () => {
-  type Catalogue = { roles: unknown[]; functions: { id: string; functionApiIds: string[] }[];
+  type Catalogue = { roles: unknown[]; functions: { id: string; functionApiIds: string[]; roleIds: string[] }[];
     functionApis: { id: string; url: string; functionId: string }[] };
   const read = (file: string) => JSON.parse(readFileSync(path.resolve(backendDir, file), "utf8")) as Catalogue;
-  const bootstrap = phase21.withoutPhase21Catalogue(read("src/bootstrap/idambox-lms-role-function-api-catalogue.json"));
-  const draft = phase21.withoutPhase21Catalogue(read("../../docs/migration/lms/idambox-lms-role-function-api-catalogue.draft.json"));
+  /** The LMS Administrator came later, with Functions of its own: what is compared here is what the other Roles hold. */
+  const withoutAdministrator = (catalogue: Catalogue): Catalogue => {
+    const administrator = (catalogue.roles as { id: string; name: string }[]).find((role) => role.name === "LMS Administrator")?.id;
+    const functions = catalogue.functions.map((fn) => ({ ...fn, roleIds: fn.roleIds.filter((id) => id !== administrator) })).filter((fn) => fn.roleIds.length > 0);
+    return { ...catalogue, roles: (catalogue.roles as { id: string }[]).filter((role) => role.id !== administrator), functions,
+      functionApis: catalogue.functionApis.filter((api) => functions.some((fn) => fn.id === api.functionId)) };
+  };
+  const bootstrap = withoutAdministrator(read("src/bootstrap/idambox-lms-role-function-api-catalogue.json"));
+  const draft = withoutAdministrator(read("../../docs/migration/lms/idambox-lms-role-function-api-catalogue.draft.json"));
   const record = readFileSync(path.resolve(backendDir, "../../docs/contract-gaps/lms-endpoint-contract.md"), "utf8");
   const ledger = JSON.parse(record.split("```json\n")[1].split("\n```")[0]) as {
     operations: { functionAPI: string | null; functionId: string | null; method: string; path: string }[];
   };
   const expected = [...ledger.operations.filter((row) => row.functionAPI).map((row) =>
     [row.functionAPI, row.functionId, `${row.method}:${row.path}`]),
-    [approvedMembership.functionAPI.id, approvedMembership.functionAPI.functionId, approvedMembership.operationKey],
+    [approvedMembership.functionAPI, approvedMembership.functionId, operationKey(approvedMembership)],
     [approvedTestDetail.id, approvedTestDetail.functionId, approvedTestDetail.operationKey],
     [approvedPracticeTopics.id, approvedPracticeTopics.functionId, approvedPracticeTopics.operationKey], ...approvedPhase17, ...approvedPhase19, ...approvedPhase20].sort();
   assert.deepEqual(bootstrap.functionApis.map((api) => [api.id, api.functionId, api.url]).sort(), expected);

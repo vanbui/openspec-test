@@ -1,5 +1,5 @@
 import { isUtcDate } from "../insights/utc-date";
-import { sendStoredFile, type DownloadContext } from "../files/send-stored-file";
+import { sendStoredFile, type DownloadContext } from "../../platform/files/send-stored-file";
 import { ExportBusyError, ExportFileTooLargeError, ExportForbiddenError, ExportQueryError, ExportRefusalError } from "./export-errors";
 
 /*

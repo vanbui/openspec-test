@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { AttachmentConfigurationError } from "../src/csrm/files/attachment-config";
-import { attachmentUploadPluginConfig, registerAttachmentStorage } from "../src/csrm/files/register-attachment-storage";
+import { PrivateStorageConfigurationError, privateStorageUploadPluginConfig } from "../src/platform/files/config";
 import { registerPrivateStorage } from "../src/platform/files/register-storage";
 
 const APP_ROOT = path.resolve("apps/backend");
@@ -32,12 +31,12 @@ test("registration rejects a local provider whose extend silently ignores privat
   const f = fixture();
   f.provider.isPrivate = () => false;
   f.provider.extend = () => undefined;
-  assert.throws(() => registerAttachmentStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), AttachmentConfigurationError);
+  assert.throws(() => registerPrivateStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), PrivateStorageConfigurationError);
 });
 
-test("replacement configuration through the CSRM adapter installs one shared private provider and disables public routes", () => {
+test("replacement configuration installs one shared private provider and disables public routes", () => {
   const f = fixture();
-  registerAttachmentStorage(f.strapi, DEVELOPMENT, f.createLocalProvider);
+  registerPrivateStorage(f.strapi, DEVELOPMENT, f.createLocalProvider);
   assert.deepEqual(f.roots, [path.join(APP_ROOT, ".tmp", "attachments")]);
   assert.equal(f.extended.length, 1);
   assert.equal(f.provider.isPrivate(), true);
@@ -48,7 +47,7 @@ test("replacement configuration through the CSRM adapter installs one shared pri
 
 test("unconfigured non-development storage remains unavailable while the upload plugin is secured", () => {
   const f = fixture();
-  registerAttachmentStorage(f.strapi, { NODE_ENV: "production" }, f.createLocalProvider);
+  registerPrivateStorage(f.strapi, { NODE_ENV: "production" }, f.createLocalProvider);
   assert.deepEqual(f.roots, [path.join(APP_ROOT, ".tmp", "attachments")]);
   assert.deepEqual(f.contentApi.routes, []);
 });
@@ -56,10 +55,10 @@ test("unconfigured non-development storage remains unavailable while the upload 
 test("configured local roots reach the provider double unchanged and public roots refuse before installation", () => {
   const f = fixture();
   const env = { ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "var/private-files" };
-  registerAttachmentStorage(f.strapi, env, f.createLocalProvider);
+  registerPrivateStorage(f.strapi, env, f.createLocalProvider);
   assert.deepEqual(f.roots, [path.join(APP_ROOT, "var", "private-files")]);
   const refused = fixture();
-  assert.throws(() => registerAttachmentStorage(refused.strapi, { ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "site/files" }, refused.createLocalProvider), /IDAMBOX_PRIVATE_LOCAL_DIR/);
+  assert.throws(() => registerPrivateStorage(refused.strapi, { ...DEVELOPMENT, IDAMBOX_PRIVATE_LOCAL_DIR: "site/files" }, refused.createLocalProvider), /IDAMBOX_PRIVATE_LOCAL_DIR/);
   assert.deepEqual(refused.extended, []);
   assert.equal(refused.contentApi.routes.length, 1);
 });
@@ -87,8 +86,8 @@ for (const [removed, replacement] of Object.entries(REMOVED)) {
       const f = fixture();
       f.strapi.config.get = () => { assert.fail("plugin configuration read before rejection"); };
       f.strapi.plugin = () => { assert.fail("plugin accessed before rejection"); };
-      assert.throws(() => registerAttachmentStorage(f.strapi, { ...DEVELOPMENT, ...env }, f.createLocalProvider), {
-        name: "AttachmentConfigurationError", message: `${removed} -> ${replacement}`,
+      assert.throws(() => registerPrivateStorage(f.strapi, { ...DEVELOPMENT, ...env }, f.createLocalProvider), {
+        name: "PrivateStorageConfigurationError", message: `${removed} -> ${replacement}`,
       });
       assert.deepEqual(f.roots, []);
       assert.deepEqual(f.extended, []);
@@ -100,12 +99,12 @@ for (const [removed, replacement] of Object.entries(REMOVED)) {
 test("legacy rejection also precedes the singleton guard", () => {
   const f = fixture();
   registerPrivateStorage(f.strapi, DEVELOPMENT, f.createLocalProvider);
-  assert.throws(() => registerAttachmentStorage(f.strapi, { CSRM_ATTACHMENT_STORAGE: "secret" }, f.createLocalProvider), { message: "CSRM_ATTACHMENT_STORAGE -> IDAMBOX_PRIVATE_STORAGE" });
+  assert.throws(() => registerPrivateStorage(f.strapi, { CSRM_ATTACHMENT_STORAGE: "secret" }, f.createLocalProvider), { message: "CSRM_ATTACHMENT_STORAGE -> IDAMBOX_PRIVATE_STORAGE" });
 });
 
 test("S3 configuration selects the existing private provider without extending it or making object requests", () => {
-  const f = fixture(attachmentUploadPluginConfig(S3));
-  registerAttachmentStorage(f.strapi, S3, f.createLocalProvider);
+  const f = fixture(privateStorageUploadPluginConfig(S3));
+  registerPrivateStorage(f.strapi, S3, f.createLocalProvider);
   assert.deepEqual(f.roots, []);
   assert.deepEqual(f.extended, []);
   assert.deepEqual(f.contentApi.routes, []);
@@ -134,11 +133,11 @@ const unsafeS3: Record<string, (upload: S3Upload) => void> = {
 
 for (const [name, mutate] of Object.entries(unsafeS3)) {
   test(`registration refuses S3 ${name} gaps without revealing configuration values`, () => {
-    const upload = attachmentUploadPluginConfig(S3) as S3Upload;
+    const upload = privateStorageUploadPluginConfig(S3) as S3Upload;
     mutate(upload);
     const f = fixture(upload);
-    assert.throws(() => registerAttachmentStorage(f.strapi, S3, f.createLocalProvider), (error: unknown) => {
-      assert.ok(error instanceof AttachmentConfigurationError);
+    assert.throws(() => registerPrivateStorage(f.strapi, S3, f.createLocalProvider), (error: unknown) => {
+      assert.ok(error instanceof PrivateStorageConfigurationError);
       assert.doesNotMatch(error.message, /secret|private-bucket|alias\/private-files/);
       return true;
     });
@@ -149,37 +148,37 @@ for (const [name, mutate] of Object.entries(unsafeS3)) {
 test("S3 registration accepts the real provider's isPrivate() false for an ACL-free bucket, and refuses a missing provider or incomplete options", () => {
   // @strapi/provider-upload-aws-s3: isPrivate() is params.ACL === "private"; the approved configuration sends no ACL.
   for (const isPrivate of [() => false, undefined, () => { throw new Error("secret-provider-body"); }]) {
-    const f = fixture(attachmentUploadPluginConfig(S3));
+    const f = fixture(privateStorageUploadPluginConfig(S3));
     const plugin = { ...f.plugin, provider: { isPrivate } };
-    registerAttachmentStorage({ ...f.strapi, plugin: () => plugin }, S3, f.createLocalProvider);
+    registerPrivateStorage({ ...f.strapi, plugin: () => plugin }, S3, f.createLocalProvider);
     assert.deepEqual(f.contentApi.routes, []);
   }
-  const missing = fixture(attachmentUploadPluginConfig(S3));
+  const missing = fixture(privateStorageUploadPluginConfig(S3));
   const withoutProvider = { ...missing.plugin, provider: undefined };
-  assert.throws(() => registerAttachmentStorage({ ...missing.strapi, plugin: () => withoutProvider }, S3, missing.createLocalProvider), (error: unknown) => {
-    assert.ok(error instanceof AttachmentConfigurationError);
+  assert.throws(() => registerPrivateStorage({ ...missing.strapi, plugin: () => withoutProvider }, S3, missing.createLocalProvider), (error: unknown) => {
+    assert.ok(error instanceof PrivateStorageConfigurationError);
     assert.match(error.message, /upload provider/);
     return true;
   });
   const f = fixture({ provider: "aws-s3", providerOptions: {} });
-  assert.throws(() => registerAttachmentStorage(f.strapi, S3, f.createLocalProvider), /SSE-KMS/);
+  assert.throws(() => registerPrivateStorage(f.strapi, S3, f.createLocalProvider), /SSE-KMS/);
 });
 
 test("S3-compatible endpoints preserve path-style configuration and refuse its removal", () => {
   const env = { ...S3, IDAMBOX_PRIVATE_S3_ENDPOINT: "https://store.invalid" };
-  const upload = attachmentUploadPluginConfig(env) as S3Upload;
+  const upload = privateStorageUploadPluginConfig(env) as S3Upload;
   assert.equal(upload.providerOptions.s3Options.forcePathStyle, true);
   const f = fixture(upload);
-  registerAttachmentStorage(f.strapi, env, f.createLocalProvider);
+  registerPrivateStorage(f.strapi, env, f.createLocalProvider);
   upload.providerOptions.s3Options.forcePathStyle = false;
   const refused = fixture(upload);
-  assert.throws(() => registerAttachmentStorage(refused.strapi, env, refused.createLocalProvider), /signing controls/);
+  assert.throws(() => registerPrivateStorage(refused.strapi, env, refused.createLocalProvider), /signing controls/);
 });
 
 test("unsupported or mismatched providers refuse before installation", () => {
-  for (const [upload, env] of [[{ provider: "ftp" }, DEVELOPMENT], [{ provider: "local" }, S3], [attachmentUploadPluginConfig(S3), DEVELOPMENT]] as const) {
+  for (const [upload, env] of [[{ provider: "ftp" }, DEVELOPMENT], [{ provider: "local" }, S3], [privateStorageUploadPluginConfig(S3), DEVELOPMENT]] as const) {
     const f = fixture(upload);
-    assert.throws(() => registerAttachmentStorage(f.strapi, env, f.createLocalProvider), AttachmentConfigurationError);
+    assert.throws(() => registerPrivateStorage(f.strapi, env, f.createLocalProvider), PrivateStorageConfigurationError);
     assert.deepEqual(f.extended, []);
   }
 });
@@ -194,8 +193,8 @@ test("missing, frozen, throwing or ineffective route setters fail closed before 
   for (const router of routers) {
     const f = fixture();
     const plugin = { ...f.plugin, routes: { "content-api": router } };
-    assert.throws(() => registerAttachmentStorage({ ...f.strapi, plugin: () => plugin }, DEVELOPMENT, f.createLocalProvider), (error: unknown) => {
-      assert.ok(error instanceof AttachmentConfigurationError);
+    assert.throws(() => registerPrivateStorage({ ...f.strapi, plugin: () => plugin }, DEVELOPMENT, f.createLocalProvider), (error: unknown) => {
+      assert.ok(error instanceof PrivateStorageConfigurationError);
       assert.doesNotMatch(error.message, /secret-plugin-error/);
       return true;
     });
@@ -206,15 +205,15 @@ test("missing, frozen, throwing or ineffective route setters fail closed before 
 test("provider mutation failures are sanitized and cannot be retried", () => {
   const f = fixture();
   f.provider.extend = () => { throw new Error("secret-provider-error"); };
-  assert.throws(() => registerAttachmentStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), {
+  assert.throws(() => registerPrivateStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), {
     message: "Private storage could not disable public routes or install its private provider.",
   });
-  assert.throws(() => registerAttachmentStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), /registration failed/);
+  assert.throws(() => registerPrivateStorage(f.strapi, DEVELOPMENT, f.createLocalProvider), /registration failed/);
   assert.deepEqual(f.contentApi.routes, []);
 });
 
 test("a nonprivate local factory result is refused before extension", () => {
   const f = fixture();
-  assert.throws(() => registerAttachmentStorage(f.strapi, DEVELOPMENT, () => ({ isPrivate: () => false })), AttachmentConfigurationError);
+  assert.throws(() => registerPrivateStorage(f.strapi, DEVELOPMENT, () => ({ isPrivate: () => false })), PrivateStorageConfigurationError);
   assert.deepEqual(f.extended, []);
 });

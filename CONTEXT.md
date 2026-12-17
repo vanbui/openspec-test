@@ -1,5 +1,7 @@
 # IdamBox Cyber Risk Manager (CSRM)
 
+This is the CSRM context. [`CONTEXT-MAP.md`](CONTEXT-MAP.md) lists the others.
+
 CSRM takes a Requestor's Assessment Request through a Questionnaire to a Risk Assessment that a Security Analyst reviews and releases. Domain terms come from `docs/references/idambox-datamodel.jdl`; this glossary records the product labels that differ from them.
 
 ## Language
@@ -156,46 +158,6 @@ A request released before this flow keeps `approved`, which reads "Released" fro
 A notification CSRM writes, and for due work also emails, when tracked work nears or passes its date or a decision waits: one per person per period, and in email never more than the record's number, the date and a link (decision 18, G-18, Phase 20).
 _Avoid_: Alert (a derived analyst alert), Nudge, Escalation (the overdue notice to the assigned analyst and the risk owner)
 
-## Deployment
+## Other contexts
 
-**idambox-backend**:
-The deployable name of the one backend all IdamBox applications share. Each application's deployable carries the same prefix, such as `idambox-csrm`.
-_Avoid_: csrm-backend, csrm-strapi
-
-**Demo environment**:
-A running IdamBox, with its identity engine and supporting components, that holds only synthetic data and exists to show the product's capabilities. It is not production and holds no customer data.
-_Avoid_: Staging, Sandbox, Production
-
-**Demo persona**:
-A synthetic person who can sign in to a Demo environment through the real identity provider, to show what a part such as Requestor or Security Analyst can do.
-_Avoid_: Fixture identity (the development bridge's identities), Test user, Demo account
-
-**Demo reset**:
-Returning a Demo environment to its known starting data, discarding everything done in it since.
-_Avoid_: Restore (nothing is backed up), Reseed
-
-**Showcase scenario**:
-A named end-to-end story, such as a joiner reaching first sign-in, that can be walked through live or run automatically against any Demo environment or local stack.
-_Avoid_: Journey (the identity journey is a separate phase gate), Demo script, Test case
-
-## Identity lifecycle
-
-**Identity Source**:
-The customer's authoritative record of its workforce, typically the HR system, from which people are brought into IdamBox. An IdamBox User that came from one carries that source.
-_Avoid_: HR feed, Source system, Hub (the identity engine is not an Identity Source)
-
-**Identity engine**:
-The IAM component (midPoint) that reads Identity Sources, decides each person's joiner, mover and leaver changes, and provisions IdamBox Users. It is not an Identity Source and not an IdamBox Role.
-_Avoid_: Hub, Identity Source, IdP (Keycloak authenticates; it is not the identity engine)
-
-**Identity**:
-A person as the identity engine holds them, linking their Identity Source records to their IdamBox User.
-_Avoid_: User, Account (when meaning the person across systems)
-
-**IdamBox User**:
-A person's (or a service's) record inside IdamBox (`IdamBoxUser`), which holds their status and IdamBox Roles. An Identity has at most one.
-_Avoid_: Account (in product copy), Identity
-
-**Sourced user, Manual user**:
-An IdamBox User provisioned from an Identity Source, and one created inside IdamBox. A sourced user's identity attributes and status belong to its Identity Source and are read-only in IdamBox; its IdamBox Roles are always granted inside IdamBox. A manual user is never changed by an Identity Source.
-_Avoid_: Synced user, Local user, Imported user
+Terms for deployment, identity, the LMS and the shared platform are in the files that [`CONTEXT-MAP.md`](CONTEXT-MAP.md) lists.

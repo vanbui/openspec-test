@@ -18,7 +18,7 @@ import {
   whereViewerParticipates,
   type AssessmentStage,
   type ParticipantPart,
-} from "./assessment-participation";
+} from "../../../csrm/assessment-participation";
 import {
   assertAssessmentCollectionKeys,
   assessmentOwnerCollectionDocumentId,

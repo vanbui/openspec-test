@@ -30,6 +30,14 @@ See: `.planning/workstreams/iam/PROJECT.md` (updated 2026-10-19)
 
 ## Current Position
 
+**Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 4 is complete on the working branch. It moved shared code for design reasons only: no operation, grant, content type or response changed. The summaries and the decision list are in `.planning/workstreams/platform/phases/04-architecture/`.
+
+- **Import direction:** backend code imports in one direction: `utils/`, then `platform/`, then identity (`iam/`, `keycloak/`), then products, and `csrm/` and `lms/` never import each other (`docs/adr/0013-backend-import-direction.md`). `pnpm boundaries` fails on a new import against it and on a stale entry in `scripts/boundaries/known-violations.json`, which may only shrink. CI runs it.
+- **Backend tests:** a harness file copies a seeded database instead of seeding its own, and an unchanged backend compiles once. A test of a schema or the first start asks for `freshDatabase: true`. Two processes can't share one database file.
+- **Moved:** `boot-mode` to `platform/`; the sign-in strategy to `keycloak/auth-strategy.ts`; the development identity switch to `platform/development-identity-enabled.ts`. The three CLIs keep their commands, and registered names and behaviour stay.
+- **Identity imports no product:** LMS registers its checks on identity writes at startup, and the SCIM request type `ScimContext` lives in `iam/scim/handlers.ts` (E4).
+- **Job runner:** it has separate lanes. Keycloak sync keeps its settings.
+
 **Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 3 fixed or accepted every Phase 2 finding. It changes the shared platform on the working branch. No content type, grant or JSON operation changed. The summaries are in `.planning/workstreams/platform/phases/03-hardening/`.
 
 - **Uploads:** `global::multipart-boundary` answers 415, 413 or 401 before a body is kept. A new route that takes a file must be added to `UPLOAD_ROUTES` (`apps/backend/README.md`, "Upload routes").

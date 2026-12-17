@@ -7,7 +7,7 @@ import { UAT_A_LIKE_NOTE_SENTINELS, uatALikeNotes } from "./fixtures/uat-a-like-
 import { decideForReleaseAndClose, releaseThroughAcceptance, startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import { validateReleaseReadiness } from "../src/api/csrm-assessment/services/assessment-workflow";
 import { updateControlImplementation as updateControlImplementationDocument } from "../src/api/csrm-control-implementation/services/control-implementation-workflow";
-import { parseRiskAiProvenance, parseAssessmentAiProvenance } from "../src/api/csrm-assessment/services/ai-provenance";
+import { parseRiskAiProvenance, parseAssessmentAiProvenance } from "../src/csrm/ai/ai-provenance";
 import { NOTIFICATION_UID } from "../src/api/csrm-notification/notification-kinds";
 
 const harnessPromise = startAuthorizationHttpHarness();

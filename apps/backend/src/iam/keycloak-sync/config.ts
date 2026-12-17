@@ -22,3 +22,8 @@ export function readKeycloakSyncConfig(env: Environment = process.env): Keycloak
   }
   return { pollMs, leaseMs, attemptMs, client };
 }
+
+/** Shared identity work uses IAM's existing provisioning configuration, independently of application flags. */
+export function keycloakJobEligible(environment: Record<string, string | undefined> = process.env): boolean {
+  return readKeycloakSyncConfig(environment) !== null;
+}

@@ -11,6 +11,7 @@ import { readCsrmEmailConfig } from "../src/csrm/email/email-config";
 import { createEmailSender } from "../src/csrm/email/email-sender";
 import { addUtcDays, utcToday } from "../src/csrm/insights/utc-date";
 import { runReminders } from "../src/csrm/reminders/reminder-run";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 20 (20-14 Task 3; D-30; SC5; F-W11; ruling 10; F-B17): the time-relative reminder fixtures. Behind the CSRM UAT
@@ -130,7 +131,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

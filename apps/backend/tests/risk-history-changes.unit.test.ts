@@ -13,7 +13,7 @@ import {
   riskChanges,
   type RiskHistoryFieldChange,
 } from "../src/csrm/risk-history-changes";
-import { recordRiskHistory, type RiskHistoryEntry } from "../src/api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory, type RiskHistoryEntry } from "../src/csrm/risk-history";
 
 /*
  * Phase 16 D-18 and D-19 (the approved record, "Risk History"): one row per change, listing only the fields whose

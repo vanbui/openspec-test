@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { LMS_INPUTS, LMS_SCHEMAS, validateLmsInput } from '../src/lms/http/schemas';
-import { approvedExamOperations, approvedExamMediaOperations, readApprovedPhase20Operations } from './helpers/lms-endpoint-runtime';
+import { lmsOperations } from './helpers/lms-endpoint-runtime';
 
 type Operation = { security?: Record<string, unknown[]>[]; parameters?: Array<{ name: string; in: string; required?: boolean }> };
 type Specification = {
@@ -15,14 +15,10 @@ const root = path.resolve(__dirname, '../../../../..');
 const source = readFileSync(path.join(root, 'docs/references/specification.json'), 'utf8');
 const specification: Specification = JSON.parse(source);
 const baseline: Specification = JSON.parse(execFileSync('git', ['show', 'HEAD:docs/references/specification.json'], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
-const ledger = JSON.parse(readFileSync(path.join(root, 'docs/contract-gaps/lms-endpoint-contract.md'), 'utf8')
-  .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: Array<{ method: string; specPath: string | null; role: string[] }> };
-const ledgerPublicOperations = ledger.operations.filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
-// The approved exam-link surface (08-05) admits the x-lms-exam-token header instead of the user bearer.
-const examOperations = [...approvedExamOperations, ...approvedExamMediaOperations].map(row => `${row.method.toLowerCase()} ${row.specPath}`);
-// lms-phase-20-families-consent item 4: the public family enrolment, read through the same checker.
-const familyPublicOperations = (readApprovedPhase20Operations() as unknown as Array<{ method: string; specPath: string; role: string[] }>).filter(row => row.role.includes('public')).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
-const publicOperations = [...ledgerPublicOperations, ...examOperations, ...familyPublicOperations];
+const operationsWith = (access: string) => lmsOperations.filter(row => row.access === access).map(row => `${row.method.toLowerCase()} ${row.specPath}`);
+// The exam-link operations admit the x-lms-exam-token header instead of the user bearer.
+const examOperations = operationsWith('exam');
+const publicOperations = [...operationsWith('public'), ...examOperations];
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 function humanPath(url: string): boolean {
   // The document's REST paths are relative to /api.
@@ -34,8 +30,8 @@ test('every human operation requires exactly the shared user bearer', () => {
     type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
     description: 'Keycloak user access token for human application operations.',
   });
-  assert.deepEqual([...ledgerPublicOperations].sort(), [
-    'get /v1/lms/public/campuses', 'get /v1/lms/public/classes', 'post /v1/lms/enrolments',
+  assert.deepEqual(operationsWith('public').sort(), [
+    'get /v1/lms/public/campuses', 'get /v1/lms/public/classes', 'post /v1/lms/enrolments', 'post /v1/lms/family_enrolments',
   ]);
   const observedPublic: string[] = [];
   let count = 0;
@@ -79,14 +75,14 @@ test('SCIM scheme and complete operations stay identical to the committed contra
   const membershipPath = '/v1/lms/me/membership';
   assert.ok(specification.paths[membershipPath]);
   assert.deepEqual(Object.keys(specification.paths).filter(key => key !== membershipPath).sort(),
-    [...new Set([...Object.keys(baseline.paths), ...approvedExamMediaOperations.map(row => row.specPath)])].filter(key => key !== membershipPath).sort());
+    [...new Set([...Object.keys(baseline.paths), ...lmsOperations.map(row => row.specPath)])].filter(key => key !== membershipPath).sort());
 });
 
 test('attested development bridge is guarded and absent from the public contract', () => {
   assert.doesNotMatch(source, /x-csrm-dev-identity|development identity header/i);
-  const bridge = readFileSync(path.join(root, 'apps/backend/src/middlewares/csrm-development-identity.ts'), 'utf8');
+  const bridge = readFileSync(path.join(root, 'apps/backend/src/keycloak/development-identity.ts'), 'utf8');
   assert.match(bridge, /development/);
-  const guards = readFileSync(path.join(root, 'apps/backend/src/utils/development-identity-enabled.ts'), 'utf8');
+  const guards = readFileSync(path.join(root, 'apps/backend/src/platform/development-identity-enabled.ts'), 'utf8');
   const runtime = readFileSync(path.join(root, 'apps/csrm/src/lib/auth/development-runtime.ts'), 'utf8');
   assert.match(runtime, /isAttestedE2eRuntime/);
   assert.match(guards, /NODE_ENV/);

@@ -408,7 +408,8 @@ test("mounted CR-101 a replacement reaching a question add's transaction window 
 /*
  * CR-101: one lock order everywhere, so no two of these mutations can deadlock: each transaction locks the
  * request row and then the questionnaire row, before anything else. That covers the replacement, release,
- * return to review, question add, edit and delete, and the Requestor's answer save.
+ * return to review, question add, edit and delete, the Requestor's answer save, and the generation start, which queues
+ * its job under the same locks.
  */
 test("mounted CR-101 every questionnaire mutation locks the request row before the questionnaire row", async () => {
   const harness = await harnessPromise;
@@ -449,7 +450,7 @@ test("mounted CR-101 every questionnaire mutation locks the request row before t
     assert.ok(lock.documentId === requestId || lock.documentId === questionnaireId, `LOCK_ORDER_UNEXPECTED_ROW_${lock.uid}`);
     byTransaction.set(lock.transaction, [...(byTransaction.get(lock.transaction) ?? []), lock.uid]);
   }
-  assert.equal(byTransaction.size, 7, `LOCK_ORDER_TRANSACTION_COUNT_${byTransaction.size}`);
+  assert.equal(byTransaction.size, 8, `LOCK_ORDER_TRANSACTION_COUNT_${byTransaction.size}`);
   for (const [transaction, uids] of byTransaction) {
     // Phase 21 (21-05; F-I2): the stage recorder inside a release or a return to review re-takes the request row the
     // transaction already holds, after both locks. A re-take orders nothing new, so the order is the first taking of each.

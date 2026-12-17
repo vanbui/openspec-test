@@ -6,7 +6,6 @@ import type { ConflictReason } from '@/lib/api/conflict-reasons';
 import { refusalMessage, requestConflictMessage, requestListFieldRefusal } from '@/lib/api/refusal-copy';
 import {
   requestDraftSchema,
-  requestSubmitSchema,
   requestUpdateSchema,
   requestRevertSchema,
   type RequestMutationResult,
@@ -139,7 +138,7 @@ export async function updateRequestAction(input: unknown, options?: RequestSaveO
 }
 
 export async function submitRequestAction(input: unknown): Promise<RequestActionResult> {
-  const parsed = requestSubmitSchema.safeParse(input);
+  const parsed = requestUpdateSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error);
 
   const { documentId, ...fields } = parsed.data;

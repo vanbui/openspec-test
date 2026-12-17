@@ -2,7 +2,7 @@ import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log
 import type { ListExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
 import { resolveExportActor, sendExportError, sendExportFile, type ExportErrorContext } from "../../../csrm/exports/send-export";
-import type { DownloadContext } from "../../../csrm/files/send-stored-file";
+import type { DownloadContext } from "../../../platform/files/send-stored-file";
 import {
   AccessReviewQueryError,
   configurationChangesExportView,

@@ -17,7 +17,7 @@ import {
   ZIP_ERROR_REASONS,
 } from "../src/csrm/spreadsheets/import-file";
 import { readFirstSheet, readNamedSheet, xlsxCellText, XlsxReadError } from "../src/csrm/spreadsheets/xlsx-reader";
-import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
+import { writeWorkbook } from "../src/platform/spreadsheets/xlsx-writer";
 import { buildEncryptedFlagZip, buildZip, buildZip64Archive } from "./helpers/attachment-fixtures";
 import {
   buildCfbHeader,

@@ -2,7 +2,7 @@
 
 `@idambox/eslint-config` is private and exports only `.` (`index.mjs`). Its default
 export is the frozen boundary configuration consumed by
-`scripts/lms/check-package-boundaries.mjs`. This is an invoked Node standard-library
+`scripts/check-package-boundaries.mjs`. This is an invoked Node standard-library
 checker, not an ESLint flat config or an installed ESLint runtime. It adds no
 external dependencies. CSRM's existing `lint` command remains
 `next typegen && tsc --noEmit`.
@@ -10,9 +10,9 @@ external dependencies. CSRM's existing `lint` command remains
 Run from the repository root:
 
 ```sh
-node scripts/lms/check-package-boundaries.mjs
-node scripts/lms/check-package-boundaries.mjs --package packages/eslint-config
-node --test scripts/lms/check-package-boundaries.test.mjs
+node scripts/check-package-boundaries.mjs
+node scripts/check-package-boundaries.mjs --package packages/eslint-config
+node --test scripts/check-package-boundaries.test.mjs
 pnpm --dir packages/eslint-config lint
 ```
 
@@ -56,7 +56,7 @@ must run a real scoped check, and unit test discovery must find tests.
 
 | Package / owner | Build | Typecheck | Lint | Test |
 | --- | --- | --- | --- | --- |
-| `eslint-config` / 02-03 Task 2 | `node --check index.mjs` | `node --check index.mjs` (JavaScript syntax only) | `node ../../scripts/lms/check-package-boundaries.mjs --package packages/eslint-config` | `node --test ../../scripts/lms/check-package-boundaries.test.mjs` |
+| `eslint-config` / 02-03 Task 2 | `node --check index.mjs` | `node --check index.mjs` (JavaScript syntax only) | `node ../../scripts/check-package-boundaries.mjs --package packages/eslint-config` | `node --test ../../scripts/check-package-boundaries.test.mjs` |
 | `typescript-config` / 02-03 Task 1 | JSON exports, no emitted build | Real compiler fixtures in the existing workspace test | Root boundary checker includes its JSON | `node --test scripts/lms/workspace-packages.test.mjs` from root |
 | `web-auth` / 02-04, 02-05 | Validate source exports with `tsc --noEmit` | `tsc --noEmit` using strict shared config | Boundary checker with `--package packages/web-auth` | Package-local `vitest run`, discovering `src` tests |
 | `strapi-client` / 02-06 | Validate source exports with `tsc --noEmit` | `tsc --noEmit`, including second-schema fixtures | Boundary checker with `--package packages/strapi-client` | Package-local `vitest run`, discovering `src` tests |

@@ -8,7 +8,7 @@ import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { exportViewMeta, importColumns, type ImportColumnSpec, type ImportSpec } from "../../../csrm/exports/export-vocabulary";
 import { localCalendarDate, parseExportTimeZone, type ExportTimeZone } from "../../../csrm/exports/export-time";
 import { exportFileName } from "../../../csrm/exports/send-export";
-import { writeCsv, type CsvCell } from "../../../csrm/spreadsheets/csv-writer";
+import { writeCsv, type CsvCell } from "../../../platform/spreadsheets/csv-writer";
 import { headerKey } from "../../../csrm/spreadsheets/header-match";
 import {
   IMPORT_MAX_BYTES,
@@ -18,8 +18,8 @@ import {
   type ImportFile,
   type ImportRefusalFound,
 } from "../../../csrm/spreadsheets/import-file";
-import { sanitizeSpreadsheetCell, stripNeutraliserMark } from "../../../csrm/spreadsheets/neutralise";
-import { writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell } from "../../../csrm/spreadsheets/xlsx-writer";
+import { sanitizeSpreadsheetCell, stripNeutraliserMark } from "../../../platform/spreadsheets/neutralise";
+import { writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell } from "../../../platform/spreadsheets/xlsx-writer";
 
 import { writeConfigurationChanges, type ConfigurationChangeInput } from "../../csrm-configuration-change/services/change-log";
 import type { ChangeValue } from "../../../csrm/configuration/change-entry";

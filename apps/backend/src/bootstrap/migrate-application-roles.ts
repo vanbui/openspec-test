@@ -2,7 +2,7 @@ import type { Core } from "@strapi/strapi";
 
 import catalogue from "./idambox-csrm-role-function-api-catalogue.json";
 import { withIdentityUserLock } from "../iam/identity/user-lock";
-import { registeredSourceServiceUserDocumentIds } from "../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../platform/source-services";
 import { isRegisteredSourceService } from "../iam/identity/write-context";
 import { APPLICATION_SLUGS } from "../platform/application-slugs";
 import {

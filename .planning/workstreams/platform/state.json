@@ -2,11 +2,32 @@
   "contract": "1.0.0",
   "flavor": "core",
   "milestone": "v1.0 — Codebase health",
-  "phases": [],
+  "phases": [
+    {
+      "number": "1",
+      "name": "Codebase cleanup",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Security review",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "Hardening",
+      "status": "complete"
+    },
+    {
+      "number": "4",
+      "name": "Architecture",
+      "status": "complete"
+    }
+  ],
   "next": {
-    "command": "/gsd-discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd-new-milestone",
+    "label": "Start a new milestone",
+    "reason": "All phases complete — start a new milestone"
   },
-  "updated_at": "2026-12-16T00:56:24.213Z"
+  "updated_at": "2026-12-17T07:00:08.516Z"
 }

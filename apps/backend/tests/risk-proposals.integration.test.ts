@@ -28,7 +28,7 @@ type Harness = AuthorizationHttpHarness;
 /* The compiled modules the running Strapi loaded (the require cache is shared in this process). */
 type CompiledWorkflow = {
   settledRiskProposalJob: (strapi: unknown, jobId: string) => Promise<Json | null>;
-  activeRiskProposalJobs: (strapi: unknown, assessmentId: string) => readonly Json[];
+  activeRiskProposalJobs: (strapi: unknown, assessmentId: string) => Promise<readonly Json[]>;
 };
 function workflowModule(): CompiledWorkflow {
   return require(path.join(strapiDir, "dist", "src", "csrm", "ai", "risk-proposals", "risk-proposal-workflow.js")) as CompiledWorkflow;

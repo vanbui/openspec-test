@@ -2,7 +2,7 @@ import type { Core } from "@strapi/strapi";
 import { isApplicationEnabled } from "../application-config";
 import { createJobRegistry, type JobRegistry, type RegisteredJobHandler } from "./registry";
 
-export type ProductionJobs = Readonly<{ registry: JobRegistry; eligible: boolean }>;
+export type ProductionJobs = Readonly<{ registry: JobRegistry; eligible: boolean; laneEligible: (lane: string) => boolean }>;
 
 const composed = new WeakMap<object, ProductionJobs>();
 
@@ -21,7 +21,9 @@ export function composeProductionJobs(strapi: Core.Strapi, handlers: readonly Re
   environment: Record<string, string | undefined> = process.env): ProductionJobs {
   const jobs: ProductionJobs = Object.freeze({
     registry: createJobRegistry(handlers),
-    eligible: handlers.some(handler => handlerEligible(handler, environment)),
+    // The shared worker's own work; a lane starts its workers by its own answer.
+    eligible: handlers.some(handler => handler.lane === undefined && handlerEligible(handler, environment)),
+    laneEligible: (lane) => handlers.some(handler => handler.lane === lane && handlerEligible(handler, environment)),
   });
   composed.set(strapi, jobs);
   return jobs;

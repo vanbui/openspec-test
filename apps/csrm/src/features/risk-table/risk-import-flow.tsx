@@ -3,7 +3,7 @@
 import { AlertCircle, Check, CircleAlert, Download, FileCheck2, FileWarning, Info, Loader2, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { HorizontalScrollRegion } from '@/components/csrm/horizontal-scroll-region';
@@ -14,20 +14,17 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { checkImportFileInBrowser } from '@/features/administration/csv-client-parser';
 import { ImportFileField, RefusalLines } from '@/features/administration/import-file-field';
-import { ERROR_REPORT_LINE, reportToastBody, VALUE_RULES } from '@/features/administration/import-flow-copy';
-import { importFileRefusal, type ImportFileRefusalCopy, type ImportStepRefusalCopy } from '@/features/administration/import-refusal-copy';
+import { ERROR_REPORT_LINE, VALUE_RULES } from '@/features/administration/import-flow-copy';
 import { ImportRowBadge, importRowLabel } from '@/features/administration/import-row-status';
+import { IMPORT_ROWS_PER_PAGE, importSteps, useImportFlow, type TemplateFormat } from '@/features/administration/use-import-flow';
 import { formatFileSize } from '@/lib/files/format-file-size';
-import { saveFile } from '@/lib/files/save-file';
 import {
   commitRiskImportAction,
   downloadRiskImportErrorReportAction,
   downloadRiskImportTemplateAction,
   previewRiskImportAction,
   type RiskImportActionResult,
-  type RiskImportFileActionResult,
   type RiskImportRefusal,
 } from './risk-table-actions';
 import { ignoredColumnsLine, importConfirmSentence, importRowDetails, importTableOptions, IMPORT_RESULT_TILES, type ImportGuidanceColumn, type RiskImportTableKey } from './risk-import-model';
@@ -42,13 +39,7 @@ import type { RiskImportCommitResult, RiskImportPreview, RiskImportPreviewRow } 
  * sentences live in risk-import-model.ts, its refusals in the actions (families S2, S3 and X3), never in this JSX.
  */
 
-const steps = ['Guidance', 'Select file', 'Review rows', 'Confirm import', 'Results'] as const;
 const rowStates = ['create', 'update', 'unchanged', 'rejected'] as const;
-const ROWS_PER_PAGE = 100;
-/** Direction §4 Toasts: an info or success toast closes after 5s. */
-const SUCCESS_TOAST_DURATION_MS = 5_000;
-type TemplateFormat = 'xlsx' | 'csv';
-type RowFilter = 'all' | (typeof rowStates)[number];
 
 export type RiskImportFlowProps = {
   assessment: { readonly documentId: string; readonly assessmentNumber: string };
@@ -72,57 +63,28 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
   const rulesHeadingId = useId();
   const tableLabelId = useId();
   const [table, setTable] = useState<RiskImportTableKey>('risks');
-  const [step, setStep] = useState(1);
-  const [file, setFile] = useState<File | null>(null);
-  const [browserRefusal, setBrowserRefusal] = useState<ImportFileRefusalCopy | null>(null);
-  const [serverRefusal, setServerRefusal] = useState<ImportFileRefusalCopy | null>(null);
-  const [preview, setPreview] = useState<RiskImportPreview | null>(null);
-  const [result, setResult] = useState<RiskImportCommitResult | null>(null);
-  const [filter, setFilter] = useState<RowFilter>('all');
-  const [rowPage, setRowPage] = useState(1);
-  const [reviewed, setReviewed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const flow = useImportFlow<(typeof rowStates)[number], RiskImportPreview, RiskImportCommitResult>();
+  const {
+    step, file, browserRefusal, serverRefusal, preview, result, filter, rowPage, reviewed, busy, error, notice, unknownOutcome,
+    templatePending, templateRefusal, reportPending, reportRefusal, rows, headingRef, inputRef, refusalTitleRef,
+    setFile, setServerRefusal, setFilter, setRowPage, setReviewed, setBusy, setError, setNotice, setUnknownOutcome, chooseFile, showUnknownOutcome,
+  } = flow;
   const [blocked, setBlocked] = useState<Extract<RiskImportRefusal, { family: 'risk' }> | null>(null);
-  const [notice, setNotice] = useState<ImportStepRefusalCopy | null>(null);
-  const [unknownOutcome, setUnknownOutcome] = useState(false);
-  const [templatePending, setTemplatePending] = useState<TemplateFormat | null>(null);
-  const [templateRefusal, setTemplateRefusal] = useState<{ format: TemplateFormat; refusal: ImportStepRefusalCopy } | null>(null);
-  const [reportPending, setReportPending] = useState(false);
-  const [reportRefusal, setReportRefusal] = useState<ImportStepRefusalCopy | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const refusalTitleRef = useRef<HTMLDivElement>(null);
   const blockedRef = useRef<HTMLDivElement>(null);
 
-  // Focus follows a step change only, so a first visit starts at the page header and its navigation.
-  const focusedStepRef = useRef(step);
-  useEffect(() => {
-    if (focusedStepRef.current === step) return;
-    focusedStepRef.current = step;
-    headingRef.current?.focus();
-  }, [step]);
-  // §5.4: a refused file's alert takes focus at its title; so does a blocked step's.
-  useEffect(() => {
-    if (serverRefusal) refusalTitleRef.current?.focus();
-  }, [serverRefusal]);
+  // §5.4: a blocked step's alert takes focus at its title, as a refused file's does.
   useEffect(() => {
     if (blocked) blockedRef.current?.focus();
   }, [blocked]);
 
   const option = importTableOptions.find((entry) => entry.value === table)!;
-  const rows = useMemo(() => preview?.rows.filter((row) => filter === 'all' || row.state === filter) ?? [], [filter, preview]);
-  const displayedRows = rows.slice((rowPage - 1) * ROWS_PER_PAGE, rowPage * ROWS_PER_PAGE);
-  const rowPageCount = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
+  const displayedRows = rows.slice((rowPage - 1) * IMPORT_ROWS_PER_PAGE, rowPage * IMPORT_ROWS_PER_PAGE);
+  const rowPageCount = Math.max(1, Math.ceil(rows.length / IMPORT_ROWS_PER_PAGE));
   const writes = preview ? preview.summary.create + preview.summary.update : 0;
   const nothingToImport = Boolean(preview) && writes === 0;
 
   function move(next: number) {
-    setError(null); setNotice(null); setBlocked(null); setStep(next);
-  }
-
-  function startOver() {
-    setPreview(null); setResult(null); setReviewed(false); setReportRefusal(null);
+    flow.move(next); setBlocked(null);
   }
 
   /*
@@ -130,19 +92,15 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
    * or a blocked import in place, the file kept. A fresh copy each time, so a repeated refusal still takes focus.
    */
   function showRefusal(refusal: RiskImportRefusal) {
-    if (refusal.family === 'file') { startOver(); move(2); setServerRefusal(refusal); return; }
+    if (refusal.family === 'file') { flow.clearReview(); move(2); setServerRefusal(refusal); return; }
     if (refusal.family === 'step') { setNotice(refusal); return; }
     if (refusal.reason === 'RISK_IMPORT_DRIFTED') { setReviewed(false); move(3); setBlocked({ ...refusal }); return; }
     setBlocked({ ...refusal });
   }
 
-  function chooseFile(next: File) {
-    setFile(next); setError(null); setBrowserRefusal(null); setServerRefusal(null);
-  }
-
   /** S3's `Choose file again`: a new review of the file, from the Select file step. */
   function chooseFileAgain() {
-    startOver(); move(2);
+    flow.clearReview(); move(2);
   }
 
   function importForm(): FormData {
@@ -154,60 +112,22 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
     return form;
   }
 
-  async function downloadTemplate(format: TemplateFormat) {
-    if (templatePending !== null) return;
-    setTemplatePending(format); setTemplateRefusal(null);
-    const failed = { message: 'We couldn’t download the template.', action: 'Try again' };
-    try {
-      const outcome = await downloadRiskImportTemplateAction({ assessmentId: assessment.documentId, table, format }) as RiskImportFileActionResult;
-      if (!outcome.ok) { setTemplateRefusal({ format, refusal: outcome.refusal }); return; }
-      saveFile({ fileName: outcome.fileName, contentType: outcome.contentType, bytes: outcome.bytes });
-      toast.success(`Downloaded ${outcome.fileName}`, { duration: SUCCESS_TOAST_DURATION_MS });
-    } catch {
-      setTemplateRefusal({ format, refusal: failed });
-    } finally { setTemplatePending(null); }
-  }
-
-  async function downloadErrorReport() {
-    if (reportPending || !file || !(preview || result)) return;
-    setReportPending(true); setReportRefusal(null);
-    const failed = { message: 'We couldn’t prepare the error report.', action: 'Try again' };
-    try {
-      const form = importForm();
-      // At Results the commit's result record; at Review the preview's (19 D-32).
-      if (step === 5 && result) form.set('resultToken', result.resultToken);
-      else if (preview) form.set('previewDigest', preview.previewDigest);
-      const outcome = await downloadRiskImportErrorReportAction(form);
-      if (!outcome.ok) { setReportRefusal(outcome.refusal); return; }
-      saveFile({ fileName: outcome.fileName, contentType: outcome.contentType, bytes: outcome.bytes });
-      toast.success(`Downloaded ${outcome.fileName}`, { description: reportToastBody(outcome.rowCount ?? 0), duration: SUCCESS_TOAST_DURATION_MS });
-    } catch {
-      setReportRefusal(failed);
-    } finally { setReportPending(false); }
-  }
+  const downloadTemplate = (format: TemplateFormat) =>
+    flow.downloadTemplate(format, () => downloadRiskImportTemplateAction({ assessmentId: assessment.documentId, table, format }));
+  const downloadErrorReport = () => flow.downloadErrorReport(importForm(), downloadRiskImportErrorReportAction);
 
   async function validateAndPreview() {
-    if (!file) { setError('Choose one file to check.'); return; }
-    const checked = checkImportFileInBrowser(file);
-    if (!checked.ok) {
-      setBrowserRefusal(importFileRefusal({ reason: checked.reason, fileName: file.name, fileSize: formatFileSize(file.size) }));
-      return;
-    }
-    setBusy(true); setError(null); setBrowserRefusal(null); setServerRefusal(null); setBlocked(null);
+    const checked = flow.checkedFile();
+    if (!checked) return;
+    setBusy(true); chooseFile(checked); setBlocked(null);
     try {
       const response: RiskImportActionResult<RiskImportPreview> = await previewRiskImportAction(importForm());
       if (!response.ok) { showRefusal(response.refusal); return; }
       // A new file starts a new review.
-      startOver(); setPreview(response.data); setFilter('all'); setRowPage(1); move(3);
+      flow.clearReview(); flow.showPreview(response.data); move(3);
     } catch {
       setError('We couldn’t check this file. Choose it again to retry.');
     } finally { setBusy(false); }
-  }
-
-  /** A commit that was sent but whose result can't be read: it may have written rows, so the analyst checks the risks. */
-  function showUnknownOutcome() {
-    setUnknownOutcome(true);
-    setError('We couldn’t confirm whether the import completed. Check the collection before trying again.');
   }
 
   async function confirmImport() {
@@ -224,7 +144,7 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
         showRefusal(response.refusal);
         return;
       }
-      setResult(response.data); setRowPage(1); setReportRefusal(null); move(5);
+      flow.showResult(response.data); move(5);
       // WR-09: the record layout's `Risks ({n})` and header come from its own read, which a refresh serves again.
       router.refresh();
       const { counts } = response.data;
@@ -234,7 +154,7 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
     } finally { setBusy(false); }
   }
 
-  const currentLabel = steps[step - 1];
+  const currentLabel = importSteps[step - 1];
   const panelTitle = step === 5 && result ? (result.counts.rejected > 0 ? 'Import completed with rejected rows' : 'Import complete') : currentLabel;
   const templateButton = (format: TemplateFormat, label: string) => (
     // UI-01 (§2.6, WCAG 2.4.3): a pending download keeps its focus, read-only by aria-disabled; the handler ignores a press.
@@ -262,7 +182,7 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
   return <div className="grid min-w-0 gap-6">
     <p className="sr-only" role="status" aria-live="polite">Step {step} of 5: {currentLabel}</p>
     <ol aria-label="Import progress" className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-      {steps.map((label, index) => {
+      {importSteps.map((label, index) => {
         const number = index + 1; const complete = number < step; const current = number === step;
         return <li key={label} aria-current={current ? 'step' : undefined} className={`rounded-lg border p-3 text-sm ${current ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground'}`}>
           <span className="flex items-center gap-2">{complete ? <Check aria-hidden="true" className="size-4" /> : <span aria-hidden="true">{number}</span>}<span>{label}</span></span>
@@ -343,7 +263,7 @@ export function RiskImportFlow({ assessment, guidance, reviewStands, risksHref }
           <p className="sr-only" aria-live="polite">Import results are ready.</p>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{IMPORT_RESULT_TILES.map(([key, label]) => <p key={key} className="rounded-lg border p-3 font-medium tabular-nums">{label} {result.counts[key]}</p>)}</div>
           {result.counts.rejected > 0 ? errorReport : null}
-          <div className="flex flex-wrap gap-3"><Button asChild><Link href={risksHref}>Open risks</Link></Button><Button variant="outline" onClick={() => { setFile(null); startOver(); move(1); }}>Import another file</Button></div>
+          <div className="flex flex-wrap gap-3"><Button asChild><Link href={risksHref}>Open risks</Link></Button><Button variant="outline" onClick={() => { setFile(null); flow.clearReview(); move(1); }}>Import another file</Button></div>
         </> : null}
       </CardContent>
     </Card>

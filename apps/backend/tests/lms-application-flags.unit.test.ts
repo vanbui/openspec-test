@@ -14,6 +14,7 @@ import {
   isApplicationUsable,
   readApplicationEnablement,
 } from "../src/platform/application-config";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Plan 01-04 (docs/contract-gaps/lms-application-flags.md, P1-16, P1-17): one parser for the application flags, the
@@ -244,7 +245,7 @@ test("production content types stay registered and the generic gate is mounted u
   };
   try {
     await rm(databaseFilename, { force: true });
-    const compiled = await strapiPackage.compileStrapi({ appDir });
+    const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
     const boot = async () => {
       const created = strapiPackage.createStrapi(compiled) as unknown as { load: () => Promise<RunningStrapi>; cron: { destroy: () => void } };
       // A refused boot has already scheduled Strapi's telemetry job, whose timer would keep this process alive.

@@ -8,7 +8,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * seeds its own request, so the cases are independent of each other and of the order they run in.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 let sequence = 0;

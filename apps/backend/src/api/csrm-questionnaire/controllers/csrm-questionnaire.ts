@@ -47,7 +47,7 @@ import {
   AssessmentDraftWorkflowError,
   generateAssessment,
 } from "../../csrm-assessment/services/assessment-workflow";
-import { AssessmentDraftRegistryError } from "../../csrm-assessment/services/assessment-draft-registry";
+import { AiJobError } from "../../../csrm/ai/ai-jobs";
 import { loadAnalystRequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import type { NotesStrapi } from "../../csrm-request-note/services/request-notes";
 import { openProposalSummary } from "../services/questionnaire-proposal-gates";
@@ -55,7 +55,7 @@ import { readQuestionnaireAiProposals } from "../services/questionnaire-proposal
 import { getQuestionnaireProposalJob, QuestionnaireProposalWorkflowError, retryQuestionnaireProposalJob, startQuestionnaireProposals, startQuestionRewrite } from "../services/questionnaire-proposals-workflow";
 import { decideQuestionnaireAiProposals } from "../services/questionnaire-proposal-decisions";
 import { proposalQuestionnaireState } from "../services/questionnaire-proposals-workflow";
-import { generateQuestionnaire, getQuestionnaireGenerationJob, getRequestGenerationJobs, QuestionnaireGenerationRegistryError, QuestionnaireGenerationWorkflowError, retryQuestionnaireGenerationJob } from "../services/questionnaire-generation-workflow";
+import { generateQuestionnaire, getQuestionnaireGenerationJob, getRequestGenerationJobs, QuestionnaireGenerationWorkflowError, retryQuestionnaireGenerationJob } from "../services/questionnaire-generation-workflow";
 
 const UID = "api::csrm-questionnaire.csrm-questionnaire" as const;
 const QUESTION_UID = "api::csrm-question.csrm-question" as const;
@@ -454,7 +454,7 @@ export function questionnaireControllerExtension({ strapi }: { strapi: Controlle
         ctx.status = 202;
         return { data };
       } catch (error) {
-        if (error instanceof AssessmentDraftWorkflowError || error instanceof AssessmentDraftRegistryError) {
+        if (error instanceof AssessmentDraftWorkflowError || error instanceof AiJobError) {
           return safeError(ctx, error.status, error.message, error instanceof AssessmentDraftWorkflowError ? error.reason : undefined);
         }
         throw error;
@@ -471,10 +471,10 @@ export function questionnaireControllerExtension({ strapi }: { strapi: Controlle
         const data = await generateQuestionnaire({ strapi: strapi as never, requestId, analystDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx), replaceUnansweredQuestionnaire: isRecord(request.body) && request.body.replaceUnansweredQuestionnaire === true, instruction: isRecord(request.body) ? request.body.instruction : undefined });
         ctx.status = 202;
         return { data };
-      } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof QuestionnaireGenerationRegistryError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
+      } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof AiJobError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
     },
     async getGenerationJob(ctx: RecordValue) {
-      try { const jobId = routeId(ctx, "jobId"); const identity = isRecord(ctx.state) && isRecord(ctx.state.idamboxUser) ? ctx.state.idamboxUser : null; if (!jobId || !identity || typeof identity.documentId !== "string") return safeError(ctx, 403, "Questionnaire generation job access is denied."); return { data: await getQuestionnaireGenerationJob({ strapi: strapi as never, jobId, analystDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx) }) }; } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof QuestionnaireGenerationRegistryError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
+      try { const jobId = routeId(ctx, "jobId"); const identity = isRecord(ctx.state) && isRecord(ctx.state.idamboxUser) ? ctx.state.idamboxUser : null; if (!jobId || !identity || typeof identity.documentId !== "string") return safeError(ctx, 403, "Questionnaire generation job access is denied."); return { data: await getQuestionnaireGenerationJob({ strapi: strapi as never, jobId, analystDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx) }) }; } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof AiJobError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
     },
     async getRequestGenerationJobs(ctx: RecordValue) {
       try {
@@ -482,10 +482,10 @@ export function questionnaireControllerExtension({ strapi }: { strapi: Controlle
         const identity = isRecord(ctx.state) && isRecord(ctx.state.idamboxUser) ? ctx.state.idamboxUser : null;
         if (!requestId || !identity || typeof identity.documentId !== "string") return safeError(ctx, 403, "Questionnaire generation job access is denied.");
         return { data: await getRequestGenerationJobs({ strapi: strapi as never, requestId, viewerDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx) }) };
-      } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof QuestionnaireGenerationRegistryError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
+      } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof AiJobError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
     },
     async retryGenerationJob(ctx: RecordValue) {
-      try { const jobId = routeId(ctx, "jobId"); const identity = isRecord(ctx.state) && isRecord(ctx.state.idamboxUser) ? ctx.state.idamboxUser : null; const request = isRecord(ctx.request) ? ctx.request : {}; if (!jobId || !identity || typeof identity.documentId !== "string") return safeError(ctx, 403, "Questionnaire generation job access is denied."); if (request.body !== undefined && (!isRecord(request.body) || Object.keys(request.body).length > 0)) return safeError(ctx, 400, "Questionnaire generation data is invalid."); ctx.status = 202; return { data: await retryQuestionnaireGenerationJob({ strapi: strapi as never, jobId, analystDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx) }) }; } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof QuestionnaireGenerationRegistryError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
+      try { const jobId = routeId(ctx, "jobId"); const identity = isRecord(ctx.state) && isRecord(ctx.state.idamboxUser) ? ctx.state.idamboxUser : null; const request = isRecord(ctx.request) ? ctx.request : {}; if (!jobId || !identity || typeof identity.documentId !== "string") return safeError(ctx, 403, "Questionnaire generation job access is denied."); if (request.body !== undefined && (!isRecord(request.body) || Object.keys(request.body).length > 0)) return safeError(ctx, 400, "Questionnaire generation data is invalid."); ctx.status = 202; return { data: await retryQuestionnaireGenerationJob({ strapi: strapi as never, jobId, analystDocumentId: identity.documentId, humanAnalyst: humanAnalystFact(ctx) }) }; } catch (error) { if (error instanceof QuestionnaireGenerationWorkflowError || error instanceof AiJobError) return safeError(ctx, error.status, error.message, error instanceof QuestionnaireGenerationWorkflowError ? error.reason : undefined); throw error; }
     },
     async findWorkflowOne(ctx: RecordValue) {
       const request: RecordValue = isRecord(ctx.request) ? ctx.request : {};
@@ -599,7 +599,7 @@ export function questionnaireControllerExtension({ strapi }: { strapi: Controlle
         const actor = questionnaireActor(ctx.state);
         // Phase 15 D-30: an analyst learns which questions are answered only in analyst review and on a submitted questionnaire.
         const request = isRecord(questionnaire.assessmentRequest) ? questionnaire.assessmentRequest : null;
-        const proposalState = actor === "analyst" && request ? proposalQuestionnaireState(strapi as never, documentId, { ...questionnaire, questions: output }, request) : null;
+        const proposalState = actor === "analyst" && request ? await proposalQuestionnaireState(strapi as never, documentId, { ...questionnaire, questions: output }, request) : null;
         const answeredVisible = proposalState === "analyst-review" || proposalState === "submitted";
         // D-22: only an analyst learns which questions are still the AI's, and only for a generation with a run.
         const origins = actor === "analyst" && isAiAssistedQuestionnaire(questionnaire)

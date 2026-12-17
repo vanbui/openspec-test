@@ -9,6 +9,8 @@ import { productionJobRegistry, type JobRegistry } from "./registry";
 
 type DatabaseHost = Pick<Core.Strapi, "db">;
 export type JobRunnerSeams = JobStoreSeams & {
+  /** The lane this runner claims for; without one it takes every type no lane owns. */
+  lane?: string;
   random?: () => number;
   /** Deterministic interleavings after the claim has committed; no database lock is carried into a handler. */
   afterClaim?: (job: Readonly<StoredJob>) => Promise<void>;
@@ -62,7 +64,7 @@ export function createJobRunner(host: DatabaseHost, config: JobRunnerConfig, reg
   async function runOne(signal?: AbortSignal): Promise<JobRunResult> {
     if (signal?.aborted) return { status: "idle" };
     try {
-      const claim = await store.claim(config.leaseMs);
+      const claim = await store.claim(config.leaseMs, registry.claims(seams.lane));
       if (!claim) return { status: "idle" };
       if (claim.status === "exhausted") return { status: "exhausted" };
       const job = claim.job;
@@ -92,7 +94,7 @@ export function createJobRunner(host: DatabaseHost, config: JobRunnerConfig, reg
       const deadline = Date.now() + attemptMs;
       let handlerFailed = false;
       try {
-        await dispatch({ job: Object.freeze({ ...job }), signal: controller.signal, deadline });
+        await dispatch({ job: Object.freeze({ ...job }), signal: controller.signal, deadline, ...(signal ? { shutdown: signal } : {}) });
       } catch {
         handlerFailed = true;
       } finally {

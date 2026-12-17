@@ -1,16 +1,16 @@
 import { submittedQuestionAnswers, QuestionnaireNotSubmittedError, buildAssessmentContextFor, failureAttachmentIds, failureAttachmentsEntry, resolveContextAttachments, type ContextAttachmentReader, type ResolvedContextAttachment } from "../../../csrm/ai/assessment-context-loader";
 import { AssessmentContextTooLargeError } from "../../../csrm/ai/assessment-context";
 import { aiPolicyRefusalMessage, evaluateAiDataPolicy, readAiDataPolicyConfiguration } from "../../../csrm/ai/data-policy";
-import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, AiRunRecordError, runProposalEnvelope, type AiRunDecisionEvent } from "../../csrm-ai-run/services/ai-run-record";
-import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, aiDraftedAssessmentProvenance, applyAiFieldEdit, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, type AssessmentAiProvenanceV1, type AssessmentManualStartProvenance, type AssessmentProvenance, type RiskAiProvenanceV1 } from "./ai-provenance";
+import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, AiRunRecordError, runProposalEnvelope, type AiRunDecisionEvent } from "../../../csrm/ai/ai-run-record";
+import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, RISK_STATEMENT_FIELDS, aiDraftedAssessmentProvenance, applyAiFieldEdit, parseAssessmentAiProvenance, parseRiskAiProvenance, proposedFieldsOf, type AssessmentAiProvenanceV1, type AssessmentManualStartProvenance, type AssessmentProvenance, type RiskAiProvenanceV1 } from "../../../csrm/ai/ai-provenance";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import type { Core } from "@strapi/strapi";
 import { createWithRiskNumber } from "../../csrm-risk/services/risk-number";
 import { createWithAssessmentNumber } from "./assessment-number";
-import { recordRiskHistory } from "../../csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory } from "../../../csrm/risk-history";
 import { RISK_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE, riskChanges } from "../../../csrm/risk-history-changes";
 import { assertNoOpenProposals } from "../../csrm-questionnaire/services/questionnaire-proposal-gates";
-import { createAssessmentDraftRegistry, AssessmentDraftJobFailure, safeAssessmentDraftFailure, type AssessmentDraftJobActor, type AssessmentDraftJobRecord, type AssessmentDraftJobExecution } from "./assessment-draft-registry";
+import { activeOnKey, AiJobError, AiJobFailure, currentOnKey, defineAiJobs, isActiveAiJob, mayRetryAiJob, safeAiJobFailure, type AiJob, type AiJobFailureRecord } from "../../../csrm/ai/ai-jobs";
 import { parseAssessmentDraftProposal, type AssessmentDraftProposal, type AssessmentRiskDraftProposal } from "./assessment-draft-provider";
 import { deterministicAssessmentDraftProvider } from "./deterministic-assessment-draft-provider";
 import { openaiCompatibleAssessmentDraftProvider } from "./openai-compatible-assessment-draft-provider";
@@ -1527,6 +1527,14 @@ const ASSESSMENT_ALREADY_EXISTS = {
   message: "An assessment already exists for this request, so this draft was not saved.",
 } as const;
 
+type AssessmentDraftJobData = { questionnaireId: string; providerName: string; providerVersion: string };
+export type AssessmentDraftJobRecord = AiJob<AssessmentDraftJobData>;
+type AssessmentDraftJobExecution = Pick<AssessmentDraftJobRecord, "jobId" | "questionnaireId" | "initiatingAnalystDocumentId" | "attempt">;
+const DRAFT_GENERIC_FAILURE = Object.freeze({ code: "DRAFT_GENERATION_FAILED", message: "Assessment draft generation failed safely." });
+
+/** IN-102: the one safe code and message a draft failure is recorded with, on the job and on its run alike. */
+export const safeAssessmentDraftFailure = (error: unknown): AiJobFailureRecord => safeAiJobFailure(error, DRAFT_GENERIC_FAILURE);
+
 export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job: AssessmentDraftJobExecution): Promise<{ assessmentId: string }> {
   const { questionnaireId: questionnaireDocumentId, initiatingAnalystDocumentId } = job;
   const target = await loadDraftTarget(strapi, questionnaireDocumentId);
@@ -1539,8 +1547,8 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   const contextAt = new Date();
   try { built = await buildAssessmentContextFor(strapi, { operation: "assessment-draft", requestId, questionnaireId: questionnaireDocumentId }); }
   // D-33: the failure keeps the files the refused context included, which the analyst's job reads name.
-  catch (error) { if (error instanceof AssessmentContextTooLargeError) throw new AssessmentDraftJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds); throw error; }
-  if (built.policy.status === "refused") throw new AssessmentDraftJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
+  catch (error) { if (error instanceof AssessmentContextTooLargeError) throw new AiJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds); throw error; }
+  if (built.policy.status === "refused") throw new AiJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
   const provider = activeAssessmentDraftProvider();
   const run = await createRunningAiRun(core, {
     operation: "assessment-draft", initiatedBy: initiatingAnalystDocumentId, providerName: provider.name,
@@ -1553,7 +1561,7 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   const proposal = parseAssessmentDraftProposal(await provider.generate(built), built.context.allowed);
   // WR-104 (D-06): a proposal the run record cannot keep (over 1 MB) is invalid provider output, refused before anything is saved.
   const envelope = runProposalEnvelope(proposal as unknown as RecordValue, proposal.adjustments);
-  if (!envelope) throw new AssessmentDraftJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+  if (!envelope) throw new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
   /*
    * Phase 21 (ruling 10; F-B10): the draft persist records the request's move to drafting as the initiating analyst.
    * Read at call time: the stage history's fact reader imports this module.
@@ -1587,7 +1595,7 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
       // Phase 15 D-08, again inside the transaction: an item reopened while the job ran fails it before anything is saved.
       // The draft path keeps locking only the request row (15-RESEARCH §M).
       await assertNoOpenProposals(strapi as never, questionnaireDocumentId, (reason) => {
-        throw new AssessmentDraftJobFailure(reason, AI_PROPOSALS_OPEN_MESSAGE);
+        throw new AiJobFailure(reason, AI_PROPOSALS_OPEN_MESSAGE);
       });
 
       const assessment = await createWithAssessmentNumber((assessmentNumber) =>
@@ -1683,19 +1691,13 @@ export async function persistAssessmentDraft(strapi: AssessmentDraftStrapi, job:
   return { assessmentId: outcome.assessmentId };
 }
 
-type AssessmentDraftRegistry = ReturnType<typeof createAssessmentDraftRegistry>;
-const assessmentDraftRegistries = new WeakMap<object, AssessmentDraftRegistry>();
-
-function draftRegistry(strapi: AssessmentDraftStrapi): AssessmentDraftRegistry {
-  const key = strapi as object;
-  const existing = assessmentDraftRegistries.get(key);
-  if (existing) return existing;
-  const created = createAssessmentDraftRegistry({
-    execute: (job) => persistAssessmentDraft(strapi, job),
-  });
-  assessmentDraftRegistries.set(key, created);
-  return created;
-}
+const assessmentDraftJobs = defineAiJobs<AssessmentDraftJobData>({
+  type: "csrm-assessment-draft",
+  genericFailure: DRAFT_GENERIC_FAILURE,
+  execute: async (strapi, job) => ({ resultId: (await persistAssessmentDraft(strapi as unknown as AssessmentDraftStrapi, job)).assessmentId }),
+  savedResult: ({ assessmentId }) => assessmentId ? { resultId: assessmentId } : null,
+});
+export const createAssessmentDraftJobHandler = assessmentDraftJobs.handler;
 
 /**
  * Who reads or acts on a draft job: the resolved IdamBox User's documentId and, from the policy (13-03), whether the
@@ -1705,11 +1707,24 @@ function draftRegistry(strapi: AssessmentDraftStrapi): AssessmentDraftRegistry {
  */
 export type DraftJobViewer = { analystDocumentId: string; humanAnalyst?: boolean };
 
+type AssessmentDraftJobActor = { documentId: string; canReadAllDraftJobs: boolean };
+
 function draftActor(analystDocumentId: string, humanAnalyst?: boolean): AssessmentDraftJobActor {
   if (typeof analystDocumentId !== "string" || analystDocumentId.length === 0) {
     throw new AssessmentDraftWorkflowError(403, "CSRM assessment draft job access is denied.");
   }
   return { documentId: analystDocumentId, canReadAllDraftJobs: humanAnalyst === true };
+}
+
+/* D-18: the analyst who started the job follows it, and so does every human Security Analyst. */
+const mayFollowDraftJob = (job: AssessmentDraftJobRecord, actor: AssessmentDraftJobActor): boolean => actor.documentId === job.initiatingAnalystDocumentId || actor.canReadAllDraftJobs;
+const mayRetryDraftJob = (jobs: readonly AssessmentDraftJobRecord[], job: AssessmentDraftJobRecord, actor: AssessmentDraftJobActor): boolean => mayRetryAiJob(jobs, job) && mayFollowDraftJob(job, actor);
+
+async function accessibleDraftJob(strapi: AssessmentDraftStrapi, jobId: string, actor: AssessmentDraftJobActor): Promise<AssessmentDraftJobRecord> {
+  const job = await assessmentDraftJobs.on(strapi).get(jobId);
+  if (!job) throw new AiJobError(404, "Assessment draft job was not found.");
+  if (!mayFollowDraftJob(job, actor)) throw new AiJobError(403, "Assessment draft job access is denied.");
+  return job;
 }
 
 /*
@@ -1724,7 +1739,7 @@ export function projectAssessmentDraftJob(job: AssessmentDraftJobRecord, viewer:
     queuedAt: job.queuedAt,
     ...(job.startedAt ? { startedAt: job.startedAt } : {}),
     ...(job.completedAt ? { completedAt: job.completedAt } : {}),
-    ...(job.assessmentId ? { assessmentId: job.assessmentId } : {}),
+    ...(job.resultId ? { assessmentId: job.resultId } : {}),
     ...(job.failure ? { failureCode: job.failure.code, failureMessage: job.failure.message, ...failureAttachmentsEntry(job.failure, names) } : {}),
     status: job.status,
     canRetry: viewer.canRetry,
@@ -1735,12 +1750,13 @@ export function projectAssessmentDraftJob(job: AssessmentDraftJobRecord, viewer:
 
 /* Projects one draft job for its viewer, resolving its initiator's display name and its failure's files with one bounded read each. */
 async function projectDraftJobFor(strapi: AssessmentDraftStrapi, job: AssessmentDraftJobRecord, actor: AssessmentDraftJobActor): Promise<RecordValue> {
+  const jobs = await assessmentDraftJobs.on(strapi).current();
   const initiators = await resolveGenerationJobInitiators(strapi, [job.initiatingAnalystDocumentId]);
   const names = await resolveContextAttachments(strapi as unknown as ContextAttachmentReader, failureAttachmentIds(job.failure));
   return projectAssessmentDraftJob(job, generationJobViewerFacts({
     initiatorDocumentId: job.initiatingAnalystDocumentId,
     viewerDocumentId: actor.documentId,
-    canRetry: draftRegistry(strapi).mayRetry(job, actor),
+    canRetry: mayRetryDraftJob(jobs, job, actor),
     initiators,
   }), names);
 }
@@ -1763,13 +1779,20 @@ export async function generateAssessment(input: {
   await assertNoOpenProposals(input.strapi as never, input.questionnaireDocumentId, (reason) => {
     throw new AssessmentDraftWorkflowError(409, AI_PROPOSALS_OPEN_MESSAGE, reason);
   });
-  // A start may hand back the questionnaire's active job, which another analyst started; the projection says so.
-  return projectDraftJobFor(input.strapi, draftRegistry(input.strapi).enqueue({
-    questionnaireId: input.questionnaireDocumentId,
-    initiatingAnalystDocumentId: actor.documentId,
-    providerName: activeAssessmentDraftProvider().name,
-    providerVersion: activeAssessmentDraftProvider().version,
-  }), actor);
+  // A start may hand back the questionnaire's current job, which another analyst started; the projection says so. The
+  // request's row lock orders two starts, so they share one job.
+  const { name: providerName, version: providerVersion } = activeAssessmentDraftProvider();
+  const jobs = assessmentDraftJobs.on(input.strapi);
+  const job = await input.strapi.db.transaction(async ({ trx }) => {
+    await lockAssessmentRequest(input.strapi, String(target.request.documentId), trx);
+    const known = await jobs.current();
+    return currentOnKey(known, input.questionnaireDocumentId) ?? jobs.enqueue({
+      key: input.questionnaireDocumentId, initiatingAnalystDocumentId: actor.documentId,
+      data: { questionnaireId: input.questionnaireDocumentId, providerName, providerVersion },
+    }, known);
+  });
+  jobs.wake();
+  return projectDraftJobFor(input.strapi, job, actor);
 }
 
 export async function getAssessmentDraftJob(input: {
@@ -1777,29 +1800,32 @@ export async function getAssessmentDraftJob(input: {
   jobId: string;
 } & DraftJobViewer): Promise<RecordValue> {
   const actor = draftActor(input.analystDocumentId, input.humanAnalyst);
-  return projectDraftJobFor(input.strapi, draftRegistry(input.strapi).get(input.jobId, actor), actor);
+  return projectDraftJobFor(input.strapi, await accessibleDraftJob(input.strapi, input.jobId, actor), actor);
 }
 
 /**
- * D-25, D-18: the questionnaire's current draft job as the registry holds it, with whether this viewer may retry it.
+ * D-25, D-18: the questionnaire's current draft job, with whether this viewer may retry it.
  * The caller projects it (projectAssessmentDraftJob), so the request's jobs read resolves both jobs' initiators at once.
  */
-export function latestAssessmentDraftJobForQuestionnaire(
+export async function latestAssessmentDraftJobForQuestionnaire(
   strapi: AssessmentDraftStrapi,
   questionnaireId: string,
   viewer: DraftJobViewer,
-): { job: AssessmentDraftJobRecord; canRetry: boolean } | null {
-  return draftRegistry(strapi).latestForQuestionnaire(questionnaireId, draftActor(viewer.analystDocumentId, viewer.humanAnalyst));
+): Promise<{ job: AssessmentDraftJobRecord; canRetry: boolean } | null> {
+  const actor = draftActor(viewer.analystDocumentId, viewer.humanAnalyst);
+  const jobs = await assessmentDraftJobs.on(strapi).current();
+  const job = currentOnKey(jobs, questionnaireId);
+  return job ? { job, canRetry: mayRetryDraftJob(jobs, job, actor) } : null;
 }
 
-/** Phase 22 (22-14; D-22): whether the questionnaire has a draft job queued or running in this process. */
-export function assessmentDraftJobActive(strapi: AssessmentDraftStrapi, questionnaireId: string): boolean {
-  return draftRegistry(strapi).hasActiveJob(questionnaireId);
+/** Phase 22 (22-14; D-22): whether the questionnaire has a draft job queued or running. */
+export async function assessmentDraftJobActive(strapi: AssessmentDraftStrapi, questionnaireId: string): Promise<boolean> {
+  return activeOnKey(await assessmentDraftJobs.on(strapi).active(), questionnaireId) !== null;
 }
 
 /** Phase 22 (22-14; D-22): the safe failure code of the questionnaire's current draft job, when it failed. */
-export function latestAssessmentDraftFailureCode(strapi: AssessmentDraftStrapi, questionnaireId: string): string | null {
-  return draftRegistry(strapi).latestFailureCode(questionnaireId);
+export async function latestAssessmentDraftFailureCode(strapi: AssessmentDraftStrapi, questionnaireId: string): Promise<string | null> {
+  return currentOnKey(await assessmentDraftJobs.on(strapi).current(), questionnaireId)?.failure?.code ?? null;
 }
 
 /*
@@ -1878,18 +1904,18 @@ export async function startAssessmentWithoutAi(input: {
 
 /*
  * IN-104 and WR-308 (D-28): a retry is a new attempt, so the AI data policy that refuses an enqueue refuses a retry the
- * same way, with the same 409 reason, before anything is queued: no new attempt and no run. The registry first answers
- * for the job (404, or 403 for a caller who may not follow it), and a job that has not failed keeps its own 409. A
+ * same way, with the same 409 reason, before anything is queued: no new attempt and no run. The job first answers
+ * for itself (404, or 403 for a caller who may not follow it), and a job that has not failed keeps its own 409. A
  * request that can no longer be read is left to the job's execution, which re-checks everything before any run or
- * provider call. D-18: the retry is the retrying analyst's attempt (the registry re-attributes it).
+ * provider call. D-18: the retry is the retrying analyst's attempt.
  */
 export async function retryAssessmentDraftJob(input: {
   strapi: AssessmentDraftStrapi;
   jobId: string;
 } & DraftJobViewer): Promise<RecordValue> {
-  const registry = draftRegistry(input.strapi);
+  const { strapi } = input;
   const actor = draftActor(input.analystDocumentId, input.humanAnalyst);
-  const job = registry.get(input.jobId, actor);
+  const job = await accessibleDraftJob(strapi, input.jobId, actor);
   if (job.status === "failed") {
     const questionnaire = await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({
       documentId: job.questionnaireId,
@@ -1897,5 +1923,19 @@ export async function retryAssessmentDraftJob(input: {
     });
     if (questionnaire && isRecord(questionnaire.assessmentRequest)) refuseDraftByAiDataPolicy(input.strapi, questionnaire.assessmentRequest);
   }
-  return projectDraftJobFor(input.strapi, registry.retry(input.jobId, actor), actor);
+  const jobs = assessmentDraftJobs.on(strapi);
+  const retried = await strapi.db.transaction(async ({ trx }) => {
+    const questionnaire = await strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({ documentId: job.questionnaireId, populate: { assessmentRequest: { fields: ["documentId"] } } });
+    const requestId = relationDocumentId(questionnaire?.assessmentRequest);
+    if (requestId) await lockAssessmentRequest(strapi, requestId, trx);
+    const known = await jobs.current();
+    const current = await accessibleDraftJob(strapi, input.jobId, actor);
+    // Phase 22 (22-14; ruling 17): the refusal names why: the job completed (its assessment exists), or a draft job for
+    // the questionnaire is queued or running, this one or another.
+    if (current.status === "completed") throw new AiJobError(409, "Only failed jobs can be retried.", "ASSESSMENT_STARTED");
+    if (isActiveAiJob(current) || activeOnKey(known, current.key)) throw new AiJobError(409, "Only failed jobs can be retried.", "ASSESSMENT_DRAFT_IN_PROGRESS");
+    return jobs.retry(current, actor.documentId, known);
+  });
+  jobs.wake();
+  return projectDraftJobFor(strapi, retried, actor);
 }

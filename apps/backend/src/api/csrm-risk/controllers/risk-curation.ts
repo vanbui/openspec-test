@@ -2,7 +2,7 @@ import { conflictDetails, type ConflictReason } from "../../../csrm/conflict-rea
 import { RiskCurationBodyError } from "../../../csrm/risk-curation-rules";
 import { assertAnalystAssessmentScope, assertClosedAssessmentQuery, AssessmentScopeError } from "../../csrm-assessment/services/assessment-scope";
 import { AssessmentWorkflowError } from "../../csrm-assessment/services/assessment-workflow";
-import { RiskHistoryError } from "../../csrm-risk-history-event/services/risk-history";
+import { RiskHistoryError } from "../../../csrm/risk-history";
 import { getRiskHistory, reinstateRisks, RiskCurationError, withdrawRisks, type RiskCurationStrapi } from "../services/risk-curation";
 
 /*

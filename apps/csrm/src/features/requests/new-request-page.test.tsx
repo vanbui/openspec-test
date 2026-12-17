@@ -1,10 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ current: vi.fn(), granted: vi.fn(), listInformationSystems: vi.fn(), listInformationAssets: vi.fn(), getRequestFormMetadata: vi.fn(), formProps: vi.fn() }));
+const mocks = vi.hoisted(() => ({ current: vi.fn(), granted: vi.fn(), searchInformationSystems: vi.fn(), searchInformationAssets: vi.fn(), getRequestFormMetadata: vi.fn(), formProps: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/development-session-adapter', () => ({ getSessionAdapter: () => ({ current: mocks.current, capabilitiesFor: () => ({ granted: mocks.granted }) }) }));
-vi.mock('@/features/requests/request-service', () => ({ listInformationSystems: mocks.listInformationSystems, listInformationAssets: mocks.listInformationAssets, getRequestFormMetadata: mocks.getRequestFormMetadata }));
+vi.mock('@/features/requests/request-service', () => ({ searchInformationSystems: mocks.searchInformationSystems, searchInformationAssets: mocks.searchInformationAssets, getRequestFormMetadata: mocks.getRequestFormMetadata }));
 vi.mock('@/features/requests/request-form', () => ({ RequestForm: (props: unknown) => { mocks.formProps(props); return <form aria-label="New request form" />; } }));
 
 import NewRequestPage from '../../../app/(app)/app/requests/new/page';
@@ -15,8 +15,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.current.mockResolvedValue({ displayName: 'Read-only Requestor' });
   mocks.granted.mockResolvedValue(new Set(['assessment-request:read']));
-  mocks.listInformationSystems.mockResolvedValue({ data: [], error: null });
-  mocks.listInformationAssets.mockResolvedValue({ data: [], error: null });
+  mocks.searchInformationSystems.mockResolvedValue({ data: [], error: null });
+  mocks.searchInformationAssets.mockResolvedValue({ data: [], error: null });
   mocks.getRequestFormMetadata.mockResolvedValue({ data: lists, error: null });
 });
 
@@ -25,8 +25,8 @@ it('refuses creation before reading selectors or rendering the form for a read-o
   expect(screen.getByRole('heading', { level: 1, name: 'New request' })).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to create requests');
   expect(screen.queryByRole('form')).not.toBeInTheDocument();
-  expect(mocks.listInformationSystems).not.toHaveBeenCalled();
-  expect(mocks.listInformationAssets).not.toHaveBeenCalled();
+  expect(mocks.searchInformationSystems).not.toHaveBeenCalled();
+  expect(mocks.searchInformationAssets).not.toHaveBeenCalled();
   expect(mocks.getRequestFormMetadata).not.toHaveBeenCalled();
 });
 

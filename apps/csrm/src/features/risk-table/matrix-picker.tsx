@@ -301,4 +301,3 @@ export function MatrixPicker(props: MatrixPickerProps) {
   );
 }
 
-export default MatrixPicker;

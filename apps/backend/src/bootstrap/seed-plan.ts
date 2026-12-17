@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { developmentIdentityEnabled } from "../platform/development-identity-enabled";
 
 /** The stacks docker/showcase/showcase.mjs runs: production images that still carry UAT sample data. */
 const UAT_STACKS = new Set(["local", "demo"]);

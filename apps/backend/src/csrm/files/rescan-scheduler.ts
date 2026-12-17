@@ -10,7 +10,7 @@
  *   shutdown never waits out a scan. An aborted re-scan writes nothing: the file stays pending for the next start.
  * - A re-scan that throws is logged and stays scheduled: an error never releases a file.
  *
- * It is a single-process scheduler, like the questionnaire generation registry (R-08-36): another process's uploads
+ * It is a single-process scheduler, like the reminder run (R-08-36): another process's uploads
  * are re-scanned at its own start or schedule, and every write it causes re-checks the record under the request lock.
  */
 

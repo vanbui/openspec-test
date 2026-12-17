@@ -1,8 +1,8 @@
 import { logSecurityEvent, type ExportSecurityEvent, type ExportSecurityEventReason, type SecurityEventLogger } from "../audit/security-event-log";
 import { isUtcDate, utcToday } from "../insights/utc-date";
-import { writeCsv, type CsvCell } from "../spreadsheets/csv-writer";
-import { sanitizeSpreadsheetCell } from "../spreadsheets/neutralise";
-import { safeSheetName, writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell, type WorkbookSheet } from "../spreadsheets/xlsx-writer";
+import { writeCsv, type CsvCell } from "../../platform/spreadsheets/csv-writer";
+import { sanitizeSpreadsheetCell } from "../../platform/spreadsheets/neutralise";
+import { safeSheetName, writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell, type WorkbookSheet } from "../../platform/spreadsheets/xlsx-writer";
 import { ExportBusyError, ExportFileTooLargeError, ExportQueryError, ExportRefusalError } from "./export-errors";
 import { formatExportedAt, localCalendarDate, parseExportTimeZone, type ExportTimeZone } from "./export-time";
 import type { ExportAuditQuery, ExportCellValue, ExportQueryDescription, ListExportView } from "./export-views";

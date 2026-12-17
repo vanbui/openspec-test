@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { DATA_CLASSIFICATIONS, AiDataPolicyConfigurationError, evaluateAiDataPolicy, isDataClassification, isDevelopmentRuntime, parseClassificationCeiling, readAiDataPolicyConfiguration, requestClassification } from "../src/csrm/ai/data-policy";
+import { isDevelopmentRuntime } from "../src/platform/development-runtime";
+import { DATA_CLASSIFICATIONS, AiDataPolicyConfigurationError, evaluateAiDataPolicy, isDataClassification, parseClassificationCeiling, readAiDataPolicyConfiguration, requestClassification } from "../src/csrm/ai/data-policy";
 import { RUNTIMES_OUTSIDE_DEVELOPMENT, withRuntimeEnvironment } from "./helpers/runtime-environment";
 
 test("classification comes from the highest known asset or the Internal default", () => {

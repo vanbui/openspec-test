@@ -5,6 +5,7 @@ import test, { after, before } from "node:test";
 
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
 import { seedQuestionnaireWorkflow } from "../src/bootstrap/seed-questionnaire-workflow";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 type Document = { documentId: string; [key: string]: unknown };
 type DocumentService = {
@@ -77,7 +78,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

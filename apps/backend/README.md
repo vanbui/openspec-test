@@ -233,7 +233,7 @@ pnpm --filter @idambox/backend build
 pnpm --filter @idambox/backend start
 ```
 
-`dev` runs `strapi develop` with auto-reload, `build` builds the admin panel and `start` runs without auto-reload; each first builds `packages/online-test-grading`. The other Strapi commands are in the [Strapi CLI reference](https://docs.strapi.io/dev-docs/cli), and deployment options in [Strapi's deployment documentation](https://docs.strapi.io/dev-docs/deployment).
+`dev` runs `strapi develop` with auto-reload, `build` builds the admin panel and `start` runs without auto-reload; each first builds `packages/online-test-grading` and `packages/risk-table-view`. The other Strapi commands are in the [Strapi CLI reference](https://docs.strapi.io/dev-docs/cli), and deployment options in [Strapi's deployment documentation](https://docs.strapi.io/dev-docs/deployment).
 
 The package also provides operator scripts, run the same way: `scim:token`, `demo:bootstrap`, `iam:password-setup` and `application-slugs:reverse`.
 

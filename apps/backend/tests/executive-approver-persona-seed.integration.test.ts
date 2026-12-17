@@ -6,6 +6,7 @@ import { after, before, describe, test } from "node:test";
 import * as navigationLifecycle from "../src/bootstrap/seed-assessment-navigation-lifecycle";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../src/keycloak/development-fixture-subjects";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 17.1 (D-61): the High and Critical paths need an executive approver to sign in as. Morgan Lee is seeded for
@@ -112,7 +113,7 @@ describe("the executive approver persona seed (D-61)", () => {
       compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
       createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
     };
-    const compiled = await strapiPackage.compileStrapi({ appDir });
+    const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
     compiledDir = compiled.distDir;
     strapi = await strapiPackage.createStrapi(compiled).load();
     (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();

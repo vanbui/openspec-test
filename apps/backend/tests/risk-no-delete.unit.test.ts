@@ -171,7 +171,7 @@ test("no Strapi source deletes a Risk or a Risk history row, and no DELETE route
   for (const expected of [
     "api/csrm-risk/services/risk-workflow.ts",
     "api/csrm-risk/routes/csrm-risk.ts",
-    "api/csrm-risk-history-event/services/risk-history.ts",
+    "csrm/risk-history.ts",
     "api/csrm-risk-history-event/routes/csrm-risk-history-event.ts",
     "api/csrm-control-implementation/services/control-implementation-workflow.ts",
   ]) assert.ok(relative.includes(expected), `NOT_SCANNED_${expected}`);

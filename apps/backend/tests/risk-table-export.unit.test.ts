@@ -14,7 +14,7 @@ import {
   type RiskTableExportMarkers,
   type RiskTableProjection,
 } from "../src/csrm/risk-table/risk-table-export";
-import { OFF_SCALE_TAG } from "../src/csrm/risk-table/risk-table-view";
+import { OFF_SCALE_TAG } from "@idambox/risk-table-view";
 import { readExportCsv, readExportWorkbook } from "./helpers/export-files";
 
 /*

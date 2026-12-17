@@ -135,7 +135,7 @@ process.umask(0o077); process.stdout.write = process.stderr.write.bind(process.s
  const runtime = require('@strapi/strapi');
  const compiled = await runtime.compileStrapi({appDir: process.cwd()});
  const mod = name => require(path.join(compiled.distDir, 'src', name));
- mod('bootstrap/boot-mode.js').markAdministrationBoot();
+ mod('platform/boot-mode.js').markAdministrationBoot();
  const app = runtime.createStrapi({appDir: process.cwd(), distDir: compiled.distDir});
  await app.load(); let owned; let source;
  const close = async () => { await app.destroy(); process.exit(0); };

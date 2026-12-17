@@ -29,7 +29,7 @@ const ENV_FILE = process.env.SHOWCASE_ENV_FILE ? path.resolve(process.env.SHOWCA
 const GENERATED = path.join(HERE, '.generated');
 const HR_RECONCILIATION_TASK = '11000000-0000-4000-8000-000000000310';
 const HR_REFERENCE_PERSON = 'ada.lindqvist';
-const DEMO_CLI = 'dist/src/iam/demo/bootstrap-cli.js';
+const DEMO_CLI = 'dist/src/bootstrap/demo-cli.js';
 const ATTACHMENTS_PREFIX = 'csrm/attachments/';
 
 const log = line => console.log(`showcase: ${line}`);

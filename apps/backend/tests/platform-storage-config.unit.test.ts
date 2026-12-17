@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { attachmentUploadPluginConfig } from "../src/csrm/files/register-attachment-storage";
 import { isWithinDirectory, privateStorageUploadPluginConfig, readPrivateStorageConfig } from "../src/platform/files/config";
 
 const APP_ROOT = path.resolve("apps/backend");
@@ -20,8 +19,8 @@ const REMOVED = {
   CSRM_ATTACHMENT_S3_ENDPOINT: "IDAMBOX_PRIVATE_S3_ENDPOINT",
 };
 
-test("the CSRM plugin adapter rejects a removed storage key before choosing defaults", () => {
-  assert.throws(() => attachmentUploadPluginConfig({ CSRM_ATTACHMENT_STORAGE: "" }), {
+test("the upload plugin configuration rejects a removed storage key before choosing defaults", () => {
+  assert.throws(() => privateStorageUploadPluginConfig({ CSRM_ATTACHMENT_STORAGE: "" }), {
     message: "CSRM_ATTACHMENT_STORAGE -> IDAMBOX_PRIVATE_STORAGE",
   });
 });
@@ -38,7 +37,7 @@ for (const [removed, replacement] of Object.entries(REMOVED)) {
   for (const [scenario, env] of Object.entries(cases)) {
     test(`${removed}: ${scenario} is rejected with names only before defaults or validation`, () => {
       const input = { ...DEVELOPMENT, ...env };
-      for (const action of [() => readPrivateStorageConfig(input, OPTIONS), () => privateStorageUploadPluginConfig(input), () => attachmentUploadPluginConfig(input)]) {
+      for (const action of [() => readPrivateStorageConfig(input, OPTIONS), () => privateStorageUploadPluginConfig(input)]) {
         assert.throws(action, { message: `${removed} -> ${replacement}` });
       }
     });
@@ -69,7 +68,7 @@ test("replacement S3 settings preserve region, signing, encryption, root and pro
   assert.deepEqual(readPrivateStorageConfig(S3, OPTIONS), {
     kind: "s3", bucket: "private-bucket", kmsKeyId: "alias/private-files", region: "ap-southeast-2", endpoint: null,
   });
-  assert.deepEqual(attachmentUploadPluginConfig(S3), {
+  assert.deepEqual(privateStorageUploadPluginConfig(S3), {
     provider: "aws-s3",
     providerOptions: {
       rootPath: "csrm/attachments",
@@ -89,7 +88,7 @@ test("malformed and incomplete explicit settings fail with bounded diagnostics",
     [{ ...S3, IDAMBOX_PRIVATE_S3_KMS_KEY_ID: undefined }, "IDAMBOX_PRIVATE_S3_KMS_KEY_ID"],
     [{ ...S3, IDAMBOX_PRIVATE_S3_ENDPOINT: "secret-invalid" }, "IDAMBOX_PRIVATE_S3_ENDPOINT"],
   ] as const) {
-    for (const action of [() => readPrivateStorageConfig(env, OPTIONS), () => attachmentUploadPluginConfig(env)]) {
+    for (const action of [() => readPrivateStorageConfig(env, OPTIONS), () => privateStorageUploadPluginConfig(env)]) {
       assert.throws(action, (error: unknown) => {
         assert.ok(error instanceof Error);
         assert.ok(error.message.includes(name));

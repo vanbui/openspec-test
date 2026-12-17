@@ -2,7 +2,7 @@ import { NOT_SURE_CHOICE, withCanonicalNotSure } from "../../../csrm/ai/not-sure
 import { isNearDuplicate } from "../../../csrm/ai/text-similarity";
 import { isAnsweredValue, keepsControllerValues, preservesAnswers, type PreservationRow } from "./questionnaire-answer-preservation";
 import { parseQuestionnaireDefinition, type QuestionnaireAnswerType, type QuestionnaireDefinitionQuestion, type VisibilityOperator } from "./questionnaire-definition";
-import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
+import { AiJobFailure } from "../../../csrm/ai/ai-jobs";
 import { allocateQuestionKey, createBatchAllocation, placeAddition } from "./questionnaire-placement";
 import {
   ADJUSTMENT_CODES,
@@ -22,7 +22,7 @@ import {
   type QuestionnaireProposalItem,
   type QuestionnaireProposalV1,
   type SourceKind,
-} from "./questionnaire-proposal-envelope";
+} from "../../../csrm/ai/questionnaire-proposal-envelope";
 import type { QuestionnaireContextAllowed } from "./questionnaire-proposal-context";
 
 /*
@@ -147,8 +147,8 @@ const hasExactKeys = (value: RecordValue, keys: readonly string[]) => Object.key
 const isNullableString = (value: unknown): value is string | null => value === null || typeof value === "string";
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.length <= WIRE_ARRAY_MAX && value.every((entry) => typeof entry === "string");
 
-function invalidOutput(): QuestionnaireGenerationJobFailure {
-  return new QuestionnaireGenerationJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+function invalidOutput(): AiJobFailure {
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 /* Exact structure (keys and types). Values are judged per item by the rules below; a broken structure fails the run. */

@@ -11,7 +11,7 @@
     "./theme": "./theme.mjs"
   },
   "scripts": {
-    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/design-tokens && node ../../scripts/lms/check-semantic-styles.mjs",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/design-tokens && node ../../scripts/lms/check-semantic-styles.mjs",
     "test": "node --test theme.test.mjs",
     "test:themes": "playwright test --config fixtures/playwright.config.ts",
     "test:themes:list": "playwright test --config fixtures/playwright.config.ts --list"

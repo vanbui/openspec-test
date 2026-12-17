@@ -78,7 +78,7 @@ import {
 } from "./assessment-review";
 import { allowedAcceptanceActions, type AssessmentAllowedAction } from "./assessment-scope";
 import { loadOpenResponseRound } from "./response-rounds";
-import { participantsOf, participationFactsFrom, type ParticipantPart } from "./assessment-participation";
+import { participantsOf, participationFactsFrom, type ParticipantPart } from "../../../csrm/assessment-participation";
 import {
   AssessmentWorkflowError,
   assertActorNotExecutiveApprover,

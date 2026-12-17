@@ -3,7 +3,7 @@
  * source service. The decision review act and the reminder run read it alike, so the run reminds exactly the reviewer
  * the act would admit (20-review BT-07; record 2: the reviewer is D-17's).
  */
-import { isRegisteredSourceServiceUser } from "../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../platform/source-services";
 import { isEligiblePerson } from "../people/eligible-person";
 
 const USER_UID = "api::idambox-user.idambox-user";

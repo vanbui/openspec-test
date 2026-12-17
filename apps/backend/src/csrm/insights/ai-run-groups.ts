@@ -4,7 +4,7 @@
  *
  * - A failed AI job is a run whose status is `failed` or `interrupted`, started in the current UTC day or the six
  *   before it (07 D-02's explicit today).
- * - Runs group by `(operation, jobId)`: job ids are unique per registry, not across them. A run with a null `jobId` is
+ * - Runs group by `(operation, jobId)`: job ids are unique per job type, not across them. A run with a null `jobId` is
  *   its own group and is never recovered (F-W19).
  * - "Completed on retry": a `failed` run whose group holds a `completed` run with a higher `attempt`, read whatever
  *   the window, because the retry may fall just after it. An `interrupted` run's job died with the process (the
@@ -22,7 +22,7 @@
  * no instruction, context summary or proposal content is an input (T-21-04; G-3). JSON is parsed by the caller's readers, never in SQL (R-08-37). The
  * module is pure: it imports no zod, no Strapi and no database client.
  */
-import type { AI_RUN_STATUSES } from "../../api/csrm-ai-run/services/ai-run-record";
+import type { AI_RUN_STATUSES } from "../ai/ai-run-record";
 import { AI_FAILED_WINDOW_DAYS } from "./insight-constants";
 import type { ThroughputMonth } from "./report-math";
 import { addUtcDays, isUtcDate, normalizeDateTime, utcDateToInstant } from "./utc-date";

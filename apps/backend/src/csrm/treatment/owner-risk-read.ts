@@ -9,7 +9,7 @@
  */
 import { loadAcceptanceReadFacts } from "../../api/csrm-assessment/services/acceptance-rounds";
 import { ASSESSMENT_RISK_LIST_POPULATE, projectParticipantRiskWithDecision } from "../../api/csrm-assessment/services/assessment-scope";
-import { readRiskHistory, type RiskHistoryEventView } from "../../api/csrm-risk-history-event/services/risk-history";
+import { readRiskHistory, type RiskHistoryEventView } from "../risk-history";
 import { utcToday } from "../insights/utc-date";
 import { isRiskRating, reviewIntervalMonths } from "../risk-scale";
 import { completingActFacts, loadReviewRisk } from "./analyst-acts";

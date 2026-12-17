@@ -11,7 +11,7 @@
  * or an address (R-08-13).
  */
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../api/csrm-notification/services/notification-service";
-import { recordRiskHistory } from "../../api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory } from "../risk-history";
 import { activeRiskSql, isActiveRisk } from "../active-risk";
 import {
   RELEASED_PARENT_SQL,

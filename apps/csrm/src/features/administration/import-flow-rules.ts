@@ -3,7 +3,7 @@ import { importColumns } from '@/features/exports/export-vocabulary';
 import { getAdministrationConfig, type AdministrationKind } from './administration-config';
 
 // The words both import flows show (18-19 moved them to their own module so the risk import shows them without these rules).
-export { ERROR_REPORT_LINE, reportToastBody, VALUE_RULES } from './import-flow-copy';
+export { ERROR_REPORT_LINE, VALUE_RULES } from './import-flow-copy';
 
 /*
  * The import flow's rules and sentence parts (Phase 19 D-25 to D-32; 19-UI-SPEC §5.3 to §5.8), kept out of the flow's

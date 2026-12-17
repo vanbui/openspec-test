@@ -7,6 +7,7 @@ import * as navigationLifecycle from "../src/bootstrap/seed-assessment-navigatio
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
 import { readEffectiveAccess } from "../src/api/csrm-current-user/services/effective-access";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../src/keycloak/development-fixture-subjects";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 22 (22-04; D-26; ruling 22): the Admin to sign in as. Avery Quinn is seeded for development and E2E only,
@@ -115,7 +116,7 @@ describe("the Admin persona seed (D-26)", () => {
       compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
       createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
     };
-    const compiled = await strapiPackage.compileStrapi({ appDir });
+    const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
     compiledDir = compiled.distDir;
     strapi = await strapiPackage.createStrapi(compiled).load();
     (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();

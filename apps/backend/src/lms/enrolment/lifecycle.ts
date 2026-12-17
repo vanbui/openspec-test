@@ -1,5 +1,5 @@
 import { cleanupEnrolmentPlacement } from "./placement-cleanup";
-import { connectEnrolledLearner, disconnectWithdrawnLearner } from "./membership";
+import { connectEnrolledLearner, disconnectClosedLearner } from "./membership";
 import { checkBacklog, appendDecisionContact } from "./contacts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core } from "@strapi/strapi";
@@ -252,7 +252,7 @@ export async function withdrawAdminEnrolment(host: Core.Strapi, actor: AdminActo
       const at = new Date().toISOString();
       await writeLifecycle(host, actor, lead, { lifecycleStatus: "WITHDRAWN", closedAt: at, lifecycleChangedAt: at, decisionReason: body.reason,
         ...(lead.trialSession && !lead.trialOutcome ? { trialOutcome: "CANCELLED" } : {}) });
-      await disconnectWithdrawnLearner(host, actor, id);
+      await disconnectClosedLearner(host, actor, id);
       return { outcome: { enrolmentId: id, status: "WITHDRAWN" }, event: { eventType: "ENROLMENT_WITHDRAWN", targetType: "enrolment", targetDocumentId: id,
         userDocumentId: (lead.provisionedUser as LmsRow).documentId, reason: body.reason, payload: { before: { lifecycleStatus: lead.lifecycleStatus }, after: { lifecycleStatus: "WITHDRAWN", classId: cls?.documentId ?? null,
           trialSessionId: (lead.trialSession as LmsRow | null)?.documentId ?? null, placementAssignmentId: (lead.placementAssignment as LmsRow | null)?.documentId ?? null } } } };

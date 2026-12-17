@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { openaiCompatibleQuestionnaireGenerationProvider, toQuestionnaireGenerationProposal, questionnaireGenerationWireSchema } from "../src/api/csrm-questionnaire/services/openai-compatible-questionnaire-generation-provider";
-import { QuestionnaireGenerationJobFailure } from "../src/api/csrm-questionnaire/services/questionnaire-generation-registry";
+import { AiJobFailure } from "../src/csrm/ai/ai-jobs";
 import { parseQuestionnaireGenerationProposal, validatedGenerationQuestions } from "../src/api/csrm-questionnaire/services/questionnaire-generation-provider";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";
 import { questionnaireContextFixture } from "./helpers/questionnaire-context-fixture";
@@ -173,7 +173,7 @@ test("each refused questionnaire wire body is refused for its named defect, and 
       setConfig(server.baseURL, { diagnostics: true, logs });
       for (const item of cases) {
         logs.length = 0;
-        await assert.rejects(() => openaiCompatibleQuestionnaireGenerationProvider.generate(input), (error: unknown) => error instanceof QuestionnaireGenerationJobFailure && error.code === "PROVIDER_OUTPUT_INVALID", `${item.name} was accepted`);
+        await assert.rejects(() => openaiCompatibleQuestionnaireGenerationProvider.generate(input), (error: unknown) => error instanceof AiJobFailure && error.code === "PROVIDER_OUTPUT_INVALID", `${item.name} was accepted`);
         const failure = logs.map((entry) => JSON.parse(entry) as Record<string, unknown>).find((entry) => entry.event === "csrm.ai.completion.failure");
         assert.deepEqual([failure?.stage, failure?.reason], ["questionnaire_validation", "questionnaire_wire_shape_invalid"], `${item.name}: REFUSED_FOR_ANOTHER_REASON`);
         const accepted = await openaiCompatibleQuestionnaireGenerationProvider.generate(input);

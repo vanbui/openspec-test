@@ -3,10 +3,11 @@ import 'server-only';
 import type { NextAuthConfig, Session } from 'next-auth';
 import type { JWT } from 'next-auth/jwt';
 import Keycloak from 'next-auth/providers/keycloak';
+import { REFRESH_TOKEN_ERROR } from './session-token';
 
 export const ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60;
 export const OIDC_SESSION_MAX_AGE_SECONDS = 60 * 60 * 8;
-export const REFRESH_TOKEN_ERROR = 'RefreshTokenError';
+export { REFRESH_TOKEN_ERROR };
 
 export interface OidcConfiguration {
   authUrl: string;

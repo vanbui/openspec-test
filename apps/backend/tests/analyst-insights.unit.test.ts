@@ -24,7 +24,6 @@ import {
   THROUGHPUT_DEFAULT_PERIOD,
   THROUGHPUT_PERIODS,
   THROUGHPUT_SAMPLE_CAP,
-  TREATMENT_REPORT_DUE_WINDOW_DAYS,
 } from "../src/csrm/insights/insight-constants";
 import {
   TREATMENT_DUE_STATES,
@@ -165,9 +164,6 @@ test("normalizeDateTime turns epoch milliseconds, Dates and ISO strings into one
 
 test("the insight thresholds and caps are named constants with pinned values", () => {
   assert.equal(ALERT_DUE_SOON_WINDOW_DAYS, 14);
-  // D-38: "due soon" has one meaning, so the treatment report's window is the alerts' (reversing Phase 7 D-13's 30).
-  assert.equal(TREATMENT_REPORT_DUE_WINDOW_DAYS, 14);
-  assert.equal(TREATMENT_REPORT_DUE_WINDOW_DAYS, ALERT_DUE_SOON_WINDOW_DAYS);
   assert.deepEqual(ALERT_PAGE_SIZES, [5, 10, 25, 50]);
   assert.equal(ALERT_DEFAULT_PAGE_SIZE, 25);
   assert.ok((ALERT_PAGE_SIZES as readonly number[]).includes(ALERT_DEFAULT_PAGE_SIZE));

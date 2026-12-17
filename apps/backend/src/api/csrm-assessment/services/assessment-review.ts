@@ -59,10 +59,10 @@ import { isEligiblePerson } from "../../../csrm/people/eligible-person";
 import { peerApprovalRequirement, reviewPolicy, type PeerApprovalRequirement } from "../../../csrm/review-policy";
 import { riskAppetite, riskBands } from "../../../csrm/risk-scale";
 import { HUMAN_SECURITY_ANALYST_ROLE_NAME } from "../../../policies/csrm-authorization";
-import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../../../platform/source-services";
 import { assertAssignedAnalyst, AssignedAnalystRefusal, type EligibilityUser } from "../../csrm-assessment-request/services/request-assignment-policy";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
-import { projectPerson, resolvePeople, type Person } from "../../csrm-assessment-request/services/request-people";
+import { projectPerson, resolvePeople, type Person } from "../../../csrm/people/request-people";
 import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import {
@@ -76,7 +76,7 @@ import {
   withMutableAssessmentMutation,
   type AssessmentMutationStrapi,
 } from "./assessment-workflow";
-import { participationOf } from "./assessment-participation";
+import { participationOf } from "../../../csrm/assessment-participation";
 import { loadOpenResponseRound, loadResponseDecisionFacts } from "./response-rounds";
 
 type RecordValue = Record<string, unknown>;
@@ -437,7 +437,7 @@ export async function loadReviewContext(strapi: DocumentReader, assessmentDocume
     assessmentEditable: isMutableAssessment(assessment),
     openResponseRoundNumber: openResponseRound?.number ?? null,
     openAcceptanceRoundNumber: acceptance.openNumber,
-    aiJobRunning: activeRiskProposalJobs(strapi as never, assessmentDocumentId).length > 0,
+    aiJobRunning: (await activeRiskProposalJobs(strapi as never, assessmentDocumentId)).length > 0,
     summary: assessment.summary,
     overallRating: assessment.overallRating,
     overallRiskRationale: assessment.overallRiskRationale,

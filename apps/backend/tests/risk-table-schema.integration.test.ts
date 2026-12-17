@@ -18,7 +18,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * definition, inside the record's bounds; and no core route serves a saved view.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";

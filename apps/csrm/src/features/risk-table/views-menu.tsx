@@ -39,8 +39,8 @@ import { savedViewRefusal } from '@/lib/api/risk-table-refusal-copy';
 import { createSavedViewAction, deleteSavedViewAction, updateSavedViewAction, type SavedViewActionFailure } from '@/features/saved-views/saved-views-actions';
 import {
   BUILT_IN_VIEWS,
-  canonicalViewDefinition,
-  parseViewDefinition,
+  canonicalRiskTableViewDefinition,
+  parseRiskTableViewDefinition,
   RISK_TABLE_VIEW_KEY,
   savedViewSummary,
   STANDARD_VIEW_ID,
@@ -100,7 +100,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
   const select = (id: string) => {
     if (id.startsWith('builtin:')) {
       const view = builtIns.find((candidate) => candidate.id === id);
-      const parsed = view ? parseViewDefinition(view.definition, offeredKeys) : null;
+      const parsed = view ? parseRiskTableViewDefinition(view.definition, offeredKeys) : null;
       if (view && parsed) onSelect({ id: view.id, name: view.name, builtIn: true, definition: parsed, saved: null });
       return;
     }
@@ -118,7 +118,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
     if (!saved) return null;
     const result = await updateSavedViewAction({
       viewId: saved.id,
-      changes: { ...changes, ...(changes.definition ? { definition: canonicalViewDefinition(changes.definition) } : {}) },
+      changes: { ...changes, ...(changes.definition ? { definition: canonicalRiskTableViewDefinition(changes.definition) } : {}) },
       context: { ownerName: saved.owner.displayName },
     });
     if (!result.ok) {
@@ -160,7 +160,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
       viewKey,
       name,
       visibility: dialogue.share ? 'analysts' : 'personal',
-      definition: canonicalViewDefinition(definition),
+      definition: canonicalRiskTableViewDefinition(definition),
     });
     if (!result.ok) {
       if (result.reason === 'SAVED_VIEW_NAME_TAKEN') setDialogue((open) => (open ? { ...open, pending: false, error: result.message } : open));
@@ -190,7 +190,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
     onSelect(standard());
     successToast(`Deleted view “${gone.name}”.`, {
       action: toastAction('Undo', () => {
-        void createSavedViewAction({ viewKey, name: gone.name, visibility: gone.visibility, definition: canonicalViewDefinition(goneDefinition) }).then((again) => {
+        void createSavedViewAction({ viewKey, name: gone.name, visibility: gone.visibility, definition: canonicalRiskTableViewDefinition(goneDefinition) }).then((again) => {
           if (!again.ok) {
             toast.error(again.message);
             return;
@@ -314,7 +314,7 @@ export function ViewsMenu({ views, onViewsChange, current, definition, modified,
 
 /** Standard, read against the offered columns (X4's fallback). */
 export function standardView(offeredKeys: readonly string[], view: { readonly id: string; readonly name: string; readonly definition: RiskTableViewDefinition } = BUILT_IN_VIEWS.standard): ResolvedView {
-  return { id: view.id ?? STANDARD_VIEW_ID, name: view.name, builtIn: true, definition: parseViewDefinition(view.definition, offeredKeys) ?? view.definition, saved: null };
+  return { id: view.id ?? STANDARD_VIEW_ID, name: view.name, builtIn: true, definition: parseRiskTableViewDefinition(view.definition, offeredKeys) ?? view.definition, saved: null };
 }
 
 /** The menu for next/dynamic loaders. */

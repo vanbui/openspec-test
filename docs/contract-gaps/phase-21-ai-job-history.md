@@ -2,6 +2,8 @@
 
 Written on 2026-12-03 by plan 21-01, from `21-CONTEXT.md` D-02, D-21 to D-25, `21-RESEARCH.md` R9 to R11, and 21-PLAN-CHECK iteration 2 (2026-12-03; F-I6, F-I8, F-W19, F-W20). The stage history and the report surface it shares are in `docs/contract-gaps/phase-21-stage-history.md` (record 1). Nothing here is built before the pilot's approval below (G-6).
 
+> **Changed 2026-12-17:** CSRM's AI jobs are now stored rows on the platform job runner (ADR 0014), so a restart no longer forgets them. The run record below is still the history that reports read.
+
 ## Gap
 
 The AI job registries (`assessment-draft-registry.ts`, `questionnaire-generation-registry.ts` and Phase 15's and 16's job families) live in one Strapi process's memory and keep a terminal job for one hour, at most 500 (`docs/contract-gaps/phase-07-derived-insights.md`, item 7; R-08-36). They are never a metric source: failed jobs over seven days, failure rates and the health of AI assistance cannot be read from them, and a restart forgets them. DASH-04 criterion 2 and SC4 need the failed AI jobs of the last seven days visible to analysts, and D-23 needs AI assistance health over the reporting period.

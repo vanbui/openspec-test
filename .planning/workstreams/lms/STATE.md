@@ -60,6 +60,16 @@ Plan: —
 Status: Awaiting next milestone
 Last activity: 2026-12-13 — Milestone v2.0 completed and archived
 
+**Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 4 is complete on the working branch. It moved shared code for design reasons only: no operation, grant, content type or response changed. The summaries and the decision list are in `.planning/workstreams/platform/phases/04-architecture/`.
+
+- **Import direction:** backend code imports in one direction: `utils/`, then `platform/`, then identity (`iam/`, `keycloak/`), then products, and `csrm/` and `lms/` never import each other (`docs/adr/0013-backend-import-direction.md`). `pnpm boundaries` fails on a new import against it and on a stale entry in `scripts/boundaries/known-violations.json`, which may only shrink. CI runs it.
+- **Backend tests:** a harness file copies a seeded database instead of seeding its own, and an unchanged backend compiles once. A test of a schema or the first start asks for `freshDatabase: true`. Two processes can't share one database file.
+- **Identity:** LMS registers its checks on identity writes at startup; `iam/` no longer imports LMS.
+- **Request bodies:** one module, `platform/http-body/request-body.ts`. Names, order, limits and answers are unchanged.
+- **Schemas:** the data in `lms/http/schemas.ts` is generated from the specification and checked before every typecheck; don't edit it by hand. The contract scripts in `scripts/lms/` are grouped by area.
+- **Renamed:** `disconnectWithdrawnLearner` is now `disconnectClosedLearner`. The web apps share the performance metrics (`@idambox/performance-metrics`), the usable-token rule (`@idambox/web-auth`) and the TypeScript settings.
+- **For the LMS owner:** `docs/contract-gaps/lms-admin-429-retry-after.md` asks a question and changes nothing yet.
+
 **Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 3 fixed or accepted every Phase 2 finding. It changes the shared platform on the working branch. No content type, grant or JSON operation changed. The summaries are in `.planning/workstreams/platform/phases/03-hardening/`.
 
 - **Uploads:** `global::multipart-boundary` answers 415, 413 or 401 before a body is kept. A new route that takes a file must be added to `UPLOAD_ROUTES` (`apps/backend/README.md`, "Upload routes").

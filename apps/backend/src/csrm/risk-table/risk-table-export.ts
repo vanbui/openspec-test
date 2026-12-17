@@ -14,10 +14,10 @@ import {
   serialiseRiskTableViewDefinition,
   type RiskTableCell,
   type RiskTableFilter,
-  type RiskTableRow,
+  type RiskTableViewRow,
   type RiskTableShow,
   type RiskTableViewDefinition,
-} from "./risk-table-view";
+} from "@idambox/risk-table-view";
 
 /*
  * The risk table's current-view export (Phase 18 D-24; docs/contract-gaps/phase-18-bulk-risk-changes-and-import.md "The
@@ -121,7 +121,7 @@ export function parseRiskTableExportBody(body: unknown, options: { readonly offe
   if (columns.some((key) => typeof key !== "string" || !offered.has(key)) || new Set(columns).size !== columns.length) invalid();
   if (!Array.isArray(body.sort) || !Array.isArray(body.filters)) invalid();
   const raw = { schemaVersion: RISK_TABLE_VIEW_SCHEMA_VERSION, columns: (columns as string[]).map((key) => ({ key })), sort: body.sort, filters: body.filters };
-  const definition = parseRiskTableViewDefinition(raw, { offeredKeys: options.offeredKeys });
+  const definition = parseRiskTableViewDefinition(raw, options.offeredKeys);
   if (!definition || serialiseRiskTableViewDefinition(definition) !== JSON.stringify(raw)) invalid();
   const valuesInBounds = definition.filters.every((filter) => filter.kind !== "oneOf"
     || filter.value.every((value) => value.length >= 1 && value.length <= ONE_OF_VALUE_MAX_LENGTH));
@@ -209,7 +209,7 @@ function controlsOf(risk: RiskTableProjection): readonly RiskControlSummary[] {
 }
 
 /** 18-02's row of one risk of the analyst read, every column from its one named source (see the module comment). */
-export function riskTableRowFromProjection(risk: RiskTableProjection, context: { readonly markers: RiskTableExportMarkers }): RiskTableRow {
+export function riskTableRowFromProjection(risk: RiskTableProjection, context: { readonly markers: RiskTableExportMarkers }): RiskTableViewRow {
   const { markers } = context;
   const withdrawn = risk.withdrawal !== null && risk.withdrawal !== undefined;
   const values: Record<string, RiskTableCell> = {};
@@ -241,7 +241,7 @@ export function riskTableRowFromProjection(risk: RiskTableProjection, context: {
 }
 
 /** One cell of the view as its column's type writes it (Phase 19's typed cells). */
-function exportValue(row: RiskTableRow, column: ExportColumn): ExportCellValue {
+function exportValue(row: RiskTableViewRow, column: ExportColumn): ExportCellValue {
   const cell = Object.prototype.hasOwnProperty.call(row.values, column.key) ? row.values[column.key] : EMPTY;
   switch (column.type) {
     case "date":

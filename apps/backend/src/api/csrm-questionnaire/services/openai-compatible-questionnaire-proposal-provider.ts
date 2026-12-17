@@ -1,8 +1,9 @@
 import { UNTRUSTED_DATA_INSTRUCTION } from "../../../csrm/ai/prompt-sections";
-import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";
+import { readCsrmAiOperationConfig } from "../../../csrm/ai/operation-config";
 import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
 import { questionnaireProposalsWireSchema, questionRewriteWireSchema } from "./questionnaire-proposal-adapter";
-import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
+import { AiJobFailure } from "../../../csrm/ai/ai-jobs";
 import type { QuestionnaireProposalProvider, QuestionRewriteProvider } from "./questionnaire-proposal-provider";
 
 /*
@@ -43,10 +44,10 @@ export const QUESTION_REWRITE_SYSTEM_RULES = [
   "Output only the JSON object.",
 ].join(" ");
 
-function providerFailure(error: unknown): QuestionnaireGenerationJobFailure {
-  if (error instanceof QuestionnaireGenerationJobFailure) return error;
-  if (error instanceof CsrmAiProviderError) return new QuestionnaireGenerationJobFailure(error.code, error.safeMessage);
-  return new QuestionnaireGenerationJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+function providerFailure(error: unknown): AiJobFailure {
+  if (error instanceof AiJobFailure) return error;
+  if (error instanceof CompletionProviderError) return new AiJobFailure(error.code, error.safeMessage);
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 export const openaiCompatibleQuestionnaireProposalProvider: QuestionnaireProposalProvider = {

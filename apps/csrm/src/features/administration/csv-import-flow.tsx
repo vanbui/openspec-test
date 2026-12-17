@@ -17,12 +17,10 @@ import { successToast } from '@/components/ui/success-toast';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toastAction } from '@/components/ui/toast-action';
 import { formatFileSize } from '@/lib/files/format-file-size';
-import { saveFile } from '@/lib/files/save-file';
 
 import { getAdministrationConfig, type AdministrationKind } from './administration-config';
-import { checkImportFileInBrowser } from './csv-client-parser';
 import type { CsvImportPreviewData, CsvImportPreviewRow, CsvImportResultData, CsvRowState } from './csv-import-schema';
-import { importFileRefusal, type ImportFileRefusalCopy, type ImportStepRefusalCopy, type ImportStepRefusalKind } from './import-refusal-copy';
+import type { ImportFileRefusalCopy, ImportStepRefusalCopy, ImportStepRefusalKind } from './import-refusal-copy';
 import { ImportFileField, RefusalLines } from './import-file-field';
 import { ImportRowBadge, importRowLabel } from './import-row-status';
 import {
@@ -43,7 +41,6 @@ import {
   noteLine,
   reportOfferedAtResults,
   reportOfferedAtReview,
-  reportToastBody,
   RESULT_TILES,
   similarDetails,
   similarPanelBody,
@@ -56,6 +53,7 @@ import {
   type ImportDecisions,
   type SimilarDecision,
 } from './import-flow-rules';
+import { IMPORT_ROWS_PER_PAGE, importSteps, useImportFlow, type ImportFileDownload, type TemplateFormat } from './use-import-flow';
 
 /*
  * The five-step import (Phase 10; Phase 19 D-25 to D-32, 19-UI-SPEC §5). The browser checks only a file's extension and
@@ -66,19 +64,9 @@ import {
  * comes from the import-only row mapping (19-13), never the shared badge map.
  */
 
-const steps = ['Guidance', 'Select file', 'Review rows', 'Confirm import', 'Results'] as const;
 /** The six row states, in the order the tiles and the filter show them. */
 const rowStates = ['create', 'update', 'unchanged', 'rejected', 'ambiguous', 'similar'] as const satisfies readonly CsvRowState[];
 const rowStateLabel = (state: CsvRowState) => importRowLabel(state);
-const ROWS_PER_PAGE = 100;
-
-/** Direction §4 Toasts: an info or success toast closes after 5s. */
-const SUCCESS_TOAST_DURATION_MS = 5_000;
-
-/** What a template or error report download returns: the checked file, or S3's copy. */
-type FileDownload =
-  | { ok: true; fileName: string; contentType: string; bytes: Uint8Array; rowCount?: number }
-  | { ok: false; refusal: ImportStepRefusalCopy };
 
 /** A refused step or file, as the actions word it (administration-actions.ts `ImportRefusal`). */
 type ActionRefusal =
@@ -94,8 +82,6 @@ export type CsvImportFlowProps = {
   /** Downloads Strapi's error report: the kind, the file and one token. */
   errorReportAction: (formData: FormData) => Promise<unknown>;
 };
-
-type TemplateFormat = 'xlsx' | 'csv';
 
 function extractData<T>(value: unknown): T | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -119,7 +105,7 @@ function extractError(value: unknown): { message: string; unknownOutcome: boolea
 }
 
 /** A download's result, or null when the action answered something else. */
-function downloaded(value: unknown): FileDownload | null {
+function downloaded(value: unknown): ImportFileDownload | null {
   if (typeof value !== 'object' || value === null || !('ok' in value)) return null;
   const result = value as Partial<{ ok: boolean; fileName: unknown; contentType: unknown; bytes: unknown; rowCount: unknown; refusal: unknown }>;
   if (result.ok === true && typeof result.fileName === 'string' && typeof result.contentType === 'string' && result.bytes instanceof Uint8Array) {
@@ -195,30 +181,16 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
   const columnsLabel = `${config.label} columns in the file`;
   const rulesHeadingId = useId();
   const gateId = useId();
-  const [step, setStep] = useState(1);
-  const [file, setFile] = useState<File | null>(null);
-  const [browserRefusal, setBrowserRefusal] = useState<ImportFileRefusalCopy | null>(null);
-  const [serverRefusal, setServerRefusal] = useState<ImportFileRefusalCopy | null>(null);
-  const [preview, setPreview] = useState<CsvImportPreviewData | null>(null);
-  const [result, setResult] = useState<CsvImportResultData | null>(null);
+  const flow = useImportFlow<CsvRowState, CsvImportPreviewData, CsvImportResultData>();
+  const {
+    step, file, browserRefusal, serverRefusal, preview, result, filter, rowPage, reviewed, busy, error, notice, unknownOutcome,
+    templatePending, templateRefusal, reportPending, reportRefusal, rows, headingRef, inputRef, refusalTitleRef,
+    setFile, setServerRefusal, setFilter, setRowPage, setReviewed, setBusy, setError, setNotice, setUnknownOutcome, chooseFile, showUnknownOutcome,
+  } = flow;
   const [decisions, setDecisions] = useState<ImportDecisions>({});
   const [gateShown, setGateShown] = useState(false);
   const [focusRow, setFocusRow] = useState<number | null>(null);
   const [guardOpen, setGuardOpen] = useState(false);
-  const [filter, setFilter] = useState<'all' | CsvRowState>('all');
-  const [rowPage, setRowPage] = useState(1);
-  const [reviewed, setReviewed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<ImportStepRefusalCopy | null>(null);
-  const [unknownOutcome, setUnknownOutcome] = useState(false);
-  const [templatePending, setTemplatePending] = useState<TemplateFormat | null>(null);
-  const [templateRefusal, setTemplateRefusal] = useState<{ format: TemplateFormat; refusal: ImportStepRefusalCopy } | null>(null);
-  const [reportPending, setReportPending] = useState(false);
-  const [reportRefusal, setReportRefusal] = useState<ImportStepRefusalCopy | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const refusalTitleRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<HTMLDivElement>(null);
   const templateButtonRefs = useRef<Partial<Record<TemplateFormat, HTMLButtonElement | null>>>({});
   const reportButtonRef = useRef<HTMLButtonElement>(null);
@@ -228,18 +200,6 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
   const previewDigestRef = useRef<string | null>(null);
   const bulkToastRef = useRef<string | null>(null);
 
-  // Focus follows a step change only. Focusing the heading on first render would
-  // carry keyboard users past the page header and navigation they have not read.
-  const focusedStepRef = useRef(step);
-  useEffect(() => {
-    if (focusedStepRef.current === step) return;
-    focusedStepRef.current = step;
-    headingRef.current?.focus();
-  }, [step]);
-  // §5.4: a refused file's alert takes focus at its title.
-  useEffect(() => {
-    if (serverRefusal) refusalTitleRef.current?.focus();
-  }, [serverRefusal]);
   /*
    * FE4-04 (WCAG 2.4.3): a refusal's `Try again` removes itself, so focus moves to the template or error report button
    * it retried once that download ends, never to the page body.
@@ -263,61 +223,35 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
 
   const similar = useMemo(() => similarRowNumbers(preview?.rows ?? []), [preview]);
   const progress = decisionProgress(similar, decisions);
-  const rows = useMemo(() => preview?.rows.filter((row) => filter === 'all' || row.state === filter) ?? [], [filter, preview]);
   const resultRows = result?.rows ?? [];
-  const displayedRows = rows.slice((rowPage - 1) * ROWS_PER_PAGE, rowPage * ROWS_PER_PAGE);
-  const displayedResultRows = resultRows.slice((rowPage - 1) * ROWS_PER_PAGE, rowPage * ROWS_PER_PAGE);
-  const rowPageCount = Math.max(1, Math.ceil((step === 5 ? resultRows.length : rows.length) / ROWS_PER_PAGE));
+  const displayedRows = rows.slice((rowPage - 1) * IMPORT_ROWS_PER_PAGE, rowPage * IMPORT_ROWS_PER_PAGE);
+  const displayedResultRows = resultRows.slice((rowPage - 1) * IMPORT_ROWS_PER_PAGE, rowPage * IMPORT_ROWS_PER_PAGE);
+  const rowPageCount = Math.max(1, Math.ceil((step === 5 ? resultRows.length : rows.length) / IMPORT_ROWS_PER_PAGE));
   const writes = preview ? writeCount(preview.summary, similar, decisions) : 0;
   // Nothing to write and no row waiting for a choice: the review can only end in a corrected file (§8, unchanged).
   const nothingToImport = Boolean(preview) && writes === 0 && similar.length === 0;
 
   function move(next: number) {
-    setError(null); setNotice(null); setGuardOpen(false); setStep(next);
+    flow.move(next); setGuardOpen(false);
   }
 
   function startOver() {
-    setPreview(null); setResult(null); setDecisions({}); setGateShown(false); setReviewed(false); setReportRefusal(null);
+    flow.clearReview(); setDecisions({}); setGateShown(false);
     // A new review takes none of the last one's choices, so its Undo goes with it (FE4-08).
     if (bulkToastRef.current !== null) toast.dismiss(bulkToastRef.current);
     bulkToastRef.current = null;
   }
 
-  async function downloadTemplate(format: TemplateFormat) {
-    if (templatePending !== null) return;
-    setTemplatePending(format); setTemplateRefusal(null);
-    try {
-      const outcome = downloaded(await templateAction({ kind, format }));
-      if (!outcome || !outcome.ok) {
-        setTemplateRefusal({ format, refusal: outcome && !outcome.ok ? outcome.refusal : { message: 'We couldn’t download the template.', action: 'Try again' } });
-        return;
-      }
-      saveFile({ fileName: outcome.fileName, contentType: outcome.contentType, bytes: outcome.bytes });
-      toast.success(`Downloaded ${outcome.fileName}`, { duration: SUCCESS_TOAST_DURATION_MS });
-    } catch {
-      setTemplateRefusal({ format, refusal: { message: 'We couldn’t download the template.', action: 'Try again' } });
-    } finally { setTemplatePending(null); }
+  const downloadTemplate = (format: TemplateFormat) => flow.downloadTemplate(format, async () => downloaded(await templateAction({ kind, format })));
+
+  function importForm(chosen: File): FormData {
+    const form = new FormData();
+    form.set('kind', kind); form.set('file', chosen);
+    return form;
   }
 
   async function downloadErrorReport() {
-    if (reportPending || !file || !(preview || result)) return;
-    setReportPending(true); setReportRefusal(null);
-    try {
-      const form = new FormData();
-      form.set('kind', kind); form.set('file', file);
-      // At Results the commit's result record; at Review the preview's (D-32).
-      if (step === 5 && result) form.set('resultToken', result.resultToken);
-      else if (preview) form.set('previewDigest', preview.previewDigest);
-      const outcome = downloaded(await errorReportAction(form));
-      if (!outcome || !outcome.ok) {
-        setReportRefusal(outcome && !outcome.ok ? outcome.refusal : { message: 'We couldn’t prepare the error report.', action: 'Try again' });
-        return;
-      }
-      saveFile({ fileName: outcome.fileName, contentType: outcome.contentType, bytes: outcome.bytes });
-      toast.success(`Downloaded ${outcome.fileName}`, { description: reportToastBody(outcome.rowCount ?? 0), duration: SUCCESS_TOAST_DURATION_MS });
-    } catch {
-      setReportRefusal({ message: 'We couldn’t prepare the error report.', action: 'Try again' });
-    } finally { setReportPending(false); }
+    if (file) await flow.downloadErrorReport(importForm(file), async (form) => downloaded(await errorReportAction(form)));
   }
 
   function retryTemplate(format: TemplateFormat) {
@@ -330,26 +264,17 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
     void downloadErrorReport();
   }
 
-  function chooseFile(next: File) {
-    setFile(next); setError(null); setBrowserRefusal(null); setServerRefusal(null);
-  }
-
   /** S3's `Choose file again`: a new review of the file, from the Select file step. */
   function chooseFileAgain() {
     startOver(); move(2);
   }
 
   async function validateAndPreview() {
-    if (!file) { setError('Choose one file to check.'); return; }
-    const checked = checkImportFileInBrowser(file);
-    if (!checked.ok) {
-      setBrowserRefusal(importFileRefusal({ reason: checked.reason, fileName: file.name, fileSize: formatFileSize(file.size) }));
-      return;
-    }
-    setBusy(true); setError(null); setBrowserRefusal(null); setServerRefusal(null);
+    const checked = flow.checkedFile();
+    if (!checked) return;
+    setBusy(true); chooseFile(checked);
     try {
-      const form = new FormData(); form.set('kind', kind); form.set('file', file);
-      const response = await previewAction(form);
+      const response = await previewAction(importForm(checked));
       const previewed = extractData<CsvImportPreviewData>(response);
       if (!previewed) {
         const failure = extractError(response);
@@ -357,7 +282,7 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
         throw new Error(failure?.message ?? 'The preview couldn’t be loaded. Choose the file again to retry.');
       }
       // A new file starts a new review: no choice carries over (§5.6).
-      startOver(); setPreview(previewed); setFilter('all'); setRowPage(1); move(3);
+      startOver(); flow.showPreview(previewed); move(3);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'We couldn’t check this file. Choose a different file.');
     } finally { setBusy(false); }
@@ -392,7 +317,7 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
     if (progress.firstUndecided !== null) {
       // The gate (§5.6): the button stays enabled, says how many rows wait, and takes the person to the first of them.
       const index = similar.indexOf(progress.firstUndecided);
-      setGateShown(true); setFilter('similar'); setRowPage(Math.floor(index / ROWS_PER_PAGE) + 1); setFocusRow(progress.firstUndecided);
+      setGateShown(true); setFilter('similar'); setRowPage(Math.floor(index / IMPORT_ROWS_PER_PAGE) + 1); setFocusRow(progress.firstUndecided);
       return;
     }
     setGateShown(false); move(4);
@@ -403,19 +328,13 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
     move(2);
   }
 
-  /** A commit that was sent but whose result can't be read: it may have written rows, so the person checks the list. */
-  function showUnknownOutcome() {
-    setUnknownOutcome(true);
-    setError('We couldn’t confirm whether the import completed. Check the collection before trying again.');
-  }
-
   async function confirmImport() {
     // The reviewed file is kept from Select file to Results, so without it there is nothing to send (FE4-11).
     if (!file || !preview || !reviewed || progress.undecided > 0) return;
     setBusy(true); setError(null); setNotice(null); setUnknownOutcome(false);
     try {
-      const form = new FormData();
-      form.set('kind', kind); form.set('file', file); form.set('previewDigest', preview.previewDigest); form.set('confirmed', 'true');
+      const form = importForm(file);
+      form.set('previewDigest', preview.previewDigest); form.set('confirmed', 'true');
       if (similar.length > 0) form.set('decisions', decisionsField(similar, decisions));
       const response = await commitAction(form);
       const failure = extractError(response);
@@ -430,14 +349,14 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
       }
       const imported = extractData<CsvImportResultData>(response);
       if (!imported) { showUnknownOutcome(); return; }
-      setResult(imported); setRowPage(1); setReportRefusal(null); move(5);
+      flow.showResult(imported); move(5);
       toast.success(`Import complete: ${imported.summary.create} created, ${imported.summary.update} updated, ${imported.summary.rejected} rejected`);
     } catch {
       showUnknownOutcome();
     } finally { setBusy(false); }
   }
 
-  const currentLabel = steps[step - 1];
+  const currentLabel = importSteps[step - 1];
   const panelTitle = step === 5 && result
     ? (result.summary.rejected + result.summary.ambiguous > 0 ? 'Import completed with rejected rows' : 'Import complete')
     : currentLabel;
@@ -487,7 +406,7 @@ export function CsvImportFlow({ kind, previewAction, commitAction, templateActio
     <PageHeader title={`Import ${config.pluralLabel}`} description="Import a CSV or Excel file. You review every row before anything is created or updated." />
     <p className="sr-only" role="status" aria-live="polite">Step {step} of 5: {currentLabel}</p>
     <ol aria-label="Import progress" className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-      {steps.map((label, index) => {
+      {importSteps.map((label, index) => {
         const number = index + 1; const complete = number < step; const current = number === step;
         return <li key={label} aria-current={current ? 'step' : undefined} className={`rounded-lg border p-3 text-sm ${current ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground'}`}>
           <span className="flex items-center gap-2">{complete ? <Check aria-hidden="true" className="size-4" /> : <span aria-hidden="true">{number}</span>}<span>{label}</span></span>

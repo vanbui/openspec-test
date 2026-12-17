@@ -8,6 +8,7 @@ import { withIdentityUserLock } from "../src/iam/identity/user-lock";
 import { KeycloakAdminClient } from "../src/keycloak/admin-client";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -41,7 +42,7 @@ before(async () => {
   Object.assign(process.env, environment);
   await mkdir(fixtureDir, { recursive: true });
   const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-  const compiled = await runtime.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   assert.ok(compiled.distDir);
   registerIdentitySource = require(path.join(compiled.distDir, "src/iam/identity/source-registration")).registerIdentitySource;
   resolveSourcePrincipal = require(path.join(compiled.distDir, "src/iam/identity/source-principal")).resolveSourcePrincipal;

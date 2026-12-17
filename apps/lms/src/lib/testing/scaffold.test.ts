@@ -4,6 +4,7 @@ import { resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import packageJson from '../../../package.json';
 import tsconfig from '../../../tsconfig.json';
+import sharedTypescript from '../../../../../packages/typescript-config/base.json';
 import nextConfig from '../../../next.config';
 import playwright from '../../../playwright.config';
 
@@ -15,7 +16,8 @@ describe('LMS scaffold configuration', () => {
     expect(packageJson.dependencies.next).toBe('16.4.6');
     expect(packageJson.dependencies.react).toBe('19.2.4');
     expect(packageJson.dependencies['react-dom']).toBe('19.2.4');
-    expect(tsconfig.compilerOptions.strict).toBe(true);
+    expect(tsconfig.extends).toBe('@idambox/typescript-config/nextjs.json');
+    expect(sharedTypescript.compilerOptions.strict).toBe(true);
     expect(packageJson.scripts.dev).toBe('next dev --port 3001');
     expect(packageJson.scripts.start).toBe('next start --port 3001');
   });

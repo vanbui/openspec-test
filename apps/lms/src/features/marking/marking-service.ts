@@ -1,7 +1,8 @@
 import 'server-only';
 import { cache } from 'react';
 import { createHash } from 'node:crypto';
-import { currentSession, privateAccessToken, readPrivateToken } from '@/lib/auth/session-adapter';
+import { usableAccessToken } from '@idambox/web-auth/session-token';
+import { currentSession, readPrivateToken } from '@/lib/auth/session-adapter';
 import { markingDetailCapability, markingSaveCapability } from '@/features/access/route-registry';
 import { ownWritingResponseSchema } from '@/features/writing/released-feedback';
 import { documentIdSchema } from '@/features/classes/classes-schema';
@@ -46,7 +47,7 @@ export type MarkingIdentity = { scope: string; access: EffectiveAccess };
 export type MarkingAdmission = () => Promise<{ status: 'available'; data: MarkingIdentity } | Failure>;
 export async function markingIdentity(): ReturnType<MarkingAdmission> {
   const token = await readPrivateToken();
-  if (token && !privateAccessToken(token)) return { status: 'expired' };
+  if (token && !usableAccessToken(token)) return { status: 'expired' };
   const session = await currentSession();
   if (!session) return { status: 'expired' };
   const shell = await createAccessService({ baseUrl: process.env.LMS_API_BASE_URL })();

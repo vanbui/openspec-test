@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { AssessmentContextTooLargeError, buildAssessmentContext } from "../src/csrm/ai/assessment-context";
 import { UNTRUSTED_DATA_INSTRUCTION } from "../src/csrm/ai/prompt-sections";
-import { AI_RUN_OPERATIONS, parseContextSummary, parseRunDecisionsFor, parseRunProposalFor, projectAiRun } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { AI_RUN_OPERATIONS, parseContextSummary, parseRunDecisionsFor, parseRunProposalFor, projectAiRun } from "../src/csrm/ai/ai-run-record";
 import { openAiCompatibleRiskProposalProvider } from "../src/csrm/ai/risk-proposals/openai-compatible-risk-proposal-provider";
 import { RISK_PROPOSAL_SYSTEM_INSTRUCTIONS, riskRewriteWireSchema, riskSuggestionsWireSchema, selectRiskProposalProvider } from "../src/csrm/ai/risk-proposals/risk-proposal-provider";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";

@@ -5,7 +5,7 @@ import path from "node:path";
 import { buildAssessmentContext, contextDigest, contextTooLargeMessage, AssessmentContextTooLargeError, type ContextNote, type ContextNotePart } from "../src/csrm/ai/assessment-context";
 import { uatALikeRecords } from "./fixtures/uat-a-like-context";
 import { MARKED_NOTE_SEQUENCES_READ_LIMIT, submittedQuestionAnswers, QuestionnaireNotSubmittedError } from "../src/csrm/ai/assessment-context-loader";
-import { parseContextSummary } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { parseContextSummary } from "../src/csrm/ai/ai-run-record";
 import { promptDataBlock } from "../src/csrm/prompt-data";
 import { parseAnalystInstruction, PLAIN_LANGUAGE_PRESET, type SlotInstruction } from "../src/csrm/ai/analyst-instruction";
 import { buildQuestionnaireProposalContext } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-context";

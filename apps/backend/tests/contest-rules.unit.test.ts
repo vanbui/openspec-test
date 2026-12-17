@@ -549,7 +549,7 @@ function aiRoots(modules: ReadonlyMap<string, string>): Set<string> {
   const roots = new Set<string>();
   const edges = new Map([...modules.keys()].map((module) => [module, importEdges(modules, module).map((edge) => edge.to)]));
   for (const module of modules.keys()) {
-    if ((edges.get(module) ?? []).some((to) => to === "csrm/openai-compatible-client.ts") || module.startsWith("csrm/ai/")) roots.add(module);
+    if ((edges.get(module) ?? []).some((to) => to === "platform/ai/openai-compatible-client.ts") || module.startsWith("csrm/ai/")) roots.add(module);
   }
   const providerOrContext = (module: string) => /-(provider|context)\.(ts|js|mts|cts)$/.test(module);
   for (let grown = true; grown;) {
@@ -560,7 +560,7 @@ function aiRoots(modules: ReadonlyMap<string, string>): Set<string> {
       if (imported || (edges.get(module) ?? []).some((to) => roots.has(to))) { roots.add(module); grown = true; }
     }
   }
-  roots.delete("csrm/openai-compatible-client.ts");
+  roots.delete("platform/ai/openai-compatible-client.ts");
   return roots;
 }
 
@@ -690,8 +690,8 @@ test("the D-21 scan's matcher sees each form of a contest reference", () => {
 
 test("the D-21 scan's roots and closure: an AI module by what it does, and a contest module reached in two hops (TS-02)", () => {
   const modules = new Map<string, string>([
-    ["csrm/openai-compatible-client.ts", "export async function requestJsonCompletion() {}"],
-    ["api/x/services/x-provider.ts", 'import { requestJsonCompletion } from "../../../csrm/openai-compatible-client";\nimport { build } from "./x-context";'],
+    ["platform/ai/openai-compatible-client.ts", "export async function requestJsonCompletion() {}"],
+    ["api/x/services/x-provider.ts", 'import { requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";\nimport { build } from "./x-context";'],
     ["api/x/services/x-context.ts", 'import { read } from "./x-reader";'],
     ["api/x/services/x-reader.ts", 'import { decide } from "../../../csrm/contest-rules";'],
     ["api/x/services/deterministic-x-provider.ts", 'import type { XProvider } from "./x-provider";'],

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { parse } from "csv-parse/sync";
 
 import { findZipEntry, readZipDirectory, readZipEntry } from "../../src/csrm/files/zip-archive";
-import { UTF8_BOM } from "../../src/csrm/spreadsheets/csv-writer";
+import { UTF8_BOM } from "../../src/platform/spreadsheets/csv-writer";
 import { readWorkbookSheets, type XlsxSheet } from "../../src/csrm/spreadsheets/xlsx-reader";
 
 /*

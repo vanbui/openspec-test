@@ -1,4 +1,4 @@
-import { parseContextSummary } from "../../api/csrm-ai-run/services/ai-run-record";
+import { parseContextSummary } from "./ai-run-record";
 import {
   changedAttachmentInputs,
   type AttachmentInputChange,

@@ -2,7 +2,7 @@
 
 import { AlertCircle, CheckCircle2, Clock3, LoaderCircle, RotateCcw, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +22,7 @@ import { AiPolicyGate } from '../ai-assistance/ai-policy-gate';
 import { ContextTooLargeFailure } from '../attachments/context-too-large-files';
 import type { QuestionnaireGenerationJob, RequestGenerationJobs } from './assessment-schema';
 import { settleGenerationAction } from './generation-failure-copy';
-import { generationRefusalMessage, servedReason } from './generation-refusal';
+import { defaultGenerationJobTiming, startedByLine, useGenerationJob, type GenerationJobCheck, type GenerationJobTiming } from './use-generation-job';
 import { InstructionField } from '../questionnaire-ai/instruction-field';
 import { hubProposalsLine, instructionTooLongLine, replaceOffer, type QuestionnaireAiProposalsView } from '../questionnaire-ai/questionnaire-ai-domain';
 import { HubProposalJob } from '../questionnaire-ai/hub-proposal-job';
@@ -31,22 +31,6 @@ import { writeSessionDraft } from '@/lib/session-drafts/session-drafts';
 
 /** The request's questionnaire generation job as the jobs read serves it: the job and whether this viewer may retry it (the job's own canRetry). */
 export type SeededQuestionnaireGenerationJob = NonNullable<RequestGenerationJobs['questionnaireGeneration']>;
-
-export interface QuestionnaireGenerationJobTiming {
-  pollIntervalMs: number;
-  timeoutMs: number;
-  now: () => number;
-  setTimeout: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
-  clearTimeout: (handle: ReturnType<typeof setTimeout>) => void;
-}
-
-const defaultTiming: QuestionnaireGenerationJobTiming = {
-  pollIntervalMs: 1_000,
-  timeoutMs: 30_000,
-  now: () => Date.now(),
-  setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
-  clearTimeout: (handle) => globalThis.clearTimeout(handle),
-};
 
 const statusCopy = {
   queued: 'Questionnaire generation is queued',
@@ -94,21 +78,11 @@ const automaticChecksStopped = 'Automatic checks stopped after 30 seconds. Gener
 const jobsReadFailedNotice = 'We couldn’t check whether a generation is already running. If one is, starting generation shows its progress instead of starting another.';
 
 /*
- * UI-SPEC §13 (D-18): a job a colleague started names them, whether it is queued, running or failed; the viewer's
- * own job, including the attempt their retry started, shows no line. A person who can no longer be read is not named.
- */
-function startedByLine(job: QuestionnaireGenerationJob): string | null {
-  return job.initiatedByViewer || !job.initiatedBy ? null : `Started by ${job.initiatedBy.displayName}.`;
-}
-
-type PollResult = { ok: true; entry: SeededQuestionnaireGenerationJob | null } | { ok: false; formError: string };
-
-/*
  * D-18: any analyst on the request may read a job by id, but the request's jobs read also follows a job that a
  * colleague's start replaced, so a job the viewer did not start is followed through the request (the route is keyed
  * on initiatedByViewer, never on canRetry). The by-id result's canRetry is the served job's own.
  */
-async function pollJob(requestId: string, jobId: string, byRequest: boolean): Promise<PollResult> {
+async function pollJob(requestId: string, jobId: string, byRequest: boolean): Promise<GenerationJobCheck<QuestionnaireGenerationJob>> {
   if (byRequest) {
     const result = await settleGenerationAction('generationJobs', () => getRequestGenerationJobsAction({ requestId }));
     return result.ok ? { ok: true, entry: result.data.questionnaireGeneration } : { ok: false, formError: result.formError };
@@ -144,7 +118,7 @@ export function QuestionnaireGenerationJob({
   onJobStatusChange,
   ownRequest = false,
   ownerKey = null,
-  timing = defaultTiming,
+  timing = defaultGenerationJobTiming,
 }: {
   requestId: string;
   /** What the served questionnaire relation allows: `questionnaireGenerationAction` in request-domain. */
@@ -175,153 +149,49 @@ export function QuestionnaireGenerationJob({
   jobsReadFailed?: boolean;
   /** Reports the shown job's status, or `null` for none, so the hub can say generation is in progress (§12.3). */
   onJobStatusChange?: (status: QuestionnaireGenerationJob['status'] | null) => void;
-  timing?: QuestionnaireGenerationJobTiming;
+  timing?: GenerationJobTiming;
   /** Phase 15 D-32: the viewer raised this request, so they generate without an instruction (15-UI-SPEC §12). */
   ownRequest?: boolean;
   /** The draft owner key the instruction is kept under for the session (15-UI-SPEC §3.2). */
   ownerKey?: string | null;
 }) {
-  /* D-18: the job carries whether this viewer may retry it and whether they started it, so the card keeps no copy. */
-  const [job, setJob] = useState<QuestionnaireGenerationJob | null>(seededJob?.job ?? null);
-  const [announcement, setAnnouncement] = useState(seededJob ? statusCopy[seededJob.job.status] : '');
-  /* A status check that failed (UI-SPEC §12.1 `Status unavailable`). */
-  const [formError, setFormError] = useState<string | null>(null);
-  /* A start or retry Strapi refused: not a status check, so it has its own title. */
-  const [startError, setStartError] = useState<string | null>(null);
   /* A refused replacement is shown inside its confirmation, which stays open (UI-SPEC §3.2, §10.2 I). */
   const [replacementError, setReplacementError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
   /* Phase 15 (15-UI-SPEC §3.3; D-12): the optional instruction on Generate, and its refusal beside the field. */
   const [instruction, setInstruction] = useState('');
   const [instructionError, setInstructionError] = useState<string | null>(null);
   const instructionRef = useRef<HTMLTextAreaElement>(null);
-  const [timedOut, setTimedOut] = useState(false);
-  const [pollCycle, setPollCycle] = useState(0);
-  const mountedRef = useRef(true);
-  const requestInFlightRef = useRef(false);
-  const activeJobIdRef = useRef<string | null>(seededJob?.job.jobId ?? null);
-  const pollingStartedAtRef = useRef<number | null>(seededJob ? timing.now() : null);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  const shownStatus = job?.status ?? null;
-  useEffect(() => { onJobStatusChange?.(shownStatus); }, [onJobStatusChange, shownStatus]);
-
-  /*
-   * `router.refresh()` and revalidation hand the card a new seed object with the same content, so the card
-   * resets only when the seeded job, its status, the viewer's retry right or whose it is changes. A seed that disappears
-   * (the job completed, so it is no longer seeded) leaves this session's job, and its review link, in place.
-   */
-  const seededKey = seededJob ? `${seededJob.job.jobId}:${seededJob.job.status}:${seededJob.job.canRetry}:${seededJob.job.initiatedByViewer}` : null;
-  useEffect(() => {
-    if (!seededJob) return;
-    setJob(seededJob.job);
-    activeJobIdRef.current = seededJob.job.jobId;
-    setTimedOut(false);
-    setFormError(null);
-    setStartError(null);
-    pollingStartedAtRef.current = timing.now();
-    setAnnouncement(statusCopy[seededJob.job.status]);
-    // Keyed on the seed's content, not on the object (see above); `seededJob` is this render's seed.
-  }, [seededKey]);
-
-  useEffect(() => {
-    if (!job || job.status === 'completed' || job.status === 'failed' || timedOut) return;
-    if (pollingStartedAtRef.current === null) pollingStartedAtRef.current = timing.now();
-    const remaining = timing.timeoutMs - (timing.now() - pollingStartedAtRef.current);
-    if (remaining <= 0) {
-      setTimedOut(true);
-      setAnnouncement('Questionnaire generation polling timed out');
-      return;
-    }
-    const polledJobId = job.jobId;
-    const byRequest = job.initiatedByViewer !== true;
-    const handle = timing.setTimeout(() => {
-      if (!mountedRef.current || requestInFlightRef.current) return;
-      requestInFlightRef.current = true;
-      void pollJob(requestId, polledJobId, byRequest).then((result) => {
-        if (!mountedRef.current || activeJobIdRef.current !== polledJobId) return;
-        if (!result.ok) {
-          setFormError(result.formError);
-          setAnnouncement('Questionnaire generation status could not be checked');
-          return;
-        }
-        setFormError(null);
-        const { entry } = result;
-        if (!entry) {
-          /* The server no longer holds a job for this request (D-26: jobs stay in the server process). */
-          activeJobIdRef.current = null;
-          setJob(null);
-          setAnnouncement('');
-          return;
-        }
-        activeJobIdRef.current = entry.job.jobId;
-        setJob((current) => {
-          if (current?.jobId !== entry.job.jobId || current.status !== entry.job.status) setAnnouncement(statusCopy[entry.job.status]);
-          return entry.job;
-        });
-      }).finally(() => {
-        requestInFlightRef.current = false;
-        /*
-         * WR-202: always schedule the next check. A tick that found this check in flight was skipped, and the
-         * job shown may have changed meanwhile (a refreshed seed); the effect re-reads whichever job is shown,
-         * and stops for none, a completed or failed job, or the timeout.
-         */
-        if (mountedRef.current) setPollCycle((current) => current + 1);
-      });
-    }, Math.min(timing.pollIntervalMs, remaining));
-    return () => timing.clearTimeout(handle);
-  }, [job, pollCycle, requestId, timedOut, timing]);
+  const generation = useGenerationJob<QuestionnaireGenerationJob>({
+    aiPolicy, name: 'Questionnaire generation', onJobStatusChange, operation: 'questionnaireGeneration', requestId, seededJob, statusCopy, timing,
+    check: (jobId, byRequest) => pollJob(requestId, jobId, byRequest),
+  });
+  const { announcement, checkAgain, formError, job, pending, startError, timedOut } = generation;
 
   /** Starts generation; resolves `true` once a job exists, `false` when nothing started. */
   async function start(replaceUnansweredQuestionnaire: boolean): Promise<boolean> {
-    /*
-     * A failed job is terminal, so starting again from that state is the only
-     * way forward. Everything else stays blocked while a job is live.
-     */
-    if (requestInFlightRef.current || pending || (job && job.status !== 'failed')) return false;
-    requestInFlightRef.current = true;
-    setPending(true);
-    setFormError(null);
-    setStartError(null);
+    if (!generation.canStart()) return false;
+    generation.clearErrors();
     setReplacementError(null);
-    const sent = ownRequest ? '' : instruction.trim() === '' ? '' : instruction;
+    const sent = ownRequest || instruction.trim() === '' ? '' : instruction;
     const tooLong = instructionTooLongLine(sent.length);
+    setInstructionError(tooLong);
     if (tooLong) {
-      requestInFlightRef.current = false;
-      setPending(false);
-      setInstructionError(tooLong);
       instructionRef.current?.focus();
       return false;
     }
-    setInstructionError(null);
-    const result = await settleGenerationAction('questionnaireGeneration', () => startQuestionnaireGenerationAction(sent ? { requestId, replaceUnansweredQuestionnaire, instruction: sent } : { requestId, replaceUnansweredQuestionnaire }));
-    /* WR-408, IN-303: a refusal by the AI data policy names the classification and the approved limit as they stand. */
-    const refusal = result.ok ? null : await generationRefusalMessage({ requestId, formError: result.formError, reason: servedReason(result), servedPolicy: aiPolicy });
-    requestInFlightRef.current = false;
-    if (!mountedRef.current) return false;
-    setPending(false);
-    if (!result.ok) {
-      const reason = servedReason(result);
-      if (reason !== undefined && INSTRUCTION_REASONS.has(reason)) {
-        setInstructionError(result.formError);
-        instructionRef.current?.focus();
-      } else if (replaceUnansweredQuestionnaire) setReplacementError(refusal ?? result.formError);
-      else setStartError(refusal ?? result.formError);
-      setAnnouncement('Questionnaire generation could not be started');
-      return false;
-    }
+    const started = await generation.start(
+      () => startQuestionnaireGenerationAction(sent ? { requestId, replaceUnansweredQuestionnaire, instruction: sent } : { requestId, replaceUnansweredQuestionnaire }),
+      (refusal) => {
+        if (refusal.reason !== undefined && INSTRUCTION_REASONS.has(refusal.reason)) {
+          setInstructionError(refusal.formError);
+          instructionRef.current?.focus();
+        } else if (replaceUnansweredQuestionnaire) setReplacementError(refusal.message);
+        else generation.showRefusal(refusal);
+      },
+    );
+    if (!started) return false;
     setInstruction('');
     if (ownerKey) writeSessionDraft(replaceUnansweredQuestionnaire ? 'replacement-instruction' : 'generation-instruction', ownerKey, requestId, '');
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    activeJobIdRef.current = result.data.jobId;
-    /* A start hands back the request's active job, which a colleague may have started; the job says whose it is (§12.5, §13). */
-    setJob(result.data);
-    setAnnouncement(statusCopy[result.data.status]);
     return true;
   }
 
@@ -330,38 +200,7 @@ export function QuestionnaireGenerationJob({
     if (!(await start(true))) throw new Error('Questionnaire replacement did not start');
   }
 
-  async function retry() {
-    if (!job || job.status !== 'failed' || requestInFlightRef.current || pending) return;
-    requestInFlightRef.current = true;
-    setPending(true);
-    setFormError(null);
-    setStartError(null);
-    const result = await settleGenerationAction('questionnaireGeneration', () => retryQuestionnaireGenerationJobAction({ jobId: job.jobId }));
-    /* IN-104: Strapi refuses a retry by the AI data policy as it refuses an enqueue, so it reads the same way. */
-    const refusal = result.ok ? null : await generationRefusalMessage({ requestId, formError: result.formError, reason: servedReason(result), servedPolicy: aiPolicy });
-    requestInFlightRef.current = false;
-    if (!mountedRef.current) return;
-    setPending(false);
-    if (!result.ok) {
-      setStartError(refusal ?? result.formError);
-      setAnnouncement('Questionnaire generation could not be retried');
-      return;
-    }
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    activeJobIdRef.current = result.data.jobId;
-    /* D-18, G-3: a retry is the retrying analyst's attempt, so the served job is now the viewer's own. */
-    setJob(result.data);
-    setAnnouncement(statusCopy[result.data.status]);
-  }
-
-  function checkAgain() {
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    setFormError(null);
-    setAnnouncement('Checking the current questionnaire generation status');
-    setPollCycle((current) => current + 1);
-  }
+  const retry = () => generation.retry((jobId) => retryQuestionnaireGenerationJobAction({ jobId }));
 
   const generate = <Button disabled={pending} onClick={() => void start(false)} type="button"><Sparkles aria-hidden="true" />{pending ? 'Starting questionnaire generation…' : 'Generate questionnaire'}</Button>;
   /*

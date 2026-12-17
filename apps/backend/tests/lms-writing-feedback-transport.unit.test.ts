@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CsrmAiProviderError, requestJsonCompletion, type CsrmAiOperationConfig, type WritingCompletionOptions } from "../src/csrm/openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion, type CompletionConfig, type WritingCompletionOptions } from "../src/platform/ai/openai-compatible-client";
 
 // An injected fetch: no socket, no external service. Each case scripts one provider response.
 type Scripted = { status?: number; body?: unknown; raw?: string; headers?: Record<string, string>; chunks?: string[]; hang?: boolean };
@@ -45,7 +45,7 @@ async function withLogSpy<T>(run: (lines: string[]) => Promise<T>): Promise<T> {
   }
 }
 
-const config = (patch: Partial<CsrmAiOperationConfig> = {}): CsrmAiOperationConfig => ({
+const config = (patch: Partial<CompletionConfig> = {}): CompletionConfig => ({
   baseURL: "https://writing.example.test/v1", apiKey: "test-key", model: "writer", maxOutputTokens: 2000, requestTimeoutMs: 20_000,
   structuredOutputMode: true, providerLabel: "openai-compatible", reasoningEffort: "", completionTranscriptDiagnostics: true, ...patch,
 });
@@ -62,7 +62,7 @@ const call = (options: WritingCompletionOptions = writing(), operation = config(
 });
 async function failsWith(code: string, promise: Promise<unknown>) {
   await assert.rejects(promise, (error: unknown) => {
-    assert.ok(error instanceof CsrmAiProviderError);
+    assert.ok(error instanceof CompletionProviderError);
     assert.equal(error.code, code);
     assert.equal(error.diagnostic, undefined, "writing errors carry no diagnostic");
     for (const forbidden of [SECRET_ESSAY, SECRET_OUTPUT, "writing.example.test", "writer"]) assert.equal(error.message.includes(forbidden), false);

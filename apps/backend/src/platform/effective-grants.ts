@@ -1,4 +1,4 @@
-import { isRegisteredSourceServiceUser } from "../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "./source-services";
 import { isApplicationEnabled, isApplicationUsable, isKnownApplication } from "./application-config";
 import { grantCacheFor } from "./grant-cache";
 

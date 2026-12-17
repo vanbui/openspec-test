@@ -1,4 +1,4 @@
-import { sendStoredFile, type DownloadContext } from "../../../csrm/files/send-stored-file";
+import { sendStoredFile, type DownloadContext } from "../../../platform/files/send-stored-file";
 import { AssessmentWorkflowError } from "../../csrm-assessment/services/assessment-workflow";
 import {
   listTreatmentEvidence,

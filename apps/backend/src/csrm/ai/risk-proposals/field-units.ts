@@ -13,7 +13,7 @@
  * The Accept rule reads Phase 12's `acceptProposalAllowed`, the one configuration point Phase 22 takes over, and the
  * caller's planned-control boolean from Phase 12's `riskHasPlannedControl`; there is no second predicate (D-38).
  */
-import { RISK_AI_FIELDS } from "../../../api/csrm-assessment/services/ai-provenance";
+import { RISK_AI_FIELDS } from "../ai-provenance";
 import { normaliseHistoryValue } from "../../risk-history-changes";
 import { acceptProposalAllowed, deriveRating, isConsequence, isLikelihood, isRiskRating, type RiskRating } from "../../risk-scale";
 

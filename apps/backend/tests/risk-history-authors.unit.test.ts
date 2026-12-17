@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { latestFieldChangeAuthors } from "../src/api/csrm-risk-history-event/services/risk-history";
+import { latestFieldChangeAuthors } from "../src/csrm/risk-history";
 
 /*
  * 18-REVIEW BB-05: the conflict list's who and when is a narrative read inside the assessment's lock, so it is bounded:

@@ -18,7 +18,7 @@ New applications get their own folder under `apps/`, their own `README.<APP>.md`
 | Shared backend | `apps/backend` | Strapi API for every application. Owns persistence, workflow transitions and authorisation: IdamBox Role → Function → FunctionAPI grants and record-level access. See [Backend README](apps/backend/README.md). |
 | Authentication | `docker/keycloak` | Keycloak signs people in over OIDC. It does not hold authorisation roles. |
 | Identity provisioning | `docker/midpoint` | midPoint provisions IdamBox Users from a customer's Identity Source into Strapi over SCIM 2.0 ([ADR 0005](docs/adr/0005-midpoint-identity-engine-and-strapi-scim.md)). |
-| Shared packages | `packages/` | `design-tokens`, `web-auth`, `strapi-client`, `eslint-config`, `typescript-config` and `online-test-grading`. |
+| Shared packages | `packages/` | `design-tokens`, `web-auth`, `strapi-client`, `eslint-config`, `typescript-config`, `math-markdown`, `online-test-grading`, `risk-table-view` and `performance-metrics`. |
 | Local services | `docker/` | Keycloak, midPoint, ClamAV and Mailpit for local development. See [Local Docker services](docker/README.md). |
 | Demo environment | `infra/demo`, `docker/` | Single-instance Compose deployment on AWS, managed with Terraform ([ADR 0011](docs/adr/0011-single-instance-compose-for-demo-environment.md)). See [Demo environment](infra/demo/README.md). |
 
@@ -52,7 +52,7 @@ The backend test suite (`pnpm --dir apps/backend test`) is part of every applica
 
 - Engineering rules for people and coding agents are in [AGENTS.md](AGENTS.md).
 - Work is planned in GSD workstreams, one per application plus the `iam` and `demo` platform workstreams, under `.planning/workstreams/`. The shared-backend rules are in `.planning/PROJECT.md`, "GSD Workstreams".
-- Architecture decisions are recorded in [docs/adr/](docs/adr/). Domain terminology is in [CONTEXT.md](CONTEXT.md).
+- Architecture decisions are recorded in [docs/adr/](docs/adr/). Domain terminology is listed in [CONTEXT-MAP.md](CONTEXT-MAP.md).
 - Issues are tracked in GitHub Issues on `bproton-dev/csrm`.
 
 ## License

@@ -13,7 +13,7 @@ import {
   type ProposalItemState,
 } from "../src/csrm/ai/proposal-items";
 import { riskDecisionPayloads } from "../src/csrm/ai/risk-proposals/risk-proposal-envelope";
-import { questionnaireDecisionPayloads } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-envelope";
+import { questionnaireDecisionPayloads } from "../src/csrm/ai/questionnaire-proposal-envelope";
 
 /*
  * Phase 15 D-20 and D-24, the approved amendment "Decision event v2 and item states": an item's state is a pure fold

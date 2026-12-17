@@ -2,7 +2,7 @@ import type { Knex } from "knex";
 
 import { isActiveRisk } from "../../../csrm/active-risk";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
-import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../../../platform/source-services";
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { HUMAN_SECURITY_ANALYST_ROLE_NAME, type RoleGrant } from "../../../policies/csrm-authorization";
@@ -24,7 +24,7 @@ import {
   type AssignmentViewAction,
 } from "./request-assignment-policy";
 import { withRequestLock, type RequestLockStrapi } from "./request-lock";
-import { projectPerson, resolvePeople, type Person, type RequestPeopleStrapi } from "./request-people";
+import { projectPerson, resolvePeople, type Person, type RequestPeopleStrapi } from "../../../csrm/people/request-people";
 
 /*
  * PUT /api/v1/assessment_requests/{requestId}/assignee (Phase 13 D-05, D-08, D-09): the only writer of a request's

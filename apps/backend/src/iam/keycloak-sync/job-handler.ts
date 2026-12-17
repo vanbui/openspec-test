@@ -2,10 +2,10 @@ import type { Core } from "@strapi/strapi";
 import { KeycloakAdminClient, KeycloakRevocationError } from "../../keycloak/admin-client";
 import { readJobRunnerConfig } from "../../platform/jobs/config";
 import { JOB_UID } from "../../platform/jobs/contracts";
-import { createJobRegistry, defineJobHandler, keycloakJobEligible, type RegisteredJobHandler } from "../../platform/jobs/registry";
+import { createJobRegistry, defineJobHandler, type RegisteredJobHandler } from "../../platform/jobs/registry";
 import { createJobTransitions } from "../../platform/jobs/transitions";
 import { checkCoordination, withIdentityUserLock } from "../identity/user-lock";
-import { readKeycloakSyncConfig, type KeycloakSyncConfig } from "./config";
+import { keycloakJobEligible, readKeycloakSyncConfig, type KeycloakSyncConfig } from "./config";
 import { parseDeactivationPayload } from "./outbox";
 
 type RevocationClient = Pick<KeycloakAdminClient, "disableUser" | "endUserSessions">;

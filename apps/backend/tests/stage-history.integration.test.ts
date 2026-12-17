@@ -10,7 +10,7 @@ import { startAuthorizationHttpHarness, stageRows } from "./helpers/strapi-http-
  * move a request into, inside their own transactions, at their own instants.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const STAGE_UID = "api::csrm-stage-transition.csrm-stage-transition";

@@ -2,93 +2,28 @@ import { seedMemberships } from "./lms-membership-fixture";
 import assert from "node:assert/strict";
 import { stopBackgroundJobWorker } from "./background-job-worker";
 import fs from "node:fs";
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { Core } from "@strapi/strapi";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../../src/keycloak/development-fixture-subjects";
 import { createApplicationAccessTokenVerifier } from "../../src/keycloak/access-token-verifier";
 import { createDisposableDatabase } from "./lms-disposable-database";
+import { compileBackendOnce } from "./backend-build";
 
 export const repositoryDir = path.resolve(__dirname, "..", "..", "..", "..", "..", "..");
 const backendDir = path.join(repositoryDir, "apps/backend");
-type Operation = { row: string; method: string; path: string; handler: string; routeFiles: string[]; controllerFile: string; functionAPI: string | null };
-const record = fs.readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-endpoint-contract.md"), "utf8");
-export const reviewedLmsOperations = (JSON.parse(record.match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: Operation[] }).operations;
-type MembershipRecord = {
-  method: string; path: string; wirePath: string; operationKey: string; operationId: string;
-  handler: string; routeFiles: string[]; functionAPI: { id: string; functionId: string; roleIds: string[] };
-  scope: { resource: string; kind: string; params: string[]; student: string; tutor: string };
+type Operation = {
+  row: string; operationId: string; functionId?: string; method: string; path: string; specPath: string; record: string; access: "platform" | "grant" | "public" | "exam";
+  functionAPI: string | null; roles: string[]; handler: string; routeFile: string; controllerFile: string;
+  scope: Record<string, string | null>; projection: string;
+  request: { schema: WireSchema } | null; response: { name: string } | null; errors: number[];
 };
-export const approvedMembership = (JSON.parse(fs.readFileSync(path.join(repositoryDir,
-  "docs/contract-gaps/lms-shell-membership.md"), "utf8").match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: MembershipRecord[] }).operations[0];
-assert.equal(approvedMembership.operationKey, "GET:/api/v1/lms/me/membership");
+/** Every approved LMS operation, read from the register by the same code as the contract check (docs/adr/0016). */
+export const lmsOperations = (require(path.join(repositoryDir, "scripts/contract/lms-operations.mjs")) as { lmsOperations(): Operation[] }).lmsOperations();
+export const operationKey = (operation: { method: string; path: string }) => `${operation.method}:${operation.path}`;
+export const approvedMembership = lmsOperations.find(operation => operation.row === "membership")!;
+assert.equal(operationKey(approvedMembership), "GET:/api/v1/lms/me/membership");
 assert.equal(approvedMembership.operationId, "getLmsMeMembership");
-const membershipOperation: Operation = { row: "membership", method: approvedMembership.method,
-  path: approvedMembership.wirePath, handler: approvedMembership.handler,
-  routeFiles: ["apps/backend/src/api/lms-class/routes/academic.ts"], controllerFile: "apps/backend/src/api/lms-class/controllers/academic.ts",
-  functionAPI: approvedMembership.functionAPI.id };
-/** Reuse the contract reader so all route consumers refuse partial activation identically. */
-export function readApprovedTestDetailOperation(): (Operation & { specPath: string; operationId: string; role: string[]; ownerPlan: string; response: { name: string } }) | null {
-  const result = JSON.parse(execFileSync(process.execPath,
-    [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--register"],
-    { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 }));
-  return result.testDetail;
-}
-/** The approved feedback request activation's composed schemas, verified by the same checker; null while inactive. */
-export function readApprovedFeedbackSchemas(): Record<string, unknown> | null {
-  const result = JSON.parse(execFileSync(process.execPath,
-    [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--register"],
-    { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 }));
-  return result.feedback ? result.feedback.schemas : null;
-}
-/**
- * Amendment 2 (docs/contract-gaps/lms-enrolment-approval-amendment-2.md), question 2 (A): the admin approve response
- * gains one optional field. Same approval rule and property as scripts/lms/check-phase4-contract.mjs
- * (`passwordSetupAddition`, `PASSWORD_SETUP_PROPERTY`); null without the operator's approval line.
- */
-export function readApprovedPasswordSetupSchemas(ledgerSchemas: Record<string, unknown>): Record<string, unknown> | null {
-  const file = path.join(repositoryDir, "docs/contract-gaps/lms-enrolment-approval-amendment-2.md");
-  if (!fs.existsSync(file)) return null;
-  const lines = fs.readFileSync(file, "utf8").split("\n").filter(line => line.startsWith("Operator approval:"));
-  if (lines.length !== 1 || !/^Operator approval: approved — [^—]+ — \d{4}-\d{2}-\d{2} — .*question 2: A\b/.test(lines[0])) return null;
-  type Schema = { properties: { data: { properties: Record<string, unknown> } } };
-  const schema = ledgerSchemas.LmsAdminApproveEnrolmentResponse as Schema;
-  return { LmsAdminApproveEnrolmentResponse: { ...schema, properties: { ...schema.properties, data: { ...schema.properties.data,
-    properties: { ...schema.properties.data.properties, passwordSetup: { type: "string", enum: ["sent", "failed", "not-configured"],
-      description: "lms-enrolment-approval-amendment-2: what the approval did about the learner's password-setup email; absent on an idempotent replay." } } } } } };
-}
-const testDetailOperation = readApprovedTestDetailOperation();
-/** Approved Phase 16 additions (docs/contract-gaps/lms-phase-16-student-clarity.md), read through the same checker. */
-export const readApprovedPhase16Operations = () => phase16Operations;
-const phase16Operations = (JSON.parse(execFileSync(process.execPath,
-  [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--register"],
-  { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })).phase16Operations ?? []) as Operation[];
-/** Approved Phase 17 additions (docs/contract-gaps/lms-phase-17-*.md), read through the same checker. */
-const phase17Result = JSON.parse(execFileSync(process.execPath,
-  [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--register"],
-  { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })) as { phase17Operations?: Operation[]; phase17Grants?: { id: string; url: string }[]; phase17MatrixRows?: { row: string; role: string[]; scope: Record<string, string | null> }[] };
-const phase17Operations = (phase17Result.phase17Operations ?? []) as Operation[];
-export const readApprovedPhase17Operations = () => phase17Operations;
-/** FunctionAPIs Phase 17 adds to existing operations (lms-phase-17-tutor-workspace item 5). */
-export const readApprovedPhase17Grants = () => phase17Result.phase17Grants ?? [];
-/** Approved Phase 19 additions (docs/contract-gaps/lms-phase-19-timetable-attendance.md), read through the same checker. */
-const phase19Operations = ((phase17Result as { phase19Operations?: Operation[] }).phase19Operations ?? []) as Operation[];
-export const readApprovedPhase19Operations = () => phase19Operations;
-/** Approved Phase 20 additions (docs/contract-gaps/lms-phase-20-families-consent.md), read through the same checker. */
-const phase20Operations = ((phase17Result as { phase20Operations?: Operation[] }).phase20Operations ?? []) as Operation[];
-export const readApprovedPhase20Operations = () => phase20Operations;
-/** Approved rows include pending work; mounted consumers use only the closed served subset. */
-export const readApprovedPhase21Operations = () => (phase17Result as { phase21Operations?: Operation[] }).phase21Operations ?? [];
-export const readServedPhase21Operations = () => (phase17Result as { phase21ServedOperations?: Operation[] }).phase21ServedOperations ?? [];
-const phase17MatrixRows = new Map((phase17Result.phase17MatrixRows ?? []).map(row => [row.row, row]));
-export const approvedExamOperations = (JSON.parse(execFileSync(process.execPath,
-  [path.join(repositoryDir, "scripts/lms/check-phase4-contract.mjs"), "--register"],
-  { cwd: repositoryDir, encoding: "utf8", maxBuffer: 1024 * 1024 })).exams ?? []) as (Operation & {
-    operationId: string; specPath: string; role: string[]; ownerPlan: string; response: { name: string };
-  })[];
-/** The independently checked media row never joins the original four exam envelopes or Admin rows. */
-export const approvedExamMediaOperations = (phase17Result as { examMediaOperations?: (Operation & { operationId: string; specPath: string })[] }).examMediaOperations ?? [];
 export type ReviewedRoute = { method: string; path: string; handler: unknown; config?: { auth?: unknown; policies?: unknown[] } };
 type Api = { routes?: Record<string, { type?: string; routes?: ReviewedRoute[] } | ReviewedRoute[]> };
 
@@ -97,7 +32,7 @@ const routePath = (value: string) => value.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
 /** Missing future rows are allowed here; the final contract gate requires the complete ledger. */
 export function assertReviewedLmsRoute(apiName: string, routerName: string, route: ReviewedRoute, mounted = false): void {
   const file = `apps/backend/src/api/${apiName}/routes/${routerName}.ts`;
-  const operation = [...reviewedLmsOperations, membershipOperation, ...(testDetailOperation ? [testDetailOperation] : []), ...phase16Operations, ...phase17Operations, ...phase19Operations, ...phase20Operations, ...readServedPhase21Operations(), ...approvedExamOperations, ...approvedExamMediaOperations].find((entry) => entry.routeFiles.includes(file)
+  const operation = lmsOperations.find((entry) => entry.routeFile === file
     && entry.method === route.method && entry.path === `/api${routePath(route.path)}`);
   assert.ok(operation, `Unreviewed LMS route: ${file} ${route.method} ${route.path}`);
   assert.equal(route.handler, operation.handler, `Handler drift: ${operation.row}`);
@@ -113,8 +48,8 @@ export function assertReviewedLmsRoute(apiName: string, routerName: string, rout
       { name: "global::lms-record-scope", config: { operation: `${operation.method}:${operation.path}` } },
     ]);
   } else {
-    const exam = [...approvedExamOperations, ...approvedExamMediaOperations].some(row => row.row === operation.row);
-    assert.ok(exam || ["44", "45", "46", "family-enrolment"].includes(operation.row), "Only reviewed public rows bypass bearer admission");
+    const exam = operation.access === "exam";
+    assert.ok(exam || operation.access === "public", "Only reviewed public rows bypass bearer admission");
     assert.equal(route.config?.auth, false);
     assert.deepEqual(policies, exam ? [app, "global::lms-exam-token"] : [app]);
   }
@@ -199,14 +134,14 @@ export async function bootLmsEndpointRuntime(label: string, environment: Record<
       compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
       createStrapi: (options: { appDir: string; distDir: string }) => Core.Strapi;
     };
-    const compiled = await pkg.compileStrapi({ appDir: backendDir });
+    const compiled = await compileBackendOnce(backendDir, pkg.compileStrapi);
     instance = pkg.createStrapi(compiled);
     const strapi = instance;
     const auth = strapi.get("auth");
     const register = auth.register.bind(auth);
-    auth.register = (type: string, strategy: ReturnType<typeof import("../../src/platform/keycloak-auth-strategy").createKeycloakAuthStrategy>) => {
+    auth.register = (type: string, strategy: ReturnType<typeof import("../../src/keycloak/auth-strategy").createKeycloakAuthStrategy>) => {
       if (type === "content-api" && strategy.name === "idambox-keycloak") {
-        const { createKeycloakAuthStrategy } = require(path.join(compiled.distDir, "src/platform/keycloak-auth-strategy.js")) as typeof import("../../src/platform/keycloak-auth-strategy");
+        const { createKeycloakAuthStrategy } = require(path.join(compiled.distDir, "src/keycloak/auth-strategy.js")) as typeof import("../../src/keycloak/auth-strategy");
         strategy = createKeycloakAuthStrategy(strapi, verify);
       }
       return register(type, strategy);
@@ -290,13 +225,8 @@ type WireSchema = {
   anyOf?: WireSchema[]; oneOf?: WireSchema[]; allOf?: WireSchema[]; pattern?: string; format?: string;
   minimum?: number; maximum?: number; minLength?: number; maxLength?: number; maxItems?: number; uniqueItems?: boolean;
 };
-type LedgerOperation = Operation & {
-  role: string[]; scope: Record<string, string | null>; projection: string; specPath: string | null;
-  request: { schema: WireSchema } | null; response: { name?: string }; errors: number[];
-};
-export const lmsLedger = [...reviewedLmsOperations.filter(operation => operation.row !== "47").map(operation => phase17MatrixRows.has(operation.row)
-  ? { ...operation, role: phase17MatrixRows.get(operation.row)!.role, scope: phase17MatrixRows.get(operation.row)!.scope } : operation),
-...(testDetailOperation ? [testDetailOperation] : []), ...phase16Operations, ...phase17Operations, ...phase19Operations, ...phase20Operations, ...readServedPhase21Operations()] as LedgerOperation[];
+/** The operations that the authorization matrix answers for, in its order: membership and the exam link have their own tests. */
+export const lmsLedger = lmsOperations.filter(operation => operation.access !== "exam" && operation !== approvedMembership);
 const openApi = JSON.parse(fs.readFileSync(path.join(repositoryDir, "docs/references/specification.json"), "utf8")) as {
   paths: Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: WireSchema }> }> }>>;
   components: { schemas: Record<string, WireSchema> };
@@ -307,7 +237,7 @@ export function assertLmsMatrixLedger(rows: LmsMatrixRow[]): void {
   assert.deepEqual(rows.map(({ row, method, path: route, security, functionAPI, scope, projection }) =>
     ({ row, method, path: route, security, functionAPI, scope, projection })), lmsLedger.map(operation => ({
     row: operation.row, method: operation.method, path: operation.path,
-    security: operation.row === "47" ? "admin" : operation.functionAPI ? "bearer+grant" : "public",
+    security: operation.functionAPI ? "bearer+grant" : "public",
     functionAPI: operation.functionAPI, scope: operation.scope, projection: operation.projection,
   })), "matrix must equal the entire approved ledger in order");
 }
@@ -360,7 +290,7 @@ export function assertLmsWireSchema(schema: WireSchema, value: unknown, location
   }
 }
 
-export async function assertLmsResponse(operation: LedgerOperation, response: Response, expected: number, bytes?: Buffer): Promise<unknown> {
+export async function assertLmsResponse(operation: Operation, response: Response, expected: number, bytes?: Buffer): Promise<unknown> {
   if (operation.row.startsWith("admin-export-") && expected === 200) {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
@@ -383,11 +313,9 @@ export async function assertLmsResponse(operation: LedgerOperation, response: Re
     return body;
   }
   const value: unknown = JSON.parse(body);
-  const pathItem = operation.specPath ? openApi.paths[operation.specPath]?.[operation.method.toLowerCase()] : undefined;
-  // Admin intentionally has no content-API OpenAPI path; its named response is in the shared contract.
+  const pathItem = openApi.paths[operation.specPath]?.[operation.method.toLowerCase()];
   const schema = expected === 503 ? openApi.components.schemas.LmsError
-    : operation.row === "47" ? openApi.components.schemas[operation.response.name!]
-      : pathItem?.responses[String(expected)]?.content?.["application/json"]?.schema;
+    : pathItem?.responses[String(expected)]?.content?.["application/json"]?.schema;
   assert.ok(schema, `${operation.row}: missing OpenAPI response schema`);
   assertLmsWireSchema(schema, value, `row ${operation.row}`);
   return value;
@@ -569,7 +497,7 @@ async function buildLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:
     one, two, tutor, module, homework, criterion, pair, stable, submitted, set, item, lead, campus, secondLead, secondCampus, makeTest, adminReadClass,
     linkDual: (linked: boolean) => seedMemberships(strapi, () => docs(CLASS).update({ documentId: classA.documentId,
       data: { tutors: { [linked ? "connect" : "disconnect"]: [dual.documentId] } } })),
-    prepare: async (operation: LedgerOperation, actor: LmsMatrixActor): Promise<LmsMatrixRequest> => {
+    prepare: async (operation: Operation, actor: LmsMatrixActor): Promise<LmsMatrixRequest> => {
       const row = operation.row;
       const ids: Record<string, string> = { classId: classA.documentId, moduleId: module.documentId, homeworkId: homework.documentId,
         announcementId: announcement.documentId, materialId: material.documentId, fileId: file.documentId,
@@ -824,8 +752,8 @@ async function buildLmsMatrixFixtures(runtime: EndpointRuntime, t: import("node:
       if (operation.scope.kind === "collection" && ["06", "08", "11", "13", "17", "39"].includes(row)) route += `?classId=${classA.documentId}`;
       let bearer = tokens[actor];
       if (actor === "appDisabled" && row.startsWith("admin-")) bearer = tokens.administratorOne;
-      else if (actor === "appDisabled") bearer = row === "47" ? tokens.adminPermitted : operation.functionAPI
-        ? (operation.role.includes("Tutor") && !operation.role.includes("Student") ? tokens.tutor : tokens.student1) : undefined;
+      else if (actor === "appDisabled") bearer = operation.functionAPI
+        ? (operation.roles.includes("Tutor") && !operation.roles.includes("Student") ? tokens.tutor : tokens.student1) : undefined;
       if (row === "admin-preview-import") {
         const form = new FormData();
         form.set("data", JSON.stringify({ requestId: require("node:crypto").randomUUID(), kind: "STUDENTS" }));

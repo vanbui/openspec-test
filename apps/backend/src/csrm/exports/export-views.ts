@@ -69,7 +69,7 @@ import {
   type MyRiskAssessmentQuery,
   type MyRiskAssessmentViewer,
 } from "../../api/csrm-assessment/services/assessment-participation-repository";
-import type { AssessmentStage, ParticipantPart } from "../../api/csrm-assessment/services/assessment-participation";
+import type { AssessmentStage, ParticipantPart } from "../assessment-participation";
 import { isActiveRisk } from "../active-risk";
 import type { AdministrationKind } from "../../api/csrm-administration/services/administration-config";
 import {
@@ -451,9 +451,9 @@ const NO_VIEWER = Object.freeze({ documentId: "", humanAnalyst: false, eligibleH
 export function requestsExportView(strapi: unknown): ListExportView<AnalystReviewExportQuery, RequestListExportRow> {
   const meta = exportViewMeta("requests");
   const repository = createReviewQueueRepository(strapi);
-  let activeSnapshot: readonly string[] | null = null;
-  // As the list reads it: only the two queues that read active questionnaire generation take the registry's snapshot.
-  const activeIds = (bucket: string): readonly string[] => {
+  let activeSnapshot: Promise<readonly string[]> | null = null;
+  // As the list reads it: only the two queues that read active questionnaire generation take the active jobs' snapshot.
+  const activeIds = async (bucket: string): Promise<readonly string[]> => {
     if (bucket !== "generation-in-progress" && bucket !== "requires-attention") return [];
     activeSnapshot ??= activeQuestionnaireGenerationRequestIds(strapi as never);
     return activeSnapshot;
@@ -507,11 +507,11 @@ export function requestsExportView(strapi: unknown): ListExportView<AnalystRevie
     },
     // Phase 21 (21-07; D-12): the stage and age band filters and the inStage order count to the pipeline's one today.
     async count({ read }, today) {
-      return read.kind === "outside-queue" ? 0 : repository.count(read, activeIds(read.bucket), today);
+      return read.kind === "outside-queue" ? 0 : repository.count(read, await activeIds(read.bucket), today);
     },
     async selectIds({ read }, limit, today) {
       if (read.kind === "outside-queue") return [];
-      return repository.selectPage({ ...read, pagination: { page: 1, pageSize: limit } }, activeIds(read.bucket), today);
+      return repository.selectPage({ ...read, pagination: { page: 1, pageSize: limit } }, await activeIds(read.bucket), today);
     },
     async hydrate(ids, _columns, today) {
       // The queue's own hydration (people as a documentId and a display name alone), in the batches it allows, each row's

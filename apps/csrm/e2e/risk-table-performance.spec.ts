@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-import { median, percentile } from '../src/lib/testing/performance-metrics';
+import { median, percentile } from '@idambox/performance-metrics';
 import { signInAs } from './helpers/navigation';
 import { createRiskTableAssessment, type RiskTableAssessment } from './helpers/risk-table-fixtures';
 

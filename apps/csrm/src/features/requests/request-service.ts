@@ -178,11 +178,6 @@ export async function readQueueInventoryLabels({ informationSystem, informationA
   return { informationSystem: name(systems), informationAsset: name(assets) };
 }
 
-// Compatibility for server-rendered routes. This is one bounded selector page,
-// not an inventory enumeration.
-export const listInformationSystems = searchInformationSystems;
-export const listInformationAssets = searchInformationAssets;
-
 export async function createRequest(input: RequestDraftInput): Promise<TransportResult<RequestMutationResult>> {
   try {
     const client = await createStrapiClient();

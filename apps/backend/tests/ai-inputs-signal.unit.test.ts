@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AI_RUN_OPERATIONS } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { AI_RUN_OPERATIONS } from "../src/csrm/ai/ai-run-record";
 import { buildAssessmentContext } from "../src/csrm/ai/assessment-context";
 import {
   CONTEXT_WIDE_AI_OPERATIONS,

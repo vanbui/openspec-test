@@ -54,7 +54,7 @@ import {
   RiskHistoryError,
   type RiskHistoryEventView,
   type RiskHistoryPage,
-} from "../../csrm-risk-history-event/services/risk-history";
+} from "../../../csrm/risk-history";
 
 type RecordValue = Record<string, unknown>;
 

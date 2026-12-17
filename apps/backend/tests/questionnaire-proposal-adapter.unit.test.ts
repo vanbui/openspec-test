@@ -6,8 +6,8 @@ import test from "node:test";
 import { NOT_SURE_CHOICE, isNotSureEquivalent, withCanonicalNotSure } from "../src/csrm/ai/not-sure-choice";
 import { QUESTIONNAIRE_PROPOSAL_CAPS, toQuestionnaireProposal, toQuestionRewriteProposal } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-adapter";
 import { deterministicQuestionnaireProposalProvider } from "../src/api/csrm-questionnaire/services/deterministic-questionnaire-proposal-provider";
-import { QuestionnaireGenerationJobFailure } from "../src/api/csrm-questionnaire/services/questionnaire-generation-registry";
-import type { QuestionnaireProposalV1 } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-envelope";
+import { AiJobFailure } from "../src/csrm/ai/ai-jobs";
+import type { QuestionnaireProposalV1 } from "../src/csrm/ai/questionnaire-proposal-envelope";
 import { fixtureQuestion, OFFSHORE_NOTE, proposalFixture, rewriteFixture, YES_NO_NOT_SURE, type FixtureQuestion } from "./helpers/questionnaire-proposal-fixture";
 
 /*
@@ -196,7 +196,7 @@ test("every select gets exactly one canonical Not sure: added last, canonicalise
 test("a structurally broken output fails the job with PROVIDER_OUTPUT_INVALID", () => {
   const fixture = proposalFixture();
   for (const raw of [null, {}, { schemaVersion: 2, items: [] }, { schemaVersion: 1, items: [{ kind: "add" }] }, { schemaVersion: 1, items: [], extra: true }]) {
-    assert.throws(() => toQuestionnaireProposal(raw, fixture.adapter), (error: unknown) => error instanceof QuestionnaireGenerationJobFailure && error.code === "PROVIDER_OUTPUT_INVALID");
+    assert.throws(() => toQuestionnaireProposal(raw, fixture.adapter), (error: unknown) => error instanceof AiJobFailure && error.code === "PROVIDER_OUTPUT_INVALID");
   }
 });
 

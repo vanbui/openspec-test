@@ -2,8 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/features/access/access-service', () => ({ getShellAccess: vi.fn(), createAccessService: vi.fn() }));
-vi.mock('@/lib/auth/session-adapter', () => ({ readPrivateToken: vi.fn(), currentSession: vi.fn(), privateAccessToken: vi.fn() }));
-import { currentSession, privateAccessToken, readPrivateToken } from '@/lib/auth/session-adapter';
+vi.mock('@/lib/auth/session-adapter', () => ({ readPrivateToken: vi.fn(), currentSession: vi.fn() }));
+import { currentSession, readPrivateToken } from '@/lib/auth/session-adapter';
 import { createAccessService } from '@/features/access/access-service';
 import { markingIdentity, createMarkingWorkspaceService, type MarkingAdmission } from './marking-service';
 import { markingDetailCapability, markingSaveCapability } from '@/features/access/route-registry';
@@ -82,8 +82,7 @@ describe('manual marking action boundary', () => {
 
 describe('fresh marking identity', () => {
   it('reads current access for every admission and fails closed after revocation', async () => {
-    vi.mocked(readPrivateToken).mockResolvedValue({ sub: 'person', jti: 'session' });
-    vi.mocked(privateAccessToken).mockReturnValue('fixture');
+    vi.mocked(readPrivateToken).mockResolvedValue({ sub: 'person', jti: 'session', accessToken: 'fixture', accessTokenExpiresAt: Number.MAX_SAFE_INTEGER });
     vi.mocked(currentSession).mockResolvedValue({ displayName: 'Tutor' });
     const read = vi.fn().mockResolvedValueOnce({ status: 'available', access }).mockResolvedValue({ status: 'refused' });
     vi.mocked(createAccessService).mockImplementation(() => read);
@@ -92,8 +91,7 @@ describe('fresh marking identity', () => {
     expect(createAccessService).toHaveBeenCalledTimes(2);
   });
   it('reports an expired session before any private transport', async () => {
-    vi.mocked(readPrivateToken).mockResolvedValue({ sub: 'person', jti: 'session' });
-    vi.mocked(privateAccessToken).mockReturnValue(null);
+    vi.mocked(readPrivateToken).mockResolvedValue({ sub: 'person', jti: 'session', accessToken: 'fixture', accessTokenExpiresAt: 0 });
     expect(await markingIdentity()).toEqual({ status: 'expired' });
   });
 });

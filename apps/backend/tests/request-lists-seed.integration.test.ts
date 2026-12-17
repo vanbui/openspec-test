@@ -5,6 +5,7 @@ import test, { after, before } from "node:test";
 
 import { BROWSER_REQUEST_LIST_PAIRS, seedRequestLists } from "../src/bootstrap/seed-request-lists";
 import { SEED_REQUEST_LIST_PAIRS } from "../src/bootstrap/seed-request-details";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 22 (22-10; D-19, D-12; ruling 8): the development request lists. With the CSRM UAT fixtures on, the seed lists
@@ -109,7 +110,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 });

@@ -1,4 +1,4 @@
-import { registeredSourceServiceUserDocumentIds } from "../../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../../platform/source-services";
 
 /**
  * The automation identity's analyst-shaped role (G-1: never assignable, never a human analyst). Defined here, so the

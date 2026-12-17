@@ -1,6 +1,6 @@
-import { serveMaterials, type MaterialContext } from "../../../lms/http/materials";
+import { serveClassRecords, type ClassRecordContext } from "../../../lms/http/class-records";
 
 export default {
-  listMaterials: (ctx: MaterialContext) => serveMaterials(strapi, ctx, "list-materials"),
-  getMaterial: (ctx: MaterialContext) => serveMaterials(strapi, ctx, "get-material"),
+  listMaterials: (ctx: ClassRecordContext) => serveClassRecords(strapi, ctx, "material", "list"),
+  getMaterial: (ctx: ClassRecordContext) => serveClassRecords(strapi, ctx, "material", "get"),
 };

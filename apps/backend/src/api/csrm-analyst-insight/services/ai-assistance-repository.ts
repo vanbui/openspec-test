@@ -1,8 +1,8 @@
 import type { Database } from "@strapi/database";
 
 import { RELEASED_REQUEST_STATUSES, REVIEWABLE_REQUEST_STATUSES } from "../../csrm-assessment-request/services/collection-scope";
-import { parseAssessmentAiProvenance, parseRiskAiProvenance } from "../../csrm-assessment/services/ai-provenance";
-import { parseRunDecisionsFor, parseRunProposalFor } from "../../csrm-ai-run/services/ai-run-record";
+import { parseAssessmentAiProvenance, parseRiskAiProvenance } from "../../../csrm/ai/ai-provenance";
+import { parseRunDecisionsFor, parseRunProposalFor } from "../../../csrm/ai/ai-run-record";
 import { applyActiveRisk } from "../../csrm-risk/services/risk-register";
 import { ACTIVE_RISK_FILTER } from "../../../csrm/active-risk";
 import {

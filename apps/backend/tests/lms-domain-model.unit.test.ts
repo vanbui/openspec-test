@@ -7,7 +7,7 @@ import type { Knex } from "knex";
 import { LMS_DATABASE_KEYS, preparePracticeRequestKeys } from "../src/lms/model/database-invariants";
 import { isPracticeRequestId, legacyPracticeRequestKey, practiceRequestKey, practiceRules } from "../src/lms/model/practice";
 import { bothEngines, bootLmsDomainRuntime } from "./helpers/lms-domain-runtime";
-import { approvedExamOperations, assertReviewedLmsRoute, bootLmsEndpointRuntime, readApprovedPhase17Operations, readApprovedPhase19Operations, readApprovedPhase20Operations, reviewedLmsOperations, readServedPhase21Operations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
+import { assertReviewedLmsRoute, bootLmsEndpointRuntime, lmsOperations, type ReviewedRoute } from "./helpers/lms-endpoint-runtime";
 
 import {
   LMS_COMPONENT_SCHEMA_PATHS,
@@ -395,9 +395,7 @@ test("every present LMS API has an approved UID, schema and only reviewed custom
     for (const entry of fs.readdirSync(directory)) {
       assert.ok(["content-types", "routes", "controllers"].includes(entry), `${name}/${entry}`);
       if (entry === "content-types") continue;
-      // The approved exam-link surface (08-05) is composed by the contract checker, not the frozen Phase 4 ledger.
-      // Phase 17's approved Tutor reads add one route and controller file (lms-class tutor.ts), read through the same checker.
-      const approved = new Set([...reviewedLmsOperations, ...approvedExamOperations, ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(), ...readApprovedPhase20Operations(), ...readServedPhase21Operations()].flatMap((operation) => entry === "routes" ? operation.routeFiles : [operation.controllerFile]));
+      const approved = new Set(lmsOperations.map((operation) => entry === "routes" ? operation.routeFile : operation.controllerFile));
       for (const filename of fs.readdirSync(path.join(directory, entry))) {
         const relative = `apps/backend/src/api/${name}/${entry}/${filename}`;
         assert.ok(approved.has(relative), `Unreviewed custom file: ${relative}`);
@@ -470,17 +468,21 @@ test("the route allowlist accepts the reviewed route and refuses CRUD, unknown o
 });
 
 test("only the three reviewed public routes may omit bearer admission; admin approval cannot enter content API", () => {
-  for (const operation of reviewedLmsOperations.filter((entry) => ["44", "45", "46", "47"].includes(entry.row))) {
-    const file = operation.routeFiles[0].split("/");
-    const route: ReviewedRoute = { method: operation.method, path: operation.path.replace(/^\/api/, "").replace(/\{([^}]+)\}/g, ":$1"),
-      handler: operation.handler, config: { auth: false, policies: [{ name: "global::idambox-app-enabled", config: { application: "lms" } }] } };
-    if (operation.row === "47") assert.throws(() => assertReviewedLmsRoute("lms-enrolment", "admin-routes", route));
-    else {
-      assertReviewedLmsRoute(file[4], file.at(-1)!.replace(/\.ts$/, ""), route);
-      route.config!.policies = [];
-      assert.throws(() => assertReviewedLmsRoute(file[4], file.at(-1)!.replace(/\.ts$/, ""), route));
-    }
+  const open = (operation: { method: string; path: string; handler: string }): ReviewedRoute => ({ method: operation.method,
+    path: operation.path.replace(/^\/api/, "").replace(/\{([^}]+)\}/g, ":$1"), handler: operation.handler,
+    config: { auth: false, policies: [{ name: "global::idambox-app-enabled", config: { application: "lms" } }] } });
+  const reviewed = lmsOperations.filter((operation) => ["44", "45", "46"].includes(operation.row));
+  assert.equal(reviewed.length, 3);
+  for (const operation of reviewed) {
+    const file = operation.routeFile.split("/");
+    const route = open(operation);
+    assertReviewedLmsRoute(file[4], file.at(-1)!.replace(/\.ts$/, ""), route);
+    route.config!.policies = [];
+    assert.throws(() => assertReviewedLmsRoute(file[4], file.at(-1)!.replace(/\.ts$/, ""), route));
   }
+  // The admin approval of the first contract (its row 47) never was a content route.
+  assert.throws(() => assertReviewedLmsRoute("lms-enrolment", "admin-routes",
+    open({ method: "POST", path: "/admin/lms/enrolments/{enrolmentId}/approve", handler: "admin::lms-enrolment.approve" })));
 });
 
 test("the disposable HTTP helper preserves signed bearer admission for both application clients", async () => {

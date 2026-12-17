@@ -5,7 +5,7 @@ import { isUtcDate, normalizeDateTime } from "../../../csrm/insights/utc-date";
 import { daysSinceSubmission, RELEASED_REQUEST_STATUSES, REVIEWABLE_REQUEST_STATUSES, type RequestStatus } from "./collection-scope";
 import { holderFor, loadLifecycleRoundFacts, projectRequestLifecycle, roundFactsOf, type LifecycleRoundFacts, type RequestHolder } from "./request-lifecycle";
 import { projectRequestRelationships, REQUEST_RELATIONSHIP_POPULATE } from "./relationship-scope";
-import { PERSON_FIELDS, projectRequestorAssignment } from "./request-people";
+import { PERSON_FIELDS, projectRequestorAssignment } from "../../../csrm/people/request-people";
 import {
   assessmentExists,
   countUnreadNotesByRequest,

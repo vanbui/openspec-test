@@ -106,7 +106,7 @@ following.
 **Broken Authentication and Session Management**
 
 - Access-token verification (`apps/backend/src/keycloak`,
-  `apps/backend/src/platform/keycloak-auth-strategy.ts`): issuer, audience,
+  `apps/backend/src/keycloak/auth-strategy.ts`): issuer, audience,
   algorithm, expiry, key source, and what happens when verification fails.
 - Development identity paths (`csrm-development-identity` middleware,
   development fixture subjects) that could be enabled in production.

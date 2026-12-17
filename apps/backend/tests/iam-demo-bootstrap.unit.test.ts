@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { applyDemoBootstrap, assertDemoStack, DEMO_IDENTITY_SOURCE, DEMO_STRAPI_ADMINISTRATOR, ensureStrapiAdministrator,
-  parseAdministratorPassword, parseDemoPersonas } from "../src/iam/demo/bootstrap-cli";
+  parseAdministratorPassword, parseDemoPersonas } from "../src/bootstrap/demo-cli";
 import * as sourceRegistration from "../src/iam/identity/source-registration";
 
 const ready = { NODE_ENV: "production", IDAMBOX_STACK: "local", IDAMBOX_KEYCLOAK_PROVISIONING: "true", IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION: "true" };

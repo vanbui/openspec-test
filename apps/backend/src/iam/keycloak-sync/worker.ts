@@ -2,9 +2,8 @@ import type { Core } from "@strapi/strapi";
 import { readJobRunnerConfig } from "../../platform/jobs/config";
 import { startJobWorker, stopJobWorker } from "../../platform/jobs/lifecycle";
 import { createJobRunner } from "../../platform/jobs/runner";
-import { keycloakJobEligible } from "../../platform/jobs/registry";
 import { createIamJobRegistry, type KeycloakHandlerDependencies } from "./job-handler";
-import { readKeycloakSyncConfig, type KeycloakSyncConfig } from "./config";
+import { keycloakJobEligible, readKeycloakSyncConfig, type KeycloakSyncConfig } from "./config";
 import type { claimDueDeactivation, DeactivationClaim } from "./outbox";
 
 /** Existing identity proof seams; scheduling and ownership belong to the generic worker only. */

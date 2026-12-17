@@ -63,7 +63,7 @@ const optionalDateSchema = z.union([z.literal(''), z.iso.date()])
 
 // Sponsor is intentionally absent: there is no least-privilege sponsor directory
 // contract. Ownership and all workflow facts remain server-owned.
-export const requestEditableFieldsSchema = z.object({
+export const requestDraftSchema = z.object({
   title: strapiString.min(1, 'Enter a request title.'),
   description: strapiText.optional(),
   assessmentType: z.enum(['BAU', 'Project', 'Other']).optional(),
@@ -79,11 +79,10 @@ export const requestEditableFieldsSchema = z.object({
   informationAssets: z.array(documentIdSchema).max(1_000).optional(),
 }).strip();
 
-export const requestDraftSchema = requestEditableFieldsSchema;
-export const requestUpdateSchema = requestEditableFieldsSchema.extend({
+/** The fields of a saved draft with the request they belong to: what an update and a submit both send. */
+export const requestUpdateSchema = requestDraftSchema.extend({
   documentId: documentIdSchema,
 }).strip();
-export const requestSubmitSchema = requestUpdateSchema;
 
 export type RequestDraftInput = z.infer<typeof requestDraftSchema>;
 

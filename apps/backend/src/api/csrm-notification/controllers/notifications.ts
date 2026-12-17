@@ -1,6 +1,6 @@
 import type { Knex } from "knex";
 
-import { resolvePeople, type RequestPeopleStrapi } from "../../csrm-assessment-request/services/request-people";
+import { resolvePeople, type RequestPeopleStrapi } from "../../../csrm/people/request-people";
 import { parseNotificationFacts } from "../notification-facts";
 import { isNotificationKind, type NotificationKind } from "../notification-kinds";
 import { withContestContext, withDecisionContext } from "../services/notification-decision-context";

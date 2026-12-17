@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { UAT_A_LIKE_NOTE_SENTINELS, uatALikeNotes } from "./fixtures/uat-a-like-context";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
-import { AiRunRecordError } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { AiRunRecordError } from "../src/csrm/ai/ai-run-record";
 import type { ContextSummary } from "../src/csrm/ai/assessment-context";
 import { parseWritableAssessmentFields, parseWritableRiskFields } from "../src/api/csrm-assessment/services/assessment-workflow";
 

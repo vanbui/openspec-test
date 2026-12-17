@@ -1,4 +1,4 @@
-import { sendStoredFile, type DownloadContext } from "../../../csrm/files/send-stored-file";
+import { sendStoredFile, type DownloadContext } from "../../../platform/files/send-stored-file";
 import { canUseRequestNotes } from "../../csrm-request-note/services/request-notes-policy";
 import { readersCallerFacts, readersRequestFacts, type AttachmentCaller } from "../services/attachment-rules";
 import {

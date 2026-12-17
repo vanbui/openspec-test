@@ -6,7 +6,7 @@ import {
   needsNeutraliser,
   sanitizeSpreadsheetCell,
   stripNeutraliserMark,
-} from "../src/csrm/spreadsheets/neutralise";
+} from "../src/platform/spreadsheets/neutralise";
 
 /*
  * The one spreadsheet neutraliser (19-03; D-11, 19-RESEARCH Pitfall 9). Every text cell CSRM writes to a CSV or a

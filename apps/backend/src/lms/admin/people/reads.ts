@@ -1,6 +1,6 @@
 import type { Core } from "@strapi/strapi";
 import { admittedAdminActor, requireAdminActor } from "../../audit/admin-context";
-import { registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../../../platform/source-services";
 import { validateLmsInput } from "../../http/schemas";
 import type { AcademicContext } from "../../http/academic";
 import { strapiScopeReader } from "../../scope/membership";

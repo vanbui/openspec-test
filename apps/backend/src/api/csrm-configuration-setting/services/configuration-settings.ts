@@ -5,10 +5,10 @@ import {
   aiPolicySourceNotice,
   aiProviderCallLimitNotice,
   deploymentClassificationCeiling,
-  isDevelopmentRuntime,
   readAiDataPolicyConfiguration,
   type DataClassification,
 } from "../../../csrm/ai/data-policy";
+import { isDevelopmentRuntime } from "../../../platform/development-runtime";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { readChangeRow, type ChangeRowProblem, type ConfigurationChangeEntry } from "../../../csrm/configuration/change-entry";
 import {

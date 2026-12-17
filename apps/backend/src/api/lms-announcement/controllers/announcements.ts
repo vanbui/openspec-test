@@ -1,6 +1,6 @@
-import { serveAnnouncements, type AnnouncementContext } from "../../../lms/http/announcements";
+import { serveClassRecords, type ClassRecordContext } from "../../../lms/http/class-records";
 
 export default {
-  listAnnouncements: (ctx: AnnouncementContext) => serveAnnouncements(strapi, ctx, "list-announcements"),
-  getAnnouncement: (ctx: AnnouncementContext) => serveAnnouncements(strapi, ctx, "get-announcement"),
+  listAnnouncements: (ctx: ClassRecordContext) => serveClassRecords(strapi, ctx, "announcement", "list"),
+  getAnnouncement: (ctx: ClassRecordContext) => serveClassRecords(strapi, ctx, "announcement", "get"),
 };

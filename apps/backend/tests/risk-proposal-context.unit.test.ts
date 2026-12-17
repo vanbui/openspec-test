@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AssessmentContextTooLargeError } from "../src/csrm/ai/assessment-context";
-import { parseContextSummary } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { parseContextSummary } from "../src/csrm/ai/ai-run-record";
 import { buildRiskProposalContextPart, RISK_PROPOSAL_CONTEXT_BOUNDS, type RiskContextRisk } from "../src/csrm/ai/risk-proposals/risk-proposal-context";
 import { parseAnalystInstruction, type SlotInstruction } from "../src/csrm/ai/analyst-instruction";
 import { loadRiskProposalRecords } from "../src/csrm/ai/assessment-context-loader";

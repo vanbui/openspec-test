@@ -38,7 +38,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
       const host = () => activeRuntime.strapi as unknown as Core.Strapi;
       const lifecycle = compiled<typeof import("../src/platform/jobs/lifecycle")>("platform/jobs/lifecycle");
       const app = compiled<{ default: typeof import("../src/index").default }>("index").default;
-      const mode = compiled<typeof import("../src/bootstrap/boot-mode")>("bootstrap/boot-mode");
+      const mode = compiled<typeof import("../src/platform/boot-mode")>("platform/boot-mode");
       const originalMode = mode.isAdministrationBoot;
       let administration = false;
       // The process-local flag has no reset API; isolate this suite's successive boot modes.

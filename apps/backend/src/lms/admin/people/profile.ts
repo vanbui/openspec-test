@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { assertNoSelfAdministration, requireAdminActor, type AdminActor } from "../../audit/admin-context";
 import { runAdminRequest } from "../../audit/replay";
 import { checkVersion, lockRecord, refuse } from "../../enrolment/lifecycle";

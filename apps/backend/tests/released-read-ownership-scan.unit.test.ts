@@ -6,7 +6,7 @@ import test from "node:test";
 /*
  * T-19-33 as a persisted test (BE2-11, Phase 19 code review): one check decides who may read an assessment, so later
  * phases widen it in one place. Phase 17 (D-29, D-30; RB-B2) split that check in place into two modules: the participant
- * rule and its SQL twin in src/api/csrm-assessment/services/assessment-participation.ts, and the released half and the
+ * rule and its SQL twin in src/csrm/assessment-participation.ts, and the released half and the
  * record read in src/api/csrm-assessment/services/released-assessment-read.ts; Phase 17.1 widens both there. No other
  * file under the assessment API or the export modules may compare a request's requestor with the viewer, as a Document
  * Service filter, in memory, through the participation facts' requestorId or as a hand-written requestor link; each must
@@ -18,7 +18,7 @@ const backendDir = path.resolve(__dirname, "..", "..", "..");
 const SCANNED_DIRECTORIES = ["src/api/csrm-assessment", "src/csrm/exports"];
 const RULE_MODULES: readonly string[] = [
   "src/api/csrm-assessment/services/released-assessment-read.ts",
-  "src/api/csrm-assessment/services/assessment-participation.ts",
+  "src/csrm/assessment-participation.ts",
 ];
 
 /** The filter and in-memory forms: the owner filter, a requestor documentId compare, or the facts' requestorId compare. */

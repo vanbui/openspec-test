@@ -1,0 +1,21 @@
+{
+  "name": "@idambox/performance-metrics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/performance-metrics",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@idambox/typescript-config": "workspace:*",
+    "@types/node": "24.10.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

@@ -16,7 +16,7 @@ import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./
  * null review, peer and acceptance facts and no acceptance round, a released one keeping its request approved.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const ASSESSMENT_UID = "api::csrm-assessment.csrm-assessment";

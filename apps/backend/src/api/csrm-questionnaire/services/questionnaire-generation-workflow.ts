@@ -1,7 +1,7 @@
 import { createWithQuestionnaireNumber } from "./questionnaire-number";
 import { deterministicQuestionnaireGenerationProvider } from "./deterministic-questionnaire-generation-provider";
 import { openaiCompatibleQuestionnaireGenerationProvider } from "./openai-compatible-questionnaire-generation-provider";
-import { createQuestionnaireGenerationRegistry, QuestionnaireGenerationJobFailure, QuestionnaireGenerationRegistryError, type QuestionnaireGenerationJobActor, type QuestionnaireGenerationJobRecord } from "./questionnaire-generation-registry";
+import { activeOnKey, AiJobError, AiJobFailure, currentOnKey, defineAiJobs, mayRetryAiJob, type AiJob } from "../../../csrm/ai/ai-jobs";
 import { validatedGenerationQuestions } from "./questionnaire-generation-provider";
 import { activeQuestionnaireDefinition, parseQuestionnaireDefinition, QuestionnaireDefinitionError } from "./questionnaire-definition";
 import { appendGovernanceEvent, countAnalystChangesSinceGeneration, GovernanceLogError } from "./questionnaire-governance-log";
@@ -14,7 +14,7 @@ import { generationJobViewerFacts, resolveGenerationJobInitiators, type Generati
 import { buildAssessmentContextFor, failureAttachmentIds, failureAttachmentsEntry, resolveContextAttachments, type ContextAttachmentReader, type ResolvedContextAttachment } from "../../../csrm/ai/assessment-context-loader";
 import { AssessmentContextTooLargeError } from "../../../csrm/ai/assessment-context";
 import { aiPolicyRefusalMessage, evaluateAiDataPolicy, readAiDataPolicyConfiguration } from "../../../csrm/ai/data-policy";
-import { createRunningAiRun, completeAiRun, failAiRun, runProposalEnvelope } from "../../csrm-ai-run/services/ai-run-record";
+import { createRunningAiRun, completeAiRun, failAiRun, runProposalEnvelope } from "../../../csrm/ai/ai-run-record";
 import type { Core } from "@strapi/strapi";
 import { InstructionShapeError, parseAnalystInstruction, repeatsRequestorText, type SlotInstruction } from "../../../csrm/ai/analyst-instruction";
 import { loadRequestorTextCorpus } from "./questionnaire-proposals-workflow";
@@ -24,7 +24,9 @@ type RecordValue = Record<string, unknown>; const record = (value: unknown): val
 type Documents = { findOne: (query: RecordValue) => Promise<RecordValue | null>; findMany: (query: RecordValue) => Promise<RecordValue[]>; create: (query: { data: RecordValue }) => Promise<RecordValue>; update: (query: { documentId: string; data: RecordValue }) => Promise<RecordValue>; delete: (query: { documentId: string }) => Promise<void> };
 type Strapi = { documents: (uid: string) => Documents; config: { get: (key: string) => unknown }; db: { transaction: <T>(fn: (arg: { trx: unknown }) => Promise<T>) => Promise<T>; queryBuilder: (uid: string) => { select: (items: string[]) => unknown; where: (items: RecordValue) => unknown; forUpdate: () => unknown; transacting: (trx: unknown) => unknown; execute: <T>() => Promise<T> } } };
 export class QuestionnaireGenerationWorkflowError extends Error { constructor(public readonly status: 400 | 403 | 404 | 409, message: string, public readonly reason?: ConflictReason) { super(message); } }
-const registryByStrapi = new WeakMap<object, ReturnType<typeof createQuestionnaireGenerationRegistry>>();
+type QuestionnaireGenerationJobData = { requestId: string; providerName: string; providerVersion: string; replaceUnansweredQuestionnaire: boolean; instruction: string | null };
+export type QuestionnaireGenerationJobRecord = AiJob<QuestionnaireGenerationJobData>;
+export type QuestionnaireGenerationJobActor = { documentId: string; canReadAllQuestionnaireGenerationJobs: boolean };
 const activeQuestionnaireGenerationProvider = CSRM_AI_PROVIDER_MODE === "openai-compatible" ? openaiCompatibleQuestionnaireGenerationProvider : deterministicQuestionnaireGenerationProvider;
 const relationId = (value: unknown) => typeof value === "string" ? value : record(value) && typeof value.documentId === "string" ? value.documentId : null;
 /**
@@ -99,25 +101,25 @@ function appendRegeneratedEvent(existing: RecordValue, at: string, by: string, i
     // Phase 15 D-12: the event names the analyst's instruction, or the default task when none was given.
     return appendGovernanceEvent(existing.governanceLog, { schemaVersion: 1, kind: "regenerated", at, by, explanation: replacementExplanation(existing), ...(instruction ? { instruction } : { instructionSource: "default-task" }) });
   } catch (error) {
-    if (error instanceof GovernanceLogError) throw new QuestionnaireGenerationJobFailure("HISTORY_UNAVAILABLE", HISTORY_UNAVAILABLE_MESSAGE);
+    if (error instanceof GovernanceLogError) throw new AiJobFailure("HISTORY_UNAVAILABLE", HISTORY_UNAVAILABLE_MESSAGE);
     throw error;
   }
 }
 export async function persistGeneratedQuestionnaire(strapi: Strapi, requestId: string, analystId: string, replaceUnansweredQuestionnaire: boolean, jobId?: string, attempt?: number, instruction: string | null = null): Promise<{ questionnaireId: string }> {
   const requests = strapi.documents("api::csrm-assessment-request.csrm-assessment-request"); const questionnaires = strapi.documents("api::csrm-questionnaire.csrm-questionnaire"); const questions = strapi.documents("api::csrm-question.csrm-question");
   const request = await requests.findOne({ documentId: requestId, populate: { questionnaire: { populate: { questions: true } } } });
-  if (!request) throw new QuestionnaireGenerationJobFailure("REQUEST_NOT_FOUND", "Assessment request was not found.");
-  if (request.requestStatus !== "submitted") throw new QuestionnaireGenerationJobFailure("REQUEST_NOT_ELIGIBLE", "Assessment request is not eligible for questionnaire generation.");
+  if (!request) throw new AiJobFailure("REQUEST_NOT_FOUND", "Assessment request was not found.");
+  if (request.requestStatus !== "submitted") throw new AiJobFailure("REQUEST_NOT_ELIGIBLE", "Assessment request is not eligible for questionnaire generation.");
   const initialQuestionnaire = record(request.questionnaire) ? request.questionnaire : null;
-  if (initialQuestionnaire && !replaceUnansweredQuestionnaire) throw new QuestionnaireGenerationJobFailure("QUESTIONNAIRE_REPLACEMENT_NOT_ACKNOWLEDGED", "Unanswered questionnaire replacement requires acknowledgement.");
+  if (initialQuestionnaire && !replaceUnansweredQuestionnaire) throw new AiJobFailure("QUESTIONNAIRE_REPLACEMENT_NOT_ACKNOWLEDGED", "Unanswered questionnaire replacement requires acknowledgement.");
   const initialRefusal = initialQuestionnaire ? await replacementRefusal(strapi, initialQuestionnaire) : null;
-  if (initialRefusal) throw new QuestionnaireGenerationJobFailure(initialRefusal.reason, initialRefusal.message);
+  if (initialRefusal) throw new AiJobFailure(initialRefusal.reason, initialRefusal.message);
   let built: Awaited<ReturnType<typeof buildAssessmentContextFor>>;
   // Phase 15 D-12, D-17: the analyst's instruction reaches the provider in its one slot, recorded as the analyst's.
   try { built = await buildAssessmentContextFor(strapi, { operation: "questionnaire-generation", requestId, instruction: instruction as SlotInstruction | null, instructionSource: instruction ? "analyst" : "default-task" }); }
   // D-33: the failure keeps the files the refused context included, which the analyst's job reads name.
-  catch (error) { if (error instanceof AssessmentContextTooLargeError) throw new QuestionnaireGenerationJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds); throw error; }
-  if (built.policy.status === "refused") throw new QuestionnaireGenerationJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
+  catch (error) { if (error instanceof AssessmentContextTooLargeError) throw new AiJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds); throw error; }
+  if (built.policy.status === "refused") throw new AiJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
   const core = strapi as unknown as Core.Strapi;
   const run = await createRunningAiRun(core, { operation: "questionnaire-generation", initiatedBy: analystId, providerName: activeQuestionnaireGenerationProvider.name, providerVersion: activeQuestionnaireGenerationProvider.version, assessmentRequest: requestId, contextSummary: built.context.summary, ...(jobId ? { jobId } : {}), ...(attempt ? { attempt } : {}), ...(instruction ? { instruction } : {}) });
   try {
@@ -127,7 +129,7 @@ export async function persistGeneratedQuestionnaire(strapi: Strapi, requestId: s
   const adjustments = proposal.questions.some((question) => typeof question.helpText !== "string" || question.helpText.trim().length === 0) ? ["help-text-missing"] : [];
   // WR-104 (D-06): a proposal the run record cannot keep (over 1 MB) is invalid provider output, refused before anything is saved.
   const envelope = runProposalEnvelope(proposal as unknown as RecordValue, adjustments);
-  if (!envelope) throw new QuestionnaireGenerationJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+  if (!envelope) throw new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
   const helpTextByKey = new Map(proposal.questions.map((question) => [question.options.questionKey, question.helpText ?? null]));
   return await strapi.db.transaction(async ({ trx }) => {
     /*
@@ -138,12 +140,12 @@ export async function persistGeneratedQuestionnaire(strapi: Strapi, requestId: s
      */
     await lockRequestAndQuestionnaire(strapi, requestId, trx);
     const current = await requests.findOne({ documentId: requestId, populate: { questionnaire: { populate: { questions: true } } } });
-    if (!current || current.requestStatus !== "submitted") throw new QuestionnaireGenerationJobFailure("REQUEST_NOT_ELIGIBLE", "Assessment request is not eligible for questionnaire generation.");
+    if (!current || current.requestStatus !== "submitted") throw new AiJobFailure("REQUEST_NOT_ELIGIBLE", "Assessment request is not eligible for questionnaire generation.");
     const existing = record(current.questionnaire) ? current.questionnaire : null;
-    if (existing && !replaceUnansweredQuestionnaire) throw new QuestionnaireGenerationJobFailure("QUESTIONNAIRE_REPLACEMENT_NOT_ACKNOWLEDGED", "Unanswered questionnaire replacement requires acknowledgement.");
+    if (existing && !replaceUnansweredQuestionnaire) throw new AiJobFailure("QUESTIONNAIRE_REPLACEMENT_NOT_ACKNOWLEDGED", "Unanswered questionnaire replacement requires acknowledgement.");
     // D-09, re-checked under both locks: a release, an answer, an analyst change or an AI proposal that landed while this job waited is seen here (06.8 D-15: no implicit backward transition; Phase 15 D-08, D-09).
     const refusal = existing ? await replacementRefusal(strapi, existing) : null;
-    if (refusal) throw new QuestionnaireGenerationJobFailure(refusal.reason, refusal.message);
+    if (refusal) throw new AiJobFailure(refusal.reason, refusal.message);
     let questionnaireId: string; if (existing && typeof existing.documentId === "string") {
       questionnaireId = existing.documentId;
       /*
@@ -160,14 +162,45 @@ export async function persistGeneratedQuestionnaire(strapi: Strapi, requestId: s
     await completeAiRun(core, run.documentId, { proposal: envelope, questionnaire: questionnaireId });
     return { questionnaireId }; });
   } catch (error) {
-    const failure = error instanceof QuestionnaireGenerationJobFailure ? error : new QuestionnaireGenerationJobFailure("QUESTIONNAIRE_GENERATION_FAILED", "Questionnaire generation failed.");
+    const failure = error instanceof AiJobFailure ? error : new AiJobFailure("QUESTIONNAIRE_GENERATION_FAILED", "Questionnaire generation failed.");
     await failAiRun(core, run.documentId, { code: failure.code, message: failure.safeMessage });
     throw error;
   }
 }
-function registry(strapi: Strapi) { const existing = registryByStrapi.get(strapi as object); if (existing) return existing; const created = createQuestionnaireGenerationRegistry({ execute: ({ requestId, initiatingAnalystDocumentId, replaceUnansweredQuestionnaire, jobId, attempt, instruction }) => persistGeneratedQuestionnaire(strapi, requestId, initiatingAnalystDocumentId, replaceUnansweredQuestionnaire, jobId, attempt, instruction ?? null) }); registryByStrapi.set(strapi as object, created); return created; }
+const generationJobs = defineAiJobs<QuestionnaireGenerationJobData>({
+  type: "csrm-questionnaire-generation",
+  genericFailure: { code: "QUESTIONNAIRE_GENERATION_FAILED", message: "Questionnaire generation failed safely." },
+  execute: async (strapi, { requestId, initiatingAnalystDocumentId, replaceUnansweredQuestionnaire, jobId, attempt, instruction }) => ({
+    resultId: (await persistGeneratedQuestionnaire(strapi as unknown as Strapi, requestId, initiatingAnalystDocumentId, replaceUnansweredQuestionnaire, jobId, attempt, instruction)).questionnaireId,
+  }),
+  savedResult: ({ questionnaireId }) => questionnaireId ? { resultId: questionnaireId } : null,
+});
+export const createQuestionnaireGenerationJobHandler = generationJobs.handler;
+
+/* D-18: the analyst who started the job follows it, and so does every human Security Analyst. */
+const mayFollowGenerationJob = (job: QuestionnaireGenerationJobRecord, viewer: QuestionnaireGenerationJobActor): boolean => viewer.documentId === job.initiatingAnalystDocumentId || viewer.canReadAllQuestionnaireGenerationJobs;
+const mayRetryGenerationJob = (jobs: readonly QuestionnaireGenerationJobRecord[], job: QuestionnaireGenerationJobRecord, viewer: QuestionnaireGenerationJobActor): boolean => mayRetryAiJob(jobs, job) && mayFollowGenerationJob(job, viewer);
+
+async function accessibleGenerationJob(strapi: Strapi, jobId: string, viewer: QuestionnaireGenerationJobActor): Promise<QuestionnaireGenerationJobRecord> {
+  const found = await generationJobs.on(strapi).get(jobId);
+  if (!found) throw new AiJobError(404, "Questionnaire generation job was not found.");
+  if (!mayFollowGenerationJob(found, viewer)) throw new AiJobError(403, "Questionnaire generation job access is denied.");
+  return found;
+}
+
+/* The failed job's new attempt, queued under the request's row lock as a start is. */
+async function retriedGenerationJob(strapi: Strapi, jobId: string, viewer: QuestionnaireGenerationJobActor): Promise<QuestionnaireGenerationJobRecord> {
+  const jobs = generationJobs.on(strapi);
+  const { requestId } = await accessibleGenerationJob(strapi, jobId, viewer);
+  const retried = await strapi.db.transaction(async ({ trx }) => {
+    await lockRequestAndQuestionnaire(strapi, requestId, trx);
+    return jobs.retry(await accessibleGenerationJob(strapi, jobId, viewer), viewer.documentId, await jobs.current());
+  });
+  jobs.wake();
+  return retried;
+}
 /*
- * The registry's initiatingAnalystDocumentId field is never projected as such. D-18: every analyst on the request
+ * The job's initiatingAnalystDocumentId field is never projected as such. D-18: every analyst on the request
  * follows its jobs, so the projection names who started the job (initiatedBy, a documentId and a display name resolved
  * at read time), whether the viewer did, and whether the viewer may retry it (generation-job-viewer.ts). The closed
  * client schema rejects any other key.
@@ -178,7 +211,7 @@ export function projectQuestionnaireGenerationJob(job: QuestionnaireGenerationJo
 async function questionnaireJobViewerFacts(strapi: Strapi, job: QuestionnaireGenerationJobRecord, viewer: QuestionnaireGenerationJobActor): Promise<GenerationJobViewerFacts> {
   const initiators = await resolveGenerationJobInitiators(strapi, [job.initiatingAnalystDocumentId]);
   const request = job.instruction ? await strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({ documentId: job.requestId, populate: { requestor: { fields: ["documentId"] } } }) : null;
-  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewer.documentId, canRetry: registry(strapi).mayRetry(job, viewer) && !instructedOwnRequest(job, request, viewer.documentId), initiators });
+  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewer.documentId, canRetry: mayRetryGenerationJob(await generationJobs.on(strapi).current(), job, viewer) && !instructedOwnRequest(job, request, viewer.documentId), initiators });
 }
 
 function instructedOwnRequest(job: QuestionnaireGenerationJobRecord, request: RecordValue | null, viewerId: string): boolean {
@@ -247,9 +280,19 @@ export async function generateQuestionnaire(input: { strapi: Strapi; requestId: 
   refuseGenerationByAiDataPolicy(input.strapi, request);
   const viewer = actor(input.analystDocumentId, input.humanAnalyst);
   // A start may hand back the request's active job, which another analyst started; the projection says so (D-18).
-  const queued = registry(input.strapi).enqueue({ requestId: input.requestId, initiatingAnalystDocumentId: viewer.documentId, providerName: activeQuestionnaireGenerationProvider.name, providerVersion: activeQuestionnaireGenerationProvider.version, replaceUnansweredQuestionnaire: input.replaceUnansweredQuestionnaire === true, instruction });
+  // The request's row lock orders two starts, so they share one job.
+  const jobs = generationJobs.on(input.strapi);
+  const queued = await input.strapi.db.transaction(async ({ trx }) => {
+    await lockRequestAndQuestionnaire(input.strapi, input.requestId, trx);
+    const known = await jobs.current();
+    return activeOnKey(known, input.requestId) ?? jobs.enqueue({
+      key: input.requestId, initiatingAnalystDocumentId: viewer.documentId,
+      data: { requestId: input.requestId, providerName: activeQuestionnaireGenerationProvider.name, providerVersion: activeQuestionnaireGenerationProvider.version, replaceUnansweredQuestionnaire: input.replaceUnansweredQuestionnaire === true, instruction },
+    }, known);
+  });
+  jobs.wake();
   return projectQuestionnaireGenerationJob(queued, null, await questionnaireJobViewerFacts(input.strapi, queued, viewer)); }
-async function job(input: { strapi: Strapi; jobId: string; retry?: boolean } & QuestionnaireJobViewer): Promise<RecordValue> { const viewer = actor(input.analystDocumentId, input.humanAnalyst); const result = input.retry ? registry(input.strapi).retry(input.jobId, viewer) : registry(input.strapi).get(input.jobId, viewer); const questionnaire = result.questionnaireId ? await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({ documentId: result.questionnaireId, populate: { generatedBy: true, assessmentRequest: true, questions: true } }) : null; if (result.status === "completed" && !questionnaire) throw new QuestionnaireGenerationWorkflowError(409, "Generated questionnaire could not be loaded."); const names = await resolveContextAttachments(input.strapi as unknown as ContextAttachmentReader, failureAttachmentIds(result.failure)); return projectQuestionnaireGenerationJob(result, questionnaire, await questionnaireJobViewerFacts(input.strapi, result, viewer), names); }
+async function job(input: { strapi: Strapi; jobId: string; retry?: boolean } & QuestionnaireJobViewer): Promise<RecordValue> { const viewer = actor(input.analystDocumentId, input.humanAnalyst); const result = input.retry ? await retriedGenerationJob(input.strapi, input.jobId, viewer) : await accessibleGenerationJob(input.strapi, input.jobId, viewer); const questionnaire = result.resultId ? await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({ documentId: result.resultId, populate: { generatedBy: true, assessmentRequest: true, questions: true } }) : null; if (result.status === "completed" && !questionnaire) throw new QuestionnaireGenerationWorkflowError(409, "Generated questionnaire could not be loaded."); const names = await resolveContextAttachments(input.strapi as unknown as ContextAttachmentReader, failureAttachmentIds(result.failure)); return projectQuestionnaireGenerationJob(result, questionnaire, await questionnaireJobViewerFacts(input.strapi, result, viewer), names); }
 /* D-18: any human Security Analyst reads a retained job by id (the humanAnalyst fact); without it, only its initiator. */
 export const getQuestionnaireGenerationJob = (input: { strapi: Strapi; jobId: string } & QuestionnaireJobViewer) => job(input);
 /*
@@ -258,8 +301,7 @@ export const getQuestionnaireGenerationJob = (input: { strapi: Strapi; jobId: st
  * Each job keeps its closed projection with the D-18 viewer facts: who started
  * it, whether this viewer did, and whether this viewer may retry it (also the
  * entry's `canRetry`, which 10-13's parser reads). Both initiators are resolved
- * with one bounded people read. Jobs are process-local (R-08-36), so after a
- * restart both entries are null. A completed job whose questionnaire can no
+ * with one bounded people read. A completed job whose questionnaire can no
  * longer be loaded is no current job at all, so it reads as null rather than
  * failing the whole read.
  */
@@ -271,17 +313,18 @@ export async function getRequestGenerationJobs(input: { strapi: Strapi; requestI
     assessment: { fields: ["documentId"] }, assignedAnalyst: { fields: ["documentId", "displayName"] },
   } });
   if (!request) throw new QuestionnaireGenerationWorkflowError(404, "Assessment request was not found.");
-  const latest = registry(input.strapi).latestForRequest(input.requestId, viewer);
+  const jobs = await generationJobs.on(input.strapi).current();
+  const latest = currentOnKey(jobs, input.requestId);
   let generation: { job: QuestionnaireGenerationJobRecord; canRetry: boolean; questionnaire: RecordValue | null } | null = null;
   if (latest) {
-    const questionnaire = latest.job.status === "completed" && latest.job.questionnaireId
-      ? await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({ documentId: latest.job.questionnaireId, populate: { generatedBy: true } })
+    const questionnaire = latest.status === "completed" && latest.resultId
+      ? await input.strapi.documents("api::csrm-questionnaire.csrm-questionnaire").findOne({ documentId: latest.resultId, populate: { generatedBy: true } })
       : null;
-    if (latest.job.status !== "completed" || questionnaire) generation = { ...latest, questionnaire, canRetry: latest.canRetry && !instructedOwnRequest(latest.job, request, viewer.documentId) };
+    if (latest.status !== "completed" || questionnaire) generation = { job: latest, questionnaire, canRetry: mayRetryGenerationJob(jobs, latest, viewer) && !instructedOwnRequest(latest, request, viewer.documentId) };
   }
-  // The draft registry is keyed by questionnaire, so the request's own questionnaire names its draft job.
+  // A draft job is keyed by questionnaire, so the request's own questionnaire names its draft job.
   const questionnaireId = record(request.questionnaire) && typeof request.questionnaire.documentId === "string" ? request.questionnaire.documentId : null;
-  const draft = questionnaireId ? latestAssessmentDraftJobForQuestionnaire(input.strapi as never, questionnaireId, { analystDocumentId: viewer.documentId, humanAnalyst: viewer.canReadAllQuestionnaireGenerationJobs }) : null;
+  const draft = questionnaireId ? await latestAssessmentDraftJobForQuestionnaire(input.strapi as never, questionnaireId, { analystDocumentId: viewer.documentId, humanAnalyst: viewer.canReadAllQuestionnaireGenerationJobs }) : null;
   const initiators = await resolveGenerationJobInitiators(input.strapi, [generation?.job.initiatingAnalystDocumentId, draft?.job.initiatingAnalystDocumentId].filter((id): id is string => typeof id === "string"));
   const facts = (initiatorDocumentId: string, canRetry: boolean) => generationJobViewerFacts({ initiatorDocumentId, viewerDocumentId: viewer.documentId, canRetry, initiators });
   // D-33: both jobs' failures name their files with one read.
@@ -319,13 +362,13 @@ async function requestManualStartStates(strapi: Strapi, request: RecordValue, qu
 }
 /*
  * IN-104 and WR-308 (D-28): a retry is a new attempt, so the AI data policy that refuses an enqueue refuses a retry the
- * same way, with the same 409 reason, before anything is queued: no new attempt and no run. The registry first answers
- * for the job (404, or 403 for a caller who may not follow it), and a job that has not failed keeps its own 409. A
+ * same way, with the same 409 reason, before anything is queued: no new attempt and no run. The job first answers
+ * for itself (404, or 403 for a caller who may not follow it), and a job that has not failed keeps its own 409. A
  * request that can no longer be read is left to the job's execution, which re-checks everything before any run or
- * provider call. D-18: the retry is the retrying analyst's attempt (the registry re-attributes it).
+ * provider call. D-18: the retry is the retrying analyst's attempt.
  */
 export async function retryQuestionnaireGenerationJob(input: { strapi: Strapi; jobId: string } & QuestionnaireJobViewer): Promise<RecordValue> {
-  const current = registry(input.strapi).get(input.jobId, actor(input.analystDocumentId, input.humanAnalyst));
+  const current = await accessibleGenerationJob(input.strapi, input.jobId, actor(input.analystDocumentId, input.humanAnalyst));
   if (current.status === "failed") {
     const request = await input.strapi.documents("api::csrm-assessment-request.csrm-assessment-request").findOne({ documentId: current.requestId, populate: { informationAssets: true, requestor: { fields: ["documentId"] } } });
     // Phase 15 D-32: retrying an instructed job would steer the AI too, so its requesting analyst may not.
@@ -352,19 +395,16 @@ export function assertActiveGenerationCapacity(ids: readonly string[]): readonly
   if (ids.length > MAX_ACTIVE_GENERATION_REQUEST_IDS) throw new QuestionnaireGenerationCapacityError();
   return ids;
 }
-/** A sorted, bounded snapshot of the request ids with a queued or running generation job in this process. */
-export function activeQuestionnaireGenerationRequestIds(strapi: Strapi): readonly string[] {
-  return assertActiveGenerationCapacity(registry(strapi).activeRequestIds());
+/** A sorted, bounded snapshot of the request ids with a queued or running generation job. */
+export async function activeQuestionnaireGenerationRequestIds(strapi: Strapi): Promise<readonly string[]> {
+  return assertActiveGenerationCapacity((await generationJobs.on(strapi).active()).map(({ requestId }) => requestId).sort());
 }
 /*
- * Phase 22 (22-14; D-22): the failure code of the request's current generation job in this process, or null. A context
- * over its bound fails the job before any run is written (CONTEXT_TOO_LARGE), so the manual start reads it here. The
- * registry is process-local (R-08-36): after a restart the analyst's next generation fails the same way and the start is
- * offered again.
+ * Phase 22 (22-14; D-22): the failure code of the request's current generation job, or null. A context
+ * over its bound fails the job before any run is written (CONTEXT_TOO_LARGE), so the manual start reads it here.
  */
-export function latestQuestionnaireGenerationFailureCode(strapi: Strapi, requestId: string): string | null {
-  const latest = registry(strapi).latestForRequest(requestId, { documentId: "manual-start-availability", canReadAllQuestionnaireGenerationJobs: true });
-  return latest && latest.job.status === "failed" ? latest.job.failure?.code ?? null : null;
+export async function latestQuestionnaireGenerationFailureCode(strapi: Strapi, requestId: string): Promise<string | null> {
+  return currentOnKey(await generationJobs.on(strapi).current(), requestId)?.failure?.code ?? null;
 }
 
 /*
@@ -405,4 +445,3 @@ export async function startQuestionnaireWithoutAi(input: { strapi: Strapi; reque
   if (!stored) throw new QuestionnaireGenerationWorkflowError(409, "Started questionnaire could not be loaded.");
   return projectGeneratedQuestionnaire(stored);
 }
-export { QuestionnaireGenerationRegistryError };

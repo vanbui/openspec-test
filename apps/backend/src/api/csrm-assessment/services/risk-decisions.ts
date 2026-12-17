@@ -39,13 +39,13 @@ import { isEligiblePerson, type EligiblePersonUser } from "../../../csrm/people/
 import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
 import { acceptanceAuthority, reviewDateFor, scaleLabel, type AcceptanceAuthority, type RiskAppetite, type RiskRating } from "../../../csrm/risk-scale";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import { readNotificationsOnActing, readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import type { OpenAcceptanceRound } from "./acceptance-round-fact";
 import { decisionRowFactsOf, loadDecisionRows, loadDecisionScopeRisks, type StoredDecisionRow } from "./acceptance-rounds";
-import { participationFactsFrom, participationOf } from "./assessment-participation";
+import { participationFactsFrom, participationOf } from "../../../csrm/assessment-participation";
 import { AssessmentWorkflowError, assertMutableAssessment, withAssessmentLock, type AssessmentMutationStrapi } from "./assessment-workflow";
 import { isReleasedAssessment } from "./released-assessment-read";
 import { relationId } from "./response-stage-helpers";

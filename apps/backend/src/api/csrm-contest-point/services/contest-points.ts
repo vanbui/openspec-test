@@ -49,7 +49,7 @@ import { compareSnapshot, type SnapshotComparison } from "../../../csrm/snapshot
 import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
 import { loadAcceptanceReadFacts } from "../../csrm-assessment/services/acceptance-rounds";
 import type { OpenAcceptanceRound } from "../../csrm-assessment/services/acceptance-round-fact";
-import { participationFactsFrom, participationOf, PARTICIPANT_PARTS, type ParticipantPart } from "../../csrm-assessment/services/assessment-participation";
+import { participationFactsFrom, participationOf, PARTICIPANT_PARTS, type ParticipantPart } from "../../../csrm/assessment-participation";
 import {
   ASSESSMENT_RISK_LIST_POPULATE,
   type ContestFactPoint,

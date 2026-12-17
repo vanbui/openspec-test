@@ -1,303 +1,46 @@
 /*
- * The risk table's views on the web (18-UI-SPEC §5.1, §5.2; D-08, D-09; X-10, X-59): the mirror of Strapi's one
- * filter-and-sort definition (apps/backend/src/csrm/risk-table/risk-table-view.ts, 18-02), the rows it reads, the
- * built-in views and the address grammar. The semantics are Strapi's line for line, so the view the analyst sees is the
- * view the export writes: every comparison is plain code-unit order after `normalize("NFC")` and `toLowerCase()`, with
- * no collator and no locale. A parity test over the backend's tests/fixtures/risk-table-parity.json holds them equal
- * (19 D-29). Pure and zod-free: the Risks page applies it on the server for the first render, and the grid loads it on
- * demand for every change after that, so the grid's first load carries none of it (E-1, E-6).
+ * The risk table's views on the web (18-UI-SPEC §5.1, §5.2): the rows that a view reads, the built-in views and the address
+ * grammar. The filters, the sort and the view definition are @idambox/risk-table-view, which the export uses too, so the view
+ * the analyst sees is the view the export writes. Pure and zod-free: the Risks page applies it on the server for the first
+ * render, and the grid loads it on demand for every change after that, so the grid's first load carries none of it (E-1, E-6).
  *
  * A view never grants data (T-18-41): it only orders and narrows the rows the read returned, and every stored or
  * addressed definition reads fail safe (unknown keys, kinds and out-of-bound entries drop; the rest stands).
  */
 
+import {
+  applyRiskTableView,
+  cellOf,
+  compareSortKeys,
+  compareText,
+  isPlainRecord,
+  OFF_SCALE_TAG,
+  parseFilter,
+  parseRiskTableViewDefinition,
+  parseSort,
+  RISK_TABLE_COLUMN_WIDTH_MAX,
+  RISK_TABLE_COLUMN_WIDTH_MIN,
+  RISK_TABLE_CONTAINS_MAX_LENGTH,
+  RISK_TABLE_VIEW_MAX_FILTERS,
+  RISK_TABLE_VIEW_MAX_SORT,
+  type RiskTableCell,
+  type RiskTableFilter,
+  type RiskTableShow,
+  type RiskTableSort,
+  type RiskTableSortDirection,
+  type RiskTableViewDefinition,
+  type RiskTableViewRow,
+  serialiseRiskTableViewDefinition,
+} from '@idambox/risk-table-view';
 import { DEFAULT_COLUMN_KEYS, formatTableDate, type RiskTableColumn, type RiskTableFacts, type RiskTableLookups, type RiskTableRow } from './risk-table-columns';
 import { readServedScale, type ScaleKind, type ServedScale } from './risk-scale-domain';
 
-export const RISK_TABLE_VIEW_SCHEMA_VERSION = 1;
+// One module for the grid to load on demand, with the view logic in it.
+export * from '@idambox/risk-table-view';
+
 export const RISK_TABLE_VIEW_KEY = 'assessment-risks';
-export const RISK_TABLE_FILTER_KINDS = Object.freeze(['contains', 'oneOf', 'dateRange', 'isEmpty', 'present'] as const);
-export type RiskTableFilterKind = typeof RISK_TABLE_FILTER_KINDS[number];
-
-/** The record's bounds (18-01): 1 to 60 columns, 0 to 3 sort keys, 0 to 30 filters, 16,384 bytes serialised. */
-export const RISK_TABLE_VIEW_MAX_BYTES = 16_384;
-export const RISK_TABLE_VIEW_MAX_COLUMNS = 60;
-export const RISK_TABLE_VIEW_MAX_SORT = 3;
-export const RISK_TABLE_VIEW_MAX_FILTERS = 30;
-export const RISK_TABLE_CONTAINS_MAX_LENGTH = 200;
-export const RISK_TABLE_ONE_OF_MAX_VALUES = 50;
-/** Column widths in pixels, X-61's `6rem` to `28rem`. */
-export const RISK_TABLE_COLUMN_WIDTH_MIN = 96;
-export const RISK_TABLE_COLUMN_WIDTH_MAX = 448;
-
-/** The tag of a stored likelihood, consequence or rating that is not on the scale (D-21). */
-export const OFF_SCALE_TAG = '__off_scale__';
-
-export type RiskTableCell = {
-  readonly text: string | null;
-  readonly sortKey: number | string | null;
-  readonly date?: string;
-  readonly tags?: readonly string[];
-  readonly present?: boolean;
-};
-
-/** A risk as the view reads it: Strapi's RiskTableRow (18-02), so the parity fixture's rows read as they are. */
-export type RiskTableViewRow = {
-  readonly id: string;
-  readonly riskNumber: string | null;
-  readonly withdrawn: boolean;
-  readonly values: Readonly<Record<string, RiskTableCell>>;
-  readonly people: readonly string[];
-};
-
-export type RiskTableViewColumn = { readonly key: string; readonly width?: number };
-export type RiskTableSortDirection = 'asc' | 'desc';
-export type RiskTableSort = { readonly key: string; readonly direction: RiskTableSortDirection };
-export type RiskTableDateRange = { readonly from?: string; readonly to?: string };
-export type RiskTableFilter =
-  | { readonly key: string; readonly kind: 'contains'; readonly value: string }
-  | { readonly key: string; readonly kind: 'oneOf'; readonly value: readonly string[] }
-  | { readonly key: string; readonly kind: 'dateRange'; readonly value: RiskTableDateRange }
-  | { readonly key: string; readonly kind: 'isEmpty' }
-  | { readonly key: string; readonly kind: 'present' };
-
-export type RiskTableViewDefinition = {
-  readonly schemaVersion: 1;
-  readonly columns: readonly RiskTableViewColumn[];
-  readonly sort: readonly RiskTableSort[];
-  readonly filters: readonly RiskTableFilter[];
-};
-
-export type RiskTableShow = 'active' | 'withdrawn';
-
-export type RiskTableViewInput = {
-  readonly definition: RiskTableViewDefinition | null;
-  readonly search?: string;
-  readonly show: RiskTableShow;
-};
-
-/* ---- The filter-and-sort module: Strapi's, line for line ---- */
 
 const EMPTY_CELL: RiskTableCell = { text: null, sortKey: null };
-
-/** The one fold every comparison uses: NFC, then `toLowerCase()`. */
-function fold(value: string): string {
-  return value.normalize('NFC').toLowerCase();
-}
-
-function cellOf(row: RiskTableViewRow, key: string): RiskTableCell {
-  return Object.prototype.hasOwnProperty.call(row.values, key) ? row.values[key]! : EMPTY_CELL;
-}
-
-function matchesFilter(row: RiskTableViewRow, filter: RiskTableFilter): boolean {
-  const cell = cellOf(row, filter.key);
-  switch (filter.kind) {
-    case 'contains':
-      return cell.text !== null && fold(cell.text).includes(fold(filter.value));
-    case 'oneOf': {
-      const candidates = cell.tags ?? (cell.text === null ? [] : [cell.text]);
-      return candidates.some((candidate) => filter.value.includes(candidate));
-    }
-    case 'dateRange':
-      if (typeof cell.date !== 'string') return false;
-      if (filter.value.from !== undefined && cell.date < filter.value.from) return false;
-      if (filter.value.to !== undefined && cell.date > filter.value.to) return false;
-      return true;
-    case 'isEmpty':
-      return cell.text === null;
-    case 'present':
-      return cell.present === true;
-  }
-}
-
-function matchesSearch(row: RiskTableViewRow, query: string): boolean {
-  const texts = [row.riskNumber, cellOf(row, 'riskStatement').text, cellOf(row, 'riskCause').text, ...row.people];
-  return texts.some((text) => typeof text === 'string' && fold(text).includes(query));
-}
-
-function compareText(left: string, right: string): number {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-}
-
-/** One sort key: empties last, numbers before text, both whatever the direction; then the direction. */
-function compareSortKeys(left: number | string | null, right: number | string | null, direction: RiskTableSortDirection): number {
-  if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
-  const leftNumber = typeof left === 'number';
-  if (leftNumber !== (typeof right === 'number')) return leftNumber ? -1 : 1;
-  const order = typeof left === 'number' ? left - (right as number) : compareText(fold(left), fold(right as string));
-  const signed = direction === 'desc' ? -order : order;
-  return signed === 0 ? 0 : signed < 0 ? -1 : 1;
-}
-
-function compareRiskNumbers(left: RiskTableViewRow, right: RiskTableViewRow): number {
-  if (left.riskNumber !== right.riskNumber) {
-    if (left.riskNumber === null) return 1;
-    if (right.riskNumber === null) return -1;
-    return compareText(left.riskNumber, right.riskNumber);
-  }
-  return compareText(left.id, right.id);
-}
-
-/** The rows the table shows for a view, the search and the show, in order. The input is never changed. */
-export function applyRiskTableView(rows: readonly RiskTableViewRow[], input: RiskTableViewInput): RiskTableViewRow[] {
-  const withdrawn = input.show === 'withdrawn';
-  const query = fold((input.search ?? '').trim());
-  const filters = input.definition?.filters ?? [];
-  const sort = input.definition?.sort ?? [];
-  const kept = rows.filter((row) => row.withdrawn === withdrawn
-    && (query === '' || matchesSearch(row, query))
-    && filters.every((filter) => matchesFilter(row, filter)));
-  return kept.sort((left, right) => {
-    for (const key of sort) {
-      const order = compareSortKeys(cellOf(left, key.key).sortKey, cellOf(right, key.key).sortKey, key.direction);
-      if (order !== 0) return order;
-    }
-    return compareRiskNumbers(left, right);
-  });
-}
-
-function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-export function isCalendarDate(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const match = CALENDAR_DATE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
-  return day <= days;
-}
-
-function serialisedBytes(value: unknown): number | null {
-  let text: string | undefined;
-  try {
-    text = JSON.stringify(value);
-  } catch {
-    return null;
-  }
-  return text === undefined ? null : new TextEncoder().encode(text).length;
-}
-
-function parseColumns(raw: readonly unknown[], offered: ReadonlySet<string>): RiskTableViewColumn[] {
-  const columns: RiskTableViewColumn[] = [];
-  const seen = new Set<string>();
-  for (const entry of raw) {
-    if (columns.length === RISK_TABLE_VIEW_MAX_COLUMNS) break;
-    if (!isPlainRecord(entry) || typeof entry.key !== 'string' || !offered.has(entry.key) || seen.has(entry.key)) continue;
-    seen.add(entry.key);
-    const width = entry.width;
-    const validWidth = typeof width === 'number' && Number.isInteger(width) && width >= RISK_TABLE_COLUMN_WIDTH_MIN && width <= RISK_TABLE_COLUMN_WIDTH_MAX;
-    columns.push(validWidth ? { key: entry.key, width } : { key: entry.key });
-  }
-  return columns;
-}
-
-function parseSort(raw: readonly unknown[], offered: ReadonlySet<string>): RiskTableSort[] {
-  const sort: RiskTableSort[] = [];
-  const seen = new Set<string>();
-  for (const entry of raw) {
-    if (sort.length === RISK_TABLE_VIEW_MAX_SORT) break;
-    if (!isPlainRecord(entry) || typeof entry.key !== 'string' || !offered.has(entry.key) || seen.has(entry.key)) continue;
-    if (entry.direction !== 'asc' && entry.direction !== 'desc') continue;
-    seen.add(entry.key);
-    sort.push({ key: entry.key, direction: entry.direction });
-  }
-  return sort;
-}
-
-function parseFilter(entry: Readonly<Record<string, unknown>>, key: string): RiskTableFilter | null {
-  const value = entry.value;
-  switch (entry.kind) {
-    case 'contains':
-      return typeof value === 'string' && value.length >= 1 && value.length <= RISK_TABLE_CONTAINS_MAX_LENGTH ? { key, kind: 'contains', value } : null;
-    case 'oneOf':
-      return Array.isArray(value) && value.length >= 1 && value.length <= RISK_TABLE_ONE_OF_MAX_VALUES && value.every((item) => typeof item === 'string')
-        ? { key, kind: 'oneOf', value: [...value] as string[] }
-        : null;
-    case 'dateRange': {
-      if (!isPlainRecord(value)) return null;
-      const from = value.from;
-      const to = value.to;
-      if ((from !== undefined && !isCalendarDate(from)) || (to !== undefined && !isCalendarDate(to)) || (from === undefined && to === undefined)) return null;
-      return { key, kind: 'dateRange', value: { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) } };
-    }
-    case 'isEmpty':
-      return { key, kind: 'isEmpty' };
-    case 'present':
-      return { key, kind: 'present' };
-    default:
-      return null;
-  }
-}
-
-function parseFilters(raw: readonly unknown[], offered: ReadonlySet<string>): RiskTableFilter[] {
-  const filters: RiskTableFilter[] = [];
-  for (const entry of raw) {
-    if (filters.length === RISK_TABLE_VIEW_MAX_FILTERS) break;
-    if (!isPlainRecord(entry) || typeof entry.key !== 'string' || !offered.has(entry.key)) continue;
-    const filter = parseFilter(entry, entry.key);
-    if (filter) filters.push(filter);
-  }
-  return filters;
-}
-
-/**
- * A stored, sent or addressed view definition, read fail safe (T-18-03, T-18-41): every unknown, no-longer-offered or
- * out-of-bound entry dropped, or null for a non-object, an unknown `schemaVersion`, more than 16,384 serialised bytes, a
- * `columns`, `sort` or `filters` that is not an array, or no column left.
- */
-export function parseViewDefinition(raw: unknown, offeredKeys: readonly string[]): RiskTableViewDefinition | null {
-  if (!isPlainRecord(raw)) return null;
-  const bytes = serialisedBytes(raw);
-  if (bytes === null || bytes > RISK_TABLE_VIEW_MAX_BYTES) return null;
-  if (raw.schemaVersion !== RISK_TABLE_VIEW_SCHEMA_VERSION) return null;
-  if (!Array.isArray(raw.columns) || !Array.isArray(raw.sort) || !Array.isArray(raw.filters)) return null;
-  const offered = new Set(offeredKeys);
-  const columns = parseColumns(raw.columns, offered);
-  if (columns.length === 0) return null;
-  return { schemaVersion: RISK_TABLE_VIEW_SCHEMA_VERSION, columns, sort: parseSort(raw.sort, offered), filters: parseFilters(raw.filters, offered) };
-}
-
-function canonicalFilter(filter: RiskTableFilter): Record<string, unknown> {
-  switch (filter.kind) {
-    case 'contains':
-    case 'oneOf':
-      return { key: filter.key, kind: filter.kind, value: filter.value };
-    case 'dateRange':
-      return {
-        key: filter.key,
-        kind: filter.kind,
-        value: { ...(filter.value.from !== undefined ? { from: filter.value.from } : {}), ...(filter.value.to !== undefined ? { to: filter.value.to } : {}) },
-      };
-    default:
-      return { key: filter.key, kind: filter.kind };
-  }
-}
-
-/** The canonical definition Strapi stores: fixed key order, absent optional values omitted. */
-export function canonicalViewDefinition(definition: RiskTableViewDefinition): RiskTableViewDefinition {
-  return {
-    schemaVersion: definition.schemaVersion,
-    columns: definition.columns.map((column) => (column.width === undefined ? { key: column.key } : { key: column.key, width: column.width })),
-    sort: definition.sort.map((entry) => ({ key: entry.key, direction: entry.direction })),
-    filters: definition.filters.map(canonicalFilter) as unknown as RiskTableFilter[],
-  };
-}
-
-/** The canonical serialisation: Strapi's, so a definition the web writes reads back as itself (the record's "On write, strict"). */
-export function serialiseViewDefinition(definition: RiskTableViewDefinition): string {
-  return JSON.stringify(canonicalViewDefinition(definition));
-}
 
 /* ---- The rows the view reads: Strapi's riskTableRowFromProjection (18-09's export), from the web's read ---- */
 
@@ -478,7 +221,7 @@ export function savedViewSummary(view: {
     visibility: view.visibility,
     owner: { documentId: view.owner.documentId, displayName: view.owner.displayName },
     mine: view.mine,
-    definition: view.definition ? parseViewDefinition(view.definition, offeredKeys) : null,
+    definition: view.definition ? parseRiskTableViewDefinition(view.definition, offeredKeys) : null,
   };
 }
 
@@ -490,11 +233,11 @@ export function resolveView(id: string, views: readonly SavedViewSummary[], offe
   const builtInKey = id.startsWith('builtin:') ? (id.slice('builtin:'.length) as BuiltInViewKey) : null;
   if (builtInKey !== null) {
     const view = own(BUILT_IN_VIEWS, builtInKey);
-    const definition = view ? parseViewDefinition(view.definition, offeredKeys) : null;
+    const definition = view ? parseRiskTableViewDefinition(view.definition, offeredKeys) : null;
     return view && definition ? withRoundView({ id: view.id, name: view.name, builtIn: true, definition, saved: null }, options?.roundOpen) : null;
   }
   const saved = views.find((view) => view.id === id);
-  const definition = saved?.definition ? parseViewDefinition(saved.definition, offeredKeys) : null;
+  const definition = saved?.definition ? parseRiskTableViewDefinition(saved.definition, offeredKeys) : null;
   return saved && definition ? { id: saved.id, name: saved.name, builtIn: false, definition, saved } : null;
 }
 
@@ -662,7 +405,7 @@ export function withRoundView(view: ResolvedView, roundOpen: boolean | undefined
 
 /** Whether the working definition differs from the view's own: its columns, widths, sort or filters (`Modified`). */
 export function viewModified(definition: RiskTableViewDefinition, base: RiskTableViewDefinition): boolean {
-  return serialiseViewDefinition(definition) !== serialiseViewDefinition(base);
+  return serialiseRiskTableViewDefinition(definition) !== serialiseRiskTableViewDefinition(base);
 }
 
 /* ---- Changes to the working definition (the column menu, the chooser, the resize separator) ---- */

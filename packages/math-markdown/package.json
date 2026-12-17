@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/math-markdown",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/math-markdown",
     "test": "vitest run"
   },
   "dependencies": {

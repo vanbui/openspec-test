@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { approvedExamOperations, approvedExamMediaOperations, readApprovedFeedbackSchemas, readApprovedPasswordSetupSchemas, readApprovedPhase16Operations, readApprovedPhase17Operations,
-  readApprovedPhase19Operations, readApprovedPhase20Operations, readApprovedPhase21Operations, readApprovedTestDetailOperation } from "./helpers/lms-endpoint-runtime";
+import { lmsOperations } from "./helpers/lms-endpoint-runtime";
 import { createHash } from "node:crypto";
 import { SCIM_ROUTES } from "../src/iam/scim/routes";
 import { readFileSync } from "node:fs";
@@ -6653,95 +6652,24 @@ test("IAM root SCIM contract is additive and preserves all existing operations a
       phase22Operations.add(operation.operationId);
     }
   }
-  const lmsLedger = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-endpoint-contract.md"), "utf8")
-    .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: JsonObject[]; schemas: JsonObject };
-  const membership = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-shell-membership.md"), "utf8")
-    .match(/```json\n([\s\S]*?)\n```/)![1]).operations[0] as JsonObject;
-  assert.equal(membership.operationId, "getLmsMeMembership");
-  const membershipOperation = specification.paths[membership.path];
-  assert.deepEqual(Object.keys(membershipOperation), ["get"]);
-  assert.equal(membershipOperation.get.operationId, membership.operationId);
-  assert.deepEqual(membershipOperation.get.security, membership.security);
-  assert.deepEqual(membershipOperation.get.servers, membership.servers);
-  assert.deepEqual(membershipOperation.get.parameters, []);
-  assert.equal(membershipOperation.get.requestBody, undefined);
-  assert.deepEqual(membershipOperation.get["x-lms-scope"], membership.scope);
-  assert.equal(membershipOperation.get["x-lms-projection"], null);
-  assert.deepEqual(specification.components.schemas[membership.responseSchemaName], membership.response);
-  // Remove only the independently checked additive shell delta from the historical compatibility view.
-  delete specification.paths[membership.path];
-  delete specification.components.schemas[membership.responseSchemaName];
-  delete legacy0.paths[membership.path];
-  delete legacy0.components.schemas[membership.responseSchemaName];
-  const testDetail = readApprovedTestDetailOperation();
-  if (testDetail) {
-    // The shared reader validates the whole addition before only its two keys leave the historical view.
-    for (const view of [specification, legacy0]) {
-      delete view.paths[testDetail.specPath];
-      delete view.components.schemas[testDetail.response.name];
-    }
-  }
-  // The approved exam-link surface (08-05) likewise: the checker validated its four operations and two schemas exactly.
-  // Only the exam's own response schemas leave; the attempt schemas it reuses stay with the Phase 4 ledger.
-  const examSchemas = [...new Set(approvedExamOperations.map(exam => exam.response.name))].filter(name => !(name in lmsLedger.schemas));
-  for (const view of [specification, legacy0]) {
-    for (const exam of [...approvedExamOperations, ...approvedExamMediaOperations]) delete view.paths[exam.specPath];
-    for (const name of examSchemas) delete view.components.schemas[name];
-  }
-  // LMS Phases 16, 17, 19 and 20 add operations through their approved records (docs/contract-gaps/lms-phase-*.md). The Phase 4
-  // checker (scripts/lms/check-phase4-contract.mjs, the same reader as the helpers) composes every approved record and refuses
-  // any unapproved LMS operation or Lms* schema, so each added operation is asserted here and then leaves both views, as the
-  // exam link's do above. Phase 15 adds no operation; its schema changes are the checker's, like Phases 16 to 20's.
-  type LaterLmsRow = { row: string; specPath: string; method: string; operationId: string; role: string[] };
-  const laterLmsRows = [...readApprovedPhase16Operations(), ...readApprovedPhase17Operations(), ...readApprovedPhase19Operations(),
-    ...readApprovedPhase20Operations(), ...readApprovedPhase21Operations()] as unknown as LaterLmsRow[];
-  assert.ok(laterLmsRows.length > 0, "LMS_LATER_ROWS_PRESENT");
-  for (const row of laterLmsRows) {
+  // The LMS operations and schemas are the register's (scripts/contract/lms-register.json, docs/adr/0016): its check compares
+  // each one with its approval. Here each is the published operation with its own security, then all of them leave the view.
+  for (const row of lmsOperations) {
     const operation = specification.paths[row.specPath]?.[row.method.toLowerCase()];
-    assert.equal(operation?.operationId, row.operationId, `LMS_LATER_OPERATION_${row.row}`);
-    assert.deepEqual(operation.security, row.role.includes("public") ? [] : [{ idamboxKeycloakBearer: [] }], `LMS_LATER_SECURITY_${row.row}`);
+    assert.equal(operation?.operationId, row.operationId, `LMS_OPERATION_${row.row}`);
+    assert.deepEqual(operation.security, ["public", "exam"].includes(row.access) ? [] : [{ idamboxKeycloakBearer: [] }], `LMS_SECURITY_${row.row}`);
   }
-  for (const view of [specification, legacy0]) {
-    for (const row of laterLmsRows) {
-      const methods = view.paths[row.specPath] as JsonObject | undefined;
-      if (!methods) continue;
-      delete methods[row.method.toLowerCase()];
-      if (Object.keys(methods).length === 0) delete view.paths[row.specPath];
-    }
-  }
-  const lmsRows = lmsLedger.operations.filter(row => row.specPath?.startsWith("/v1/lms/"));
+  const lmsRows = lmsOperations.filter(row => row.specPath.startsWith("/v1/lms/"));
   const lmsPaths = [...new Set(lmsRows.map(row => row.specPath))];
-  assert.deepEqual(Object.keys(specification.paths).filter(key => key.startsWith("/v1/lms/")).sort(), lmsPaths.sort(), "LMS_PHASE4_PATHS");
-  // Every Phase 4 schema remains; the Lms* schemas later records add or change are verified by the checker, not here.
-  const laterLmsSchemas = Object.keys(specification.components.schemas).filter(key => key.startsWith("Lms") && !(key in lmsLedger.schemas));
-  for (const name of Object.keys(lmsLedger.schemas)) assert.ok(name in specification.components.schemas, `LMS_PHASE4_SCHEMA_KEY_${name}`);
-  // The approved feedback request record (07-15) changes exactly three ledger schemas; the checker verified and composed them.
-  // Amendment 2 (08-19) adds the approved optional passwordSetup field to the approve response. Phase 15 to 20 records
-  // compose further Phase 4 schemas; the checker verifies those, so only the schemas no later record changes are compared.
-  const expectedLmsSchemas = { ...lmsLedger.schemas, ...(readApprovedFeedbackSchemas() ?? {}), ...(readApprovedPasswordSetupSchemas(lmsLedger.schemas) ?? {}) };
-  // The twelve Phase 4 schemas the Phase 15 to 20 records compose. Naming them keeps any other change to a Phase 4 schema a failure here.
-  const laterComposed = ["LmsCreatePracticeAttemptResponse", "LmsGetMasteryResponse", "LmsGetOnlineTestResultResponse", "LmsGetScoreTrendResponse",
-    "LmsGetTestKpCohortResponse", "LmsGetWritingSubmissionCountsResponse", "LmsListOnlineTestsResponse", "LmsListWritingSubmissionsResponse",
-    "LmsMaterializeQuestionSetRequest", "LmsSubmitOnlineTestAttemptRequest", "LmsWritingSubmissionReleasedSafe", "LmsWritingSubmissionTutorSafe"];
-  for (const name of laterComposed) assert.ok(name in lmsLedger.schemas, `LMS_LATER_COMPOSED_IN_LEDGER_${name}`);
-  for (const name of Object.keys(lmsLedger.schemas).filter(name => !laterComposed.includes(name))) {
-    assert.deepEqual(specification.components.schemas[name], expectedLmsSchemas[name], `LMS_PHASE4_SCHEMA_${name}`);
-  }
-  for (const key of lmsPaths) {
-    const rows = lmsRows.filter(row => row.specPath === key);
-    assert.deepEqual(Object.keys(specification.paths[key]).sort(), rows.map(row => row.method.toLowerCase()).sort(), `LMS_PHASE4_METHODS_${key}`);
-    for (const row of rows) {
-      const operation = specification.paths[key][row.method.toLowerCase()];
-      assert.equal(operation.operationId, row.operationId, `LMS_PHASE4_OPERATION_${row.row}`);
-      assert.deepEqual(operation.security, row.role.includes("public") ? [] : [{ idamboxKeycloakBearer: [] }], `LMS_PHASE4_SECURITY_${row.row}`);
-    }
-  }
-  assert.equal(lmsRows.filter(row => row.role.includes("public")).length, 3, "LMS_PHASE4_PUBLIC_COUNT");
-  // LMS Phase 4's paths and Lms* schemas are removed first; Phase 22's, 21's, 20's, 18's, 17.2's, 17.1's, 19.1's and 17's deltas then come off.
+  assert.deepEqual(Object.entries(specification.paths).filter(([key]) => key.startsWith("/v1/lms/")).flatMap(([key, item]) =>
+    Object.keys(item as JsonObject).map(method => `${method.toUpperCase()} ${key}`)).sort(), lmsRows.map(row => `${row.method} ${row.specPath}`).sort(), "LMS_OPERATIONS");
+  assert.equal(lmsRows.filter(row => row.access === "public").length, 4, "LMS_PUBLIC_COUNT");
+  const lmsSchemas = Object.keys(specification.components.schemas).filter(key => key.startsWith("Lms"));
+  // The LMS paths and schemas are removed first; Phase 22's, 21's, 20's, 18's, 17.2's, 17.1's, 19.1's and 17's deltas then come off.
   assert.equal(JSON.stringify(specification).includes("reviewComment"), false, "REVIEW_COMMENT_REMOVED");
   const legacy = withReviewComment(withoutPhase17Specification(withoutPhase19_1Specification(withoutPhase17_1Specification(withoutPhase17_2Specification(withoutPhase18Specification(withoutPhase20Specification(withoutPhase21Specification(withoutPhase22Specification({ ...legacy0,
     paths: withoutKeys(legacy0.paths, lmsPaths),
-    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, [...Object.keys(lmsLedger.schemas), ...laterLmsSchemas]) } })))))))));
+    components: { ...legacy0.components, schemas: withoutKeys(legacy0.components.schemas, lmsSchemas) } })))))))));
   const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
   // LMS record 6 (docs/contract-gaps/lms-effective-access.md) adds the optional application query to GET /me/access and
   // words its description and 400/403 responses for it. That exact delta is asserted, then removed, so the rest of the

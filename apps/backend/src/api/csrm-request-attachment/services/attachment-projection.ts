@@ -7,7 +7,7 @@ import {
   TEXT_BEARING_ATTACHMENT_TYPES,
   type AttachmentType,
 } from "../../../csrm/files/attachment-policy";
-import { PERSON_FIELDS, projectPerson, type Person } from "../../csrm-assessment-request/services/request-people";
+import { PERSON_FIELDS, projectPerson, type Person } from "../../../csrm/people/request-people";
 import {
   addRefusalFor,
   aiInputRefusalFor,

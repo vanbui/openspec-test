@@ -21,6 +21,7 @@ import { createStrapiRiskRegisterRepository, riskHeatMapCounts } from "../src/ap
 import { deriveRequestStage } from "../src/csrm/stage-history/stage-derivation";
 import { loadStageFacts } from "../src/csrm/stage-history/stage-facts";
 import { addUtcDays, utcToday } from "../src/csrm/insights/utc-date";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 21 (21-18; D-08, D-28; Orchestrator Confirmation; F-W3, F-W24): the time-relative management metrics fixture.
@@ -162,7 +163,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

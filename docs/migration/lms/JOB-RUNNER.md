@@ -21,6 +21,12 @@ Delivery is at least once. A remote effect may succeed before completion is reco
 
 Application eligibility is checked during claim and before dispatch. Disabled applications consume no execution attempts. If eligibility is lost after reservation, the runner refunds the attempt only while its generation and live ownership fence still hold, clears the lease and defers the job by one poll interval. This lets eligible jobs behind it proceed. Re-enabling permits stored work to resume. Shared identity work belongs to IAM and retains its provisioning configuration gate independently of LMS and CSRM flags.
 
+## Lanes and wake-up
+
+A handler can name a `lane`. `startJobLane(strapi, lane, concurrency)` starts that many workers for it, and the shared worker leaves its types alone. A lane's worker takes the next job at once after each one, and `wakeJobLane(strapi, lane)` makes it look for work that was just committed. The shared worker still waits for its poll. CSRM's AI jobs are the one lane today ([ADR 0014](../../adr/0014-csrm-ai-jobs-on-the-platform-runner.md)).
+
+A handler whose failure must wait for a person settles the job itself: `cancel` with an error code and, if it needs one, a payload. The runner's own settlement then finds that its authority is gone and changes nothing. The context's `shutdown` signal tells a stopping process apart from a deadline.
+
 ## State and diagnostics
 
 | Field or status | Meaning |
@@ -28,7 +34,7 @@ Application eligibility is checked during claim and before dispatch. Disabled ap
 | `pending` | Waiting for `nextAttemptAt`; equality is due. |
 | `processing` | An attempt is reserved under a private owner and expiring lease. |
 | `completed` | Handler completion was accepted under live ownership. |
-| `cancelled` | Cancellation was accepted; execution history is retained. |
+| `cancelled` | Cancellation was accepted, or the handler gave up with `lastErrorCode`; execution history is retained. |
 | `dead-letter` | Attempts are exhausted; no automatic retry or requeue occurs. |
 | `attempts` / `maxAttempts` | Durable execution reservations used / permitted. Eligibility compensation refunds a reservation. |
 | `generation` | Increases with a claim or superseding intent; invalidates earlier ownership. Never reset it. |

@@ -3,8 +3,8 @@ import type { Core } from "@strapi/strapi";
 import { ACTIVE_RISK_FILTER } from "../csrm/active-risk";
 import { addUtcDays, utcDateToInstant, utcToday } from "../csrm/insights/utc-date";
 import { deriveRating, type Consequence, type Likelihood } from "../csrm/risk-scale";
-import { completeAiRun, createRunningAiRun, failAiRun, type CreateRunningAiRunInput } from "../api/csrm-ai-run/services/ai-run-record";
-import { readRiskHistory, recordRiskHistory } from "../api/csrm-risk-history-event/services/risk-history";
+import { completeAiRun, createRunningAiRun, failAiRun, type CreateRunningAiRunInput } from "../csrm/ai/ai-run-record";
+import { readRiskHistory, recordRiskHistory } from "../csrm/risk-history";
 import { csrmUatFixturesEnabled } from "./seed-plan";
 
 /*

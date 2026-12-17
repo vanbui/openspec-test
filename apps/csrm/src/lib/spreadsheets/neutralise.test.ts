@@ -11,9 +11,9 @@ import { needsNeutraliser, NEUTRALISER_MARK, sanitizeSpreadsheetCell, stripNeutr
  */
 
 describe('the web neutraliser is Strapi’s, byte for byte', () => {
-  it('equals apps/backend/src/csrm/spreadsheets/neutralise.ts', () => {
+  it('equals apps/backend/src/platform/spreadsheets/neutralise.ts', () => {
     const web = readFileSync(resolve(process.cwd(), 'src/lib/spreadsheets/neutralise.ts'));
-    const strapi = readFileSync(resolve(process.cwd(), '../backend/src/csrm/spreadsheets/neutralise.ts'));
+    const strapi = readFileSync(resolve(process.cwd(), '../backend/src/platform/spreadsheets/neutralise.ts'));
     expect(web.equals(strapi)).toBe(true);
   });
 

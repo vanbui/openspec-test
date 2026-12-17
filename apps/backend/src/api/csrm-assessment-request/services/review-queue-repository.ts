@@ -9,9 +9,9 @@ import {
   type ReviewQueueSort,
   type ReviewQueueSortField,
 } from "./collection-scope";
-import { pendingAcceptanceActOf } from "../../csrm-assessment/services/assessment-participation";
+import { pendingAcceptanceActOf } from "../../../csrm/assessment-participation";
 import { assertActiveGenerationCapacity } from "../../csrm-questionnaire/services/questionnaire-generation-workflow";
-import { PERSON_FIELDS } from "./request-people";
+import { PERSON_FIELDS } from "../../../csrm/people/request-people";
 import { joinLatestStage, projectInStage, whereAgeBand, whereCurrentStage } from "../../../csrm/stage-history/stage-history-read";
 import { utcToday } from "../../../csrm/insights/utc-date";
 
@@ -24,7 +24,7 @@ import { utcToday } from "../../../csrm/insights/utc-date";
  * definition, so they are exact at any volume.
  *
  * Active questionnaire generation is not a stored fact. Callers pass the
- * registry's bounded snapshot, activeQuestionnaireGenerationRequestIds(strapi),
+ * active jobs' bounded snapshot, activeQuestionnaireGenerationRequestIds(strapi),
  * and it becomes an IN / NOT IN over bound document ids.
  *
  * Every column comes from a constant or a closed map, and every value is a

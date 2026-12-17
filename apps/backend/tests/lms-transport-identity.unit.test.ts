@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { Core } from '@strapi/strapi';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createApplicationAccessTokenVerifier } from '../src/keycloak/access-token-verifier';
-import { createKeycloakAuthStrategy, registerKeycloakAuthStrategy } from '../src/platform/keycloak-auth-strategy';
+import { createKeycloakAuthStrategy, registerKeycloakAuthStrategy } from '../src/keycloak/auth-strategy';
 import { evaluateFunctionApiGate } from '../src/platform/function-api-gate';
 import type { GrantReader } from '../src/platform/effective-grants';
 import identityMiddleware from '../src/middlewares/csrm-keycloak-identity';
@@ -38,7 +38,7 @@ test('single bearer binds either application and ignores query/header applicatio
     assert.equal((await strategy.authenticate(ctx)).authenticated, true);
     assert.equal(calls, 1);
     assert.deepEqual(ctx.state, { idamboxUser: { documentId: 'person' }, idamboxClient: { application, clientId: `${application}-client` } });
-    await identityMiddleware(undefined, { strapi: host().strapi })(ctx, async () => undefined);
+    await identityMiddleware()(ctx, async () => undefined);
     assert.deepEqual(ctx.state.idamboxClient, { application, clientId: `${application}-client` });
   }
 });

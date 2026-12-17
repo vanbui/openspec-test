@@ -1,6 +1,6 @@
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
 import type { ChangeAction } from "../../../csrm/configuration/change-entry";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { APPLICATION_SLUGS } from "../../../platform/application-slugs";
 import { HUMAN_SECURITY_ANALYST_ROLE_NAME } from "../../../policies/csrm-authorization";
 import {

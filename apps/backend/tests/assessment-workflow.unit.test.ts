@@ -29,6 +29,12 @@ import {
   projectReleaseReadiness,
   validateReleaseReadiness,
   validateWritableRiskFields,
+  assessmentDraftJobActive,
+  getAssessmentDraftJob,
+  latestAssessmentDraftFailureCode,
+  latestAssessmentDraftJobForQuestionnaire,
+  retryAssessmentDraftJob,
+  safeAssessmentDraftFailure,
 } from "../src/api/csrm-assessment/services/assessment-workflow";
 import * as assessmentWorkflowModule from "../src/api/csrm-assessment/services/assessment-workflow";
 import type { DecisionRowFacts } from "../src/csrm/acceptance/decision-sequence";
@@ -39,14 +45,8 @@ import { buildAssessmentContext } from "../src/csrm/ai/assessment-context";
 import { DEFAULT_RISK_APPETITE, highestRating } from "../src/csrm/risk-scale";
 import { uatALikeRecords } from "./fixtures/uat-a-like-context";
 import { deterministicAssessmentDraftProvider } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
-import {
-  ASSESSMENT_DRAFT_JOB_MAX_TERMINAL,
-  ASSESSMENT_DRAFT_JOB_TERMINAL_TTL_MS,
-  AssessmentDraftJobFailure,
-  AssessmentDraftRegistryError,
-  createAssessmentDraftRegistry,
-  safeAssessmentDraftFailure,
-} from "../src/api/csrm-assessment/services/assessment-draft-registry";
+import { AiJobError, AiJobFailure } from "../src/csrm/ai/ai-jobs";
+import { aiJobQuery } from "./helpers/ai-job-rows";
 import { buildAssessmentCollectionQuery } from "../src/api/csrm-assessment/services/assessment-scope";
 import { withRequestLock } from "../src/api/csrm-assessment-request/services/request-lock";
 import { parseMyRiskAssessmentFilters } from "../src/api/csrm-assessment/services/assessment-participation-repository";
@@ -240,154 +240,21 @@ test("the closed parser refuses a High or Critical residual Accept on a risk wit
   }
 });
 
-const analyst = { documentId: "analyst-1", canReadAllDraftJobs: false };
-const otherAnalyst = { documentId: "analyst-2", canReadAllDraftJobs: false };
-const scopedAnalyst = { documentId: "analyst-2", canReadAllDraftJobs: true };
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-test("draft registry progresses queued to running to completed and is single-flight", async () => {
-  let complete: ((value: { assessmentId: string }) => void) | undefined;
-  let executions = 0;
-  const registry = createAssessmentDraftRegistry({
-    createJobId: () => "opaque-job-1",
-    execute: async () => {
-      executions += 1;
-      return new Promise<{ assessmentId: string }>((resolve) => { complete = resolve; });
-    },
-  });
-  const queued = registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  assert.equal(queued.status, "queued");
-  assert.equal(queued.attempt, 1);
-  assert.deepEqual(registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" }), queued);
-  const shared = registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: otherAnalyst.documentId, providerName: "provider", providerVersion: "1" });
-  assert.equal(shared.jobId, queued.jobId);
-  assert.equal(shared.initiatingAnalystDocumentId, analyst.documentId);
-  await tick();
-  assert.equal(registry.get("opaque-job-1", analyst).status, "running");
-  assert.equal(executions, 1);
-  complete?.({ assessmentId: "assessment-1" });
-  await tick();
-  const completed = registry.get("opaque-job-1", analyst);
-  assert.equal(completed.status, "completed");
-  assert.equal(completed.assessmentId, "assessment-1");
-  assert.deepEqual(registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" }), completed);
-  assert.equal(executions, 1);
-});
-
-test("draft registry exposes only safe actor-scoped records and retries failed jobs once per event", async () => {
-  let executions = 0;
-  const registry = createAssessmentDraftRegistry({
-    createJobId: () => "opaque-job-2",
-    execute: async ({ attempt }) => {
-      executions += 1;
-      if (attempt === 1) throw new AssessmentDraftJobFailure("PROVIDER_UNAVAILABLE", "Draft assistance is temporarily unavailable.");
-      return { assessmentId: "assessment-2" };
-    },
-  });
-  const queued = registry.enqueue({
-    questionnaireId: "questionnaire-2",
-    initiatingAnalystDocumentId: analyst.documentId,
-    providerName: "provider",
-    providerVersion: "1",
-  });
-  assert.equal("answers" in queued, false);
-  await tick();
-  const failed = registry.get("opaque-job-2", analyst);
-  assert.equal(failed.status, "failed");
-  assert.deepEqual(failed.failure, { code: "PROVIDER_UNAVAILABLE", message: "Draft assistance is temporarily unavailable." });
-  assert.equal(JSON.stringify(failed).includes("questionnaire answer"), false);
-  assert.throws(() => registry.get("opaque-job-2", otherAnalyst), (error) => error instanceof AssessmentDraftRegistryError && error.status === 403);
-  assert.equal(registry.get("opaque-job-2", scopedAnalyst).status, "failed");
-  const retried = registry.retry("opaque-job-2", analyst);
-  assert.equal(retried.status, "queued");
-  assert.equal(retried.attempt, 2);
-  assert.throws(() => registry.retry("opaque-job-2", analyst), /failed jobs/i);
-  await tick();
-  assert.equal(registry.get("opaque-job-2", analyst).status, "completed");
-  assert.equal(executions, 2);
-  assert.throws(() => registry.retry("opaque-job-2", analyst), /failed jobs/i);
-});
-
-/* D-18, G-3 (13-RESEARCH Pitfall 6): Bob starts a draft, it fails, the second analyst retries it, and the execution receives the second analyst. */
-test("a retried assessment draft job is the retrying analyst's attempt", async () => {
-  const executions: string[] = [];
-  const registry = createAssessmentDraftRegistry({
-    createJobId: () => "draft-retried",
-    execute: async (job) => {
-      executions.push(job.initiatingAnalystDocumentId);
-      if (job.attempt === 1) throw new Error("provider failed");
-      return { assessmentId: "assessment-retried" };
-    },
-  });
-  registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: "bob", providerName: "provider", providerVersion: "1" });
-  await tick();
-  const second = { documentId: "second-analyst", canReadAllDraftJobs: true };
-  assert.equal(registry.get("draft-retried", second).status, "failed", "BOB_DRAFT_JOB_DID_NOT_FAIL");
-  const retried = registry.retry("draft-retried", second);
-  assert.equal(retried.initiatingAnalystDocumentId, "second-analyst", "DRAFT_RETRY_NOT_CREDITED_TO_THE_RETRIER");
-  await tick();
-  assert.deepEqual(executions, ["bob", "second-analyst"], "DRAFT_RETRY_EXECUTED_AS_THE_ORIGINAL_INITIATOR");
-});
-
-test("draft registry masks unexpected failures and expires terminal jobs after one hour", async () => {
-  let now = new Date("2026-08-30T00:00:00.000Z");
-  const registry = createAssessmentDraftRegistry({
-    now: () => now,
-    createJobId: () => "opaque-job-3",
-    execute: async () => { throw new Error("questionnaire secret and provider diagnostic"); },
-  });
-  registry.enqueue({ questionnaireId: "questionnaire-3", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  await tick();
-  const failed = registry.get("opaque-job-3", analyst);
-  assert.deepEqual(failed.failure, { code: "DRAFT_GENERATION_FAILED", message: "Assessment draft generation failed safely." });
-  assert.equal(JSON.stringify(failed).includes("secret"), false);
-  now = new Date(now.getTime() + ASSESSMENT_DRAFT_JOB_TERMINAL_TTL_MS + 1);
-  registry.cleanup();
-  assert.throws(() => registry.get("opaque-job-3", analyst), /not found/i);
-  assert.equal(ASSESSMENT_DRAFT_JOB_TERMINAL_TTL_MS, 60 * 60 * 1_000);
-  assert.equal(ASSESSMENT_DRAFT_JOB_MAX_TERMINAL, 500);
-});
 
 /* IN-102: one mapping gives the job and its run the same safe code and message, and only what the run record accepts. */
 test("a draft failure maps to one safe code and message for the job and its run", () => {
-  assert.deepEqual(safeAssessmentDraftFailure(new AssessmentDraftJobFailure("PROVIDER_TIMEOUT", "Provider request timed out.")),
+  assert.deepEqual(safeAssessmentDraftFailure(new AiJobFailure("PROVIDER_TIMEOUT", "Provider request timed out.")),
     { code: "PROVIDER_TIMEOUT", message: "Provider request timed out." });
   for (const error of [
     new Error("questionnaire secret and provider diagnostic"),
-    new AssessmentDraftJobFailure("provider_timeout", "Provider request timed out."),
-    new AssessmentDraftJobFailure("PROVIDER_TIMEOUT", "   "),
-    new AssessmentDraftJobFailure("PROVIDER_TIMEOUT", "Provider request\ntimed out."),
-    new AssessmentDraftJobFailure("PROVIDER_TIMEOUT", "Provider <b>timed out</b>."),
-    new AssessmentDraftJobFailure("PROVIDER_TIMEOUT", "x".repeat(256)),
+    new AiJobFailure("provider_timeout", "Provider request timed out."),
+    new AiJobFailure("PROVIDER_TIMEOUT", "   "),
+    new AiJobFailure("PROVIDER_TIMEOUT", "Provider request\ntimed out."),
+    new AiJobFailure("PROVIDER_TIMEOUT", "Provider <b>timed out</b>."),
+    new AiJobFailure("PROVIDER_TIMEOUT", "x".repeat(256)),
   ]) {
     assert.deepEqual(safeAssessmentDraftFailure(error), { code: "DRAFT_GENERATION_FAILED", message: "Assessment draft generation failed safely." }, error.message.slice(0, 40));
   }
-});
-
-test("draft registry evicts terminal jobs by LRU while retaining active jobs", async () => {
-  let sequence = 0;
-  let holdActive: ((value: { assessmentId: string }) => void) | undefined;
-  const registry = createAssessmentDraftRegistry({
-    maxTerminal: 2,
-    createJobId: () => `opaque-job-${++sequence + 10}`,
-    execute: async ({ questionnaireId }) => questionnaireId === "active"
-      ? new Promise<{ assessmentId: string }>((resolve) => { holdActive = resolve; })
-      : { assessmentId: `assessment-${questionnaireId}` },
-  });
-  const active = registry.enqueue({ questionnaireId: "active", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  const first = registry.enqueue({ questionnaireId: "first", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  const second = registry.enqueue({ questionnaireId: "second", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  await tick();
-  registry.get(first.jobId, analyst);
-  const third = registry.enqueue({ questionnaireId: "third", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  await tick();
-  registry.cleanup();
-  assert.equal(registry.get(active.jobId, analyst).status, "running");
-  assert.equal(registry.get(first.jobId, analyst).status, "completed");
-  assert.throws(() => registry.get(second.jobId, analyst), /not found/i);
-  assert.equal(registry.get(third.jobId, analyst).status, "completed");
-  holdActive?.({ assessmentId: "assessment-active" });
-  await tick();
 });
 
 test("domain numbers use the UTC year, fixed prefixes, and Crockford alphabet", () => {
@@ -1244,24 +1111,30 @@ test("every caller of withMutableAssessmentMutation that can take the accepted-e
   }, "THE_CALLERS_OF_THE_WRAPPER_CHANGED");
 });
 
-/* Phase 22 (22-14 Task 4; ruling 17): the registry names why a retry is refused, before and after the job runs. */
-test("draft registry names why a retry is refused: ASSESSMENT_DRAFT_IN_PROGRESS for a queued or running job, ASSESSMENT_STARTED for a completed one", async () => {
-  let release: () => void = () => undefined;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const registry = createAssessmentDraftRegistry({
-    createJobId: () => "draft-reasons",
-    execute: async () => { await gate; return { assessmentId: "assessment-reasons" }; },
-  });
-  const refusedWith = (reason: string) => (error: unknown) =>
-    error instanceof AssessmentDraftRegistryError && error.status === 409 && (error as { reason?: unknown }).reason === reason;
-  registry.enqueue({ questionnaireId: "questionnaire-reasons", initiatingAnalystDocumentId: analyst.documentId, providerName: "provider", providerVersion: "1" });
-  assert.equal(registry.get("draft-reasons", analyst).status, "queued");
-  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_DRAFT_IN_PROGRESS"), "QUEUED_RETRY_REASON");
-  await tick();
-  assert.equal(registry.get("draft-reasons", analyst).status, "running");
-  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_DRAFT_IN_PROGRESS"), "RUNNING_RETRY_REASON");
-  release();
-  await tick();
-  assert.equal(registry.get("draft-reasons", analyst).status, "completed");
-  assert.throws(() => registry.retry("draft-reasons", analyst), refusedWith("ASSESSMENT_STARTED"), "COMPLETED_RETRY_REASON");
+/* Phase 22 (22-14 Task 4; ruling 17) and D-18: the job names why a retry is refused, and only its initiator or a human analyst follows it. */
+test("a draft job names why a retry is refused, and is closed to a caller who neither started it nor is a human analyst", async () => {
+  const chain = { select: () => chain, where: () => chain, forUpdate: () => chain, transacting: () => chain, execute: async () => [] };
+  const job = (jobId: string, status: "pending" | "processing" | "completed" | "cancelled") => ({ jobId, key: jobId, by: "analyst-1", status, data: { questionnaireId: jobId, providerName: "provider", providerVersion: "1" }, ...(status === "completed" ? { resultId: "assessment-1" } : {}) });
+  const query = aiJobQuery("csrm-assessment-draft", [job("queued", "pending"), job("running", "processing"), job("completed", "completed"), job("failed", "cancelled")]);
+  const strapi = {
+    documents: (uid: string) => ({ findOne: async () => null, findMany: async () => uid === "api::idambox-user.idambox-user" ? [{ documentId: "analyst-1", displayName: "Ana One" }] : [] }),
+    config: { get: () => undefined },
+    db: { query: () => query, queryBuilder: () => chain, transaction: async <T>(work: (context: { trx: unknown }) => Promise<T>) => work({ trx: {} }) },
+  } as unknown as Parameters<typeof getAssessmentDraftJob>[0]["strapi"];
+  const refusal = (status: number, reason?: string) => (error: unknown) => error instanceof AiJobError && error.status === status && error.reason === reason;
+  for (const [jobId, reason] of [["queued", "ASSESSMENT_DRAFT_IN_PROGRESS"], ["running", "ASSESSMENT_DRAFT_IN_PROGRESS"], ["completed", "ASSESSMENT_STARTED"]] as const) {
+    await assert.rejects(retryAssessmentDraftJob({ strapi, jobId, analystDocumentId: "analyst-1" }), refusal(409, reason), jobId);
+  }
+  await assert.rejects(getAssessmentDraftJob({ strapi, jobId: "missing", analystDocumentId: "analyst-1" }), refusal(404));
+  await assert.rejects(getAssessmentDraftJob({ strapi, jobId: "failed", analystDocumentId: "analyst-2" }), refusal(403));
+  const own = await getAssessmentDraftJob({ strapi, jobId: "failed", analystDocumentId: "analyst-1" });
+  assert.deepEqual([own.status, own.canRetry, own.initiatedByViewer, own.failureCode], ["failed", true, true, "DRAFT_GENERATION_FAILED"]);
+  const colleague = await getAssessmentDraftJob({ strapi, jobId: "failed", analystDocumentId: "analyst-2", humanAnalyst: true });
+  assert.deepEqual([colleague.canRetry, colleague.initiatedByViewer], [true, false]);
+  assert.equal((await getAssessmentDraftJob({ strapi, jobId: "completed", analystDocumentId: "analyst-1" })).assessmentId, "assessment-1");
+  // The questionnaire's current job, for the request's jobs read and the manual start (D-25; 22-14).
+  const latest = (questionnaireId: string, humanAnalyst: boolean) => latestAssessmentDraftJobForQuestionnaire(strapi, questionnaireId, { analystDocumentId: "analyst-2", humanAnalyst });
+  assert.deepEqual([(await latest("failed", true))?.canRetry, (await latest("failed", false))?.canRetry, (await latest("running", true))?.canRetry, await latest("other", true)], [true, false, false, null]);
+  assert.deepEqual([await assessmentDraftJobActive(strapi, "queued"), await assessmentDraftJobActive(strapi, "failed")], [true, false]);
+  assert.deepEqual([await latestAssessmentDraftFailureCode(strapi, "failed"), await latestAssessmentDraftFailureCode(strapi, "completed")], ["DRAFT_GENERATION_FAILED", null]);
 });

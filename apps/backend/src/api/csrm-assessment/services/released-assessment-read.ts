@@ -13,7 +13,7 @@ import {
   whereViewerMayReadAssessment,
   type AssessmentStage,
   type Participation,
-} from "./assessment-participation";
+} from "../../../csrm/assessment-participation";
 
 /*
  * The one assessment record-read check (Phase 19 D-14; docs/contract-gaps/phase-19-exports-and-export-log.md, "The

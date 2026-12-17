@@ -9,7 +9,7 @@ import {
   type Budget,
   type RouteSample,
   type RouteSummary,
-} from '../src/lib/testing/performance-metrics';
+} from '@idambox/performance-metrics';
 import { attachCspCollector, expectNoCspViolations } from './helpers/csp';
 import { signInAs, type SignInRole } from './helpers/navigation';
 import { signInAsPersona } from './helpers/persona-sign-in';
@@ -27,7 +27,7 @@ import { expectSettled } from './helpers/settle';
  * - the navigation timings: TTFB (`responseStart`), DOMContentLoaded and load (their event ends);
  * - the largest-contentful-paint candidate buffered at settle time. It is a candidate: the browser
  *   finalises LCP only on the first interaction or when the page is hidden.
- * Each route's samples are summarised by median (src/lib/testing/performance-metrics.ts) and the
+ * Each route's samples are summarised by median (packages/performance-metrics) and the
  * medians of delivered JavaScript, TTFB and LCP are held to the route's budget.
  *
  * The HTTP cache is disabled through CDP for every sample. The measured navigation follows a sign-in

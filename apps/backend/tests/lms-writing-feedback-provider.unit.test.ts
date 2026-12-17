@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CsrmAiProviderError } from "../src/csrm/openai-compatible-client";
+import { CompletionProviderError } from "../src/platform/ai/openai-compatible-client";
 import { parseWritingFeedbackConfig, type WritingFeedbackConfig } from "../src/lms/writing/feedback-config";
 import { FeedbackContextError, parseFeedbackContext, type PreparedFeedbackContext } from "../src/lms/writing/feedback-context";
 import { deterministicWritingTransport, type WritingCompletionRequest, type WritingCompletionTransport } from "../src/lms/writing/feedback-deterministic";
@@ -91,9 +91,9 @@ test("a prepared context from another configuration is refused", async () => {
 
 for (const generator of ["feedback", "correction", "rubric"] as const) {
   for (const [name, code, fail] of [
-    ["auth", "PROVIDER_AUTH_ERROR", async () => { throw new CsrmAiProviderError("PROVIDER_AUTH_ERROR", "Provider authentication failed.", { providerMessage: ESSAY }); }],
-    ["rate", "PROVIDER_RATE_LIMITED", async () => { throw new CsrmAiProviderError("PROVIDER_RATE_LIMITED", "Provider rate limit reached."); }],
-    ["timeout", "PROVIDER_TIMEOUT", async () => { throw new CsrmAiProviderError("PROVIDER_TIMEOUT", "Provider request timed out."); }],
+    ["auth", "PROVIDER_AUTH_ERROR", async () => { throw new CompletionProviderError("PROVIDER_AUTH_ERROR", "Provider authentication failed.", { providerMessage: ESSAY }); }],
+    ["rate", "PROVIDER_RATE_LIMITED", async () => { throw new CompletionProviderError("PROVIDER_RATE_LIMITED", "Provider rate limit reached."); }],
+    ["timeout", "PROVIDER_TIMEOUT", async () => { throw new CompletionProviderError("PROVIDER_TIMEOUT", "Provider request timed out."); }],
     ["unexpected error text", "PROVIDER_OUTPUT_INVALID", async () => { throw new Error(`socket closed while sending ${ESSAY}`); }],
     ["invalid output", "PROVIDER_OUTPUT_INVALID", async () => ({ unexpected: ESSAY })],
     ["out-of-tier rubric or blank text", "PROVIDER_OUTPUT_INVALID", async () => (generator === "rubric" ? { rubric: [{ criterionId: id("a"), points: 2 }, { criterionId: id("b"), points: 0 }] } : { [generator]: "  " })],

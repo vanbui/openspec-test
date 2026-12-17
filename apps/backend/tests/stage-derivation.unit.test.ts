@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { deriveAssessmentStage } from "../src/api/csrm-assessment/services/assessment-participation";
+import { deriveAssessmentStage } from "../src/csrm/assessment-participation";
 import {
   OPEN_REQUEST_STAGES,
   REQUEST_STAGES,

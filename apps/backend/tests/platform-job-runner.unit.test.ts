@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readJobRunnerConfig } from "../src/platform/jobs/config";
-import { createJobRegistry, defineJobHandler, productionJobRegistry, keycloakJobEligible } from "../src/platform/jobs/registry";
+import { createJobRegistry, defineJobHandler, productionJobRegistry } from "../src/platform/jobs/registry";
+import { keycloakJobEligible } from "../src/iam/keycloak-sync/config";
 import knex, { type Knex } from "knex";
 import type { Core } from "@strapi/strapi";
 import { JOB_UID, scopedJobDedupeKey } from "../src/platform/jobs/contracts";
@@ -31,6 +32,16 @@ test("registry keeps immutable typed handlers and sanitizes schema refusals", as
   assert.throws(() => handler.prepare({}, 2), /^Error: JOB_PAYLOAD_VERSION_UNSUPPORTED$/);
   assert.deepEqual(values, []);
   assert.ok(Object.isFrozen(handler));
+});
+
+test("a lane claims its own types, and the shared worker claims every other type", () => {
+  const handler = (type: string, lane?: string) => defineJobHandler({ application: "iam", type, payloadVersion: 1, lane,
+    schema: { parse: (value: unknown) => value }, attemptMs: 1000, eligible: () => true, handle: async () => undefined });
+  const registry = createJobRegistry([handler("shared"), handler("first", "quick"), handler("second", "quick"), handler("slow", "other")]);
+  assert.deepEqual(registry.claims(), { except: ["first", "second", "slow"] });
+  assert.deepEqual(registry.claims("quick"), { only: ["first", "second"] });
+  assert.deepEqual(registry.claims("absent"), { only: [] }, "a lane without a type claims nothing");
+  for (const lane of ["", "Quick", "1st", "a".repeat(33)]) assert.throws(() => handler("named", lane), /JOB_REGISTRY_INVALID/, lane);
 });
 
 test("shared Keycloak eligibility remains off under the existing provisioning gate", () => {

@@ -5,7 +5,7 @@ import { localCalendarDate, parseExportTimeZone, type ExportTimeZone } from "../
 import { riskImportColumns, type RiskImportColumnSpec, type RiskImportKind, type RiskImportSpec } from "../exports/export-vocabulary";
 import { exportFileName } from "../exports/send-export";
 import { publishedRiskScale, RATING_STAGES, ratingsFollowScale, resolveRatingWrite, type RatingWriteRefusal } from "../risk-scale";
-import { writeCsv, type CsvCell } from "../spreadsheets/csv-writer";
+import { writeCsv, type CsvCell } from "../../platform/spreadsheets/csv-writer";
 import { headerKey, matchHeaders, type HeaderMatch, type ImportNoteCode } from "../spreadsheets/header-match";
 import {
   IMPORT_MAX_RECORD_BYTES,
@@ -16,9 +16,9 @@ import {
   type ImportFileFormat,
   type ImportRow,
 } from "../spreadsheets/import-file";
-import { sanitizeSpreadsheetCell, stripNeutraliserMark } from "../spreadsheets/neutralise";
+import { sanitizeSpreadsheetCell, stripNeutraliserMark } from "../../platform/spreadsheets/neutralise";
 import { convertCell, type ConvertLookups, type ImportMode, type ImportValueColumn, type ImportValueKind, type LookupResult } from "../spreadsheets/value-convert";
-import { writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell } from "../spreadsheets/xlsx-writer";
+import { writeWorkbook, XLSX_CELL_MAX_LENGTH, type SheetCell } from "../../platform/spreadsheets/xlsx-writer";
 import { normaliseBaseValue } from "./compare-and-set";
 import {
   RISK_CHANGES_MAX_CONTROLS,

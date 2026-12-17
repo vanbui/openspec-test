@@ -24,8 +24,8 @@ type FixtureRow = { id: string; riskNumber: string; values: Record<string, { tex
 
 const fixture = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/tests/fixtures/risk-table-parity.json'), 'utf8')) as {
   derivations: DerivationCase[];
-  rows: FixtureRow[];
 };
+const { rows } = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/risk-table-view/cases.json'), 'utf8')) as { rows: FixtureRow[] };
 
 /** The scale Strapi serves on the analyst detail by default (risk-scale.ts's publishedRiskScale, without descriptions). */
 const SERVED_SCALE: ServedScale = {
@@ -70,7 +70,7 @@ describe('the served-scale derivation equals Strapi’s on the shared fixture (D
 
 /* A fixture row's stored values, by field, as the risk read serves them. */
 function storedRisk(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const row = fixture.rows.find((entry) => entry.id === id);
+  const row = rows.find((entry) => entry.id === id);
   if (!row) throw new Error(`no fixture row ${id}`);
   const values = Object.fromEntries(Object.entries(row.values).map(([field, value]) => [field, value?.text ?? null]));
   return { ...values, ...extra };

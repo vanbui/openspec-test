@@ -1,5 +1,5 @@
 import type { RequestStatus } from "../../csrm-assessment-request/services/collection-scope";
-import type { Person } from "../../csrm-assessment-request/services/request-people";
+import type { Person } from "../../../csrm/people/request-people";
 import { parseNotificationFacts, type NotificationFacts } from "../notification-facts";
 import { notificationKindSpec, type NotificationKind, type NotificationKindSpec, type NotificationPart } from "../notification-kinds";
 

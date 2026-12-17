@@ -501,7 +501,7 @@ if (LMS_MATRIX_CHILD) test(LMS_MATRIX_TITLE, { timeout: 600_000 }, async () => {
       { actor: "cross-application", token: await runtime.token(dual, "csrm"), status: 403 },
       { actor: "anonymous", token: undefined, status: 401 },
     ];
-    const call = (token?: string) => runtime.request(approvedMembership.wirePath,
+    const call = (token?: string) => runtime.request(approvedMembership.path,
       { headers: token ? { authorization: `Bearer ${token}` } : {} });
     for (const row of rows) {
       const response = await call(row.token);

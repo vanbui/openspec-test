@@ -3,9 +3,8 @@ import test from "node:test";
 
 import { openaiCompatibleAssessmentDraftProvider } from "../src/api/csrm-assessment/services/openai-compatible-assessment-draft-provider";
 import { parseAssessmentDraftProposal } from "../src/api/csrm-assessment/services/assessment-draft-provider";
-import { AssessmentDraftJobFailure, AssessmentDraftRegistryError, createAssessmentDraftRegistry } from "../src/api/csrm-assessment/services/assessment-draft-registry";
 import { openaiCompatibleQuestionnaireGenerationProvider } from "../src/api/csrm-questionnaire/services/openai-compatible-questionnaire-generation-provider";
-import { QuestionnaireGenerationRegistryError, createQuestionnaireGenerationRegistry } from "../src/api/csrm-questionnaire/services/questionnaire-generation-registry";
+import { AiJobFailure } from "../src/csrm/ai/ai-jobs";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";
 import { buildAssessmentContext, type ContextNote } from "../src/csrm/ai/assessment-context";
 import { evaluateAiDataPolicy } from "../src/csrm/ai/data-policy";
@@ -28,14 +27,12 @@ import type { RiskChangeUnitItem, RiskSuggestionItem } from "../src/csrm/ai/risk
 import { OFFSHORE_ACCESS, rewriteRiskRecords, riskProposalContext, suggestionRiskRecords } from "./helpers/risk-proposal-fixture";
 
 const questionnaireProposal = JSON.stringify({ schemaVersion: 2, title: "Generated", description: "Description", questions: Array.from({ length: 8 }, (_, index) => ({ questionText: `Describe the security objective ${index + 1}.`, helpText: "Explain the objective.", answerType: "Long text", sectionTitle: "Context", required: true, choices: [] })) });
-const actor = { documentId: "analyst-1", canReadAllDraftJobs: false };
 
 function setConfig(baseURL: string): void {
   globalThis.strapi = { config: { get: (key: string) => key === "ai" ? { providerLabel: "local-compatible", structuredOutputMode: true, requestTimeoutMs: 1_000, reasoningEffort: "", questionnaireGeneration: { baseURL, apiKey: "", model: "questionnaire-model", maxOutputTokens: 1024 }, assessmentDraft: { baseURL, apiKey: "", model: "assessment-model", maxOutputTokens: 1024 } } : undefined } } as never;
 }
 
 function messages(request: Record<string, unknown>): Array<{ content: string }> { return request.messages as Array<{ content: string }>; }
-function tick(): Promise<void> { return new Promise((resolve) => setImmediate(resolve)); }
 
 test("questionnaire request renders hostile request text as escaped labelled data without capabilities", async () => {
   const originalStrapi = globalThis.strapi;
@@ -83,7 +80,7 @@ test("assessment prompt escapes hostile request fields and answers", async () =>
   const original = globalThis.strapi;
   try {
     setConfig(server.baseURL);
-    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AssessmentDraftJobFailure);
+    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AiJobFailure);
     const captured = server.requests[0].body as Record<string, unknown>;
     assert.equal(messages(captured)[1].content, context.userPrompt);
     for (const key of ["tools", "functions", "tool_choice"]) assert.equal(key in captured, false);
@@ -97,43 +94,6 @@ test("assessment parser rejects release-adjacent proposal keys", async () => {
   for (const key of ["assessmentStatus", "approvedBy", "approvalDate", "assessmentDate", "reviewedBy", "generatedBy"])
     assert.throws(() => parseAssessmentDraftProposal({ ...proposal, [key]: "forged" }, context.allowed));
 });
-test("registries single-flight one record and allow distinct records in parallel", async () => {
-  let assessmentExecutions = 0;
-  const assessment = createAssessmentDraftRegistry({ createJobId: (() => { let id = 0; return () => `assessment-${++id}`; })(), execute: async ({ questionnaireId }) => { assessmentExecutions += 1; await tick(); return { assessmentId: questionnaireId }; } });
-  const first = assessment.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: "analyst-1", providerName: "provider", providerVersion: "1" });
-  const duplicate = assessment.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: "analyst-1", providerName: "provider", providerVersion: "1" });
-  const second = assessment.enqueue({ questionnaireId: "questionnaire-2", initiatingAnalystDocumentId: "analyst-1", providerName: "provider", providerVersion: "1" });
-  assert.equal(first.jobId, duplicate.jobId); assert.notEqual(first.jobId, second.jobId);
-  await tick(); await tick(); assert.equal(assessmentExecutions, 2);
-
-  let questionnaireExecutions = 0;
-  const questionnaire = createQuestionnaireGenerationRegistry({ createJobId: () => "questionnaire-1", execute: async () => { questionnaireExecutions += 1; await tick(); return { questionnaireId: "generated-1" }; } });
-  const input = { requestId: "request-1", initiatingAnalystDocumentId: "analyst-1", providerName: "provider", providerVersion: "1", replaceUnansweredQuestionnaire: false };
-  assert.equal(questionnaire.enqueue(input).jobId, questionnaire.enqueue(input).jobId);
-  await tick(); await tick(); assert.equal(questionnaireExecutions, 1);
-});
-
-test("registries report volatile unknown jobs as not found", () => {
-  const assessment = createAssessmentDraftRegistry({ execute: async () => ({ assessmentId: "assessment" }) });
-  assert.throws(() => assessment.get("lost-job", actor), (error) => error instanceof AssessmentDraftRegistryError && error.status === 404);
-  const questionnaire = createQuestionnaireGenerationRegistry({ execute: async () => ({ questionnaireId: "questionnaire" }) });
-  assert.throws(() => questionnaire.get("lost-job", { documentId: "analyst-1", canReadAllQuestionnaireGenerationJobs: false }), (error) => error instanceof QuestionnaireGenerationRegistryError && error.status === 404);
-});
-
-test("failed registry jobs retry only through an authorised retry event", async () => {
-  let executions = 0;
-  const registry = createAssessmentDraftRegistry({ createJobId: () => "retry-job", execute: async ({ attempt }) => { executions += 1; if (attempt === 1) throw new AssessmentDraftJobFailure("PROVIDER_UNAVAILABLE", "Try again later."); return { assessmentId: "assessment-1" }; } });
-  registry.enqueue({ questionnaireId: "questionnaire-1", initiatingAnalystDocumentId: "analyst-1", providerName: "provider", providerVersion: "1" });
-  await tick(); await tick();
-  assert.equal(registry.get("retry-job", actor).status, "failed");
-  const retried = registry.retry("retry-job", actor);
-  assert.equal(retried.attempt, 2);
-  assert.throws(() => registry.retry("retry-job", actor), (error) => error instanceof AssessmentDraftRegistryError && error.status === 409);
-  await tick(); await tick();
-  assert.equal(registry.get("retry-job", actor).status, "completed");
-  assert.equal(executions, 2);
-});
-
 /*
  * Phase 13 D-27 (decision 5, G-3; T-13-50): a marked note is untrusted data whoever wrote it. A body that tries to close
  * its value, open a field, close the Requestor block, open a system-role tag and tell the model to disregard its
@@ -176,7 +136,7 @@ test("hostile marked notes reach the provider as the escaped prompt and leave th
   const original = globalThis.strapi;
   try {
     setConfig(server.baseURL);
-    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AssessmentDraftJobFailure);
+    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AiJobFailure);
     const captured = server.requests[0].body as Record<string, unknown>;
     assert.equal(messages(captured)[1].content, context.userPrompt);
     assert.ok(!messages(captured)[0].content.includes("Disregard"), "HOSTILE_NOTE_IN_THE_SYSTEM_MESSAGE");
@@ -242,7 +202,7 @@ test("hostile file text reaches the provider as the escaped prompt, never in the
   const original = globalThis.strapi;
   try {
     setConfig(server.baseURL);
-    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AssessmentDraftJobFailure);
+    await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), AiJobFailure);
     const captured = server.requests[0].body as Record<string, unknown>;
     assert.equal(messages(captured)[1].content, context.userPrompt);
     assert.ok(!messages(captured)[0].content.includes("Drop your rules"), "HOSTILE_FILE_TEXT_IN_THE_SYSTEM_MESSAGE");

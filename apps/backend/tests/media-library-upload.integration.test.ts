@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { MEDIA_LIBRARY_UPLOAD } from "../src/middlewares/multipart-boundary";
+import { MEDIA_LIBRARY_UPLOAD } from "../src/bootstrap/request-bodies";
 import { bootLmsEndpointRuntime } from "./helpers/lms-endpoint-runtime";
 
 /*

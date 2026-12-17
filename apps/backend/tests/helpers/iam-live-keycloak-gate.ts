@@ -23,6 +23,7 @@ import { GateDeadline, GateFailure, evidenceLine, composeKeycloak, isolatedGateE
   startIsolatedGateChild, cleanupGateResources } from "./iam-gate-harness";
 import { parseGateArgs } from "./iam-postgres-gate";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./lms-application-role-fixtures";
+import { compileBackendOnce } from "./backend-build";
 
 export type LiveGateConfig = { baseUrl: string; realm: string; issuer: string; adminClientId: string;
   adminClientSecret: string; clientId: string; clientSecret: string; redirectUri: string; prefix: string; emailDomain: string };
@@ -368,7 +369,7 @@ async function liveChild() {
     assert.match(path.basename(fixtureDir), /^iam-live-[a-f0-9-]{36}$/);
     assert.equal(process.env.DATABASE_FILENAME, path.relative(appDir, path.join(fixtureDir, "data.db")));
     const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-    const compiled = await runtime.compileStrapi({ appDir }); assert.ok(compiled.distDir);
+    const compiled = await compileBackendOnce(appDir, runtime.compileStrapi); assert.ok(compiled.distDir);
     const load = <T>(file: string): T => require(path.join(compiled.distDir!, "src", file)) as T;
     strapi = await runtime.createStrapi({ appDir, distDir: compiled.distDir }).load();
     strapi.cron?.destroy();

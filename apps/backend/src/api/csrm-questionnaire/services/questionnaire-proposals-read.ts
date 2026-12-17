@@ -2,8 +2,8 @@ import { foldItemStates, type ProposalItemState } from "../../../csrm/ai/proposa
 import { completedQuestionnaireProposalRuns } from "./questionnaire-proposal-runs";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { resolveGenerationJobInitiators } from "../../../csrm/generation-job-viewer";
-import { parseRunDecisionsFor, parseRunProposalFor } from "../../csrm-ai-run/services/ai-run-record";
-import { REQUEST_FIELD_LABELS } from "../../csrm-assessment/services/ai-provenance";
+import { parseRunDecisionsFor, parseRunProposalFor } from "../../../csrm/ai/ai-run-record";
+import { REQUEST_FIELD_LABELS } from "../../../csrm/ai/ai-provenance";
 import { isAnsweredValue, type PreservationRow } from "./questionnaire-answer-preservation";
 import { parseQuestionnaireDefinition, QuestionnaireDefinitionError, type QuestionnaireDefinitionQuestion } from "./questionnaire-definition";
 import { replacementRefusal } from "./questionnaire-generation-workflow";
@@ -18,7 +18,7 @@ import {
   type QuestionnaireDecisionEvent,
   type QuestionnaireProposalItem,
   type QuestionnaireProposalOperation,
-} from "./questionnaire-proposal-envelope";
+} from "../../../csrm/ai/questionnaire-proposal-envelope";
 import { openProposalSummary } from "./questionnaire-proposal-gates";
 import {
   projectedActiveProposalJobs,
@@ -165,7 +165,7 @@ export async function readQuestionnaireAiProposals(input: { strapi: ProposalWork
   if (relationId(request.requestor) === input.analystDocumentId) {
     throw new QuestionnaireProposalWorkflowError(403, "CSRM questionnaire AI proposals are denied on a request you raised.", "OWN_REQUEST");
   }
-  const state = proposalQuestionnaireState(strapi, questionnaireId, questionnaire, request);
+  const state = await proposalQuestionnaireState(strapi, questionnaireId, questionnaire, request);
   const answeredVisible = state === "analyst-review" || state === "submitted";
 
   let definition: QuestionnaireDefinitionQuestion[] = [];

@@ -3,7 +3,7 @@ import test, { after } from "node:test";
 
 import type { Core } from "@strapi/strapi";
 
-import { readRiskHistory, recordRiskHistory, type RiskHistoryEntry } from "../src/api/csrm-risk-history-event/services/risk-history";
+import { readRiskHistory, recordRiskHistory, type RiskHistoryEntry } from "../src/csrm/risk-history";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 
 /*
@@ -24,7 +24,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * the contract still reads as unrecognised.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const RISK_UID = "api::csrm-risk.csrm-risk";

@@ -1,6 +1,6 @@
 import { THROUGHPUT_DEFAULT_PERIOD, THROUGHPUT_PERIODS, TREND_DEFAULT_PERIOD } from "../../../csrm/insights/insight-constants";
 import { RUN_PROPOSAL_OUTCOMES } from "../../../csrm/insights/ai-run-groups";
-import { AI_RUN_OPERATIONS } from "../../csrm-ai-run/services/ai-run-record";
+import { AI_RUN_OPERATIONS } from "../../../csrm/ai/ai-run-record";
 import { isReportKey, type ReportKey } from "./report-definitions";
 import {
   EPISODE_STAGES,

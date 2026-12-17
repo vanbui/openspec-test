@@ -6,6 +6,7 @@ import test, { after, before } from "node:test";
 import catalogue from "../src/bootstrap/idambox-csrm-role-function-api-catalogue.json";
 import { CSRM_ANALYST_INSIGHT_OPERATIONS } from "../src/api/csrm-analyst-insight/operations";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * D-33: the seed reconciles an API-only Function by name and application, so a
@@ -87,7 +88,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

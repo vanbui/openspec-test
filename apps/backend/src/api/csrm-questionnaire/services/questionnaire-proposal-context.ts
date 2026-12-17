@@ -1,7 +1,7 @@
 import type { InstructionSource } from "../../../csrm/ai/analyst-instruction";
 import { AssessmentContextTooLargeError, QUESTIONNAIRE_CONTEXT_BOUNDS, type ContextSummaryQuestionnaire, type RequestorDataSection } from "../../../csrm/ai/assessment-context";
 import type { PromptValue } from "../../../csrm/ai/prompt-sections";
-import type { ProposalAllowedSets, ProposalItemKind } from "./questionnaire-proposal-envelope";
+import type { ProposalAllowedSets, ProposalItemKind } from "../../../csrm/ai/questionnaire-proposal-envelope";
 
 /*
  * The questionnaire part of a questionnaire proposal or rewrite context (Phase 15 D-14, D-30; Phase 12 D-04 and D-06; the

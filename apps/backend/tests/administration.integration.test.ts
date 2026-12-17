@@ -6,7 +6,7 @@ import test, { after } from "node:test";
 
 import { importColumns } from "../src/csrm/exports/export-vocabulary";
 import { xlsxCellText, type XlsxCell } from "../src/csrm/spreadsheets/xlsx-reader";
-import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
+import { writeWorkbook } from "../src/platform/spreadsheets/xlsx-writer";
 import { captureSecurityEvents } from "./helpers/attachment-http";
 import { readExportCsv, readExportWorkbook } from "./helpers/export-files";
 import { is1, rt2Headers, rt3Cp1252 } from "./helpers/spreadsheet-fixtures";

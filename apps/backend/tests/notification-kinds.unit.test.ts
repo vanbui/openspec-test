@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { CSRM_ASSESSMENT_OPERATIONS } from "../src/api/csrm-assessment/operations";
 import { CSRM_ASSESSMENT_REQUEST_OPERATIONS } from "../src/api/csrm-assessment-request/operations";
-import type { Person } from "../src/api/csrm-assessment-request/services/request-people";
+import type { Person } from "../src/csrm/people/request-people";
 import {
   NOTIFICATION_FACTS_SCHEMA_VERSION,
   NotificationFactsError,

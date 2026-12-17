@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import type * as TokenService from "../src/iam/scim/token-service";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const SOURCE = "api::identity-source.identity-source";
 const USER = "api::idambox-user.idambox-user";
@@ -63,7 +64,7 @@ before(async () => {
   Object.assign(process.env, environment);
   await mkdir(fixtureDir, { recursive: true });
   const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-  const compiled = await runtime.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   assert.ok(compiled.distDir);
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
   tokens = require(path.join(compiled.distDir, "src/iam/scim/token-service")) as typeof TokenService;

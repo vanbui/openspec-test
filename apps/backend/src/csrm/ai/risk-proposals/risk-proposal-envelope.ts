@@ -13,7 +13,7 @@
  * chooses this parser by the run's `operation`, never by `schemaVersion`.
  */
 import { parseAssessmentRiskDraft, type AssessmentRiskDraftProposal } from "../../../api/csrm-assessment/services/assessment-draft-provider";
-import { isRiskAiFieldFact, RISK_STATEMENT_FIELDS, type AiFieldFact } from "../../../api/csrm-assessment/services/ai-provenance";
+import { isRiskAiFieldFact, RISK_STATEMENT_FIELDS, type AiFieldFact } from "../ai-provenance";
 import type { AssessmentContextAllowedSets } from "../assessment-context";
 import { parseDecisionEventsV2, type DecisionEventV2, type DecisionPayloadParsers } from "../proposal-items";
 import { deriveRating, isConsequence, isLikelihood, isRiskRating } from "../../risk-scale";

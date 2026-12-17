@@ -8,7 +8,7 @@
  * that blocks it (`because`): the record exists, a generation job is running, or generation is allowed. There is no
  * start by choice.
  *
- * `manualStartAvailability` decides, in this order: `record-exists`; `job-running` (the process's job registry, or the
+ * `manualStartAvailability` decides, in this order: `record-exists`; `job-running` (an active job, or the
  * latest run still running); then `available` with the first reason that holds: the policy's refusal code, a context
  * over its bound (CONTEXT_TOO_LARGE), a failed or interrupted latest run (GENERATION_FAILED, GENERATION_INTERRUPTED);
  * else `generation-allowed`. The context is never built on a check. The workflows run it inside their locked
@@ -92,27 +92,27 @@ function relationId(value: unknown): string | null {
     : null;
 }
 
-/** The process's generation registries for the start's record, read at call time (each workflow imports this module). */
-async function registryFacts(strapi: ManualStartStrapi, kind: ManualStartKind, requestDocumentId: string, questionnaireDocumentId: string | null): Promise<{ active: boolean; failureCode: string | null }> {
+/** The generation jobs for the start's record, read at call time (each workflow imports this module). */
+async function jobFacts(strapi: ManualStartStrapi, kind: ManualStartKind, requestDocumentId: string, questionnaireDocumentId: string | null): Promise<{ active: boolean; failureCode: string | null }> {
   if (kind === "questionnaire") {
     const workflow = await import("../../api/csrm-questionnaire/services/questionnaire-generation-workflow");
     return {
-      active: workflow.activeQuestionnaireGenerationRequestIds(strapi as never).includes(requestDocumentId),
-      failureCode: workflow.latestQuestionnaireGenerationFailureCode(strapi as never, requestDocumentId),
+      active: (await workflow.activeQuestionnaireGenerationRequestIds(strapi as never)).includes(requestDocumentId),
+      failureCode: await workflow.latestQuestionnaireGenerationFailureCode(strapi as never, requestDocumentId),
     };
   }
   if (questionnaireDocumentId === null) return { active: false, failureCode: null };
   const workflow = await import("../../api/csrm-assessment/services/assessment-workflow");
   return {
-    active: workflow.assessmentDraftJobActive(strapi as never, questionnaireDocumentId),
-    failureCode: workflow.latestAssessmentDraftFailureCode(strapi as never, questionnaireDocumentId),
+    active: await workflow.assessmentDraftJobActive(strapi as never, questionnaireDocumentId),
+    failureCode: await workflow.latestAssessmentDraftFailureCode(strapi as never, questionnaireDocumentId),
   };
 }
 
 /**
  * Whether the start of `kind` is available for `request` (populated with its `informationAssets`, and its
  * `questionnaire` or `assessment` relation), and its reason or what blocks it. `questionnaire` names the draft's
- * questionnaire. Reads the process's job registry, the request's latest run and the AI data policy; writes nothing.
+ * questionnaire. Reads the generation jobs, the request's latest run and the AI data policy; writes nothing.
  */
 export async function manualStartAvailability(
   strapi: ManualStartStrapi,
@@ -123,9 +123,9 @@ export async function manualStartAvailability(
   const recordExists = relationId(input.kind === "questionnaire" ? input.request.questionnaire : input.request.assessment) !== null;
   if (recordExists) return { available: false, reason: null, because: "record-exists" };
   const questionnaireDocumentId = input.questionnaire ? relationId(input.questionnaire.documentId) : null;
-  const registry = await registryFacts(strapi, input.kind, requestDocumentId, questionnaireDocumentId);
+  const jobs = await jobFacts(strapi, input.kind, requestDocumentId, questionnaireDocumentId);
   const run = await latestAiRunFor(strapi, requestDocumentId, RUN_OPERATION[input.kind]);
-  if (registry.active || run?.status === "running") return { available: false, reason: null, because: "job-running" };
+  if (jobs.active || run?.status === "running") return { available: false, reason: null, because: "job-running" };
   const assets = Array.isArray(input.request.informationAssets)
     ? input.request.informationAssets.filter((asset): asset is RecordValue => typeof asset === "object" && asset !== null)
     : [];
@@ -134,7 +134,7 @@ export async function manualStartAvailability(
     const reason = policy.reason === "AI_CLASSIFICATION_ABOVE_CEILING" ? "AI_CLASSIFICATION_ABOVE_CEILING" : "AI_POLICY_NOT_CONFIGURED";
     return { available: true, reason, because: null };
   }
-  if (registry.failureCode === "CONTEXT_TOO_LARGE" || (run !== null && run.status === "failed" && run.failureCode === "CONTEXT_TOO_LARGE")) {
+  if (jobs.failureCode === "CONTEXT_TOO_LARGE" || (run !== null && run.status === "failed" && run.failureCode === "CONTEXT_TOO_LARGE")) {
     return { available: true, reason: "CONTEXT_TOO_LARGE", because: null };
   }
   if (run !== null && (AI_FAILED_STATUSES as readonly string[]).includes(run.status)) {
@@ -172,7 +172,7 @@ export async function assertManualStartAssignee(
   }
   const [{ assertAssignedAnalyst, AssignedAnalystRefusal }, { isRegisteredSourceServiceUser }] = await Promise.all([
     import("../../api/csrm-assessment-request/services/request-assignment-policy"),
-    import("../../iam/identity/source-principal"),
+    import("../../platform/source-services"),
   ]);
   let callerUser: { documentId: string; accountStatus?: unknown; roles: never[] } | null = null;
   if (!(await isRegisteredSourceServiceUser(strapi as never, input.caller.documentId))) {

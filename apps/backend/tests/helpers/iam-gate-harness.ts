@@ -5,6 +5,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { startGateProcess, type GateProcess, type GateIdentity } from "./iam-process-runner";
 import { startFakeKeycloakServer } from "./fake-keycloak-server";
 import { fork, execFile, type ForkOptions } from "node:child_process";
+import { compileBackendOnce } from "./backend-build";
 
 export class GateFailure extends Error {
   readonly stage: string;
@@ -210,7 +211,7 @@ export async function createIamGateHarness(connection: GateConnection, deadline:
     await mkdir(fixtureDir, { recursive: true });
     remote = await startFakeKeycloakServer();
     const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-    const compiled = await deadline.run("compile", () => runtime.compileStrapi({ appDir }));
+    const compiled = await deadline.run("compile", () => compileBackendOnce(appDir, runtime.compileStrapi));
     assert.ok(compiled.distDir);
     const dbName = database.name;
     async function launch() {

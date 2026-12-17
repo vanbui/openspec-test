@@ -719,17 +719,12 @@ export const controlImplementationControlSummarySchema = z.object({
   framework: z.string().min(1).max(255),
 }).strict();
 
-/*
- * D-31: a control that applies to a Risk Type, as the picker's Risk Type list serves it (RiskTypeApplicableControl).
- * It has the control summary's exact contract bounds, so it is the same object.
- */
-export const riskTypeApplicableControlSchema = controlImplementationControlSummarySchema;
-
 export const riskTypeSchema = z.object({
   documentId: documentIdSchema,
   name: z.string().trim().min(1).max(255),
   description: nullableString,
-  applicableControls: z.array(riskTypeApplicableControlSchema).max(1_000),
+  /* D-31: RiskTypeApplicableControl has the control summary's exact contract bounds. */
+  applicableControls: z.array(controlImplementationControlSummarySchema).max(1_000),
 }).strict();
 export type RiskType = z.infer<typeof riskTypeSchema>;
 

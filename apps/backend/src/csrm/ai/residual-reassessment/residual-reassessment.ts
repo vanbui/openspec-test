@@ -27,7 +27,7 @@ import { isActiveRisk } from "../../active-risk";
 import { CONSEQUENCES, deriveRating, isConsequence, isLikelihood, LIKELIHOODS, publishedRiskScale, riskScore, type Consequence, type Likelihood, type PublishedRiskScale } from "../../risk-scale";
 import { AssessmentContextTooLargeError, type ContextSummaryRiskProposals } from "../assessment-context";
 import { renderRatingScaleInstruction, UNTRUSTED_DATA_INSTRUCTION, type PromptValue } from "../prompt-sections";
-import { ProposalJobFailure } from "../proposal-job-registry";
+import { AiJobFailure } from "../ai-jobs";
 import { normaliseRiskValues } from "../risk-proposals/field-units";
 import type { RiskProposalContextAllowed } from "../risk-proposals/risk-proposal-context";
 import {
@@ -292,8 +292,8 @@ export function residualReassessmentWireSchema(residual: ResidualContextAllowed)
  * The adapter (D-49)
  * ----------------------------------------------------------------------------------------------------------------- */
 
-export function invalidResidualReassessmentOutput(): ProposalJobFailure {
-  return new ProposalJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+export function invalidResidualReassessmentOutput(): AiJobFailure {
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 const WIRE_RISK_KEYS = ["key", "residualLikelihood", "highestResidualConsequence", "residualRatingRationale", "citedControls"] as const;

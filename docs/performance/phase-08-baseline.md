@@ -2,7 +2,7 @@
 
 - **Date:** 2026-09-26
 - **Decisions:** D-24 (measure the production build, record budgets, fix only real problems, no new tooling), D-51 (answer research Open Question 2 with one `next experimental-analyze --output` run), D-23 (no dependency added).
-- **Evidence:** `apps/csrm/e2e/performance.spec.ts` (the measurement), `apps/csrm/src/lib/testing/performance-metrics.ts` (the median and budget arithmetic, unit-tested), `apps/csrm/src/lib/performance/zod-client-boundary.test.ts` (the guard the fixes below added).
+- **Evidence:** `apps/csrm/e2e/performance.spec.ts` (the measurement), `packages/performance-metrics` (the median and budget arithmetic, unit-tested), `apps/csrm/src/lib/performance/zod-client-boundary.test.ts` (the guard the fixes below added).
 - **Measured on:** commit `5f4c741`. The first measured run ran on the same tree just before that commit; the committed spec differs from it by one comment line.
 
 **These figures are a baseline for this host, not a production SLA.** The browser, the web server and the API all ran on one workstation. A later phase compares against this record by re-running the command at the end, on comparable hardware.

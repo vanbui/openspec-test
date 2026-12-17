@@ -1,5 +1,5 @@
 import { isKeycloakProvisioningEnabled } from "./config";
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { developmentIdentityEnabled } from "../platform/development-identity-enabled";
 
 /*
  * The fixed Keycloak user ids that docker/keycloak/import/idambox-realm.json gives

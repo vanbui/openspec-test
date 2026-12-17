@@ -11,6 +11,7 @@ import {
   identityDatabaseLayout,
 } from "../src/iam/identity/database-invariants";
 import { FIXTURE_APPLICATION_SLUGS } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -64,7 +65,7 @@ async function race(actions: (() => Promise<unknown>)[]) {
 before(async () => {
   Object.assign(process.env, environment);
   await mkdir(fixtureDir, { recursive: true });
-  compiled = await runtime.compileStrapi({ appDir });
+  compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   // Physical-index tests intentionally use a schema-only application. Workflow
   // authority is exercised by the ownership suite, never relaxed in production.
   await cp(compiled.distDir, constraintDist, { recursive: true });

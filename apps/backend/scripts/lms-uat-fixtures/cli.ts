@@ -46,7 +46,7 @@ export async function runFixtureCli(args: readonly string[], load?: () => Promis
     return await quietFixtureOperation(async () => {
       if (load) host = await load();
       else {
-        const { markAdministrationBoot } = await import("../../src/bootstrap/boot-mode");
+        const { markAdministrationBoot } = await import("../../src/platform/boot-mode");
         markAdministrationBoot();
         const runtime: typeof import("@strapi/strapi") = require("@strapi/strapi");
         host = await runtime.createStrapi({ appDir, distDir: path.join(appDir, "dist") }).load();

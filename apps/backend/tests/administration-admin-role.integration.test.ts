@@ -228,7 +228,7 @@ for (const kind of KINDS) {
 
 /*
  * P22-E1 item 1: demo's showcase signs in an Admin persona for its reference-data step, and the demo bootstrap
- * (apps/backend/src/iam/demo/bootstrap-cli.ts) resolves every persona role by name, stopping with IAM_DEMO_ROLE_NOT_FOUND
+ * (apps/backend/src/bootstrap/demo-cli.ts) resolves every persona role by name, stopping with IAM_DEMO_ROLE_NOT_FOUND
  * unless exactly one Role matches. So the personas name an Admin, and each role name resolves to exactly one Role.
  */
 test("the demo showcase has an Admin persona whose roles each resolve to exactly one Role", async () => {

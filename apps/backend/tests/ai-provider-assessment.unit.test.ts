@@ -7,7 +7,7 @@ import { deriveRating } from "../src/csrm/risk-scale";
 import { ASSESSMENT_DRAFT_SYSTEM_INSTRUCTIONS, assessmentDraftSystemPrompt, openaiCompatibleAssessmentDraftProvider, assessmentDraftWireSchema, toAssessmentDraftProposal } from "../src/api/csrm-assessment/services/openai-compatible-assessment-draft-provider";
 import { compareRiskTypeNames, parseAssessmentDraftProposal, sortRiskProposals, STATEMENT_FIELDS } from "../src/api/csrm-assessment/services/assessment-draft-provider";
 import { deterministicAssessmentDraftProvider } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
-import { AssessmentDraftJobFailure } from "../src/api/csrm-assessment/services/assessment-draft-registry";
+import { AiJobFailure } from "../src/csrm/ai/ai-jobs";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";
 import { RUNTIMES_OUTSIDE_DEVELOPMENT, withRuntimeEnvironment } from "./helpers/runtime-environment";
 import { walkWireSchema } from "./helpers/wire-schema-guard";
@@ -154,7 +154,7 @@ test("the draft instructions state every enforced bound, and a sixth uncited cla
     }
     for (let index = 0; index < 2; index++) {
       await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), (error: unknown) =>
-        error instanceof AssessmentDraftJobFailure && error.code === "PROVIDER_OUTPUT_INVALID");
+        error instanceof AiJobFailure && error.code === "PROVIDER_OUTPUT_INVALID");
     }
   } finally { globalThis.strapi = original; await server.close(); }
 });
@@ -211,7 +211,7 @@ test("the hosted provider refuses an unknown system key and a server-owned ratin
     setConfig(server.baseURL);
     for (const name of ["an unknown system key", "a server-owned rating field"]) {
       await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context, records }), (error: unknown) =>
-        error instanceof AssessmentDraftJobFailure && error.code === "PROVIDER_OUTPUT_INVALID", `${name} was accepted`);
+        error instanceof AiJobFailure && error.code === "PROVIDER_OUTPUT_INVALID", `${name} was accepted`);
       const repaired = await openaiCompatibleAssessmentDraftProvider.generate({ context, records });
       assert.equal(repaired.risks.length, 3, `${name}: THE_REPAIRED_BODY_WAS_NOT_ACCEPTED`);
     }

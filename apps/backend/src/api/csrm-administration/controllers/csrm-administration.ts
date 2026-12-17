@@ -25,7 +25,7 @@ import { ExportForbiddenError } from "../../../csrm/exports/export-errors";
 import { referenceListExportView } from "../../../csrm/exports/export-views";
 import { runListExport } from "../../../csrm/exports/run-export";
 import { EXPORT_MEDIA_TYPES, resolveExportActor, sendExportError, sendExportFile, type ExportErrorContext } from "../../../csrm/exports/send-export";
-import { sendStoredFile, type DownloadContext } from "../../../csrm/files/send-stored-file";
+import { sendStoredFile, type DownloadContext } from "../../../platform/files/send-stored-file";
 import { searchInformationSystems, InformationSystemSelectorError } from "../../csrm-information-system/services/csrm-information-system";
 import { searchInformationAssets, InformationAssetSelectorError } from "../../csrm-information-asset/services/csrm-information-asset";
 

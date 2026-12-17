@@ -2,7 +2,7 @@ import type { Core } from "@strapi/strapi";
 import type { AcademicContext } from "../../http/academic";
 import { validateLmsInput } from "../../http/schemas";
 import { admittedAdminActor, requireAdminActor } from "../../audit/admin-context";
-import { registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../../../platform/source-services";
 import { adminPerson, learnerUserIds } from "../people/reads";
 import { refuse } from "../../enrolment/lifecycle";
 import type { LmsRow } from "../../model/rules";

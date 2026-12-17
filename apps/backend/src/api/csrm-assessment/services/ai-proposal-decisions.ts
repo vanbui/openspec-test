@@ -1,4 +1,4 @@
-import type { AiRunDecisionEventV1 } from "../../csrm-ai-run/services/ai-run-record";
+import type { AiRunDecisionEventV1 } from "../../../csrm/ai/ai-run-record";
 import {
   ControlImplementationWorkflowError,
   controlImplementationIdsForRisk,
@@ -9,7 +9,7 @@ import {
   removeControlImplementationWithinMutation,
   type ControlImplementationWorkflowStrapi,
 } from "../../csrm-control-implementation/services/control-implementation-workflow";
-import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, aiDraftedAssessmentProvenance, fieldEventsByRun, parseRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, type AiFieldFact, type AiSuggestionFact, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "./ai-provenance";
+import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, aiDraftedAssessmentProvenance, fieldEventsByRun, parseRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, type AiFieldFact, type AiSuggestionFact, type AssessmentAiProvenanceV1, type RiskAiProvenanceV1 } from "../../../csrm/ai/ai-provenance";
 import { ASSESSMENT_FIELDS_EDIT, AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, loadRiskEditDescriptor, withMutableAssessmentMutation } from "./assessment-workflow";
 import { assertRiskActive, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import {

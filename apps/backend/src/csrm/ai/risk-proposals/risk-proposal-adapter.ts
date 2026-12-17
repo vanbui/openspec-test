@@ -15,7 +15,7 @@ import { RISK_CATEGORY_MAX_CHARACTERS, STATEMENT_FIELDS, type AssessmentRiskDraf
 import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-proposal-decisions";
 import { deriveRating, isConsequence, isLikelihood } from "../../risk-scale";
 import type { AssessmentContext } from "../assessment-context";
-import { ProposalJobFailure } from "../proposal-job-registry";
+import { AiJobFailure } from "../ai-jobs";
 import { aiAcceptCheck, diffIntoUnits, residualRatingAfter } from "./field-units";
 import { classifyProposedRisk, type DuplicateEntry, type DuplicatePoolKind } from "./risk-duplicates";
 import type { RiskProposalContextAllowed } from "./risk-proposal-context";
@@ -30,8 +30,8 @@ const WIRE_ARRAY_MAX = 1_000;
 /* At most 40 adjustments are recorded one by one; the rest are counted per code, so the envelope stays within its 60. */
 const INDIVIDUAL_ADJUSTMENTS_MAX = 40;
 
-export function invalidRiskProposalOutput(): ProposalJobFailure {
-  return new ProposalJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+export function invalidRiskProposalOutput(): AiJobFailure {
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 const isRecord = (value: unknown): value is RecordValue => typeof value === "object" && value !== null && !Array.isArray(value);

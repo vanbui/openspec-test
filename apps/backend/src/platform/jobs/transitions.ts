@@ -2,10 +2,13 @@ import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
 import { assertJobRecord, JOB_INTEGER_MAX } from "./contracts";
 import { jobDatabaseLayout } from "./database-invariants";
+import { JOB_PAYLOAD_VERSION, validateJobPayload } from "./payload";
 import { jobDatabaseNow, type StoredJob } from "./store";
 
 export type JobAuthority = Pick<StoredJob, "id" | "generation"> & { leaseOwner: string };
 export type JobTransitionResult = { status: "lost-authority" | "renewed" | "completed" | "cancelled" | "pending" | "dead-letter" };
+/** What an owner records with its transition: the payload it leaves, and why it gave the job up. */
+export type JobOutcome = Readonly<{ payload?: unknown; errorCode?: string }>;
 export type JobTransitionSeams = {
   now?: (trx: Knex.Transaction, offsetMs: number) => Knex.Raw;
   random?: () => number;
@@ -16,6 +19,10 @@ export function retryDelayMs(attempts: number, random: () => number = Math.rando
   const sample = random();
   if (!Number.isFinite(sample) || sample < 0 || sample > 1) throw new Error("JOB_RANDOM_INVALID");
   return Math.floor(sample * Math.min(3_600_000, 1000 * 2 ** Math.min(attempts - 1, 12)));
+}
+
+function assertErrorCode(value: unknown): void {
+  if (typeof value !== "string" || value.length > 120 || !/^[A-Z][A-Z0-9_]*$/.test(value)) throw new Error("JOB_ERROR_CODE_INVALID");
 }
 
 /** Each owner mutation locks before checking fresh database time; reads alone confer no authority. */
@@ -69,8 +76,10 @@ export function createJobTransitions(host: Pick<Core.Strapi, "db">, seams: JobTr
       : trx.raw("cast(? as timestamp) + (? * interval '1 millisecond')", [clock, delay]);
   }
   async function mutate(authority: JobAuthority, operation: "renew" | "complete" | "cancel" | "retry",
-    leaseMs?: number, errorCode?: string, coordinated?: Knex.Transaction): Promise<JobTransitionResult> {
+    leaseMs?: number, outcome: JobOutcome = {}, coordinated?: Knex.Transaction): Promise<JobTransitionResult> {
     validateAuthority(authority);
+    // Copied before any wait, as the enqueue copies it.
+    const payload = outcome.payload === undefined ? undefined : JSON.stringify(validateJobPayload(outcome.payload, JOB_PAYLOAD_VERSION));
     // Snapshot caller authority before awaiting a connection or lock.
     const owned = { id: authority.id, generation: authority.generation, leaseOwner: authority.leaseOwner };
     return transaction(async (trx) => {
@@ -97,24 +106,29 @@ export function createJobTransitions(host: Pick<Core.Strapi, "db">, seams: JobTr
           : job.attempts >= job.maxAttempts ? "dead-letter" : "pending";
         values = { status, leaseOwner: null, leaseExpiresAt: null,
           completedAt: status === "pending" ? null : now(trx),
-          lastErrorCode: operation === "retry" ? errorCode : null };
+          lastErrorCode: outcome.errorCode ?? null };
         if (status === "pending") values.nextAttemptAt = retryAt(trx, retryDelayMs(job.attempts, seams.random));
       }
+      if (payload !== undefined) values.payload = payload;
       // The lock wait has finished. Every operation uses this same fresh-time authority fence.
       const count = await fenced(trx, owned).update(physical(values));
       return { status: count === 1 ? status : "lost-authority" };
     }, coordinated);
   }
   return {
-    renew: (authority: JobAuthority, leaseMs = 60_000, trx?: Knex.Transaction) => {
+    renew: (authority: JobAuthority, leaseMs = 60_000, trx?: Knex.Transaction, payload?: unknown) => {
       if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 600_000) throw new Error("JOB_LEASE_INVALID");
-      return mutate(authority, "renew", leaseMs, undefined, trx);
+      return mutate(authority, "renew", leaseMs, { payload }, trx);
     },
-    complete: (authority: JobAuthority, trx?: Knex.Transaction) => mutate(authority, "complete", undefined, undefined, trx),
-    cancel: (authority: JobAuthority, trx?: Knex.Transaction) => mutate(authority, "cancel", undefined, undefined, trx),
+    complete: (authority: JobAuthority, trx?: Knex.Transaction, payload?: unknown) => mutate(authority, "complete", undefined, { payload }, trx),
+    /** Ends the job without another attempt. A handler whose failure waits for a person gives the error code. */
+    cancel: (authority: JobAuthority, trx?: Knex.Transaction, outcome?: JobOutcome) => {
+      if (outcome?.errorCode !== undefined) assertErrorCode(outcome.errorCode);
+      return mutate(authority, "cancel", undefined, outcome, trx);
+    },
     retry: (authority: JobAuthority, errorCode: string, trx?: Knex.Transaction) => {
-      if (typeof errorCode !== "string" || errorCode.length > 120 || !/^[A-Z][A-Z0-9_]*$/.test(errorCode)) throw new Error("JOB_ERROR_CODE_INVALID");
-      return mutate(authority, "retry", undefined, errorCode, trx);
+      assertErrorCode(errorCode);
+      return mutate(authority, "retry", undefined, { errorCode }, trx);
     },
   };
 }

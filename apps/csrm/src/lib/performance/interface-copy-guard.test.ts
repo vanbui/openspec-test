@@ -246,6 +246,7 @@ export const guardedFiles = [...new Set([
   'src/features/administration/import-file-field.tsx',
   'src/features/administration/import-flow-copy.ts',
   'src/features/administration/import-flow-rules.ts',
+  'src/features/administration/use-import-flow.ts',
   // Phase 19 (19-UI-SPEC §6; plan 19-02): family S, the export and import refusal copy.
   'src/features/administration/import-refusal-copy.ts',
   // Phase 19 (19-13; 19-UI-SPEC §5.6, UI-D16, X-32): the six import row states' labels, off the shared badge map.
@@ -281,6 +282,7 @@ export const guardedFiles = [...new Set([
   'src/features/assessments/control-label.ts',
   'src/features/assessments/generation-failure-copy.ts',
   'src/features/assessments/questionnaire-generation-job.tsx',
+  'src/features/assessments/use-generation-job.ts',
   'src/features/assessments/release-readiness-summary.ts',
   'src/features/assessments/released-assessment.tsx',
   // 17.2-14 (ruling 33): My risk assessments, moved out of released-assessment.tsx unchanged.
@@ -869,6 +871,7 @@ export const phase19CopyModules = [
   'src/features/administration/import-flow-rules.ts',
   'src/features/administration/import-refusal-copy.ts',
   'src/features/administration/import-row-status.tsx',
+  'src/features/administration/use-import-flow.ts',
   'src/features/assessments/assessment-report-model.ts',
   'src/features/assessments/assessment-report.tsx',
   'src/features/assessments/released-assessment-actions.tsx',

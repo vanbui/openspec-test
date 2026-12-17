@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/strapi-client",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/strapi-client",
     "test": "vitest run"
   },
   "dependencies": {

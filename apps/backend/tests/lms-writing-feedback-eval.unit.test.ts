@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { FEEDBACK_SCHEMA_VERSION, parseFeedbackBundle, parseScriptedCompletion, type FeedbackGenerator } from "../src/lms/writing/feedback-schemas";
 import { FEEDBACK_PROMPT_VERSION, prepareFeedbackPrompts, type FeedbackPromptInput } from "../src/lms/writing/feedback-prompts";
-import { CsrmAiProviderError, type CsrmAiFailureCode } from "../src/csrm/openai-compatible-client";
+import { CompletionProviderError, type CompletionFailureCode } from "../src/platform/ai/openai-compatible-client";
 import { parseWritingFeedbackConfig } from "../src/lms/writing/feedback-config";
 import type { PreparedFeedbackContext } from "../src/lms/writing/feedback-context";
 import type { WritingCompletionTransport } from "../src/lms/writing/feedback-deterministic";
@@ -175,10 +175,10 @@ const run = (fixture: Case, transport?: WritingCompletionTransport) => generateW
 /** Emulates a provider from a scripted envelope: non-success statuses fail as the provider would; content is returned unvalidated. */
 function envelopeTransport(envelope: unknown): unknown {
   const value = envelope as { status?: unknown; finishReason?: unknown; content?: unknown };
-  const codes: Record<string, CsrmAiFailureCode> = { "auth-error": "PROVIDER_AUTH_ERROR", "rate-limited": "PROVIDER_RATE_LIMITED", timeout: "PROVIDER_TIMEOUT" };
-  if (value.status !== "completed") throw new CsrmAiProviderError(codes[String(value.status)] ?? "PROVIDER_OUTPUT_INVALID", "Provider failed.");
+  const codes: Record<string, CompletionFailureCode> = { "auth-error": "PROVIDER_AUTH_ERROR", "rate-limited": "PROVIDER_RATE_LIMITED", timeout: "PROVIDER_TIMEOUT" };
+  if (value.status !== "completed") throw new CompletionProviderError(codes[String(value.status)] ?? "PROVIDER_OUTPUT_INVALID", "Provider failed.");
   if (value.finishReason !== "stop" || typeof value.content !== "string" || !value.content.trim()
-    || Buffer.byteLength(value.content, "utf8") > writingConfig.limits.maxResponseBytes) throw new CsrmAiProviderError("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+    || Buffer.byteLength(value.content, "utf8") > writingConfig.limits.maxResponseBytes) throw new CompletionProviderError("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
   return JSON.parse(value.content);
 }
 

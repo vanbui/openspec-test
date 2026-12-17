@@ -30,7 +30,7 @@ test("membership HTTP matrix: self boolean, separate classes, Tutor enrolment an
     const dualSubject = await runtime.subjectFor("lms.tutor.analyst@idambox.com");
     const dualToken = await runtime.token(dualSubject);
     const noEnrolment = await runtime.token(await runtime.subjectFor("jane.doe@idambox.com"));
-    const call = (token?: string, suffix = "", headers: Record<string, string> = {}) => runtime.request(approvedMembership.wirePath + suffix,
+    const call = (token?: string, suffix = "", headers: Record<string, string> = {}) => runtime.request(approvedMembership.path + suffix,
       { headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers } });
     const success = async (token: string, value: boolean) => {
       const before = await lmsSideEffectCounts(runtime);
@@ -73,7 +73,7 @@ test("membership HTTP matrix: self boolean, separate classes, Tutor enrolment an
       // Fetch forbids GET bodies; node:http sends this actual body on the loopback test server.
       const { request } = await import("node:http");
       const response = await new Promise<Response>((resolve, reject) => {
-        const req = request(runtime.baseUrl + approvedMembership.wirePath, { method: "GET", headers: {
+        const req = request(runtime.baseUrl + approvedMembership.path, { method: "GET", headers: {
           authorization: `Bearer ${one}`, "content-type": "application/json", "content-length": "2",
         } }, res => {
           const chunks: Buffer[] = [];
@@ -106,7 +106,7 @@ test("membership refuses when LMS grants have not been seeded", { timeout: 600_0
   const runtime = await bootLmsEndpointRuntime("lms_membership_no_seed", { IDAMBOX_SEED_LMS: "false" });
   try {
     const token = await runtime.token(await runtime.subjectFor("jane.doe@idambox.com"));
-    const response = await runtime.request(approvedMembership.wirePath, { headers: { authorization: `Bearer ${token}` } });
+    const response = await runtime.request(approvedMembership.path, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(response.status, 403);
     assert.equal((await response.text()).includes("hasStudentEnrolment"), false);
   } finally { await runtime.close(); }

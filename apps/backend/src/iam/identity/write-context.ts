@@ -1,8 +1,8 @@
-import { consumeEnrolmentIdentityCreate } from "../../lms/enrolment/approve";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Core } from "@strapi/strapi";
 import { validateSourcePrincipal, type SourcePrincipal } from "./source-principal";
 import { withIdentityUserLock, lockIdentityUser } from "./user-lock";
+import { identityWriteHooks } from "./write-hooks";
 import { SOURCE_IDENTITY_FIELDS } from "./identity-input";
 import { APPLICATION_SLUGS } from "../../platform/application-slugs";
 import { serviceRoleOwnedByIam, serviceRolePopulate } from "../../platform/register-role-invariants";
@@ -63,7 +63,7 @@ export function identityWriteAuthority(strapi: Core.Strapi, action: string, targ
 
 /** No callback or caller fields: only the approval workflow's locked lead can supply this intent. */
 export async function runEnrolmentUserCreate(strapi: Core.Strapi) {
-  const data = await consumeEnrolmentIdentityCreate(strapi);
+  const data = await identityWriteHooks(strapi).takeEnrolmentUserCreate(strapi);
   return withWriteAuthority(Object.freeze({ strapi, operation: "create", target: undefined,
     fields: Object.freeze(Object.keys(data)), enrolmentInitial: data }),
   () => strapi.documents(USER).create({ data: { ...data } as never }));

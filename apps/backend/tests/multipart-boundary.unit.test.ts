@@ -8,15 +8,17 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import middlewareConfig from "../config/middlewares";
-import multipartBoundary, { multipartLimit, UPLOAD_ROUTES } from "../src/middlewares/multipart-boundary";
+import { UPLOAD_ROUTES } from "../src/bootstrap/request-bodies";
+import multipartBoundary from "../src/middlewares/multipart-boundary";
+import { multipartLimit } from "../src/platform/http-body/uploads";
 
 /* Platform D-11: an upload is refused before any parser reads it, unless its route takes files and it fits. */
 
 const Koa = createRequire(createRequire(require.resolve("@strapi/strapi")).resolve("@strapi/core"))("koa");
 const MIB = 1_048_576;
 const ID = "a".repeat(24);
-const refusal = (request: Parameters<typeof multipartLimit>[0]) => {
-  const limit = multipartLimit(request);
+const refusal = (request: Parameters<typeof multipartLimit>[1]) => {
+  const limit = multipartLimit(UPLOAD_ROUTES, request);
   return "refused" in limit ? limit.refused : null;
 };
 
@@ -59,7 +61,8 @@ test("a route's own limit applies, with room for the framing, however the path i
   assert.equal(post("/api/v1/controls/import", 7 * MIB), 413);
   assert.equal(post("/upload", 60 * MIB), null);
   // No declared length, as the web applications send it: let through, and counted while it is read.
-  assert.deepEqual(multipartLimit({ method: "POST", path: upload, length: "" }), { bytes: 26 * MIB });
+  const unknown = multipartLimit(UPLOAD_ROUTES, { method: "POST", path: upload, length: "" });
+  assert.equal("bytes" in unknown && unknown.bytes, 26 * MIB);
 });
 
 test("every other path and method refuses a multipart body", () => {

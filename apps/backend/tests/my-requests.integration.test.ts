@@ -14,7 +14,7 @@ import {
   type RequestLifecycleFacts,
 } from "../src/api/csrm-assessment-request/services/request-lifecycle";
 import { RESPONSE_ROUND_SQL_NAMES } from "../src/api/csrm-assessment-request/services/review-queue-repository";
-import { ACCEPTANCE_SQL_NAMES, PARTICIPATION_SQL_NAMES } from "../src/api/csrm-assessment/services/assessment-participation";
+import { ACCEPTANCE_SQL_NAMES, PARTICIPATION_SQL_NAMES } from "../src/csrm/assessment-participation";
 import { utcToday } from "../src/csrm/insights/utc-date";
 
 /*

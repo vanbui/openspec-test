@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { KeycloakAdminClient } from "../src/keycloak/admin-client";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -66,7 +67,7 @@ const seedEnv = { NODE_ENV: "development", IDAMBOX_SEED_IAM: "true" };
 before(async () => {
   Object.assign(process.env, environment);
   await mkdir(fixtureDir, { recursive: true });
-  compiled = await runtime.compileStrapi({ appDir });
+  compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   await boot(false);
   const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   const fn = await strapi.documents("api::function.function").create({ data: { name: "Identity Provisioning", application: application.documentId } });

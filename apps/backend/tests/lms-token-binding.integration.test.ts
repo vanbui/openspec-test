@@ -6,8 +6,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { createApplicationAccessTokenVerifier } from "../src/keycloak/access-token-verifier";
 import { readKeycloakTokenVerificationConfig } from "../src/keycloak/token-verification-config";
-import csrmDevelopmentIdentity from "../src/middlewares/csrm-development-identity";
-import { createKeycloakIdentityMiddleware } from "../src/middlewares/csrm-keycloak-identity";
+import csrmDevelopmentIdentity from "../src/keycloak/development-identity";
+import { createKeycloakIdentityMiddleware } from "../src/keycloak/token-identity";
 import { bootDisposableStrapi } from "./helpers/lms-disposable-database";
 
 type Doc = { documentId: string; [key: string]: unknown };

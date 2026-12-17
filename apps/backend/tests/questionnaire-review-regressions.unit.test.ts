@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { questionnaireContextQuestions } from "../src/csrm/ai/assessment-context-loader";
 import { buildQuestionnaireProposalContext } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-context";
-import { parseQuestionnaireDecisionEvents } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-envelope";
+import { parseQuestionnaireDecisionEvents } from "../src/csrm/ai/questionnaire-proposal-envelope";
 import { withQuestionnaireGovernanceLock, type GovernanceStrapi } from "../src/api/csrm-questionnaire/services/questionnaire-governance-workflow";
 import { startQuestionnaireProposals, type ProposalWorkflowStrapi } from "../src/api/csrm-questionnaire/services/questionnaire-proposals-workflow";
 import { openProposalSummary } from "../src/api/csrm-questionnaire/services/questionnaire-proposal-gates";
 import { readQuestionnaireAiProposals } from "../src/api/csrm-questionnaire/services/questionnaire-proposals-read";
-import { parseContextSummary } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { parseContextSummary } from "../src/csrm/ai/ai-run-record";
 import { proposalFixture } from "./helpers/questionnaire-proposal-fixture";
 
 test("BE06: identifier-only provenance accepts legacy omission and rejects answer text, duplicates and withheld mappings", () => {
@@ -21,11 +21,14 @@ test("BE06: identifier-only provenance accepts legacy omission and rejects answe
   assert.equal(parseContextSummary({ ...mapped, questionnaire: { ...questionnaire, answerContent: "withheld", answerSources: [source] } }), null);
 });
 
+/** The job table as a request with no AI job reads it (the workflows read it through Strapi's query since 04-06). */
+const noJobs = { query: () => ({ findMany: async () => [], findOne: async () => null }) };
+
 const removalProposal = { schemaVersion: 1, operation: "questionnaire-proposals", outcome: "items", items: [{ key: "i-1", kind: "remove", target: { questionDocumentId: "q-2", questionKey: "other", textSnapshot: "Other question?" }, rationale: "This question is redundant.", sources: [{ kind: "answered-question", ref: "Q1" }], base: { kind: "question", fingerprint: `sha256:${"a".repeat(64)}`, unanswered: true } }], adjustments: [] };
 
 test("BE01: a legacy overflow's final open run remains visible to the release gate", async () => {
   const runs = Array.from({ length: 102 }, (_, index) => ({ documentId: `run-${index}`, operation: "questionnaire-proposals", proposal: index === 101 ? removalProposal : { schemaVersion: 1, operation: "questionnaire-proposals", outcome: "no-change", items: [], adjustments: [] }, decisions: [] }));
-  const strapi = { documents: () => ({ findMany: async ({ start = 0, limit }: { start?: number; limit: number }) => runs.slice(start, start + limit) }) } as unknown as ProposalWorkflowStrapi;
+  const strapi = { documents: () => ({ findMany: async ({ start = 0, limit }: { start?: number; limit: number }) => runs.slice(start, start + limit) }), db: noJobs } as unknown as ProposalWorkflowStrapi;
   assert.equal((await openProposalSummary(strapi, "legacy-questionnaire")).openCount, 1, "OVERFLOW_OPEN_ITEM_HIDDEN");
 });
 
@@ -34,7 +37,7 @@ test("BE06: answer citations use stored identifiers after reordering, omit value
   const cited = q("q-1", "cited", "Who approves access?", 5);
   const questionnaire = { documentId: "citation-questionnaire", questions: [q("q-2", "other", "Other question?", 0), cited], governanceLog: [], assessmentRequest: { documentId: "request-1", requestor: { documentId: "owner" } } };
   const run = { documentId: "run-1", operation: "questionnaire-proposals", proposal: removalProposal, decisions: [], contextSummary: { questionnaire: { answerSources: [{ ref: "Q1", questionDocumentId: "q-1" }] } } };
-  const strapi = { documents: (uid: string) => ({ findOne: async () => questionnaire, findMany: async () => uid.includes("csrm-ai-run") ? [run] : [] }) } as unknown as ProposalWorkflowStrapi;
+  const strapi = { documents: (uid: string) => ({ findOne: async () => questionnaire, findMany: async () => uid.includes("csrm-ai-run") ? [run] : [] }), db: noJobs } as unknown as ProposalWorkflowStrapi;
   const read = () => readQuestionnaireAiProposals({ strapi, questionnaireId: questionnaire.documentId, analystDocumentId: "analyst", humanAnalyst: true });
   const result = await read();
   assert.ok(JSON.stringify(result).includes("Answered question: Who approves access?"), "ANSWER_CITATION_NOT_NAMED");
@@ -45,7 +48,7 @@ test("BE06: answer citations use stored identifiers after reordering, omit value
 
 test("BE05: a PostgreSQL-style proposal start waits for the release transaction then refuses the new state", async () => {
   const questionnaire = { documentId: "be05-questionnaire", releasedAt: null as string | null, governanceLog: [], questions: [{ documentId: "q-1", questionText: "What service?", answerType: "Text", answer: null, options: { schemaVersion: 2, questionKey: "service", section: { key: "overview", title: "Overview", order: 0 }, order: 0, required: true } }], assessmentRequest: { documentId: "request-1", requestStatus: "questionnaire-in-progress", requestor: { documentId: "owner" } } };
-  const strapi = { documents: (uid: string) => ({ findOne: async () => uid.includes("csrm-questionnaire") ? questionnaire : null, findMany: async () => [], update: async () => questionnaire }), config: { get: () => ({ dataClassificationCeiling: "Internal" }) }, db: { transaction: async (work: (value: { trx: object }) => Promise<unknown>) => work({ trx: {} }), queryBuilder: () => ({ select: () => undefined, where: () => undefined, forUpdate: () => undefined, transacting: () => undefined, execute: async () => [] }) } } as unknown as ProposalWorkflowStrapi;
+  const strapi = { documents: (uid: string) => ({ findOne: async () => uid.includes("csrm-questionnaire") ? questionnaire : null, findMany: async () => [], update: async () => questionnaire }), config: { get: () => ({ dataClassificationCeiling: "Internal" }) }, db: { ...noJobs, transaction: async (work: (value: { trx: object }) => Promise<unknown>) => work({ trx: {} }), queryBuilder: () => ({ select: () => undefined, where: () => undefined, forUpdate: () => undefined, transacting: () => undefined, execute: async () => [] }) } } as unknown as ProposalWorkflowStrapi;
   let reached!: () => void;
   let finish!: () => void;
   const gateRead = new Promise<void>((resolve) => { reached = resolve; });

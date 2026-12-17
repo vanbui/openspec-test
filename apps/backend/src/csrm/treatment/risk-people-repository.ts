@@ -19,10 +19,10 @@
 import type { Knex } from "knex";
 
 import { listAnalystReviewRequests } from "../../api/csrm-assessment-request/operations";
-import { participationFactsFrom, participationOf, type ParticipationFacts } from "../../api/csrm-assessment/services/assessment-participation";
+import { participationFactsFrom, participationOf, type ParticipationFacts } from "../assessment-participation";
 import { isReleasedAssessment } from "../../api/csrm-assessment/services/released-assessment-read";
 import { applyActiveRisk, applyReleasedParent } from "../../api/csrm-risk/services/risk-register";
-import { isRegisteredSourceServiceUser } from "../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../platform/source-services";
 import { hasHumanAnalystOperation, type RoleGrant } from "../../policies/csrm-authorization";
 import { isActiveRisk } from "../active-risk";
 import { isEligiblePerson } from "../people/eligible-person";

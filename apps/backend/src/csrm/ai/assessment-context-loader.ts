@@ -2,8 +2,8 @@ import { activeQuestionnaireDefinition, getVisibleQuestionKeys, isQuestionnaireV
 import { isAnsweredValue } from "../../api/csrm-questionnaire/services/questionnaire-answer-preservation";
 import { buildQuestionnaireProposalContext, type QuestionnaireContextOpenItem, type QuestionnaireContextQuestion, type QuestionnaireContextRejectedItem, type QuestionnaireProposalContextPart } from "../../api/csrm-questionnaire/services/questionnaire-proposal-context";
 import { completedQuestionnaireProposalRuns } from "../../api/csrm-questionnaire/services/questionnaire-proposal-runs";
-import type { QuestionnaireProposalItem, QuestionnaireProposalOperation } from "../../api/csrm-questionnaire/services/questionnaire-proposal-envelope";
-import { parseRunDecisionsFor, parseRunProposalFor } from "../../api/csrm-ai-run/services/ai-run-record";
+import type { QuestionnaireProposalItem, QuestionnaireProposalOperation } from "./questionnaire-proposal-envelope";
+import { parseRunDecisionsFor, parseRunProposalFor } from "./ai-run-record";
 import type { InstructionSource, SlotInstruction } from "./analyst-instruction";
 import { AssessmentContextTooLargeError, buildAssessmentContext, CONTEXT_BOUNDS, contextSourceRefs, resolveInstructionSteering, type AiRunOperation, type AssessmentContextRecords, type ContextAttachment, type ContextNote, type SubmittedQuestionAnswer } from "./assessment-context";
 import { foldItemStates } from "./proposal-items";

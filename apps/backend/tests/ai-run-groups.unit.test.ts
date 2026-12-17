@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AI_RUN_STATUSES } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { AI_RUN_STATUSES } from "../src/csrm/ai/ai-run-record";
 import {
   AI_FAILED_STATUSES,
   RUN_PROPOSAL_OUTCOMES,

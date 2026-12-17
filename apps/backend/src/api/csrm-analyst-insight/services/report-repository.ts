@@ -14,11 +14,11 @@ import {
 import { RISK_REGISTER_DECISION_REVIEWS, type RiskRegisterFilters } from "../../csrm-risk/services/risk-register-query";
 import { applyRequestScopeFilters } from "../../csrm-assessment-request/services/review-queue-repository";
 import {
+  ALERT_DUE_SOON_WINDOW_DAYS,
   EXPOSED_SYSTEMS_LIMIT,
   MOST_OVERDUE_TREATMENTS_LIMIT,
   REPORT_TOP_N,
   THROUGHPUT_PERIODS,
-  TREATMENT_REPORT_DUE_WINDOW_DAYS,
 } from "../../../csrm/insights/insight-constants";
 import {
   controlStatusCounts,
@@ -742,7 +742,7 @@ export function createReportRepository(strapi: unknown): ReportRepository {
        */
       const dueStateCount = (state: typeof REPORT_DUE_STATES[number]) => readRow(
         // Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.
-        applyTreatmentDueStatePredicate(openDisclosableRisks(connection), state, { today, windowDays: TREATMENT_REPORT_DUE_WINDOW_DAYS })
+        applyTreatmentDueStatePredicate(openDisclosableRisks(connection), state, { today, windowDays: ALERT_DUE_SOON_WINDOW_DAYS })
           .countDistinct({ total: "r.id" }),
       );
       /*
@@ -752,7 +752,7 @@ export function createReportRepository(strapi: unknown): ReportRepository {
        */
       const ownerDueRows = (state: typeof OWNER_DUE_STATES[number]) => readRows(
         // Phase 20 (G-16) switches the governing date in treatment-due-state.ts; this figure follows it.
-        applyTreatmentDueStatePredicate(openReleasedRisks(connection), state, { today, windowDays: TREATMENT_REPORT_DUE_WINDOW_DAYS })
+        applyTreatmentDueStatePredicate(openReleasedRisks(connection), state, { today, windowDays: ALERT_DUE_SOON_WINDOW_DAYS })
           .join("csrm_risks_treatment_owner_lnk as owner_link", "owner_link.csrm_risk_id", "r.id")
           .whereNotNull("owner_link.idambox_user_id")
           .select("owner_link.idambox_user_id as owner_id")
@@ -787,7 +787,7 @@ export function createReportRepository(strapi: unknown): ReportRepository {
         };
       }).sort(compareOwnerRows);
       return {
-        dueWindowDays: TREATMENT_REPORT_DUE_WINDOW_DAYS,
+        dueWindowDays: ALERT_DUE_SOON_WINDOW_DAYS,
         // The four states partition the tracked open treatments that are not Complete, so their sum is the total.
         dueState: treatmentDueStateCounts({ overdue, dueWithinWindow, later, noTargetDate, total: overdue + dueWithinWindow + later + noTargetDate }),
         treatmentStatus: treatmentStatusCounts(statusRows.map((row) => ({ status: row.status, total: row.total }))),

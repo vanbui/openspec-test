@@ -1,6 +1,6 @@
 import type { Core } from "@strapi/strapi";
 import { foldItemStates, isProposalItemKey, nextState, DECISION_REASON_MAX_LENGTH, type DecisionAction, type ProposalItemState } from "../../../csrm/ai/proposal-items";
-import { AI_RUN_BOUNDS, appendAiRunDecisions, parseRunDecisionsFor, parseRunProposalFor } from "../../csrm-ai-run/services/ai-run-record";
+import { AI_RUN_BOUNDS, appendAiRunDecisions, parseRunDecisionsFor, parseRunProposalFor } from "../../../csrm/ai/ai-run-record";
 import { isAnsweredValue, keepsControllerValues, preservesAnswers, type PreservationRow } from "./questionnaire-answer-preservation";
 import { parseQuestionnaireDefinition, QuestionnaireDefinitionError, type QuestionnaireDefinitionQuestion } from "./questionnaire-definition";
 import {
@@ -28,7 +28,7 @@ import {
   type QuestionnaireProposalItem,
   type QuestionnaireProposalOperation,
   type QuestionSnapshot,
-} from "./questionnaire-proposal-envelope";
+} from "../../../csrm/ai/questionnaire-proposal-envelope";
 import { proposalQuestionnaireState, QuestionnaireProposalWorkflowError, type ProposalWorkflowStrapi } from "./questionnaire-proposals-workflow";
 
 /*
@@ -584,7 +584,7 @@ export async function decideQuestionnaireAiProposals(input: DecideQuestionnaireA
         const run = runs.get(decision.runId) as RunState;
         if (run.items && !run.items.has(decision.item)) invalid("The AI proposal item was not found in its run.");
       }
-      const state = proposalQuestionnaireState(input.strapi, questionnaireId, current.questionnaire, current.request);
+      const state = await proposalQuestionnaireState(input.strapi, questionnaireId, current.questionnaire, current.request);
       if (state === "assessment-started") conflict("ASSESSMENT_STARTED", "Work on the assessment has started, so the questionnaire can no longer change.");
       if (state === "draft-in-progress") conflict("ASSESSMENT_DRAFT_IN_PROGRESS", "An assessment draft is being generated for this questionnaire.");
       const context: Context = { strapi: input.strapi, questionnaire: current.questionnaire, request: current.request, analystId, now: input.now ?? new Date(), working: workingQuestionnaire(current.questionnaire) };

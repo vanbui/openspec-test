@@ -144,7 +144,7 @@ jobs:
         run: pnpm --filter @idambox/lms exec playwright install --with-deps chromium
       - name: Compile the backend test helpers
         run: |
-          pnpm --filter @idambox/backend run grading:build
+          pnpm --filter @idambox/backend run packages:build
           pnpm --filter @idambox/backend exec tsc -p tests/tsconfig.json --pretty false
       - run: pnpm --filter @idambox/lms test:e2e
 

@@ -60,12 +60,12 @@ describe('request mutation action contract', () => {
     };
 
     const actions = await loadActions();
-    if (!('requestDraftSchema' in requestSchemas) || !('requestSubmitSchema' in requestSchemas)) {
+    if (!('requestDraftSchema' in requestSchemas) || !('requestUpdateSchema' in requestSchemas)) {
       throw new Error('PHASE2_RED_W0_03A_MUTATION_ACTION_BEHAVIOR_ABSENT');
     }
-    const { requestDraftSchema, requestSubmitSchema } = requestSchemas as unknown as {
+    const { requestDraftSchema, requestUpdateSchema } = requestSchemas as unknown as {
       requestDraftSchema: { parse: (input: unknown) => Record<string, unknown> };
-      requestSubmitSchema: { safeParse: (input: unknown) => { success: boolean } };
+      requestUpdateSchema: { safeParse: (input: unknown) => { success: boolean } };
     };
     const parsedDraft = requestDraftSchema.parse(draft);
     expect(parsedDraft).not.toHaveProperty('requestor');
@@ -73,9 +73,9 @@ describe('request mutation action contract', () => {
     expect(parsedDraft).not.toHaveProperty('requestStatus');
     expect(parsedDraft).not.toHaveProperty('submittedDate');
     expect(parsedDraft).not.toHaveProperty('sponsor');
-    expect(requestSubmitSchema.safeParse({ documentId: 'request-1', title: 'Title only is authoritative' }).success).toBe(true);
-    expect(requestSubmitSchema.safeParse({ documentId: 'request-1', ...draft }).success).toBe(true);
-    expect(requestSubmitSchema.safeParse({ documentId: 'request-1', ...draft, title: '' }).success).toBe(false);
+    expect(requestUpdateSchema.safeParse({ documentId: 'request-1', title: 'Title only is authoritative' }).success).toBe(true);
+    expect(requestUpdateSchema.safeParse({ documentId: 'request-1', ...draft }).success).toBe(true);
+    expect(requestUpdateSchema.safeParse({ documentId: 'request-1', ...draft, title: '' }).success).toBe(false);
 
     const saved = {
       documentId: 'request-1',

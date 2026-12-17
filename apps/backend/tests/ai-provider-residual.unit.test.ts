@@ -18,7 +18,7 @@ import {
   openAiCompatibleResidualReassessmentProvider,
   selectResidualReassessmentProvider,
 } from "../src/csrm/ai/residual-reassessment/residual-reassessment-providers";
-import { AI_RUN_OPERATIONS, parseContextSummary, parseRunProposalFor } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { AI_RUN_OPERATIONS, parseContextSummary, parseRunProposalFor } from "../src/csrm/ai/ai-run-record";
 import type { RiskChangeUnitItem } from "../src/csrm/ai/risk-proposals/risk-proposal-envelope";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";
 import { walkWireSchema } from "./helpers/wire-schema-guard";

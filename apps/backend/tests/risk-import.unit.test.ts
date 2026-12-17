@@ -32,7 +32,7 @@ import { RISK_CHANGES_CONTROL_FIELDS } from "../src/csrm/risk-table/risk-changes
 import { publishedRiskScale } from "../src/csrm/risk-scale";
 import type { ConvertLookups, LookupResult } from "../src/csrm/spreadsheets/value-convert";
 import { ImportFileRefusal } from "../src/csrm/spreadsheets/import-file";
-import { writeWorkbook } from "../src/csrm/spreadsheets/xlsx-writer";
+import { writeWorkbook } from "../src/platform/spreadsheets/xlsx-writer";
 import { readExportCsv, readExportWorkbook, readSheetXml } from "./helpers/export-files";
 import { buildCsvBytes } from "./helpers/spreadsheet-fixtures";
 

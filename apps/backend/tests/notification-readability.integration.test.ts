@@ -4,7 +4,7 @@ import test, { after } from "node:test";
 import type { Core } from "@strapi/strapi";
 import type { Knex } from "knex";
 
-import { participationFactsFrom, participationOf } from "../src/api/csrm-assessment/services/assessment-participation";
+import { participationFactsFrom, participationOf } from "../src/csrm/assessment-participation";
 import {
   RELEASED_ASSESSMENT_FILTERS,
   composeAssessmentFilters,
@@ -12,7 +12,7 @@ import {
   whereReleasedAssessmentReadable,
   withParticipationFacts,
 } from "../src/api/csrm-assessment/services/released-assessment-read";
-import { resolvePeople } from "../src/api/csrm-assessment-request/services/request-people";
+import { resolvePeople } from "../src/csrm/people/request-people";
 import { NOTIFICATION_KINDS, NOTIFICATION_UID, notificationKindSpec, type NotificationKind } from "../src/api/csrm-notification/notification-kinds";
 import { projectNotification } from "../src/api/csrm-notification/services/notification-projection";
 import {

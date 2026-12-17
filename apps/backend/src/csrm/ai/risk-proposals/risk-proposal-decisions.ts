@@ -28,8 +28,8 @@
  */
 import { foldItemStates, nextState, type DecisionAction, type ProposalItemState } from "../proposal-items";
 import { isActiveRisk } from "../../active-risk";
-import { parseRunDecisionsFor, parseRunProposalFor } from "../../../api/csrm-ai-run/services/ai-run-record";
-import { emptyRiskAiProvenance, markFieldsConfirmedFromRun, parseRiskAiProvenance, type AiFieldFact, type RiskAiProvenanceV1 } from "../../../api/csrm-assessment/services/ai-provenance";
+import { parseRunDecisionsFor, parseRunProposalFor } from "../ai-run-record";
+import { emptyRiskAiProvenance, markFieldsConfirmedFromRun, parseRiskAiProvenance, type AiFieldFact, type RiskAiProvenanceV1 } from "../ai-provenance";
 import { riskHasPlannedControl } from "../../../api/csrm-assessment/services/ai-proposal-decisions";
 import { AssessmentWorkflowError, appendAiRunDecisionsWithinMutation, initialRiskAiProvenance } from "../../../api/csrm-assessment/services/assessment-workflow";
 import { assertAssessmentRiskRoom, createRiskWithinMutation, RiskWorkflowError, updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../../api/csrm-risk/services/risk-workflow";

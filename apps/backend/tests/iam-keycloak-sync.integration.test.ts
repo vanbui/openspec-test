@@ -20,6 +20,7 @@ import { startJobWorker } from "../src/platform/jobs/lifecycle";
 import { createJobTransitions, type JobAuthority } from "../src/platform/jobs/transitions";
 import { scopedJobDedupeKey } from "../src/platform/jobs/contracts";
 import { jobDatabaseLayout } from "../src/platform/jobs/database-invariants";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const JOB = "api::idambox-job.idambox-job";
@@ -66,7 +67,7 @@ describe("retained identity synchronization", () => {
     await mkdir(fixtureDir, { recursive: true });
     remote = await startFakeKeycloakServer();
     const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-    const compiled = await runtime.compileStrapi({ appDir });
+    const compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
     assert.ok(compiled.distDir);
     strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
     const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });

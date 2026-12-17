@@ -1,6 +1,7 @@
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { ManualStartRefusal } from "../../../csrm/generation/manual-start";
-import { QuestionnaireGenerationRegistryError, QuestionnaireGenerationWorkflowError, startQuestionnaireWithoutAi } from "../services/questionnaire-generation-workflow";
+import { AiJobError } from "../../../csrm/ai/ai-jobs";
+import { QuestionnaireGenerationWorkflowError, startQuestionnaireWithoutAi } from "../services/questionnaire-generation-workflow";
 import { AssessmentDraftWorkflowError, startAssessmentWithoutAi } from "../../csrm-assessment/services/assessment-workflow";
 
 /*
@@ -55,7 +56,7 @@ function strapiInstance(): never {
 function handleError(ctx: RecordValue, error: unknown): unknown {
   if (error instanceof ManualStartRefusal) return safeError(ctx, error.status, error.message, { reason: error.reason, because: error.because });
   if (error instanceof QuestionnaireGenerationWorkflowError) return safeError(ctx, error.status, error.message, { reason: error.reason });
-  if (error instanceof QuestionnaireGenerationRegistryError) return safeError(ctx, error.status, error.message);
+  if (error instanceof AiJobError) return safeError(ctx, error.status, error.message);
   if (error instanceof AssessmentDraftWorkflowError) return safeError(ctx, error.status, error.message, { reason: error.reason });
   throw error;
 }

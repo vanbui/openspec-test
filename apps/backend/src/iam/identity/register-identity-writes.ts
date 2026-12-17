@@ -1,10 +1,11 @@
-import { withLmsRoleDocumentWrite } from "../../lms/model/tutor-authority";
 import type { Core } from "@strapi/strapi";
 import { withIdentityUserLock, lockIdentityUser } from "./user-lock";
 import { deriveSourceIdentityKey, HR_FIELDS, parseSourceIdentityInput, SOURCE_IDENTITY_FIELDS } from "./identity-input";
 import { identityWriteAuthority, isInitialSourceServiceCreate, isRegisteredSourceService,
   isSourceRegistrationBinding, isSourceRegistrationGrant, isKeycloakLinkage } from "./write-context";
-import { registeredSourceServiceUserDocumentIds, validateSourcePrincipal } from "./source-principal";
+import { validateSourcePrincipal } from "./source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../../platform/source-services";
+import { identityWriteHooks } from "./write-hooks";
 import { enqueueDeactivation, cancelPendingDeactivation } from "../keycloak-sync/outbox";
 import { APPLICATION_SLUGS } from "../../platform/application-slugs";
 import { bumpGrantsGenerationOnDisable, guardGrantsGenerationInput, guardRoleOwnershipWrite, isGrantsGenerationBackfill, isRoleOwnershipMigrationWrite,
@@ -203,7 +204,7 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
         if (user?.accountStatus === "inactive" && data.accountStatus === "active" && !linkage) {
           await cancelPendingDeactivation(strapi, trx, user.documentId);
         }
-        const result = await withLmsRoleDocumentWrite<Awaited<ReturnType<typeof next>>>(strapi, USER, params.documentId, async () => await next(), data);
+        const result = await identityWriteHooks(strapi).aroundUserWrite<Awaited<ReturnType<typeof next>>>(strapi, params.documentId, async () => await next(), data);
         const id = (result as { documentId?: string } | null)?.documentId;
         if (id && (service || grant) && !await isRegisteredSourceService(strapi, id)) forbidden();
         // Nested cleanup remains guarded but is not a separate lifecycle transition.
@@ -251,7 +252,7 @@ export function registerIdentityWrites(strapi: Core.Strapi): void {
           }
         }
       }
-      const result = await withLmsRoleDocumentWrite<Awaited<ReturnType<typeof next>>>(strapi, context.uid, params.documentId, async () => await next(), data).catch((error: unknown) => { throw translateRoleWriteError(strapi, error); });
+      const result = await identityWriteHooks(strapi).aroundRoleWrite<Awaited<ReturnType<typeof next>>>(strapi, context.uid, params.documentId, async () => await next(), data).catch((error: unknown) => { throw translateRoleWriteError(strapi, error); });
       // Also covers creating a dedicated Role, or turning an existing Role into one.
       if (context.uid === ROLE && ["create", "update"].includes(context.action)) {
         for (const role of await dedicatedRoles(strapi)) {

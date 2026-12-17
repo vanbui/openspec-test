@@ -9,7 +9,7 @@ test("development fixtures drive guarded services, resume completed states and r
   const backend = path.resolve(__dirname, "../../..");
   const load = <T>(relative: string) => require(path.join(backend, "dist", relative)) as T;
   // Administration mode belongs to this isolated process; no server, seed bootstrap or worker starts.
-  load<typeof import("../src/bootstrap/boot-mode")>("src/bootstrap/boot-mode.js").markAdministrationBoot();
+  load<typeof import("../src/platform/boot-mode")>("src/platform/boot-mode.js").markAdministrationBoot();
   const runtime = await bootLmsDomainRuntime("uat_fixtures", { dialect: "sqlite", environment: {
     NODE_ENV: "development", IDAMBOX_SEED_LMS: "true", IDAMBOX_MAIL_PROVIDER: "stub",
     STRAPI_TELEMETRY_DISABLED: "true",

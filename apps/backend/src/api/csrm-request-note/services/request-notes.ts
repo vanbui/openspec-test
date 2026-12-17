@@ -4,7 +4,7 @@ import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { requestAssessmentOwnership } from "../../csrm-assessment-request/services/request-assignment";
 import { namedParticipantDocumentIds, type AssignmentAssessmentFacts } from "../../csrm-assessment-request/services/request-assignment-policy";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
-import { PERSON_FIELDS, projectPerson, type Person } from "../../csrm-assessment-request/services/request-people";
+import { PERSON_FIELDS, projectPerson, type Person } from "../../../csrm/people/request-people";
 import { readNoteNotificationsThrough } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { NOTE_AI_INPUT_LOG_SCHEMA_VERSION, NoteAiInputLogError, appendNoteAiInputEvent } from "./note-ai-input-log";

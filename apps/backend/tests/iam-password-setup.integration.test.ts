@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { CORE_USER_URN } from "../src/iam/scim/wire";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 let backend: Core.Strapi;
@@ -102,7 +103,7 @@ before(async () => {
     return account ? Response.json(account) : new Response(null, { status: 404 });
   };
   const { compileStrapi, createStrapi } = require("@strapi/strapi");
-  const compiled = await compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, compileStrapi);
   compiledDir = compiled.distDir;
   backend = await createStrapi(compiled).load();
   backend.cron.destroy();

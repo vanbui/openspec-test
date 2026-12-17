@@ -13,7 +13,7 @@ import {
   whereViewerParticipates,
   type ParticipantPart,
   type ParticipationFacts,
-} from "../src/api/csrm-assessment/services/assessment-participation";
+} from "../src/csrm/assessment-participation";
 import {
   PARTICIPATION_POPULATE,
   isReleasedAssessment,

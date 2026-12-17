@@ -100,7 +100,7 @@ async function boot(step, runtime, resultFile) {
   const { createStrapi } = require('@strapi/strapi');
   const distDir = path.join(runtime, 'dist');
   await assertInside(runtime, distDir);
-  require(path.join(distDir, 'src/bootstrap/boot-mode.js')).markAdministrationBoot();
+  require(path.join(distDir, 'src/platform/boot-mode.js')).markAdministrationBoot();
   const instance = createStrapi({ appDir: runtime, distDir });
   let guarded = false;
   try {

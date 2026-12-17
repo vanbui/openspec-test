@@ -14,7 +14,7 @@ import { contestFactPointsOf, loadContestPointsForAssessment } from "../../csrm-
 import { loadAnalystAssessmentOwnerLabels, loadAnalystAssessmentRiskDetails } from "../../csrm-risk/services/risk-workflow";
 import { loadAnalystAcceptanceDetail } from "./acceptance-rounds";
 import { loadOpenAcceptanceRound } from "./acceptance-round-fact";
-import { loadAiProvenanceLookups } from "./ai-provenance";
+import { loadAiProvenanceLookups } from "../../../csrm/ai/ai-provenance";
 import { ASSESSMENT_DETAIL_QUERY, projectAnalystAssessmentDetail, projectContestFacts } from "./assessment-scope";
 import { assessmentEditability } from "./assessment-workflow";
 import { loadAnalystResponseStage, loadOpenResponseRound, loadUndecidedResponseCountsByRisk } from "./response-rounds";

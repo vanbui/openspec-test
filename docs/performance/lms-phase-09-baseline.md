@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-18
 - **Decisions:** P9-06 (`.planning/workstreams/lms/phases/09-hardening-and-uat/09-CONTEXT.md`): the CSRM Phase 8 method, unchanged (`docs/performance/phase-08-baseline.md`, D-24).
-- **Evidence:** `apps/lms/e2e/performance.spec.ts` (the measurement) and `apps/lms/src/lib/testing/performance-metrics.ts` (median and budget arithmetic, ported from CSRM with its unit tests, 15 pass).
+- **Evidence:** `apps/lms/e2e/performance.spec.ts` (the measurement) and `packages/performance-metrics` (median and budget arithmetic, ported from CSRM with its unit tests, 15 pass).
 - **Measured on:** the working tree of commit `9321c37a` plus the class-page fix below, committed with this record.
 
 **These figures are a baseline for this host, not a production SLA.** Browser, web server and API share one laptop. Do not compare absolute numbers with CSRM's Phase 8 baseline, which was measured on a different host (a Windows desktop); compare a later LMS run with this record, on comparable hardware.

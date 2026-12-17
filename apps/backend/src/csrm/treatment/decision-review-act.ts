@@ -12,7 +12,7 @@
  * records the outcome, the dates (an exception's exemption date with them, WR-02) and the rationale, through
  * withReleasedRiskMutation.
  */
-import { recordRiskHistory } from "../../api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory } from "../risk-history";
 import { notify, type NotifyStrapi } from "../../api/csrm-notification/services/notification-service";
 import { evaluateRiskReminders } from "../reminders/reminder-run";
 import { utcDateToInstant, utcToday } from "../insights/utc-date";

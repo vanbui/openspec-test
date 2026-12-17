@@ -447,11 +447,11 @@ describe('request service contract', () => {
     await expect(service.createRequest(editableFields)).resolves.toMatchObject({ data: { documentId: 'request-1' }, error: null });
     await expect(service.updateRequest('request-1', editableFields)).resolves.toMatchObject({ data: { documentId: 'request-1' }, error: null });
     await expect(service.submitRequest('request-1', editableFields)).resolves.toMatchObject({ data: { documentId: 'request-1' }, error: null });
-    await expect(service.listInformationSystems()).resolves.toEqual({
+    await expect(service.searchInformationSystems()).resolves.toEqual({
       data: [{ documentId: 'system-1', name: 'Customer portal' }],
       error: null,
     });
-    await expect(service.listInformationAssets()).resolves.toEqual({
+    await expect(service.searchInformationAssets()).resolves.toEqual({
       data: [{ documentId: 'asset-1', name: 'Customer records' }],
       error: null,
     });

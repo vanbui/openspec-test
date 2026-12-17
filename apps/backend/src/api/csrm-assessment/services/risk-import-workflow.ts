@@ -23,7 +23,7 @@ import {
   type RiskImportTable,
 } from "../../../csrm/risk-table/risk-import";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, type ImportCell, type ImportFile, type ImportFileFormat } from "../../../csrm/spreadsheets/import-file";
-import { stripNeutraliserMark } from "../../../csrm/spreadsheets/neutralise";
+import { stripNeutraliserMark } from "../../../platform/spreadsheets/neutralise";
 import type { ConvertLookups, LookupResult } from "../../../csrm/spreadsheets/value-convert";
 import { readImportUpload } from "../../csrm-administration/services/administration-workflow";
 import { loadOpenAcceptanceRound } from "./acceptance-round-fact";

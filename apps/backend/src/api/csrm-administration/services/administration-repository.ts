@@ -1,6 +1,6 @@
 import { administrationConfig, type AdministrationKind } from "./administration-config";
 import { ADMINISTRATION_MAX_RECORDS, type AdministrationQuery } from "./administration-query";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
 import type { ChangeLogStrapi } from "../../csrm-configuration-change/services/change-log";
 

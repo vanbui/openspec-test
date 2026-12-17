@@ -1,4 +1,5 @@
 import 'server-only';
+import { REFRESH_TOKEN_ERROR, usableAccessToken } from '@idambox/web-auth/session-token';
 import { headers } from 'next/headers';
 import { getToken, type JWT } from 'next-auth/jwt';
 import { readOidcConfiguration } from './configuration';
@@ -7,10 +8,6 @@ import { validatedReturnTo } from './return-to';
 import { resolveRuntimeMode } from './runtime';
 
 export type LmsSession = { displayName: string; email?: string; expires?: string };
-
-export function privateAccessToken(token: JWT | null, nowSeconds = Date.now() / 1000): string | null {
-  return token && token.error !== 'RefreshTokenError' && typeof token.accessToken === 'string' && typeof token.accessTokenExpiresAt === 'number' && nowSeconds < token.accessTokenExpiresAt ? token.accessToken : null;
-}
 
 export async function readPrivateToken(requestHeaders?: Headers): Promise<JWT | null> {
   if (resolveRuntimeMode(process.env) !== 'oidc') return null;
@@ -25,7 +22,7 @@ export async function currentSession(): Promise<LmsSession | null> {
   if (mode === 'development') return (await import('./development-adapter')).developmentSession();
   if (mode !== 'oidc') return null;
   const token = await readPrivateToken();
-  if (!privateAccessToken(token)) return null;
+  if (!usableAccessToken(token)) return null;
   // Render reads only the cookie already refreshed by the proxy. No second refresh races.
   return { displayName: typeof token?.name === 'string' && token.name.trim() ? token.name.trim() : 'Signed-in user', ...(typeof token?.email === 'string' ? { email: token.email } : {}), ...(typeof token?.exp === 'number' ? { expires: new Date(token.exp * 1000).toISOString() } : {}) };
 }
@@ -40,7 +37,7 @@ export async function actionReloadPath(requestHeaders?: Headers, nowSeconds = Da
   const current = requestHeaders ?? new Headers(await headers());
   if (!current.has('next-action')) return null;
   const token = await readPrivateToken(current);
-  if (!token || token.error === 'RefreshTokenError' || typeof token.refreshToken !== 'string' || privateAccessToken(token, nowSeconds)) return null;
+  if (!token || token.error === REFRESH_TOKEN_ERROR || typeof token.refreshToken !== 'string' || usableAccessToken(token, nowSeconds)) return null;
   const origin = new URL(readOidcConfiguration(process.env).authUrl).origin;
   try {
     const referer = new URL(current.get('referer') ?? '');

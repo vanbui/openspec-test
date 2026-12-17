@@ -354,7 +354,7 @@ async function residualRuns(h: Harness, assessmentId: string): Promise<Json[]> {
   }));
 }
 
-type CompiledActive = { activeRiskProposalJobs: (strapi: unknown, assessmentId: string) => readonly Json[] };
+type CompiledActive = { activeRiskProposalJobs: (strapi: unknown, assessmentId: string) => Promise<readonly Json[]> };
 async function activeJobs(h: Harness, assessmentId: string): Promise<readonly Json[]> {
   return h.withBackendFixture(async (backend) => (workflowModule() as unknown as CompiledActive).activeRiskProposalJobs(backend, assessmentId));
 }

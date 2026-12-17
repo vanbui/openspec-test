@@ -1,6 +1,6 @@
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
-import { participantsOf, participationFactsFrom } from "../../csrm-assessment/services/assessment-participation";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
+import { participantsOf, participationFactsFrom } from "../../../csrm/assessment-participation";
 import { isReleasedAssessment, withParticipationFacts } from "../../csrm-assessment/services/released-assessment-read";
 import { buildNotificationFacts, NotificationFactsError } from "../notification-facts";
 import {

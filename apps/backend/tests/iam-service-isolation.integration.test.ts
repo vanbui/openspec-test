@@ -3,12 +3,14 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import type { Core } from "@strapi/strapi";
-import { resolveSourcePrincipal, validateSourcePrincipal, isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../src/iam/identity/source-principal";
+import { resolveSourcePrincipal, validateSourcePrincipal } from "../src/iam/identity/source-principal";
+import { isRegisteredSourceServiceUser, registeredSourceServiceUserDocumentIds } from "../src/platform/source-services";
 import { loadEffectiveGrants, isHumanSecurityAnalyst, type AuthorizationStrapi } from "../src/policies/csrm-authorization";
 import csrmAuthorization from "../src/policies/csrm-authorization";
 import { isEligiblePerson } from "../src/csrm/people/eligible-person";
 import { startFakeKeycloakServer, FAKE_KEYCLOAK_REALM, FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET } from "./helpers/fake-keycloak-server";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -56,7 +58,7 @@ before(async () => {
   await mkdir(fixtureDir, { recursive: true });
   remote = await startFakeKeycloakServer();
   process.env.KEYCLOAK_BASE_URL = remote.baseUrl;
-  compiled = await runtime.compileStrapi({ appDir });
+  compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   await boot();
   const app = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });
   applicationId = app.documentId;

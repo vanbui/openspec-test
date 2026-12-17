@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { PRIVATE_DEFAULT_LOCAL_DIR, PrivateStorageConfigurationError, readPrivateStorageConfig, type PrivateStorageConfig } from "../../platform/files/config";
 
-import { isDevelopmentRuntime } from "../ai/data-policy";
+import { isDevelopmentRuntime } from "../../platform/development-runtime";
 
 /*
  * The attachment settings (14-03; D-15; Phase 12 D-27's pattern). One module reads them, once, at boot.

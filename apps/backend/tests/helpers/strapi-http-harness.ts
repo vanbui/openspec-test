@@ -8,8 +8,10 @@ import { seedCsrmData } from "../../src/bootstrap/seed-csrm-data";
 import { readCsrmEmailConfig } from "../../src/csrm/email/email-config";
 import { createEmailSender, emailSender } from "../../src/csrm/email/email-sender";
 import { buildAssessmentContextFor, type AssessmentContextStrapi } from "../../src/csrm/ai/assessment-context-loader";
-import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, reconcileInterruptedAiRuns, type CreateRunningAiRunInput, type AiRunDecisionEvent, type AiRunProposal } from "../../src/api/csrm-ai-run/services/ai-run-record";
+import { createRunningAiRun, completeAiRun, failAiRun, appendAiRunDecisions, reconcileInterruptedAiRuns, type CreateRunningAiRunInput, type AiRunDecisionEvent, type AiRunProposal } from "../../src/csrm/ai/ai-run-record";
 import type { AttachmentStorage } from "../../src/csrm/files/storage-port";
+import { compileBackendOnce } from "./backend-build";
+import { claimDatabaseFile, copySeededTemplate, saveSeededTemplate, seededTemplatePath } from "./seeded-database-template";
 
 type Document = { documentId: string };
 export type AdministrationFixtureKind = "risk-types" | "controls" | "information-systems" | "information-assets";
@@ -536,7 +538,7 @@ export type AuthorizationHttpHarness = {
   /**
    * Phase 15 (15-06): holds the mounted deterministic proposal and rewrite providers until `release` is called or
    * `action` settles, so a job waits inside its provider call, after its run exists. `capture` records each call's input;
-   * `failWith` makes every call fail afterwards as a hosted provider's failure (`QuestionnaireGenerationJobFailure`)
+   * `failWith` makes every call fail afterwards as a hosted provider's failure (`AiJobFailure`)
    * with that code and message.
    */
   withHeldQuestionnaireProposalProvider: <T>(action: (hold: HeldQuestionnaireProposalProvider) => Promise<T>, options?: { capture?: boolean; failWith?: { code: string; message: string } }) => Promise<T>;
@@ -860,6 +862,8 @@ export type AuthorizationHttpHarness = {
 };
 
 export type AuthorizationHttpHarnessOptions = {
+  /** Boot on an empty database and seed it here, for a file that asserts what the first boot or the seed creates. */
+  freshDatabase?: boolean;
   /** Test-only verifier injection; normal bearer parsing and active-subject binding still run. */
   verifyAccessToken?: import('../../src/keycloak/access-token-verifier').ApplicationAccessTokenVerifier;
   /** D-31: pin the data ceiling for this isolated test run. */
@@ -928,6 +932,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
   );
   await mkdir(databaseDir, { recursive: true });
   const databaseFilename = path.join(databaseDir, `authorization-${process.pid}.sqlite`);
+  const releaseDatabaseFile = await claimDatabaseFile(databaseFilename);
   await rm(databaseFilename, { force: true });
 
   process.env.APP_KEYS = "authorization-test-key-1,authorization-test-key-2";
@@ -1007,16 +1012,16 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   const instance = strapiPackage.createStrapi(compiled);
   // Inject only the verifier at strategy registration. Production still parses the bearer,
   // resolves exactly one active subject and binds its application through the normal strategy.
   const auth = (instance as unknown as Core.Strapi).get('auth');
   const registerAuth = auth.register.bind(auth);
   const identityWrites = new Map<string, Promise<unknown>>();
-  auth.register = (type: string, strategy: ReturnType<typeof import('../../src/platform/keycloak-auth-strategy').createKeycloakAuthStrategy>) => {
+  auth.register = (type: string, strategy: ReturnType<typeof import('../../src/keycloak/auth-strategy').createKeycloakAuthStrategy>) => {
     if (type === 'content-api' && strategy.name === 'idambox-keycloak' && (options.verifyAccessToken || !options.keycloakTokenVerification)) {
-      const { createKeycloakAuthStrategy } = require(path.join(compiled.distDir, 'src/platform/keycloak-auth-strategy.js')) as typeof import('../../src/platform/keycloak-auth-strategy');
+      const { createKeycloakAuthStrategy } = require(path.join(compiled.distDir, 'src/keycloak/auth-strategy.js')) as typeof import('../../src/keycloak/auth-strategy');
       strategy = createKeycloakAuthStrategy(instance as unknown as Core.Strapi, options.verifyAccessToken ?? (async token => {
         const label = /^harness\.([A-Za-z0-9_-]+)$/.exec(token)?.[1];
         const identity = label ? testIdentities.get(label) : undefined;
@@ -1043,7 +1048,26 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     }
     return result;
   };
+  // The settings that change what the boot and the seed store are part of the template's name.
+  const template = seededTemplatePath(databaseDir, [compiled.inputs, process.env.CSRM_DEV_IDENTITY ?? "", process.env.IDAMBOX_KEYCLOAK_TOKEN_VERIFICATION]);
+  const copied = !options.freshDatabase && await copySeededTemplate(template, databaseFilename);
   const strapi = await instance.load();
+  // Internal scheduled jobs (admin metrics, telemetry pings) reference the
+  // global `strapi` binding, which is gone once the harness destroys this
+  // instance; a job firing then crashes the whole test process. Cancel every
+  // scheduled job up front — none is needed for authorization coverage.
+  (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
+
+  // Seed the production Role -> Function -> FunctionAPI catalogue into this
+  // isolated database. It is deliberately invoked after load so no test-only
+  // identity can affect the application bootstrap.
+  if (!copied) {
+    process.env.IDAMBOX_SEED_CSRM = "true";
+    await seedCsrmData(strapi as never);
+    process.env.IDAMBOX_SEED_CSRM = "false";
+    if (!options.freshDatabase) await saveSeededTemplate(strapi as never, template);
+  }
+  // The credential is this instance's own, so it is created after the template is saved.
   const apiTokenService = strapi.service("admin::api-token-content-api") as {
     create: (attributes: { name: string; description: string; type: "full-access"; lifespan: null }) => Promise<{ accessKey: string }>;
   };
@@ -1062,18 +1086,6 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     return identity ? { Authorization: `Bearer harness.${identity}` } : authorizationHeader;
   };
 
-  // Internal scheduled jobs (admin metrics, telemetry pings) reference the
-  // global `strapi` binding, which is gone once the harness destroys this
-  // instance; a job firing then crashes the whole test process. Cancel every
-  // scheduled job up front — none is needed for authorization coverage.
-  (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
-
-  // Seed the production Role -> Function -> FunctionAPI catalogue into this
-  // isolated database. It is deliberately invoked after load so no test-only
-  // identity can affect the application bootstrap.
-  process.env.IDAMBOX_SEED_CSRM = "true";
-  await seedCsrmData(strapi as never);
-  process.env.IDAMBOX_SEED_CSRM = "false";
   // Phase 20 (20-14; ruling 7; F-B14): no daily job in a test boot; tests call the run with an injected clock.
   process.env.CSRM_REMINDER_SCHEDULE = "off";
   process.env.NODE_ENV = "development";
@@ -1312,7 +1324,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     getQuestionnaireProposalJob: (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
     retryQuestionnaireProposalJob: (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
     settledQuestionnaireProposalJob: (strapi: unknown, jobId: string) => Promise<Record<string, unknown> | null>;
-    activeQuestionnaireProposalJobs: (strapi: unknown, questionnaireId: string) => ReadonlyArray<Record<string, unknown>>;
+    activeQuestionnaireProposalJobs: (strapi: unknown, questionnaireId: string) => Promise<ReadonlyArray<Record<string, unknown>>>;
     QuestionnaireProposalWorkflowError: new (...args: never[]) => Error & { status: number; reason?: string };
   };
   const mountedProposalWorkflow = (): MountedProposalWorkflow => require(path.join(appDir, "dist", "src", "api", "csrm-questionnaire", "services", "questionnaire-proposals-workflow.js")) as MountedProposalWorkflow;
@@ -2292,15 +2304,14 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
         appDir,
         "dist",
         "src",
-        "api",
-        "csrm-assessment",
-        "services",
-        "assessment-draft-registry.js",
-      )) as { AssessmentDraftJobFailure: new (failureCode: string, failureMessage: string) => Error };
+        "csrm",
+        "ai",
+        "ai-jobs.js",
+      )) as { AiJobFailure: new (failureCode: string, failureMessage: string) => Error };
       const provider = mountedProviderModule.deterministicAssessmentDraftProvider;
       const originalGenerate = provider.generate;
       provider.generate = async () => {
-        throw new mountedRegistryModule.AssessmentDraftJobFailure(code, safeMessage);
+        throw new mountedRegistryModule.AiJobFailure(code, safeMessage);
       };
       try {
         return await action();
@@ -2662,10 +2673,10 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
     },
     async withQuestionnaireProviderFailureCode(code, safeMessage, action) {
       const providerModule = require(path.join(appDir, "dist", "src", "api", "csrm-questionnaire", "services", "deterministic-questionnaire-generation-provider.js")) as { deterministicQuestionnaireGenerationProvider: InjectableQuestionnaireGenerationProvider };
-      const registryModule = require(path.join(appDir, "dist", "src", "api", "csrm-questionnaire", "services", "questionnaire-generation-registry.js")) as { QuestionnaireGenerationJobFailure: new (failureCode: string, failureMessage: string) => Error };
+      const registryModule = require(path.join(appDir, "dist", "src", "csrm", "ai", "ai-jobs.js")) as { AiJobFailure: new (failureCode: string, failureMessage: string) => Error };
       const provider = providerModule.deterministicQuestionnaireGenerationProvider;
       const originalGenerate = provider.generate;
-      provider.generate = async () => { throw new registryModule.QuestionnaireGenerationJobFailure(code, safeMessage); };
+      provider.generate = async () => { throw new registryModule.AiJobFailure(code, safeMessage); };
       try { return await action(); } finally { provider.generate = originalGenerate; }
     },
     async withQuestionnaireProviderOutput(generate, action) {
@@ -2734,11 +2745,11 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       return job;
     },
     async activeProposalJobsFixture(questionnaireId) {
-      return [...mountedProposalWorkflow().activeQuestionnaireProposalJobs(strapi, questionnaireId)];
+      return [...await mountedProposalWorkflow().activeQuestionnaireProposalJobs(strapi, questionnaireId)];
     },
     async withHeldQuestionnaireProposalProvider(action, options = {}) {
       const { proposals, rewrites } = mountedProposalProviders();
-      const failureModule = require(path.join(appDir, "dist", "src", "api", "csrm-questionnaire", "services", "questionnaire-generation-registry.js")) as { QuestionnaireGenerationJobFailure: new (code: string, message: string) => Error };
+      const failureModule = require(path.join(appDir, "dist", "src", "csrm", "ai", "ai-jobs.js")) as { AiJobFailure: new (code: string, message: string) => Error };
       const originalPropose = proposals.propose;
       const originalRewrite = rewrites.rewrite;
       let release: () => void = () => undefined;
@@ -2750,7 +2761,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
         if (options.capture) captured.push(args[0] as Record<string, unknown>);
         signalReached();
         await gate;
-        if (options.failWith) throw new failureModule.QuestionnaireGenerationJobFailure(options.failWith.code, options.failWith.message);
+        if (options.failWith) throw new failureModule.AiJobFailure(options.failWith.code, options.failWith.message);
         return original.apply(provider, args);
       };
       proposals.propose = held(proposals, originalPropose);
@@ -3213,6 +3224,7 @@ export async function startAuthorizationHttpHarness(options: AuthorizationHttpHa
       jobObservations.length = 0;
       await strapi.destroy();
       await rm(databaseFilename, { force: true });
+      await releaseDatabaseFile();
       await rm(attachmentStorageDirectory, { recursive: true, force: true });
       await rm(mailRootDirectory, { recursive: true, force: true });
       for (const [name, value] of originalEnvironment) {

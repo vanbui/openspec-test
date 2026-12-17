@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { createPrivateLocalProvider } from "../../csrm/files/private-local-provider";
+import { createPrivateLocalProvider } from "./private-local-provider";
 import { PRIVATE_DEFAULT_LOCAL_DIR, PRIVATE_S3_SIGNED_URL_SECONDS, PrivateStorageConfigurationError, readPrivateStorageConfig, rejectRemovedStorageSettings, type PrivateStorageEnvironment } from "./config";
 
 export type PrivateStorageRegistrationStrapi = {

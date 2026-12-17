@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { markAdministrationBoot } from "../../bootstrap/boot-mode";
+import { markAdministrationBoot } from "../../platform/boot-mode";
 import { readKeycloakProvisioningConfig } from "../../keycloak/config";
 import { resendPasswordSetupEmail, type PasswordSetupResult } from "./service";
 

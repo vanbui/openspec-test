@@ -16,7 +16,7 @@ import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./
  * serves any of the three types.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const ROUND_UID = "api::csrm-assessment-round.csrm-assessment-round";

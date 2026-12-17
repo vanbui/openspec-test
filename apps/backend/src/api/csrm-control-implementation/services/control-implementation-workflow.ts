@@ -5,13 +5,13 @@ import {
   type AssessmentMutationStrapi,
   withMutableAssessmentMutation,
 } from "../../csrm-assessment/services/assessment-workflow";
-import { parseRiskAiProvenance, restoreSuggestionsOfRemovedImplementation } from "../../csrm-assessment/services/ai-provenance";
+import { parseRiskAiProvenance, restoreSuggestionsOfRemovedImplementation } from "../../../csrm/ai/ai-provenance";
 import { projectControlImplementationControlSummary } from "../../csrm-assessment/services/assessment-scope";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { assertEligiblePersonOwner } from "../../csrm-assessment/services/risk-owner-nomination";
 import { analystEditSource, assertRiskActive, historySourceFields, type HistorySource } from "../../csrm-risk/services/risk-workflow";
 import { controlImplementationChanges, type RiskHistoryControl } from "../../../csrm/risk-history-changes";
-import { recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory, type RiskHistoryEntry } from "../../../csrm/risk-history";
 
 type RecordValue = Record<string, unknown>;
 type DocumentService = {

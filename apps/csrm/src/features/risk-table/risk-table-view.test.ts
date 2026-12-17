@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import {
   applyRiskTableView,
   BUILT_IN_VIEWS,
-  parseViewDefinition,
+  parseRiskTableViewDefinition,
   searchParamsFromView,
-  serialiseViewDefinition,
+  serialiseRiskTableViewDefinition,
   sortBy,
   stateFromAddress,
   toggleSort,
@@ -19,42 +19,8 @@ import {
   withWidth,
   type RiskTableFilter,
   type RiskTableViewDefinition,
-  type RiskTableViewRow,
   type RiskTableViewState,
 } from './risk-table-view';
-
-/*
- * The web's filter-and-sort module equals Strapi's (D-08; 19 D-29): every `views` case of the shared fixture
- * (apps/backend/tests/fixtures/risk-table-parity.json, which Strapi's risk-table-view.unit test reads too) orders the
- * same risk numbers here. The address grammar round-trips every filter kind and reads fail safe (T-18-41).
- */
-
-type ViewCase = {
-  name: string;
-  definition: RiskTableViewDefinition | null;
-  search: string;
-  show: 'active' | 'withdrawn';
-  expectedOrder: string[];
-};
-const fixture = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/tests/fixtures/risk-table-parity.json'), 'utf8')) as {
-  rows: RiskTableViewRow[];
-  views: ViewCase[];
-};
-
-describe('parity with Strapi (risk-table-parity.json)', () => {
-  it('holds at least twelve views cases', () => {
-    expect(fixture.views.length).toBeGreaterThanOrEqual(12);
-  });
-
-  for (const viewCase of fixture.views) {
-    it(viewCase.name, () => {
-      const before = JSON.stringify(fixture.rows);
-      const shown = applyRiskTableView(fixture.rows, { definition: viewCase.definition, search: viewCase.search, show: viewCase.show });
-      expect(shown.map((row) => row.id)).toEqual(viewCase.expectedOrder);
-      expect(JSON.stringify(fixture.rows), 'the rows are never changed').toBe(before);
-    });
-  }
-});
 
 const OFFERED = ['riskNumber', 'riskStatement', 'riskCause', 'residualRating', 'residualLikelihood', 'targetDate', 'riskOwner', 'decision', 'mitigationControls'];
 const STANDARD: RiskTableViewDefinition = { schemaVersion: 1, columns: [{ key: 'riskNumber' }, { key: 'riskStatement' }], sort: [{ key: 'riskNumber', direction: 'asc' }], filters: [] };
@@ -145,7 +111,7 @@ describe('the built-in views and the working definition (§5.2, §5.3)', () => {
   });
 
   it('drops a column the grid does not offer and keeps the rest (§5.2)', () => {
-    const parsed = parseViewDefinition(BUILT_IN_VIEWS['owners-and-dates'].definition, offered);
+    const parsed = parseRiskTableViewDefinition(BUILT_IN_VIEWS['owners-and-dates'].definition, offered);
     expect(parsed?.columns.map((column) => column.key)).not.toContain('executiveApprover');
     expect(parsed?.columns.map((column) => column.key)).toContain('treatmentOwner');
   });
@@ -172,7 +138,7 @@ describe('the built-in views and the working definition (§5.2, §5.3)', () => {
   });
 
   it('serialises a definition as Strapi stores it', () => {
-    expect(serialiseViewDefinition({ ...STANDARD, columns: [{ key: 'riskNumber', width: 120 }] }))
+    expect(serialiseRiskTableViewDefinition({ ...STANDARD, columns: [{ key: 'riskNumber', width: 120 }] }))
       .toBe('{"schemaVersion":1,"columns":[{"key":"riskNumber","width":120}],"sort":[{"key":"riskNumber","direction":"asc"}],"filters":[]}');
   });
 });

@@ -15,11 +15,11 @@
  *
  * Only RELEASE_TRACKED_RISK_FIELDS are written. Nothing here reads the auth mode.
  */
-import { recordRiskHistory, type RiskHistoryEntry } from "../../api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory, type RiskHistoryEntry } from "../risk-history";
 import { addUtcMonths, isUtcDate, utcToday } from "../insights/utc-date";
 import { deriveTreatmentDueState, type TreatmentDueState } from "../insights/treatment-due-state";
 import { isEligiblePerson } from "../people/eligible-person";
-import { isRegisteredSourceServiceUser } from "../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../platform/source-services";
 import type { ActorPart, RiskHistoryFieldChange, HistoryValue } from "../risk-history-changes";
 import { writeReleasedRiskFields } from "./release-baseline-overlay";
 import { withReleasedRiskMutation } from "./release-baseline";

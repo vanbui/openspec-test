@@ -52,7 +52,7 @@ function compiledRiskHistory(): CompiledRiskHistory {
   return require(path.join(strapiDir, "dist", "src", "api", "csrm-risk-history-event", "services", "risk-history.js")) as CompiledRiskHistory;
 }
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const HISTORY_TABLE = "csrm_risk_history_events";

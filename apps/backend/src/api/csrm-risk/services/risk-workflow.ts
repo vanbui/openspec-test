@@ -11,13 +11,13 @@ import {
   withMutableAssessmentMutation,
 } from "../../csrm-assessment/services/assessment-workflow";
 import { createWithRiskNumber } from "./risk-number";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { findEligiblePeopleByName } from "../../../csrm/people/eligible-person";
 import { assertEligiblePersonOwner, assertEligibleRiskOwner, requestAssignedAnalyst } from "../../csrm-assessment/services/risk-owner-nomination";
-import { RISK_AI_FIELDS, applyAiFieldEdit, fieldEventsByRun, parseRiskAiProvenance } from "../../csrm-assessment/services/ai-provenance";
+import { RISK_AI_FIELDS, applyAiFieldEdit, fieldEventsByRun, parseRiskAiProvenance } from "../../../csrm/ai/ai-provenance";
 import { isActiveRisk } from "../../../csrm/active-risk";
 import { RISK_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE, riskChanges } from "../../../csrm/risk-history-changes";
-import { latestFieldChangeAuthors, recordRiskHistory, type RiskHistoryEntry } from "../../csrm-risk-history-event/services/risk-history";
+import { latestFieldChangeAuthors, recordRiskHistory, type RiskHistoryEntry } from "../../../csrm/risk-history";
 import { overlayReleaseBaselines } from "../../../csrm/treatment/release-baseline-overlay";
 import { assertEligibleExecutiveApprover, namingAppetite } from "../../csrm-assessment/services/executive-approvers";
 import { executiveApproverRequired, overlayStageWrite, RATING_FIELDS, RATING_STAGES, resolveRatingWrite, scaleLabel, type RatingStage } from "../../../csrm/risk-scale";

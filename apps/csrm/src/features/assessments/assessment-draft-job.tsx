@@ -2,7 +2,7 @@
 
 import { AlertCircle, CheckCircle2, Clock3, LoaderCircle, Lock, RotateCcw, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,26 +22,10 @@ import { assessmentDraftJobFailureCopy, assessmentDraftRefusalRefreshes } from '
 import { ManualStart, RefreshPageButton } from '../generation/manual-start';
 import type { AssessmentDraftJob as AssessmentDraftJobRecord, RequestGenerationJobs } from './assessment-schema';
 import { settleGenerationAction } from './generation-failure-copy';
-import { generationRefusalMessage, servedReason } from './generation-refusal';
+import { defaultGenerationJobTiming, startedByLine, useGenerationJob, type GenerationJobCheck, type GenerationJobTiming, type GenerationRefusal } from './use-generation-job';
 
 /** The request's assessment draft job as the jobs read serves it: the job and whether this viewer may retry it (the job's own canRetry). */
 export type SeededAssessmentDraftJob = NonNullable<RequestGenerationJobs['assessmentDraft']>;
-
-export interface AssessmentDraftJobTiming {
-  pollIntervalMs: number;
-  timeoutMs: number;
-  now: () => number;
-  setTimeout: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
-  clearTimeout: (handle: ReturnType<typeof setTimeout>) => void;
-}
-
-const defaultTiming: AssessmentDraftJobTiming = {
-  pollIntervalMs: 1_000,
-  timeoutMs: 30_000,
-  now: () => Date.now(),
-  setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
-  clearTimeout: (handle) => globalThis.clearTimeout(handle),
-};
 
 type JobStatus = AssessmentDraftJobRecord['status'];
 
@@ -68,21 +52,11 @@ function assessmentHref(assessmentId: string): string {
 }
 
 /*
- * UI-SPEC §13 (D-18): a job a colleague started names them, whether it is queued, running or failed; the viewer's
- * own job, including the attempt their retry started, shows no line. A person who can no longer be read is not named.
- */
-function startedByLine(job: AssessmentDraftJobRecord): string | null {
-  return job.initiatedByViewer || !job.initiatedBy ? null : `Started by ${job.initiatedBy.displayName}.`;
-}
-
-type PollResult = { ok: true; entry: SeededAssessmentDraftJob | null } | { ok: false; formError: string };
-
-/*
  * D-18: a job the viewer did not start is followed through the request's jobs read, as the questionnaire card
  * follows its job (the route is keyed on initiatedByViewer, never on canRetry). The by-id result's canRetry is the
  * served job's own.
  */
-async function pollJob(requestId: string, jobId: string, byRequest: boolean): Promise<PollResult> {
+async function pollJob(requestId: string, jobId: string, byRequest: boolean): Promise<GenerationJobCheck<AssessmentDraftJobRecord>> {
   if (byRequest) {
     const result = await settleGenerationAction('generationJobs', () => getRequestGenerationJobsAction({ requestId }));
     return result.ok ? { ok: true, entry: result.data.assessmentDraft } : { ok: false, formError: result.formError };
@@ -144,7 +118,7 @@ export function AssessmentDraftJob({
   questionnaireSubmitted,
   requestId,
   seededJob,
-  timing = defaultTiming,
+  timing = defaultGenerationJobTiming,
 }: {
   /**
    * Whether the request already has an assessment. A request has at most one, and Strapi refuses a second
@@ -175,167 +149,21 @@ export function AssessmentDraftJob({
    * is never seeded.
    */
   seededJob?: SeededAssessmentDraftJob;
-  timing?: AssessmentDraftJobTiming;
+  timing?: GenerationJobTiming;
 }) {
-  /* D-18: the job carries whether this viewer may retry it and whether they started it, so the card keeps no copy. */
-  const [job, setJob] = useState<AssessmentDraftJobRecord | null>(seededJob?.job ?? null);
-  const [announcement, setAnnouncement] = useState(seededJob ? statusCopy[seededJob.job.status] : '');
-  /* A status check that failed (`Status unavailable`). */
-  const [formError, setFormError] = useState<string | null>(null);
-  /* A start or retry Strapi refused: not a status check, so it has its own title; a served reason of 22-14's may ask for a refresh. */
-  const [startError, setStartError] = useState<string | null>(null);
+  /* A served reason of 22-14's may ask for a refresh beside the refusal. */
   const [startRefresh, setStartRefresh] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [timedOut, setTimedOut] = useState(false);
-  const [pollCycle, setPollCycle] = useState(0);
-  const mountedRef = useRef(true);
-  const requestInFlightRef = useRef(false);
-  const pollingStartedAtRef = useRef<number | null>(seededJob ? timing.now() : null);
-  const activeJobIdRef = useRef<string | null>(seededJob?.job.jobId ?? null);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  const shownStatus = job?.status ?? null;
-  useEffect(() => { onJobStatusChange?.(shownStatus); }, [onJobStatusChange, shownStatus]);
-
-  /*
-   * `router.refresh()` and revalidation hand the card a new seed object with the same content, so the card
-   * resets only when the seeded job, its status, the viewer's retry right or whose it is changes. A seed that disappears
-   * (the job completed, so it is no longer seeded) leaves this session's job, and its link, in place.
-   */
-  const seededKey = seededJob ? `${seededJob.job.jobId}:${seededJob.job.status}:${seededJob.job.canRetry}:${seededJob.job.initiatedByViewer}` : null;
-  useEffect(() => {
-    if (!seededJob) return;
-    setJob(seededJob.job);
-    setTimedOut(false);
-    setFormError(null);
-    setStartError(null);
-    setAnnouncement(statusCopy[seededJob.job.status]);
-    if (activeJobIdRef.current !== seededJob.job.jobId) {
-      activeJobIdRef.current = seededJob.job.jobId;
-      pollingStartedAtRef.current = timing.now();
-      /*
-       * WR-202: a status check for the earlier job may still be in flight. It keeps the in-flight flag until it
-       * settles and then schedules the next check, which reads this job, so two checks never overlap.
-       */
-    }
-    // Keyed on the seed's content, not on the object (see above); `seededJob` is this render's seed.
-  }, [seededKey]);
-
-  useEffect(() => {
-    if (!job || job.status === 'completed' || job.status === 'failed' || timedOut) return;
-    if (pollingStartedAtRef.current === null) pollingStartedAtRef.current = timing.now();
-    const elapsed = timing.now() - pollingStartedAtRef.current;
-    const remaining = timing.timeoutMs - elapsed;
-    if (remaining <= 0) {
-      setTimedOut(true);
-      setAnnouncement('Draft generation polling timed out');
-      return;
-    }
-
-    const polledJobId = job.jobId;
-    const byRequest = job.initiatedByViewer !== true;
-    const handle = timing.setTimeout(() => {
-      if (!mountedRef.current || requestInFlightRef.current) return;
-      if (pollingStartedAtRef.current !== null && timing.now() - pollingStartedAtRef.current >= timing.timeoutMs) {
-        setTimedOut(true);
-        setAnnouncement('Draft generation polling timed out');
-        return;
-      }
-      requestInFlightRef.current = true;
-      void pollJob(requestId, polledJobId, byRequest).then((result) => {
-        if (!mountedRef.current || activeJobIdRef.current !== polledJobId) return;
-        if (!result.ok) {
-          setFormError(result.formError);
-          setAnnouncement('Draft generation status could not be checked');
-          return;
-        }
-        setFormError(null);
-        const { entry } = result;
-        if (!entry) {
-          /* The server no longer holds a draft job for this questionnaire (D-26: jobs stay in the server process). */
-          activeJobIdRef.current = null;
-          setJob(null);
-          setAnnouncement('');
-          return;
-        }
-        activeJobIdRef.current = entry.job.jobId;
-        setJob((current) => {
-          if (current?.jobId !== entry.job.jobId || current.status !== entry.job.status) setAnnouncement(statusCopy[entry.job.status]);
-          return entry.job;
-        });
-      }).finally(() => {
-        requestInFlightRef.current = false;
-        if (mountedRef.current) setPollCycle((cycle) => cycle + 1);
-      });
-    }, Math.min(timing.pollIntervalMs, remaining));
-
-    return () => timing.clearTimeout(handle);
-  }, [job, pollCycle, requestId, timedOut, timing]);
-
-  async function start() {
-    /* A failed job is terminal, so starting again from it is how another analyst moves on (D-26). */
-    if (requestInFlightRef.current || pending || (job && job.status !== 'failed')) return;
-    requestInFlightRef.current = true;
-    setPending(true);
-    setFormError(null);
-    setStartError(null);
-    const result = await settleGenerationAction('assessmentDraft', () => startAssessmentDraftAction({ questionnaireId }));
-    /* WR-408, IN-303: a refusal by the AI data policy names the classification and the approved limit as they stand. */
-    const refusal = result.ok ? null : await generationRefusalMessage({ requestId, formError: result.formError, reason: servedReason(result), servedPolicy: aiPolicy });
-    requestInFlightRef.current = false;
-    if (!mountedRef.current) return;
-    setPending(false);
-    if (!result.ok) {
-      setStartError(refusal ?? result.formError);
-      setStartRefresh(assessmentDraftRefusalRefreshes(servedReason(result)));
-      setAnnouncement('Draft generation could not be started');
-      return;
-    }
-    activeJobIdRef.current = result.data.jobId;
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    /* A start hands back the active job, which a colleague may have started; the job says whose it is (§12.5, §13). */
-    setJob(result.data);
-    setAnnouncement(statusCopy[result.data.status]);
-  }
-
-  async function retry() {
-    if (!job || job.status !== 'failed' || requestInFlightRef.current || pending) return;
-    requestInFlightRef.current = true;
-    setPending(true);
-    setFormError(null);
-    setStartError(null);
-    const result = await settleGenerationAction('assessmentDraft', () => retryAssessmentDraftJobAction({ jobId: job.jobId }));
-    /* IN-104: Strapi refuses a retry by the AI data policy as it refuses an enqueue, so it reads the same way. */
-    const refusal = result.ok ? null : await generationRefusalMessage({ requestId, formError: result.formError, reason: servedReason(result), servedPolicy: aiPolicy });
-    requestInFlightRef.current = false;
-    if (!mountedRef.current) return;
-    setPending(false);
-    if (!result.ok) {
-      setStartError(refusal ?? result.formError);
-      setStartRefresh(assessmentDraftRefusalRefreshes(servedReason(result)));
-      setAnnouncement('Draft generation could not be retried');
-      return;
-    }
-    activeJobIdRef.current = result.data.jobId;
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    /* D-18, G-3: a retry is the retrying analyst's attempt, so the served job is now the viewer's own. */
-    setJob(result.data);
-    setAnnouncement(statusCopy[result.data.status]);
-  }
-
-  function checkAgain() {
-    pollingStartedAtRef.current = timing.now();
-    setTimedOut(false);
-    setFormError(null);
-    setAnnouncement('Checking the current draft generation status');
-    setPollCycle((cycle) => cycle + 1);
-  }
+  const generation = useGenerationJob<AssessmentDraftJobRecord>({
+    aiPolicy, name: 'Draft generation', onJobStatusChange, operation: 'assessmentDraft', requestId, seededJob, statusCopy, timing,
+    check: (jobId, byRequest) => pollJob(requestId, jobId, byRequest),
+  });
+  const { announcement, checkAgain, formError, job, pending, startError, timedOut } = generation;
+  const refused = (refusal: GenerationRefusal) => {
+    generation.showRefusal(refusal);
+    setStartRefresh(assessmentDraftRefusalRefreshes(refusal.reason));
+  };
+  const start = () => generation.start(() => startAssessmentDraftAction({ questionnaireId }), refused);
+  const retry = () => generation.retry((jobId) => retryAssessmentDraftJobAction({ jobId }), refused);
 
   /*
    * The card stays mounted while the page re-renders: starting a draft revalidates this page, and the new

@@ -1,7 +1,7 @@
 import { factories } from '@strapi/strapi';
 
 import { resolveContextAttachments, type ContextAttachmentReader } from '../../../csrm/ai/assessment-context-loader';
-import { projectAiRun, runAttachmentIds, RUN_QUESTIONNAIRE_LABELS_POPULATE } from '../services/ai-run-record';
+import { projectAiRun, runAttachmentIds, RUN_QUESTIONNAIRE_LABELS_POPULATE } from '../../../csrm/ai/ai-run-record';
 
 type RecordValue = Record<string, unknown>;
 

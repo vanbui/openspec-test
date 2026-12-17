@@ -5,7 +5,7 @@ import test, { after } from "node:test";
 
 import type { Core } from "@strapi/strapi";
 
-import { resolvePeople } from "../src/api/csrm-assessment-request/services/request-people";
+import { resolvePeople } from "../src/csrm/people/request-people";
 import { buildNotificationFacts } from "../src/api/csrm-notification/notification-facts";
 import { NOTIFICATION_UID } from "../src/api/csrm-notification/notification-kinds";
 import { CSRM_NOTIFICATION_OPERATIONS } from "../src/api/csrm-notification/operations";
@@ -23,7 +23,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * stored row reads back worded and linked for its recipient.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 type Json = Record<string, unknown>;

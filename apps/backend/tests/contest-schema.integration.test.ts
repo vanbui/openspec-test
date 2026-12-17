@@ -17,7 +17,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * character send-back message and refuses 2,001; and every seeded assessment and round reads as before, with no point.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const POINT_UID = "api::csrm-contest-point.csrm-contest-point";

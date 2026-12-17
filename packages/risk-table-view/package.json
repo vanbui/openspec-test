@@ -1,0 +1,27 @@
+{
+  "name": "@idambox/risk-table-view",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/risk-table-view",
+    "test": "tsc -p tsconfig.json && node --test dist/index.test.js"
+  },
+  "devDependencies": {
+    "@idambox/typescript-config": "workspace:*",
+    "@types/node": "24.10.0",
+    "typescript": "5.9.3"
+  }
+}

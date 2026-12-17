@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requestJsonCompletion } from "../../csrm/openai-compatible-client";
+import { requestJsonCompletion } from "../../platform/ai/openai-compatible-client";
 import type { DocxConfigResult } from "./authoring-config";
 const output = z.object({ suggestions: z.array(z.object({ order: z.number().int().positive(), explanation: z.string().max(4000) }).strict()).max(2000) }).strict();
 export type DocxSuggestions = z.infer<typeof output>;

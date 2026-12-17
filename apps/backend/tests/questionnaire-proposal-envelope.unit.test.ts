@@ -17,7 +17,7 @@ import {
   type ProposedVisibility,
   type QuestionFingerprintInput,
   type QuestionnaireProposalItem,
-} from "../src/api/csrm-questionnaire/services/questionnaire-proposal-envelope";
+} from "../src/csrm/ai/questionnaire-proposal-envelope";
 
 /*
  * Phase 15 D-20 and the approved amendment "Questionnaire proposal envelope v1" and "Decision event v2 and item

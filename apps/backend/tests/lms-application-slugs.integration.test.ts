@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { markAdministrationBoot } from "../src/bootstrap/boot-mode";
+import { markAdministrationBoot } from "../src/platform/boot-mode";
 import {
   ApplicationSlugMigrationError,
   migrateApplicationSlugs,

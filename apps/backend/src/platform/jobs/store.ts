@@ -17,6 +17,8 @@ export type EnqueueJob = Pick<JobRecord, "application" | "type" | "dedupeKey" | 
   & Partial<Pick<JobRecord, "maxAttempts" | "nextAttemptAt" | "userDocumentId">>;
 export type JobClaimResult = { status: "claimed"; job: StoredJob & { leaseOwner: string } }
   | { status: "exhausted"; id: number } | null;
+/** The job types one worker claims: only the named ones, or every type except them. */
+export type JobClaimScope = Readonly<{ only: readonly string[] } | { except: readonly string[] }>;
 export type JobStoreSeams = {
   enabled?: (application: ApplicationSlug) => boolean;
   now?: (trx: Knex.Transaction, offsetMs: number) => Knex.Raw;
@@ -111,14 +113,36 @@ export function createJobStore(host: DatabaseHost, seams: JobStoreSeams = {}) {
     // They own write reservation, lock ordering and retries for that entire outer transaction.
     return coordinatedTransaction ? persist(coordinatedTransaction).catch((error: unknown) => { throw databaseFailure(error); }) : transaction(persist);
   }
-  async function claim(leaseMs = 60_000): Promise<JobClaimResult> {
+  /**
+   * Starts a finished job again as new work on its own row: its generation moves on, its attempts start from zero and
+   * the payload is the new intent. Returns null when the row is missing or not finished. The caller owns the
+   * transaction and the ordering of everything else that work depends on.
+   */
+  async function restart(input: Pick<EnqueueJob, "application" | "type" | "dedupeKey" | "payload" | "payloadVersion">,
+    trx: Knex.Transaction): Promise<StoredJob | null> {
+    const payload = validateJobPayload(input.payload, input.payloadVersion);
+    const key = scopedJobDedupeKey(input.application, input.type, input.dedupeKey);
+    try {
+      const count = await trx(layout.table).where(c.scopedDedupeKey, key).whereIn(c.status, ["completed", "cancelled", "dead-letter"])
+        .where(c.generation, "<", JOB_INTEGER_MAX)
+        .update(physical({ status: "pending", attempts: 0, generation: trx.raw("?? + 1", [c.generation]), payload: JSON.stringify(payload),
+          payloadVersion: input.payloadVersion, nextAttemptAt: now(trx), leaseOwner: null, leaseExpiresAt: null, completedAt: null, lastErrorCode: null }));
+      if (count !== 1) return null;
+      return decode(await trx(layout.table).select(selection).where(c.scopedDedupeKey, key).first());
+    } catch (error) { throw databaseFailure(error); }
+  }
+  async function claim(leaseMs = 60_000, scope?: JobClaimScope): Promise<JobClaimResult> {
     if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 600_000) throw new Error("JOB_LEASE_INVALID");
     return transaction(async (trx) => {
       const applications = () => KNOWN_APPLICATIONS.filter((application) => enabled(application));
       const eligible = (q: Knex.QueryBuilder) => q.where((pending) => pending.where(c.status, "pending")
         .where(c.nextAttemptAt, "<=", now(trx)))
         .orWhere((expired) => expired.where(c.status, "processing").where(c.leaseExpiresAt, "<=", now(trx)));
-      const candidateQuery = trx(layout.table).select(selection).whereIn(c.application, applications()).where(eligible)
+      const inScope = (q: Knex.QueryBuilder) => {
+        if (scope && "only" in scope) q.whereIn(c.type, [...scope.only]);
+        else if (scope?.except.length) q.whereNotIn(c.type, [...scope.except]);
+      };
+      const candidateQuery = trx(layout.table).select(selection).whereIn(c.application, applications()).where(inScope).where(eligible)
         .orderBy(c.nextAttemptAt).orderBy(c.id).first();
       // Finish any row-lock wait before the final process-local application check. The later
       // conditional UPDATE still grants authority; the row lock alone never does.
@@ -148,5 +172,5 @@ export function createJobStore(host: DatabaseHost, seams: JobStoreSeams = {}) {
       return { status: "claimed", job: { ...owned, leaseOwner: owner } };
     });
   }
-  return { enqueue, claim };
+  return { enqueue, restart, claim };
 }

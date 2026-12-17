@@ -128,9 +128,6 @@ export async function disconnectClosedLearner(host: Core.Strapi, actor: AdminAct
   } finally { cap.active = false; }
 }
 
-/** Retained name for the 21-05 callers. */
-export const disconnectWithdrawnLearner = disconnectClosedLearner;
-
 /** The bootstrap/fixture capability also owns seeded Tutor assignments. */
 export async function seedClassMembershipWrite(host: Core.Strapi): Promise<boolean> {
   return writes.getStore()?.classId === undefined && await trusted(host);

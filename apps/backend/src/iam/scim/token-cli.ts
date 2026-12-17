@@ -4,7 +4,7 @@ import { administerSourceToken, hashSourceToken, parseSourceToken, type SourceTo
 import { withSourceLock } from "./source-lock";
 import { resolveSourcePrincipal } from "../identity/source-principal";
 import { writeDevelopmentToken } from "./dev-token-export";
-import { markAdministrationBoot } from "../../bootstrap/boot-mode";
+import { markAdministrationBoot } from "../../platform/boot-mode";
 
 const SOURCE = "api::identity-source.identity-source";
 type IssuedToken = Extract<SourceTokenResult, { token: string }>;

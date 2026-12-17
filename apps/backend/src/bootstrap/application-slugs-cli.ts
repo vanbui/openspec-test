@@ -1,6 +1,6 @@
 import type { Core } from "@strapi/strapi";
 
-import { markAdministrationBoot } from "./boot-mode";
+import { markAdministrationBoot } from "../platform/boot-mode";
 import { ApplicationSlugMigrationError, reverseApplicationSlugs } from "./migrate-application-slugs";
 
 /*

@@ -25,7 +25,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * Every case seeds its own request, so the cases are independent of each other and of the order they run in.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 // Tests compile into `.tmp/tests-dist/tests`; three parents resolve apps/backend, two more the repository root.

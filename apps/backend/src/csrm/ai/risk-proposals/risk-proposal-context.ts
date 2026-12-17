@@ -19,7 +19,7 @@
  *
  * Pure: the loader reads the records; this module only shapes them.
  */
-import { RISK_AI_FIELDS } from "../../../api/csrm-assessment/services/ai-provenance";
+import { RISK_AI_FIELDS } from "../ai-provenance";
 import { AssessmentContextTooLargeError, contextRecordKeys, type ContextSummaryRiskProposals } from "../assessment-context";
 import type { PromptValue } from "../prompt-sections";
 import { FOCUS_PARTS, normaliseRiskValues, type FocusPart } from "./field-units";

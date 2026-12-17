@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RISK_AI_FIELDS } from "../src/api/csrm-assessment/services/ai-provenance";
+import { RISK_AI_FIELDS } from "../src/csrm/ai/ai-provenance";
 import {
   aiAcceptCheck,
   diffIntoUnits,

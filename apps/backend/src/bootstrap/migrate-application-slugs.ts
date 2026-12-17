@@ -1,8 +1,8 @@
 import type { Core } from "@strapi/strapi";
 
-import { isAdministrationBoot } from "./boot-mode";
+import { isAdministrationBoot } from "../platform/boot-mode";
 import { withIdentityUserLock } from "../iam/identity/user-lock";
-import { registeredSourceServiceUserDocumentIds } from "../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../platform/source-services";
 import { isRegisteredSourceService } from "../iam/identity/write-context";
 import { LEGACY_APPLICATION_SLUG_MAPPINGS, type ApplicationSlugMapping } from "../platform/application-slugs";
 import { runBeforeRoleOwnership } from "../platform/register-role-invariants";

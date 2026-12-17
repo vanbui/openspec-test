@@ -5,7 +5,8 @@ import path from "node:path";
 import { once } from "node:events";
 import http from "node:http";
 import type { Core } from "@strapi/strapi";
-import boundary, { type ScimBoundaryContext } from "../src/middlewares/scim-boundary";
+import boundary from "../src/middlewares/scim-boundary";
+import type { ScimContext } from "../src/iam/scim/handlers";
 import policy from "../src/policies/scim-source-bearer";
 import { hashSourceToken } from "../src/iam/scim/token-service";
 import { readScimConfig } from "../src/iam/scim/config";
@@ -39,11 +40,11 @@ function fixture() {
   return { strapi, events, logs, fn, failActivity: () => { activityFailure = true; } };
 }
 async function serve(f: ReturnType<typeof fixture>, run: (url: string) => Promise<void>, options = { ipLimit: 1200, sourceLimit: 600 },
-  handler?: (ctx: ScimBoundaryContext) => Promise<void>) {
+  handler?: (ctx: ScimContext) => Promise<void>) {
   const app = new Koa();
   app.use(boundary({ limits: options }, { strapi: f.strapi }));
   app.use(bodyFactory({ formLimit: "6mb", formidable: { maxFileSize: 52_428_800, maxTotalFileSize: 262_144_000 } }, { strapi: f.strapi }));
-  app.use(async (ctx: ScimBoundaryContext) => {
+  app.use(async (ctx: ScimContext) => {
     f.events.push("parsed");
     if (handler) return handler(ctx);
     if (ctx.path !== "/scim/v2" && !ctx.path.startsWith("/scim/v2/")) { ctx.body = ctx.request.body; return; }

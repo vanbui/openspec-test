@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { createProposalJobRegistry, ProposalJobFailure, ProposalJobRegistryError, type AssessmentProposalJobTarget, type ProposalJob, type ProposalJobReport } from "../proposal-job-registry";
+import { activeAiJobs, activeOnKey, AI_PROPOSAL_GENERIC_FAILURE, AiJobError, AiJobFailure, defineAiJobs, mayRetryAiJob, newestOnKey, standingFailures, type AiJob, type AiJobReport } from "../ai-jobs";
 import { InstructionShapeError, parseAnalystInstruction, repeatsRequestorText, type SlotInstruction } from "../analyst-instruction";
 import { AssessmentContextTooLargeError } from "../assessment-context";
 import { buildAssessmentContextFor, failureAttachmentIds, loadResidualRiskRows, loadRiskProposalClassifications, failureAttachmentsEntry, residualContextRisks, resolveContextAttachments, type AssessmentContextStrapi, type ContextAttachmentReader, type ResolvedContextAttachment } from "../assessment-context-loader";
@@ -8,7 +8,7 @@ import { foldItemStates } from "../proposal-items";
 import { isActiveRisk } from "../../active-risk";
 import type { ConflictReason } from "../../conflict-reasons";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../generation-job-viewer";
-import { appendAiRunDecisions, completeAiRun, createRunningAiRun, failAiRun, parseRunDecisionsFor, parseRunProposalFor } from "../../../api/csrm-ai-run/services/ai-run-record";
+import { appendAiRunDecisions, completeAiRun, createRunningAiRun, failAiRun, parseRunDecisionsFor, parseRunProposalFor } from "../ai-run-record";
 import {
   assertAssessmentEditable,
   AssessmentWorkflowError,
@@ -33,7 +33,7 @@ import { selectResidualReassessmentProvider } from "../residual-reassessment/res
  *
  * A human Security Analyst who did not raise the request starts "Suggest more risks" for an editable assessment
  * (`suggestions:{assessmentId}`) or "Rewrite this risk" for one of its active Risks (`rewrite:{riskId}`), optionally with
- * an instruction (and a rewrite's focus), and gets a job from Phase 15's generic registry, instantiated here once per
+ * an instruction (and a rewrite's focus), and gets a job (../ai-jobs.ts), one at a time per
  * Strapi with the assessment target. The job:
  *  1. re-checks the editable guard (D-22) and a rewrite's Risk (D-29) and fails, with no run, when either refuses;
  *  2. re-checks the run cap and the AI data policy and fails, with nothing sent and no run, when either refuses (D-25);
@@ -81,7 +81,8 @@ export class RiskProposalWorkflowError extends Error {
  * residual reassessment's named Risks (null: every eligible Risk of the assessment).
  */
 export type RiskProposalJobInput = { requestId: string; instruction: string | null; focus: FocusPart[] | null; riskIds?: string[] | null };
-export type RiskProposalJob = ProposalJob<RiskProposalJobInput, AssessmentProposalJobTarget>;
+type RiskProposalJobData = { operation: string; target: { kind: "assessment"; assessmentId: string; riskId: string | null }; input: RiskProposalJobInput };
+export type RiskProposalJob = AiJob<RiskProposalJobData>;
 
 /**
  * Who starts, follows or retries a job, or reads the proposals: the resolved IdamBox User's documentId and, from the
@@ -95,16 +96,20 @@ const relationId = (value: unknown): string | null => typeof value === "string" 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 255;
 
 /* ---------------------------------------------------------------------------------------------------------------------
- * The registry, one per Strapi
+ * The jobs, on the platform runner
  * ------------------------------------------------------------------------------------------------------------------- */
 
-const registryByStrapi = new WeakMap<object, ReturnType<typeof createProposalJobRegistry<RiskProposalJobInput, AssessmentProposalJobTarget>>>();
-function registry(strapi: RiskProposalStrapi) {
-  const existing = registryByStrapi.get(strapi as object);
-  if (existing) return existing;
-  const created = createProposalJobRegistry<RiskProposalJobInput, AssessmentProposalJobTarget>({ execute: (job, report) => executeRiskProposalJob(strapi, job, report) });
-  registryByStrapi.set(strapi as object, created);
-  return created;
+const riskProposalJobs = defineAiJobs<RiskProposalJobData>({
+  type: "csrm-risk-proposals",
+  genericFailure: AI_PROPOSAL_GENERIC_FAILURE,
+  execute: (strapi, job, report) => executeRiskProposalJob(strapi as unknown as RiskProposalStrapi, job, report),
+  savedResult: ({ runId }) => ({ runId }),
+});
+export const createRiskProposalJobHandler = riskProposalJobs.handler;
+
+/* The assessment's jobs that wait, run or ended within the hour. */
+async function jobsOf(strapi: RiskProposalStrapi, assessmentId: string): Promise<RiskProposalJob[]> {
+  return (await riskProposalJobs.on(strapi).current()).filter((job) => job.target.assessmentId === assessmentId);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -314,13 +319,13 @@ async function loadAssessmentForViewer(strapi: RiskProposalStrapi, assessmentId:
 const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /* Any failure as the job keeps it: the closed failures of the loader, the adapter and the hosted provider by their code. */
-function toProposalJobFailure(error: unknown): ProposalJobFailure {
-  if (error instanceof ProposalJobFailure && SAFE_CODE.test(error.code)) return error;
-  if (error instanceof AssessmentContextTooLargeError) return new ProposalJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
-  return new ProposalJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
+function toProposalJobFailure(error: unknown): AiJobFailure {
+  if (error instanceof AiJobFailure && SAFE_CODE.test(error.code)) return error;
+  if (error instanceof AssessmentContextTooLargeError) return new AiJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
+  return new AiJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
 }
 
-async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskProposalJob, report: ProposalJobReport): Promise<{ runId: string }> {
+async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskProposalJob, report: AiJobReport): Promise<{ runId: string }> {
   const operation = job.operation as RiskProposalOperation;
   const { assessmentId, riskId } = job.target;
   const core = strapi as unknown as Core.Strapi;
@@ -331,24 +336,24 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
   // Phase 17.1 (B3): and the open acceptance round, so one reaching execution during an acceptance round fails likewise.
   if (assessment) assessment.openAcceptanceRound = await loadOpenAcceptanceRound(strapi, assessmentId);
   const requestId = assessment && record(assessment.assessmentRequest) ? relationId(assessment.assessmentRequest) : null;
-  if (!assessment || requestId !== job.input.requestId) throw new ProposalJobFailure("ASSESSMENT_NOT_FOUND", "The risk assessment was not found.");
-  if (!isAssessmentEditable({ assessment, actor: { documentId: job.initiatingAnalystDocumentId } })) throw new ProposalJobFailure("ASSESSMENT_NOT_MUTABLE", NOT_EDITABLE_MESSAGE);
+  if (!assessment || requestId !== job.input.requestId) throw new AiJobFailure("ASSESSMENT_NOT_FOUND", "The risk assessment was not found.");
+  if (!isAssessmentEditable({ assessment, actor: { documentId: job.initiatingAnalystDocumentId } })) throw new AiJobFailure("ASSESSMENT_NOT_MUTABLE", NOT_EDITABLE_MESSAGE);
   const residualReassessment = operation === "residual-reassessment";
   // Phase 17 D-46: a residual reassessment's eligible targets, resolved again now (a Risk may have changed since the start).
   let residual: { rows: Row[] } | null = null;
   if (residualReassessment) {
     const targets = await residualTargets(strapi, assessmentId, job.input.riskIds ?? null);
-    if (!targets.ok) throw new ProposalJobFailure(targets.code, targets.message);
+    if (!targets.ok) throw new AiJobFailure(targets.code, targets.message);
     residual = { rows: targets.rows };
   } else if (riskId !== null) {
     const risk = await loadRisk(strapi, riskId);
-    if (!risk || relationId(risk.assessment) !== assessmentId) throw new ProposalJobFailure("RISK_NOT_FOUND", "The risk was not found.");
-    if (!isActiveRisk(risk)) throw new ProposalJobFailure("RISK_WITHDRAWN", RISK_WITHDRAWN_MESSAGE);
+    if (!risk || relationId(risk.assessment) !== assessmentId) throw new AiJobFailure("RISK_NOT_FOUND", "The risk was not found.");
+    if (!isActiveRisk(risk)) throw new AiJobFailure("RISK_WITHDRAWN", RISK_WITHDRAWN_MESSAGE);
   }
   // 2. The run cap and the AI data policy, before anything is built or sent (D-25; Phase 12 D-28).
-  if (await completedRunCount(strapi, assessmentId) >= RISK_PROPOSAL_RUN_LIMIT) throw new ProposalJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
+  if (await completedRunCount(strapi, assessmentId) >= RISK_PROPOSAL_RUN_LIMIT) throw new AiJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
   const refusedByPolicy = await riskProposalPolicyRefusal(strapi, requestId, { assessmentId, operation });
-  if (refusedByPolicy) throw new ProposalJobFailure(refusedByPolicy.reason, refusedByPolicy.message);
+  if (refusedByPolicy) throw new AiJobFailure(refusedByPolicy.reason, refusedByPolicy.message);
   // 3. The context; one over its bounds fails before any run (06.7 D-10).
   let built: Awaited<ReturnType<typeof buildAssessmentContextFor>>;
   try {
@@ -361,7 +366,7 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
   } catch (error) {
     throw toProposalJobFailure(error);
   }
-  if (built.policy.status === "refused") throw new ProposalJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
+  if (built.policy.status === "refused") throw new AiJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
   if (residualReassessment) return executeResidualReassessment(strapi, job, report, { requestId, built });
   const provider = selectRiskProposalProvider();
   // 4. The run, just before the one provider call (Phase 12 D-19, D-20).
@@ -371,7 +376,7 @@ async function executeRiskProposalJob(strapi: RiskProposalStrapi, job: RiskPropo
     jobId: job.jobId, attempt: job.attempt, ...(job.input.instruction ? { instruction: job.input.instruction } : {}),
   });
   const runId = String(run.documentId);
-  report.recordRun(runId);
+  await report.recordRun(runId);
   try {
     // 5. The provider, outside any lock, and the one adapter.
     const input = { context: built.context, records: built.records, instruction: built.steering.instruction };
@@ -395,12 +400,12 @@ type BuiltContext = Awaited<ReturnType<typeof buildAssessmentContextFor>>;
  * Phase 17 D-47: steps 4 to 6 of a residual reassessment: the run just before the one provider call (the `risk`
  * relation for a one-Risk run), the provider outside any lock, the residual adapter, and the completion under the lock.
  */
-async function executeResidualReassessment(strapi: RiskProposalStrapi, job: RiskProposalJob, report: ProposalJobReport, input: { requestId: string; built: BuiltContext }): Promise<{ runId: string }> {
+async function executeResidualReassessment(strapi: RiskProposalStrapi, job: RiskProposalJob, report: AiJobReport, input: { requestId: string; built: BuiltContext }): Promise<{ runId: string }> {
   const { assessmentId, riskId } = job.target;
   const { built } = input;
   const core = strapi as unknown as Core.Strapi;
   const residual = built.residual;
-  if (!residual) throw new ProposalJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
+  if (!residual) throw new AiJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
   const provider = selectResidualReassessmentProvider();
   const run = await createRunningAiRun(core, {
     operation: "residual-reassessment", initiatedBy: job.initiatingAnalystDocumentId, providerName: provider.name, providerVersion: provider.version,
@@ -408,7 +413,7 @@ async function executeResidualReassessment(strapi: RiskProposalStrapi, job: Risk
     jobId: job.jobId, attempt: job.attempt, ...(job.input.instruction ? { instruction: job.input.instruction } : {}),
   });
   const runId = String(run.documentId);
-  report.recordRun(runId);
+  await report.recordRun(runId);
   try {
     const proposal = toResidualReassessmentProposal(await provider.reassess({ context: built.context, residual, instruction: built.steering.instruction }), residual);
     await completeRiskProposalRun(strapi, { job, runId, proposal, targetRiskIds: residual.risks.map((risk) => risk.riskDocumentId) });
@@ -571,10 +576,7 @@ async function startRiskProposalJob(input: StartInput & { assessmentId: string }
   const viewed = await loadAssessmentForViewer(strapi, assessmentId);
   if (!viewed) throw new RiskProposalWorkflowError(404, "CSRM assessment was not found.");
   assertNotOwnRequest(viewed, analystId);
-  let ownsReservation = false;
-  let reserved: RiskProposalJob | undefined;
-  try {
-    await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }) => {
+  const job = await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }): Promise<RiskProposalJob> => {
       assertNotOwnRequest(assessment, analystId);
       assertEditable(assessment, analystId);
       if (operation === "residual-reassessment") await assertResidualTargets(strapi, assessmentId, target.residualRiskIds);
@@ -582,29 +584,24 @@ async function startRiskProposalJob(input: StartInput & { assessmentId: string }
       const requestId = requestIdOf(assessment);
       const instruction = validatedInstruction(body.instruction);
       await assertInstructionAllowed(strapi, requestId, instruction);
-      const active = registry(strapi).activeFor(assessmentId);
-      const existing = active.find((job) => job.key === key);
-      if (!existing) await assertRunCapacity(strapi, assessmentId, active.length);
+      const jobs = await jobsOf(strapi, assessmentId);
+      const existing = activeOnKey(jobs, key);
+      if (!existing) await assertRunCapacity(strapi, assessmentId, activeAiJobs(jobs).length);
       const refusedByPolicy = await riskProposalPolicyRefusal(strapi, requestId, { assessmentId, operation });
       if (refusedByPolicy) throw new RiskProposalWorkflowError(409, refusedByPolicy.message, refusedByPolicy.reason);
-      ownsReservation = !existing;
+      // The job commits with this transaction, so a refused or failed start leaves none.
       try {
-        reserved = existing ?? registry(strapi).enqueue({
-          key, operation, target: { kind: "assessment", assessmentId, riskId },
-          input: { requestId, instruction, focus: body.focus, ...(operation === "residual-reassessment" ? { riskIds: target.residualRiskIds } : {}) }, initiatingAnalystDocumentId: analystId,
-        }, true);
+        return existing ?? await riskProposalJobs.on(strapi).enqueue({
+          key, initiatingAnalystDocumentId: analystId,
+          data: { operation, target: { kind: "assessment", assessmentId, riskId }, input: { requestId, instruction, focus: body.focus, ...(operation === "residual-reassessment" ? { riskIds: target.residualRiskIds } : {}) } },
+        }, jobs);
       } catch (error) {
-        // As the retry does: the registry's own 400 or 409 answers as this workflow's error, never a 500 (BE2-10).
-        if (error instanceof ProposalJobRegistryError) throw new RiskProposalWorkflowError(error.status, error.message);
+        // As the retry does: the job's own 400 or 409 answers as this workflow's error, never a 500 (BE2-10).
+        if (error instanceof AiJobError) throw new RiskProposalWorkflowError(error.status, error.message);
         throw error;
       }
-    });
-  } catch (error) {
-    if (ownsReservation && reserved) registry(strapi).discardReserved(reserved.jobId);
-    throw error;
-  }
-  const job = reserved as RiskProposalJob;
-  registry(strapi).launchReserved(job.jobId);
+  });
+  riskProposalJobs.on(strapi).wake();
   return projectedJob(strapi, job, analystId);
 }
 
@@ -654,7 +651,7 @@ type JobRequest = { strapi: RiskProposalStrapi; jobId: string; viewer: RiskPropo
  */
 async function accessibleJob(input: JobRequest): Promise<{ job: RiskProposalJob; analystId: string; assessment: Row }> {
   const analystId = humanAnalyst(input.viewer);
-  const job = nonEmpty(input.jobId) ? registry(input.strapi).get(input.jobId) : null;
+  const job = await riskProposalJobs.on(input.strapi).get(input.jobId);
   if (!job) throw new RiskProposalWorkflowError(404, "CSRM risk AI proposal job was not found.");
   const assessment = await loadAssessmentForViewer(input.strapi, job.target.assessmentId);
   if (!assessment) throw new RiskProposalWorkflowError(404, "CSRM risk AI proposal job was not found.");
@@ -666,13 +663,13 @@ async function accessibleJob(input: JobRequest): Promise<{ job: RiskProposalJob;
  * D-26, D-41: a failed job may be retried while nothing runs on its target and no later job on its target has replaced
  * it (16-REVIEW BE2-08): a retry then would only repeat a run and, for a rewrite, supersede the later run's changes.
  */
-function mayRetryRiskJob(strapi: RiskProposalStrapi, job: RiskProposalJob): boolean {
-  return registry(strapi).mayRetry(job) && registry(strapi).isNewestOnKey(job);
+function mayRetryRiskJob(jobs: readonly RiskProposalJob[], job: RiskProposalJob): boolean {
+  return mayRetryAiJob(jobs, job) && newestOnKey(jobs, job.key)?.jobId === job.jobId;
 }
 
 async function jobViewerFacts(strapi: RiskProposalStrapi, job: RiskProposalJob, viewerId: string): Promise<GenerationJobViewerFacts> {
   const initiators = await resolveGenerationJobInitiators(strapi, [job.initiatingAnalystDocumentId]);
-  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewerId, canRetry: mayRetryRiskJob(strapi, job), initiators });
+  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewerId, canRetry: mayRetryRiskJob(await jobsOf(strapi, job.target.assessmentId), job), initiators });
 }
 
 /* The projection with the files a too-large failure counted, named by what their records say now (Phase 14 D-33). */
@@ -697,33 +694,28 @@ export async function retryRiskProposalJob(input: JobRequest): Promise<Row> {
   const { job, analystId } = await accessibleJob(input);
   const { strapi } = input;
   const { assessmentId, riskId } = job.target;
-  let retried: RiskProposalJob | undefined;
-  try {
-    await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }) => {
+  const retried = await withAssessmentLock(strapi as unknown as AssessmentMutationStrapi, assessmentId, async ({ assessment }): Promise<RiskProposalJob> => {
       assertNotOwnRequest(assessment, analystId);
-      if (!mayRetryRiskJob(strapi, job)) throw new RiskProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
+      const jobs = await jobsOf(strapi, assessmentId);
+      if (!mayRetryRiskJob(jobs, job)) throw new RiskProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
       assertEditable(assessment, analystId);
       if (job.operation === "residual-reassessment") await assertResidualTargets(strapi, assessmentId, job.input.riskIds ?? null);
       else if (riskId !== null) await assertRewriteTarget(strapi, riskId, assessmentId);
       const requestId = requestIdOf(assessment);
       await assertInstructionAllowed(strapi, requestId, job.input.instruction);
-      await assertRunCapacity(strapi, assessmentId, registry(strapi).activeFor(assessmentId).length);
+      await assertRunCapacity(strapi, assessmentId, activeAiJobs(jobs).length);
       const refusedByPolicy = await riskProposalPolicyRefusal(strapi, requestId, { assessmentId, operation: job.operation as RiskProposalOperation });
       if (refusedByPolicy) throw new RiskProposalWorkflowError(409, refusedByPolicy.message, refusedByPolicy.reason);
+      // BE2-16: when this transaction fails, the failed job stays as it was, so it may still be retried.
       try {
-        retried = registry(strapi).retry(job.jobId, analystId, true);
+        return await riskProposalJobs.on(strapi).retry(job, analystId, jobs);
       } catch (error) {
-        if (error instanceof ProposalJobRegistryError) throw new RiskProposalWorkflowError(error.status, error.message);
+        if (error instanceof AiJobError) throw new RiskProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
         throw error;
       }
-    });
-  } catch (error) {
-    // BE2-16: the failed job stays as it was, so its failure is still read and may be retried.
-    if (retried) registry(strapi).restoreFailed(job);
-    throw error;
-  }
-  registry(strapi).launchReserved((retried as RiskProposalJob).jobId);
-  return projectedJob(strapi, retried as RiskProposalJob, analystId);
+  });
+  riskProposalJobs.on(strapi).wake();
+  return projectedJob(strapi, retried, analystId);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -731,7 +723,7 @@ export async function retryRiskProposalJob(input: JobRequest): Promise<Row> {
  * ------------------------------------------------------------------------------------------------------------------- */
 
 /**
- * The job as an analyst reads it: never the registry's input or initiator field as such. `initiatedBy` names who started
+ * The job as an analyst reads it: never the stored job's input or initiator field as such. `initiatedBy` names who started
  * the job or its latest retry, resolved at read time, and `initiatedByViewer` whether that is the viewer; `canRetry` is
  * whether this viewer may retry it now (Phase 13 D-18). A CONTEXT_TOO_LARGE failure that kept files names them by their
  * current names (`failureAttachments`, Phase 14 D-33); any other job carries no such key.
@@ -759,27 +751,27 @@ export function projectRiskProposalJob(job: RiskProposalJob, viewer: GenerationJ
 
 /**
  * The jobs the proposals read lists (D-41): the active job per target, then the latest failed job of each target that
- * has no active job, while the registry still retains it, each as `analystId` reads it.
+ * has no active job, within the hour it is kept, each as `analystId` reads it.
  */
 export async function projectedRiskProposalJobs(strapi: RiskProposalStrapi, assessmentId: string, analystId: string): Promise<Row[]> {
-  const active = registry(strapi).activeFor(assessmentId);
-  const failed = registry(strapi).failedFor(assessmentId).filter((job) => !active.some((candidate) => candidate.key === job.key));
+  const jobs = await jobsOf(strapi, assessmentId);
+  const active = activeAiJobs(jobs);
+  const failed = standingFailures(jobs).filter((job) => !active.some((candidate) => candidate.key === job.key));
   const projected: Row[] = [];
   for (const job of [...active, ...failed]) projected.push(await projectedJob(strapi, job, analystId));
   return projected;
 }
 
-/** The assessment's queued and running risk proposal jobs in this process, oldest first (D-26; R-08-36). */
-export function activeRiskProposalJobs(strapi: RiskProposalStrapi, assessmentId: string): readonly RiskProposalJob[] {
-  return registry(strapi).activeFor(assessmentId);
+/** The assessment's queued and running risk proposal jobs, oldest first (D-26). */
+export async function activeRiskProposalJobs(strapi: RiskProposalStrapi, assessmentId: string): Promise<readonly RiskProposalJob[]> {
+  return activeAiJobs((await riskProposalJobs.on(strapi).active()).filter((job) => job.target.assessmentId === assessmentId));
 }
 
 /**
- * The job once its current attempt has ended, as the registry holds it, or null when no such job is retained. For the
+ * The job once its current attempt has ended, or null when no such job is retained. For the
  * harness and in-process callers that must wait for a job; it authorises nothing, so no route may serve it.
  * @public Backend tests load it by its compiled path.
  */
-export async function settledRiskProposalJob(strapi: RiskProposalStrapi, jobId: string): Promise<RiskProposalJob | null> {
-  await registry(strapi).settled(jobId);
-  return registry(strapi).get(jobId);
+export function settledRiskProposalJob(strapi: RiskProposalStrapi, jobId: string): Promise<RiskProposalJob | null> {
+  return riskProposalJobs.on(strapi).settled(jobId);
 }

@@ -79,7 +79,7 @@ test("configuration, boot, attempt, output and cleanup failures publish only clo
 });
 
 test("runtime compiles and loads once with administration boot active before compilation", async () => {
-  const { isAdministrationBoot } = require("../src/bootstrap/boot-mode") as typeof import("../src/bootstrap/boot-mode");
+  const { isAdministrationBoot } = require("../src/platform/boot-mode") as typeof import("../src/platform/boot-mode");
   const calls: string[] = [];
   const host = { load: async () => { calls.push("load"); }, destroy: async () => { calls.push("destroy"); } };
   const runtime = {

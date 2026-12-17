@@ -195,7 +195,7 @@ test("an unclassified request takes the Admin's default classification, in the p
  */
 test("the AI data policy read serves the ceiling in force, where it comes from and whether the runtime is development, in the list and the setting's read (22 review F HI-01, F MD-01)", async () => {
   const h = await harnessPromise;
-  const { isDevelopmentRuntime } = mounted("csrm", "ai", "data-policy.js") as { isDevelopmentRuntime: (env: NodeJS.ProcessEnv) => boolean };
+  const { isDevelopmentRuntime } = mounted("platform", "development-runtime.js") as { isDevelopmentRuntime: (env: NodeJS.ProcessEnv) => boolean };
   const development = isDevelopmentRuntime(process.env);
   assert.equal(development, true, "THE_HARNESS_RUNS_IN_DEVELOPMENT");
   const read = async () => (await body(await h.request({ path: AI_POLICY, identity: h.identities.admin }))).data as Json;

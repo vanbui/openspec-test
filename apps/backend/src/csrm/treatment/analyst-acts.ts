@@ -5,7 +5,7 @@
  * 400, then the state's 409) before any lock and again under it, written through withReleasedRiskMutation with its
  * history row, and answered with the risk's review state. The route policy already requires the human analyst grant.
  */
-import { recordRiskHistory, type RiskHistoryEntry } from "../../api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory, type RiskHistoryEntry } from "../risk-history";
 import { utcToday } from "../insights/utc-date";
 import { RATING_FIELDS, isException, resolveRatingWrite, overlayStageWrite, riskAppetite, scaleLabel, type RatingWriteRefusal } from "../risk-scale";
 import type { HistoryValue, RiskHistoryFieldChange } from "../risk-history-changes";

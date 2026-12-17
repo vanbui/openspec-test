@@ -1,13 +1,13 @@
 import { foldItemStates, openItemKeys } from "../../../csrm/ai/proposal-items";
-import { parseRunDecisionsFor, parseRunProposalFor } from "../../csrm-ai-run/services/ai-run-record";
-import type { QuestionnaireProposalOperation } from "./questionnaire-proposal-envelope";
+import { parseRunDecisionsFor, parseRunProposalFor } from "../../../csrm/ai/ai-run-record";
+import type { QuestionnaireProposalOperation } from "../../../csrm/ai/questionnaire-proposal-envelope";
 import { completedQuestionnaireProposalRuns } from "./questionnaire-proposal-runs";
 import { activeQuestionnaireProposalJobs, QUESTIONNAIRE_PROPOSAL_RUN_LIMIT, type ProposalWorkflowStrapi } from "./questionnaire-proposals-workflow";
 
 /*
  * Phase 15 D-08 and D-20 (decision 6): nothing moves on while an AI proposal is undecided. Release, assessment draft
  * generation and questionnaire replacement each ask this module, at enqueue and again inside their transaction, whether
- * the questionnaire has an open proposal item or a proposal job queued or running in this process.
+ * the questionnaire has an open proposal item or a proposal job queued or running.
  *
  * The open set is derived, never stored: each completed proposal run is folded from its append-only decisions. A run
  * whose proposal or decisions do not read (damaged) holds no open item, so it can never block a governance step for
@@ -56,7 +56,7 @@ export async function openProposalSummary(strapi: GateStrapi, questionnaireId: s
     }
     openCount += openItemKeys(states).length;
   }
-  return { openCount, activeJob: activeQuestionnaireProposalJobs(strapi, questionnaireId).length > 0, damagedRunIds };
+  return { openCount, activeJob: (await activeQuestionnaireProposalJobs(strapi, questionnaireId)).length > 0, damagedRunIds };
 }
 
 /** Refuses (through the caller's own error) with AI_PROPOSALS_OPEN while an item is open or a proposal job is active. */

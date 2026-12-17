@@ -6,13 +6,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./oidc": "./src/oidc.ts",
+    "./session-token": "./src/session-token.ts",
     "./return-to": "./src/return-to.ts",
     "./proxy-refresh": "./src/proxy-refresh.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/web-auth",
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/web-auth",
     "test": "vitest run"
   },
   "peerDependencies": {

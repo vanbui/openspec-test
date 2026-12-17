@@ -6,6 +6,7 @@ import type { Core } from "@strapi/strapi";
 import { installIdamboxWriteDiscipline, assertIdamboxWriteDiscipline, type WriteDiscipline } from "./helpers/idambox-write-discipline";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const ROLE = "api::role.role";
@@ -41,7 +42,7 @@ const moduleAt = <T>(relative: string): T => require(path.join(compiledDir, "src
 before(async () => {
   Object.assign(process.env, environment); await mkdir(directory, { recursive: true });
   const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-  const compiled = await runtime.compileStrapi({ appDir }); assert.ok(compiled.distDir); compiledDir = compiled.distDir;
+  const compiled = await compileBackendOnce(appDir, runtime.compileStrapi); assert.ok(compiled.distDir); compiledDir = compiled.distDir;
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
   discipline = installIdamboxWriteDiscipline(strapi);
   strapi.documents.use(async (ctx, next) => {

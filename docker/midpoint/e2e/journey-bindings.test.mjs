@@ -209,7 +209,7 @@ test('administration program uses the existing identity and revocation service s
  const user={documentId:'local-person',externalSubject:'remote-person'};let created=false;let inactive=false;const remoteCalls=[];
  const app={load:async()=>{},destroy:async()=>{},documents:uid=>{assert.equal(uid,'api::idambox-user.idambox-user');return {findOne:async()=>user};}};
  const modules={
-  'bootstrap/boot-mode.js':{markAdministrationBoot:()=>{}},'bootstrap/seed-core-data.js':{seedCoreData:async()=>{}},'bootstrap/seed-csrm-data.js':{seedCapabilityCatalogue:async()=>{}},
+  'platform/boot-mode.js':{markAdministrationBoot:()=>{}},'bootstrap/seed-core-data.js':{seedCoreData:async()=>{}},'bootstrap/seed-csrm-data.js':{seedCapabilityCatalogue:async()=>{}},
   'iam/identity/source-registration.js':{registerIdentitySource:async()=>({documentId:'source'})},'iam/identity/source-principal.js':{resolveSourcePrincipal:async()=>({sourceDocumentId:'source'})},
   'iam/identity/identity-service.js':{createFromSource:async(actual,principal,input)=>{assert.equal(actual,app);assert.equal(principal.sourceDocumentId,'source');assert.equal(input.accountStatus,'active');assert.ok(!('password' in input));created=true;return {ok:true,value:user};},createIdentityService:actual=>{assert.equal(actual,app);return {deactivateFromSource:async(principal,target,deletion)=>{assert.equal(target,user.documentId);assert.equal(deletion,true);inactive=true;return {ok:true};}};}},
   'iam/password-setup/service.js':{resendPasswordSetupEmail:async(actual,id)=>{assert.equal(actual,app);assert.equal(id,user.documentId);return {outcome:'sent',reason:'accepted'};}},

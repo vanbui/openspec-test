@@ -5,7 +5,7 @@ import { auditActor } from "./helpers/lms-admin-admission";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { disconnectWithdrawnLearner, membershipRequired, registerClassMembershipGuard, withSeedClassMemberships } from "../src/lms/enrolment/membership";
+import { disconnectClosedLearner, membershipRequired, registerClassMembershipGuard, withSeedClassMemberships } from "../src/lms/enrolment/membership";
 import type { Core } from "@strapi/strapi";
 
 const CLASS = "api::lms-class.lms-class";
@@ -101,8 +101,8 @@ test("retaining access requires another approved ENROLLED row for the same learn
 test("withdrawal disconnects exactly the learner link only when no second ENROLLED row requires it", async () => {
   const f = fixture();
   const actor = await auditActor(f.host, "a".repeat(24), { context, gate, scope }, "POST:/api/v1/lms/admin/enrolments/{enrolmentId}/withdraw", undefined, { enrolmentId: "a".repeat(24) });
-  await assert.rejects(disconnectWithdrawnLearner(f.host, actor, "withdrawn"), /MEMBERSHIP_WRITE_FORBIDDEN/);
-  const remove = () => f.host.db.transaction(() => disconnectWithdrawnLearner(f.host, actor, "withdrawn"));
+  await assert.rejects(disconnectClosedLearner(f.host, actor, "withdrawn"), /MEMBERSHIP_WRITE_FORBIDDEN/);
+  const remove = () => f.host.db.transaction(() => disconnectClosedLearner(f.host, actor, "withdrawn"));
   assert.equal(await remove(), true);
   assert.deepEqual(f.persisted, [[CLASS, 42, { students: { disconnect: ["learner"] } }]]);
   f.require();

@@ -1,10 +1,10 @@
 import 'server-only';
 import { createProxySessionRefresh, applySetCookies, type ProxySessionReader } from '@idambox/web-auth/proxy-refresh';
+import { usableAccessToken } from '@idambox/web-auth/session-token';
 import { getToken } from 'next-auth/jwt';
 import { NextResponse, type NextRequest } from 'next/server';
 import { readOidcConfiguration } from './configuration';
 import { lmsCookies, isLmsCookie } from './cookies';
-import { privateAccessToken } from './session-adapter';
 import { validatedReturnTo } from './return-to';
 
 export { applySetCookies };
@@ -70,5 +70,5 @@ export async function refreshedRequest(request: NextRequest) {
   const secureCookie = new URL(config.authUrl).protocol === 'https:';
   const cookieName = lmsCookies(secureCookie).sessionToken.name;
   const token = await getToken({ req: { headers: requestHeaders }, secret: config.authSecret, secureCookie, cookieName, salt: cookieName });
-  return { requestHeaders, setCookies, authenticated: Boolean(privateAccessToken(token)), failed: token?.error === 'RefreshTokenError' || (setCookies.length > 0 && !privateAccessToken(token)) };
+  return { requestHeaders, setCookies, authenticated: Boolean(usableAccessToken(token)), failed: token?.error === 'RefreshTokenError' || (setCookies.length > 0 && !usableAccessToken(token)) };
 }

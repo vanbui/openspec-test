@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Core } from "@strapi/strapi";
 import { DETERMINISTIC_ASSESSMENT_RISK_TYPE_NAMES } from "../src/api/csrm-assessment/services/deterministic-assessment-draft-provider";
 import { ASSESSMENT_RISK_TYPE_SEEDS } from "../src/bootstrap/seed-assessment-workflow";
-import { applyDemoReferenceData } from "../src/iam/demo/bootstrap-cli";
+import { applyDemoReferenceData } from "../src/bootstrap/demo-cli";
 
 type Row = { documentId: string; name?: string; controlNumber?: string; description?: string; applicableControls?: unknown };
 

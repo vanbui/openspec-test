@@ -9,8 +9,7 @@
   // An export tagged `@public` is loaded by its compiled path, which knip cannot follow.
   // A type at zero is an error. Move a warning up once its count reaches zero.
   "rules": {
-    "unlisted": "warn", // Strapi's own packages, resolved through @strapi/strapi
-    "duplicates": "warn" // aliases; Phase 4 of the platform workstream decides them
+    "unlisted": "warn" // Strapi's own packages, resolved through @strapi/strapi
   },
   "workspaces": {
     ".": {
@@ -59,7 +58,7 @@
         "src/policies/*.ts",
         "src/admin/app.tsx",
         "src/csrm/files/extraction-worker.ts", // new Worker(path) in src/csrm/files/extraction.ts
-        "src/lms/family/admin.ts", // scripts/lms/phase21-contract.mjs reads it to prove the old routes are gone
+        "src/lms/family/admin.ts", // scripts/contract/lms-register.json and tests/lms-admin-ui.unit.test.ts read it to prove the old routes are gone
         "scripts/**/*.{ts,mjs}",
         "tests/**/*.test.ts"
       ],

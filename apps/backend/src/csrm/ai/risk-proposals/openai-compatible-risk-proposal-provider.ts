@@ -1,8 +1,9 @@
-import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";
+import { readCsrmAiOperationConfig } from "../operation-config";
 import { withProviderCallSlot } from "../provider-call-limit";
 import { publishedRiskScale } from "../../risk-scale";
 import { renderRatingScaleInstruction, UNTRUSTED_DATA_INSTRUCTION } from "../prompt-sections";
-import { ProposalJobFailure } from "../proposal-job-registry";
+import { AiJobFailure } from "../ai-jobs";
 import type { AssessmentContext } from "../assessment-context";
 import { riskRewriteWireSchema, riskSuggestionsWireSchema } from "./risk-proposal-adapter";
 import type { RiskProposalProvider } from "./risk-proposal-provider";
@@ -34,10 +35,10 @@ export const RISK_PROPOSAL_SYSTEM_INSTRUCTIONS = [
 export const RISK_SUGGESTIONS_TASK = "Propose the risks this assessment is missing, as one JSON object.";
 export const RISK_REWRITE_TASK = "Rewrite the target risk below, as one JSON object.";
 
-function providerFailure(error: unknown): ProposalJobFailure {
-  if (error instanceof ProposalJobFailure) return error;
-  if (error instanceof CsrmAiProviderError) return new ProposalJobFailure(error.code, error.safeMessage);
-  return new ProposalJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+function providerFailure(error: unknown): AiJobFailure {
+  if (error instanceof AiJobFailure) return error;
+  if (error instanceof CompletionProviderError) return new AiJobFailure(error.code, error.safeMessage);
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 async function complete(context: AssessmentContext, task: string, schemaName: "risk_suggestions" | "risk_rewrite", jsonSchema: Record<string, unknown>): Promise<unknown> {

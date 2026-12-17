@@ -30,7 +30,7 @@ import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { checkRequestListValues, type DivisionEntry } from "../../../csrm/configuration/request-lists";
 import { withRequestLock, type RequestLockStrapi } from "./request-lock";
 import { withStageRecording, type StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
-import { PERSON_FIELDS } from "./request-people";
+import { PERSON_FIELDS } from "../../../csrm/people/request-people";
 import { parseRevertReason as parseSharedRevertReason } from "./revert-reason";
 
 export class AssessmentRequestWorkflowError extends Error {

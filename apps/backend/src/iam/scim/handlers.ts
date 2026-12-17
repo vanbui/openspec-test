@@ -1,5 +1,4 @@
 import type { Core } from "@strapi/strapi";
-import type { ScimBoundaryContext } from "../../middlewares/scim-boundary";
 import { createIdentityService } from "../identity/identity-service";
 import type { SourceIdentityInput } from "../identity/identity-input";
 import { getSourceContext, sourceAuthenticationFailure } from "./source-context";
@@ -11,7 +10,9 @@ import { scimPatchRequest } from "./patch";
 import { serviceProviderConfig, schemas, schemaById, resourceTypes, resourceTypeById,
   emptyGroupList, groupResource, groupWrite } from "./discovery";
 
-export type ScimContext = ScimBoundaryContext;
+type BodyParser = Exclude<ReturnType<ReturnType<Core.Strapi["middleware"]>>, void>;
+/** The Koa context of a SCIM request, as Strapi's middlewares and this layer's handlers receive it. */
+export type ScimContext = Parameters<BodyParser>[0];
 function send(context: ScimContext, response: { status: number; headers: Record<string, string>; body?: unknown }): void {
   context.status = response.status;
   context.body = response.body ?? null;

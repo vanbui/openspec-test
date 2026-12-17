@@ -26,7 +26,7 @@ None yet.
 
 ### Active
 
-See `.planning/workstreams/platform/REQUIREMENTS.md`.
+v1.0: `.planning/workstreams/platform/milestones/v1.0-REQUIREMENTS.md`. The next milestone writes a new `REQUIREMENTS.md`.
 
 ### Out of Scope
 

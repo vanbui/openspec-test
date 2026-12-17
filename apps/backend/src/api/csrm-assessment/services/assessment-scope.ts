@@ -1,8 +1,8 @@
 import type { Knex } from "knex";
 
 import { isReleasedAssessment, type ReadableAssessment } from "./released-assessment-read";
-import { deriveAssessmentStage, participantsOf, participationOf, type AssessmentStage, type ParticipantPart, type ParticipationFacts } from "./assessment-participation";
-import { ASSESSMENT_AI_FIELDS, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, type AiProvenanceLookups } from "./ai-provenance";
+import { deriveAssessmentStage, participantsOf, participationOf, type AssessmentStage, type ParticipantPart, type ParticipationFacts } from "../../../csrm/assessment-participation";
+import { ASSESSMENT_AI_FIELDS, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, type AiProvenanceLookups } from "../../../csrm/ai/ai-provenance";
 import { loadAiInputsChanged, type AiInputsChanged, type AiInputsSignalStrapi } from "../../../csrm/ai/ai-inputs-signal";
 import type { RequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import { isActiveRisk } from "../../../csrm/active-risk";

@@ -4,7 +4,7 @@ import { questionnaireState } from "../../csrm-questionnaire/services/questionna
 import { daysBetween, isUtcDate, normalizeDateTime, utcToday } from "../../../csrm/insights/utc-date";
 import { pickUpState, type AssignmentAssessmentFacts } from "./request-assignment-policy";
 import { deriveRequestLifecycle, holderFor, NO_RESPONSE_ROUNDS, questionnaireStartedWithoutAi, reviewIsCurrent, type LifecycleRoundFacts } from "./request-lifecycle";
-import { projectPerson } from "./request-people";
+import { projectPerson } from "../../../csrm/people/request-people";
 import { AGEING_BANDS } from "../../../csrm/insights/insight-constants";
 import type { AgeBand } from "../../../csrm/insights/working-days";
 import { OPEN_REQUEST_STAGES, REQUEST_STAGES, type OpenRequestStage, type RequestStage } from "../../../csrm/stage-history/stage-derivation";

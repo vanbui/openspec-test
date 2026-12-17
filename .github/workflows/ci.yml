@@ -49,12 +49,16 @@ jobs:
       # Issue types that are at zero fail the step; knip.jsonc lists the rest as warnings.
       - name: Unused files, exports and dependencies
         run: pnpm unused
+      # Fails on an import that breaks a rule in scripts/boundaries/rules.mjs and is not in known-violations.json, and on
+      # a listed import that is gone. The list only gets shorter.
+      - name: Import boundaries
+        run: pnpm boundaries
       # Fails on a high or critical advisory that scripts/audit-accepted.json does not name, and on a stale entry there.
       # A newly published advisory fails it without any change here: upgrade, or accept it by id with a reason.
       - name: Known vulnerabilities in dependencies
         run: node scripts/check-audit.mjs
       - name: Repository script tests
-        run: node --test docker/tests/images.test.mjs docker/showcase/tests/lib.test.mjs infra/demo/tests/demo.test.mjs infra/demo/tests/environment.test.mjs scripts/check-audit.test.mjs
+        run: node --test docker/tests/images.test.mjs docker/showcase/tests/lib.test.mjs infra/demo/tests/demo.test.mjs infra/demo/tests/environment.test.mjs scripts/check-audit.test.mjs scripts/check-package-boundaries.test.mjs scripts/boundaries/check.test.mjs
       - name: CSRM and LMS script tests
         run: node --test apps/csrm/scripts/*.test.mjs apps/lms/scripts/*.test.mjs
       - name: Build

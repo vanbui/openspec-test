@@ -11,7 +11,7 @@ import {
   type ImportFileFormat,
   type ImportRow,
 } from "../../../csrm/spreadsheets/import-file";
-import { sanitizeSpreadsheetCell } from "../../../csrm/spreadsheets/neutralise";
+import { sanitizeSpreadsheetCell } from "../../../platform/spreadsheets/neutralise";
 import { convertCell, type ImportMode, type ImportValueColumn } from "../../../csrm/spreadsheets/value-convert";
 
 import { administrationExactKey, administrationSimilarKey } from "./administration-query";

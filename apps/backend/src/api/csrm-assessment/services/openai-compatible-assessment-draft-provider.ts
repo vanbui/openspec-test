@@ -1,9 +1,10 @@
-import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";
+import { readCsrmAiOperationConfig } from "../../../csrm/ai/operation-config";
 import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
 import { renderRatingScaleInstruction, UNTRUSTED_DATA_INSTRUCTION } from "../../../csrm/ai/prompt-sections";
 import { acceptProposalAllowed, CONSEQUENCES, deriveRating, highestRating, isConsequence, isLikelihood, LIKELIHOODS, publishedRiskScale, type PublishedRiskScale } from "../../../csrm/risk-scale";
 import type { AssessmentContext } from "../../../csrm/ai/assessment-context";
-import { AssessmentDraftJobFailure } from "./assessment-draft-registry";
+import { AiJobFailure } from "../../../csrm/ai/ai-jobs";
 import { boundedString, hasExactKeys, invalid, isRecord, parseAssessmentDraftProposal, RISK_CATEGORY_FIELDS, RISK_CATEGORY_MAX_CHARACTERS, sortRiskProposals, STATEMENT_FIELDS, type AssessmentDraftProvider, type AssessmentRiskDraftProposal, type AssessmentDraftProposal } from "./assessment-draft-provider";
 
 /* Phase 16 D-25: the risk proposal wires reuse this risk object, its schema and its per-risk adapter steps. */
@@ -159,9 +160,9 @@ export const openaiCompatibleAssessmentDraftProvider: AssessmentDraftProvider = 
       }));
       return toAssessmentDraftProposal(raw, context);
     } catch (error) {
-      if (error instanceof AssessmentDraftJobFailure) throw error;
-      if (error instanceof CsrmAiProviderError) throw new AssessmentDraftJobFailure(error.code, error.safeMessage);
-      throw new AssessmentDraftJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+      if (error instanceof AiJobFailure) throw error;
+      if (error instanceof CompletionProviderError) throw new AiJobFailure(error.code, error.safeMessage);
+      throw new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
     }
   },
 };

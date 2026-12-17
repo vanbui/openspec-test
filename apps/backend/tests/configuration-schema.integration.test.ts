@@ -14,7 +14,7 @@ import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
  * route serves them.
  */
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 after(async () => (await harnessPromise).close());
 
 const SETTING_UID = "api::csrm-configuration-setting.csrm-configuration-setting";

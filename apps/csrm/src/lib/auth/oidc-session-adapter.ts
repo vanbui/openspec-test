@@ -4,8 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { NextRequest } from 'next/server';
+import { REFRESH_TOKEN_ERROR, usableAccessToken } from '@idambox/web-auth/session-token';
 import type { Capability, CapabilityAdapter } from '@/lib/capabilities/capability-adapter';
-import { REFRESH_TOKEN_ERROR } from './oidc-session-error';
 import { resolveSessionRuntimeMode } from './development-runtime';
 import { keycloakLogoutUrl, readOidcConfiguration } from './oidc-configuration';
 import { validatedReturnTo } from './return-to';
@@ -111,13 +111,7 @@ export class OidcSessionAdapter implements SessionAdapter {
       return null;
     }
 
-    const token = await readSessionToken();
-    if (!token || token.error === REFRESH_TOKEN_ERROR) return null;
-
-    const expiresAt = token.accessTokenExpiresAt;
-    if (typeof token.accessToken !== 'string' || typeof expiresAt !== 'number') return null;
-    // Never forward a token Strapi would reject as expired; the next request refreshes it.
-    return Date.now() / 1000 < expiresAt ? token.accessToken : null;
+    return usableAccessToken(await readSessionToken());
   }
 
   async signIn(returnTo: string): Promise<never> {

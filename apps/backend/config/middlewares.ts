@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { SHARED_BODY } from '../src/platform/http-body/shared-body';
 import { CORS_ALLOWED_ORIGINS_VARIABLE, parseCorsAllowedOrigins } from '../src/utils/cors-allowed-origins';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewares => [
@@ -19,6 +20,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
     },
   },
   'strapi::query',
+  // The body middlewares run in this order around strapi::body (ADR 0015). Their limits are in
+  // src/bootstrap/request-bodies.ts.
   // Platform D-11: refuses an upload on a path that takes no file, or over its route's limit, before any parser reads it.
   'global::multipart-boundary',
   'global::lms-public-body',
@@ -30,13 +33,7 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   'global::lms-video-upload-body',
   {
     name: 'strapi::body',
-    config: {
-      formLimit: '6mb',
-      formidable: {
-        maxFileSize: 52_428_800,
-        maxTotalFileSize: 262_144_000,
-      },
-    },
+    config: SHARED_BODY,
   },
   'global::lms-authoring-body-restore',
   // D-11, D-25: removes every multipart part's temporary file after every request, refused callers included.

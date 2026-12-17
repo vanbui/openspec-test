@@ -15,7 +15,7 @@
  *
  * The module is pure: it imports no zod, no Strapi and no database client, and it takes plain values.
  */
-import { deriveAssessmentStage } from "../../api/csrm-assessment/services/assessment-participation";
+import { deriveAssessmentStage } from "../assessment-participation";
 
 /** D-06: the stages in process order, `returned-to-draft` and `released` last. */
 export const REQUEST_STAGES = Object.freeze([

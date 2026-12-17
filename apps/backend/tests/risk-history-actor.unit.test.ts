@@ -3,7 +3,7 @@ import test from "node:test";
 
 import * as changesModule from "../src/csrm/risk-history-changes";
 import { parseRiskHistoryChanges } from "../src/csrm/risk-history-changes";
-import { recordRiskHistory, type RiskHistoryEntry } from "../src/api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory, type RiskHistoryEntry } from "../src/csrm/risk-history";
 
 /*
  * Phase 20 (D-19; the Phase 16 record's Phase 20 amendment, "post-release history"; research §R9, §R10): the writer's

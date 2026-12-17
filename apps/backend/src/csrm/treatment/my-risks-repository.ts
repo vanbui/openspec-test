@@ -9,7 +9,7 @@
 import type { Knex } from "knex";
 
 import { loadAcceptanceReadFacts } from "../../api/csrm-assessment/services/acceptance-rounds";
-import { PARTICIPATION_SQL_NAMES } from "../../api/csrm-assessment/services/assessment-participation";
+import { PARTICIPATION_SQL_NAMES } from "../assessment-participation";
 import { ASSESSMENT_RISK_LIST_POPULATE, projectParticipantRiskWithDecision } from "../../api/csrm-assessment/services/assessment-scope";
 import { isReleasedAssessment } from "../../api/csrm-assessment/services/released-assessment-read";
 import { applyActiveRisk, applyUnderAssessmentParent } from "../../api/csrm-risk/services/risk-register";

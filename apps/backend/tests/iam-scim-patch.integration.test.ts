@@ -10,6 +10,7 @@ import type { scimPatchRequest } from "../src/iam/scim/patch";
 import { PATCH_OP_URN } from "../src/iam/scim/wire";
 import { FAKE_KEYCLOAK_CLIENT_ID, FAKE_KEYCLOAK_CLIENT_SECRET, FAKE_KEYCLOAK_REALM, startFakeKeycloakServer } from "./helpers/fake-keycloak-server";
 import { FIXTURE_APPLICATION_SLUGS, roleOwnership } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const appDir = path.resolve(__dirname, "../../..");
@@ -45,7 +46,7 @@ before(async () => {
   Object.assign(process.env, environment);
   await mkdir(fixtureDir, { recursive: true });
   const runtime = require("@strapi/strapi") as typeof import("@strapi/strapi");
-  const compiled = await runtime.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, runtime.compileStrapi);
   assert.ok(compiled.distDir); compiledDir = compiled.distDir;
   strapi = await runtime.createStrapi(compiled).load(); strapi.cron?.destroy();
   const application = await strapi.documents("api::application.application").create({ data: { name: "IdamBox IAM", slug: FIXTURE_APPLICATION_SLUGS.iam, applicationStatus: "active" } });

@@ -3,13 +3,14 @@ import { registerImportPreviewGuard } from "./model/import-preview";
 import { registerModuleAdminGuard } from "./model/module-admin";
 import { consumePlacementBinding, placementBindingRelations } from "./admin/placement/service";
 import { registerAttendanceRecorderGuard } from "./model/attendance-recorder";
-import { registerTutorAuthorityGuard } from "./model/tutor-authority";
+import { registerTutorAuthorityGuard, withLmsRoleDocumentWrite } from "./model/tutor-authority";
 import { registerClassMembershipGuard } from "./enrolment/membership";
 import { registerRelationTransaction } from "./model/relation-transaction";
 import type { Core, UID } from "@strapi/strapi";
 import { lifecycleRelationWrite } from "./enrolment/lifecycle";
 import { successorRelationWrite } from "./enrolment/successors";
-import { approvalRelationWrite } from "./enrolment/approve";
+import { approvalRelationWrite, consumeEnrolmentIdentityCreate } from "./enrolment/approve";
+import { registerIdentityWriteHooks } from "../iam/identity/write-hooks";
 import { insideLmsEventAppend } from "./audit/event-log";
 import { LMS_EXAM_ATTEMPT_TOKEN_UID, LMS_ONLINE_TEST_ASSIGNMENT_UID, LMS_ONLINE_TEST_ATTEMPT_UID, attemptDefinitionLifecycle, attemptRules, refuseExamTokenWrite, examTokenDatabaseWrite, assignmentDeliveryDatabaseWrite } from "./model/attempt";
 import { examTokenRelationWriteInProgress } from "./exam/capability";
@@ -51,6 +52,11 @@ function validationError(error: unknown): unknown {
 }
 
 export function registerLmsModel(strapi: Core.Strapi): void {
+  registerIdentityWriteHooks(strapi, {
+    aroundUserWrite: (host, documentId, work, data) => withLmsRoleDocumentWrite(host, "api::idambox-user.idambox-user", documentId, work, data),
+    aroundRoleWrite: withLmsRoleDocumentWrite,
+    takeEnrolmentUserCreate: consumeEnrolmentIdentityCreate,
+  });
   registerLearnerRecordReadHook(strapi);
   // Mount the Tutor router's static counts path before the Student identifier matcher.
   const writingApi = strapi.api?.("lms-writing-submission");

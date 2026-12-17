@@ -5,9 +5,8 @@ import { createScimLimiter } from "../iam/scim/limiter";
 import { authenticateSourceRequest, sourceAuthenticationFailure } from "../iam/scim/source-context";
 import { ERROR_URN, SCIM_MEDIA_TYPE, scimFailure, type ScimErrorResponse, type ScimErrorCode } from "../iam/scim/errors";
 import { CORE_USER_URN, ENTERPRISE_USER_URN, GROUP_URN } from "../iam/scim/wire";
+import type { ScimContext } from "../iam/scim/handlers";
 
-type BodyParser = Exclude<ReturnType<ReturnType<Core.Strapi["middleware"]>>, void>;
-export type ScimBoundaryContext = Parameters<BodyParser>[0];
 type Next = () => Promise<unknown>;
 const methods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const ordinaryParserMethods = new Set(["POST", "PUT", "PATCH"]);
@@ -20,7 +19,7 @@ const typeCodes: Record<string, ScimErrorCode> = {
 function namespace(path: string): boolean { return path === "/scim/v2" || path.startsWith("/scim/v2/"); }
 
 /** Return only fixed route templates and identifiers with a closed grammar. */
-function operation(context: ScimBoundaryContext): { operation: string; target: string | null } {
+function operation(context: ScimContext): { operation: string; target: string | null } {
   const method = methods.has(context.method) ? context.method : "OTHER";
   const fallback = { operation: `${method}:/scim/v2`, target: null };
   const match = /^\/scim\/v2\/(Users|Groups|Schemas|ResourceTypes|ServiceProviderConfig)(?:\/([^/]+))?$/.exec(context.path);
@@ -79,7 +78,7 @@ function closedError(status: number, body?: unknown): ScimErrorResponse {
   const codes: Record<number, ScimErrorCode> = { 400: "syntax", 403: "forbidden", 404: "notFound", 409: "uniqueness", 501: "groupWrite", 503: "keycloakUnavailable" };
   return scimFailure(codes[status] ?? "unexpected").error;
 }
-function apply(context: ScimBoundaryContext, response: ScimErrorResponse): void {
+function apply(context: ScimContext, response: ScimErrorResponse): void {
   context.status = response.status;
   context.body = response.body;
   for (const [key, value] of Object.entries(response.headers)) context.set(key, value);
@@ -97,7 +96,7 @@ export default function scimBoundary(config: { limits?: ScimConfig }, { strapi }
   const parseOtherMethods = strapi.middleware("strapi::body")({ jsonLimit: 1_048_576,
     parsedMethods: ["GET", "HEAD", "DELETE"], multipart: false, urlencoded: false, text: false }, { strapi });
   if (typeof parseOtherMethods !== "function") throw new Error("SCIM requires the installed body parser.");
-  return async (context: ScimBoundaryContext, next: Next): Promise<void> => {
+  return async (context: ScimContext, next: Next): Promise<void> => {
     if (!namespace(context.path)) { await next(); return; }
     const requestId = randomUUID();
     let source: string | null = null;
@@ -131,7 +130,7 @@ export default function scimBoundary(config: { limits?: ScimConfig }, { strapi }
       if (hasBody && !ordinaryParserMethods.has(context.method)) {
         // The parser's method enum excludes OPTIONS and extension methods. A local view
         // lets it bound their bodies too, without rewriting the real request method.
-        const parserContext: ScimBoundaryContext = Object.create(context);
+        const parserContext: ScimContext = Object.create(context);
         Object.defineProperty(parserContext, "method", { value: "GET" });
         await parseOtherMethods(parserContext, async () => {});
       }

@@ -445,8 +445,8 @@ export async function computeDashboardSummary(
     throw new DashboardSummaryError("CSRM dashboard summary is unavailable.");
   }
   const connection = strapi.db.connection as Knex;
-  // The process-local generation registry, as a bounded snapshot shared by the three queue counts.
-  const activeIds = activeQuestionnaireGenerationRequestIds(strapi as never);
+  // The requests with an active generation job, as a bounded snapshot shared by the three queue counts.
+  const activeIds = await activeQuestionnaireGenerationRequestIds(strapi as never);
 
   const riskRowsQuery = openHighCriticalRisks(connection).select(
     "r.document_id as document_id",

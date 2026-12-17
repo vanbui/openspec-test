@@ -16,6 +16,7 @@ import {
 } from "../src/api/csrm-risk/services/risk-register";
 import { TREATMENT_DUE_STATES } from "../src/csrm/insights/treatment-due-state";
 import { utcToday } from "../src/csrm/insights/utc-date";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 type Document = { documentId: string; [key: string]: unknown };
 type DocumentService = {
@@ -130,7 +131,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

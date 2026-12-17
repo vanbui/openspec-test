@@ -14,11 +14,13 @@
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
     "unused": "knip",
+    "boundaries": "node scripts/boundaries/check.mjs",
     "showcase": "node docker/showcase/showcase.mjs",
     "demo": "node infra/demo/demo.mjs",
     "verify:csrm-seed": "node scripts/verify-csrm-seed.mjs && node scripts/verify-csrm-seed-runtime.mjs"
   },
   "devDependencies": {
+    "dependency-cruiser": "18.9.1",
     "knip": "6.56.0",
     "turbo": "2.11.3"
   }

@@ -13,8 +13,8 @@ import {
   readKeycloakTokenVerificationConfig,
   type KeycloakTokenVerificationConfig,
 } from "../src/keycloak/token-verification-config";
-import csrmDevelopmentIdentity from "../src/middlewares/csrm-development-identity";
-import { createKeycloakIdentityMiddleware } from "../src/middlewares/csrm-keycloak-identity";
+import csrmDevelopmentIdentity from "../src/keycloak/development-identity";
+import { createKeycloakIdentityMiddleware } from "../src/keycloak/token-identity";
 
 const ISSUER = "https://keycloak.example.test/realms/idambox";
 const CLIENT_ID = "idambox-csrm";

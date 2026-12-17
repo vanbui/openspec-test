@@ -236,3 +236,30 @@ test("SQLite retries remain bounded and final driver errors stay private", async
   await assert.rejects(h.claim(), /^Error: JOB_DATABASE_OPERATION_FAILED$/);
   assert.equal(h.transactions(), 5);
 });
+
+test("a claim scope is part of the candidate read", async () => {
+  const only = harness([undefined]);
+  assert.equal(await only.claim(60_000, { only: ["first", "second"] }), null);
+  assert.match(only.statements[0].sql, /"j_type" in \(\?, \?\)/);
+  const except = harness([undefined]);
+  assert.equal(await except.claim(60_000, { except: ["first"] }), null);
+  assert.match(except.statements[0].sql, /"j_type" not in \(\?\)/);
+  const unscoped = harness([undefined]);
+  assert.equal(await unscoped.claim(60_000, { except: [] }), null);
+  assert.doesNotMatch(unscoped.statements[0].sql, /"j_type" (?:not )?in/);
+});
+
+test("restart starts only a finished job again, as a new generation with no attempts", async () => {
+  const again = { ...input, payload: { next: true } };
+  const restarted = harness([1, (): StoredJob => fixture({ generation: 4, payload: { next: true } })]);
+  assert.equal((await restarted.restart(again, restarted.connection as unknown as Knex.Transaction))?.generation, 4);
+  const [update] = restarted.statements;
+  assert.match(update.sql, /"j_status" in \(\?, \?, \?\)/);
+  for (const status of ["completed", "cancelled", "dead-letter"]) assert.ok(update.bindings.includes(status), status);
+  assert.ok(update.bindings.includes(JSON.stringify({ next: true })));
+  const active = harness([0]);
+  assert.equal(await active.restart(again, active.connection as unknown as Knex.Transaction), null);
+  assert.equal(active.remaining(), 0);
+  const failed = harness([new Error("select 'private payload'")]);
+  await assert.rejects(failed.restart(again, failed.connection as unknown as Knex.Transaction), (error: Error) => !/private payload/.test(error.message));
+});

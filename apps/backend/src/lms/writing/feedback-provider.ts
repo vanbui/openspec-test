@@ -1,4 +1,4 @@
-import { CsrmAiProviderError, requestJsonCompletion, type CsrmAiFailureCode } from "../../csrm/openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion, type CompletionFailureCode } from "../../platform/ai/openai-compatible-client";
 import type { WritingFeedbackConfig } from "./feedback-config";
 import { FeedbackContextError, type PreparedFeedbackContext } from "./feedback-context";
 import { deterministicWritingTransport, type WritingCompletionRequest, type WritingCompletionTransport } from "./feedback-deterministic";
@@ -9,7 +9,7 @@ export const WRITING_TOKEN_OVERHEAD_RESERVE = 4_096;
 
 /** Sanitized writing failure: an allowlisted code only, never provider text, prompts or output. */
 export class WritingFeedbackProviderError extends Error {
-  constructor(readonly code: CsrmAiFailureCode | "PROVIDER_CANCELLED") {
+  constructor(readonly code: CompletionFailureCode | "PROVIDER_CANCELLED") {
     super(`Writing feedback generation failed: ${code}`);
     this.name = "WritingFeedbackProviderError";
   }
@@ -19,7 +19,7 @@ function sanitize(error: unknown, signal: AbortSignal): WritingFeedbackProviderE
   // Once aborted (caller cancellation or a sibling's failure), any further failure is an induced cancellation.
   if (signal.aborted) return new WritingFeedbackProviderError("PROVIDER_CANCELLED");
   if (error instanceof WritingFeedbackProviderError) return error;
-  if (error instanceof CsrmAiProviderError) return new WritingFeedbackProviderError(error.code);
+  if (error instanceof CompletionProviderError) return new WritingFeedbackProviderError(error.code);
   return new WritingFeedbackProviderError("PROVIDER_OUTPUT_INVALID");
 }
 

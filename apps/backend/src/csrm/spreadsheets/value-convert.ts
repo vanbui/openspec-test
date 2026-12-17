@@ -1,5 +1,5 @@
 import type { ImportCell } from "./import-file";
-import { stripNeutraliserMark } from "./neutralise";
+import { stripNeutraliserMark } from "../../platform/spreadsheets/neutralise";
 import { CONSEQUENCES, LIKELIHOODS, readScaleValue, type ScaleKind } from "../risk-scale";
 
 /*

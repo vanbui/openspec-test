@@ -20,7 +20,7 @@ import { randomUUID } from "node:crypto";
 
 import { isActiveRisk } from "../../../csrm/active-risk";
 import { isEligiblePerson, type EligiblePersonUser } from "../../../csrm/people/eligible-person";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../csrm-risk/services/risk-workflow";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import {

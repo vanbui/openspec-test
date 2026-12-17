@@ -17,7 +17,7 @@ Strapi routes attach application and authorisation policies, controllers parse t
 | `apps/backend/src/api/csrm-request-attachment/services/request-attachments.ts` | File readers, upload, removal, inclusion and quarantine rescans |
 | `apps/backend/src/api/csrm-questionnaire/services/` | Definitions, answers, governance and advisory generation |
 | `apps/backend/src/api/csrm-assessment/services/assessment-workflow.ts` | Mutable aggregates, AI drafts, readiness and atomic release |
-| `apps/backend/src/api/csrm-ai-run/services/ai-run-record.ts` | Bounded run history and human decisions |
+| `apps/backend/src/csrm/ai/ai-run-record.ts` | Bounded run history and human decisions |
 | `apps/backend/src/csrm/ai/` | Authoritative context, classification policy and untrusted prompt sections |
 | `apps/backend/src/csrm/files/` | Storage, content checks, scanner, extraction and queues |
 | `apps/backend/src/keycloak/` | User provisioning and caller token verification |
@@ -43,6 +43,6 @@ For files, use the private storage/scanner ports. A pending scan cannot release 
 
 ## Validation and operational limits
 
-SQLite tests serialise transactions; they do not prove PostgreSQL row-lock behaviour. In-process job registries, extraction and rescans also require an explicit multi-process design before scaling. The [Residual risks](../security/phase-08-residual-risks.md) record those limits.
+SQLite tests serialise transactions; they do not prove PostgreSQL row-lock behaviour. In-process extraction, rescans and the configuration store also require an explicit multi-process design before scaling. The [Residual risks](../security/phase-08-residual-risks.md) record those limits.
 
 [Testing](../guides/testing.md) describes mounted HTTP, denial and atomicity proofs. [Configuration](../configuration/configuration.md) describes runtime gates and deployment-only checks.

@@ -6,7 +6,7 @@ import { resolveExportActor, sendExportError, sendExportFile } from "../../../cs
 import { listMyRisks, summariseMyRisks } from "../../../csrm/treatment/my-risks-repository";
 import { readOwnerRisk, readOwnerRiskHistory } from "../../../csrm/treatment/owner-risk-read";
 import { TreatmentActError } from "../../../csrm/treatment/treatment-acts";
-import { RiskHistoryError } from "../../csrm-risk-history-event/services/risk-history";
+import { RiskHistoryError } from "../../../csrm/risk-history";
 
 /*
  * Phase 20 owner read handlers (D-19 to D-21). The route policy has required function.risk_register.my_risks_api; the

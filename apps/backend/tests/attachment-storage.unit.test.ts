@@ -10,9 +10,10 @@ import test, { after } from "node:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { AttachmentConfigurationError, ATTACHMENT_CONFIG_KEY, type AttachmentConfig } from "../src/csrm/files/attachment-config";
-import { createPrivateLocalProvider } from "../src/csrm/files/private-local-provider";
-import { attachmentUploadPluginConfig, registerAttachmentStorage } from "../src/csrm/files/register-attachment-storage";
+import { ATTACHMENT_CONFIG_KEY, type AttachmentConfig } from "../src/csrm/files/attachment-config";
+import { createPrivateLocalProvider } from "../src/platform/files/private-local-provider";
+import { PrivateStorageConfigurationError, privateStorageUploadPluginConfig } from "../src/platform/files/config";
+import { registerPrivateStorage } from "../src/platform/files/register-storage";
 import { AttachmentStorageError, createAttachmentStorage, STORAGE_KEY_PATTERN, type AttachmentStorageStrapi } from "../src/csrm/files/storage-port";
 
 /*
@@ -220,12 +221,12 @@ type S3PluginConfig = {
 };
 
 test("the upload plugin keeps its default provider unless attachments are stored in S3", () => {
-  assert.deepEqual(attachmentUploadPluginConfig({}), {}, "PLUGIN_CONFIG_WITHOUT_S3");
-  assert.deepEqual(attachmentUploadPluginConfig({ IDAMBOX_PRIVATE_STORAGE: "local" }), {}, "PLUGIN_CONFIG_LOCAL");
+  assert.deepEqual(privateStorageUploadPluginConfig({}), {}, "PLUGIN_CONFIG_WITHOUT_S3");
+  assert.deepEqual(privateStorageUploadPluginConfig({ IDAMBOX_PRIVATE_STORAGE: "local" }), {}, "PLUGIN_CONFIG_LOCAL");
 });
 
 test("the S3 block is private: no ACL header, SSE-KMS with the configured key, Sydney by default, no baseUrl", () => {
-  const config = attachmentUploadPluginConfig(S3_ENV) as S3PluginConfig;
+  const config = privateStorageUploadPluginConfig(S3_ENV) as S3PluginConfig;
   assert.equal(config.provider, "aws-s3", "S3_PROVIDER");
   const { providerOptions } = config;
   assert.equal(providerOptions.rootPath, "csrm/attachments", "S3_ROOT_PATH");
@@ -243,7 +244,7 @@ test("the S3 block is private: no ACL header, SSE-KMS with the configured key, S
 });
 
 test("the S3 block takes a configured region, and an endpoint with path-style addressing", () => {
-  const config = attachmentUploadPluginConfig({ ...S3_ENV, IDAMBOX_PRIVATE_S3_REGION: "ap-southeast-4", IDAMBOX_PRIVATE_S3_ENDPOINT: "http://127.0.0.1:9000" }) as S3PluginConfig;
+  const config = privateStorageUploadPluginConfig({ ...S3_ENV, IDAMBOX_PRIVATE_S3_REGION: "ap-southeast-4", IDAMBOX_PRIVATE_S3_ENDPOINT: "http://127.0.0.1:9000" }) as S3PluginConfig;
   assert.equal(config.providerOptions.s3Options.region, "ap-southeast-4", "S3_REGION");
   assert.equal(config.providerOptions.s3Options.endpoint, "http://127.0.0.1:9000", "S3_ENDPOINT");
   assert.equal(config.providerOptions.s3Options.forcePathStyle, true, "S3_PATH_STYLE");
@@ -269,21 +270,21 @@ function fakeRegistrationStrapi(upload: Record<string, unknown>, storage: Attach
 test("registration refuses an S3 baseUrl, which would hand out unsigned URLs, and never echoes it", () => {
   const s3 = { kind: "s3", bucket: S3_ENV.IDAMBOX_PRIVATE_S3_BUCKET, region: "ap-southeast-2", kmsKeyId: S3_ENV.IDAMBOX_PRIVATE_S3_KMS_KEY_ID, endpoint: null } as const;
   const { strapi } = fakeRegistrationStrapi({ provider: "aws-s3", providerOptions: { baseUrl: "https://cdn.example" } }, s3);
-  assert.throws(() => registerAttachmentStorage(strapi, S3_ENV), (error: unknown) => {
-    assert.ok(error instanceof AttachmentConfigurationError, "an AttachmentConfigurationError");
+  assert.throws(() => registerPrivateStorage(strapi, S3_ENV), (error: unknown) => {
+    assert.ok(error instanceof PrivateStorageConfigurationError, "a PrivateStorageConfigurationError");
     assert.match(error.message, /baseUrl/);
     assert.ok(!error.message.includes("cdn.example"), "BASE_URL_ECHOED");
     return true;
   });
-  const accepted = fakeRegistrationStrapi(attachmentUploadPluginConfig(S3_ENV), s3);
-  registerAttachmentStorage(accepted.strapi, S3_ENV);
+  const accepted = fakeRegistrationStrapi(privateStorageUploadPluginConfig(S3_ENV), s3);
+  registerPrivateStorage(accepted.strapi, S3_ENV);
   assert.equal(accepted.extended.length, 0, "S3_PROVIDER_REPLACED");
   assert.deepEqual(accepted.contentApi.routes, [], "S3_CONTENT_API_ROUTES_KEPT");
 });
 
 test("registration installs the private local provider on the plugin's local provider and unmounts its routes", () => {
   const { strapi, extended, contentApi } = fakeRegistrationStrapi({ provider: "local" }, { kind: "local", directory: path.join(os.tmpdir(), "csrm-unit-attachments") });
-  registerAttachmentStorage(strapi, { IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: path.join(os.tmpdir(), "csrm-unit-attachments") });
+  registerPrivateStorage(strapi, { IDAMBOX_PRIVATE_STORAGE: "local", IDAMBOX_PRIVATE_LOCAL_DIR: path.join(os.tmpdir(), "csrm-unit-attachments") });
   assert.equal(extended.length, 1, "PRIVATE_PROVIDER_NOT_INSTALLED");
   assert.equal((extended[0] as { isPrivate: () => boolean }).isPrivate(), true, "INSTALLED_PROVIDER_NOT_PRIVATE");
   assert.deepEqual(contentApi.routes, [], "CONTENT_API_ROUTES_KEPT");

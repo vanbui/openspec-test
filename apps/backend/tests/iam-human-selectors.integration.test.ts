@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import path from "node:path";
 import { startAuthorizationHttpHarness } from "./helpers/strapi-http-harness";
 import { loadAnalystAssessmentOwnerLabels } from "../src/api/csrm-risk/services/risk-workflow";
-import { resolvePeople } from "../src/api/csrm-assessment-request/services/request-people";
+import { resolvePeople } from "../src/csrm/people/request-people";
 
 const harnessPromise = startAuthorizationHttpHarness();
 const USER = "api::idambox-user.idambox-user";

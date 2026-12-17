@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { createProposalJobRegistry, ProposalJobFailure, ProposalJobRegistryError, type ProposalJob, type ProposalJobReport } from "../../../csrm/ai/proposal-job-registry";
+import { activeAiJobs, activeOnKey, AI_PROPOSAL_GENERIC_FAILURE, AiJobError, AiJobFailure, defineAiJobs, mayRetryAiJob, type AiJob, type AiJobReport } from "../../../csrm/ai/ai-jobs";
 import { parseAnalystInstruction, InstructionShapeError, repeatsRequestorText, type InstructionSource, type SlotInstruction } from "../../../csrm/ai/analyst-instruction";
 import { AssessmentContextTooLargeError, REQUEST_FIELDS } from "../../../csrm/ai/assessment-context";
 import { buildAssessmentContextFor, failureAttachmentIds, failureAttachmentsEntry, resolveContextAttachments, type AssessmentContextStrapi, type ContextAttachmentReader, type QuestionnaireProposalSource, type ResolvedContextAttachment } from "../../../csrm/ai/assessment-context-loader";
@@ -7,15 +7,14 @@ import { aiPolicyRefusalMessage, evaluateAiDataPolicy, readAiDataPolicyConfigura
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { generationJobViewerFacts, resolveGenerationJobInitiators, type GenerationJobViewerFacts } from "../../../csrm/generation-job-viewer";
 import { foldItemStates } from "../../../csrm/ai/proposal-items";
-import { appendAiRunDecisions, completeAiRun, createRunningAiRun, failAiRun, parseRunDecisionsFor, parseRunProposalFor } from "../../csrm-ai-run/services/ai-run-record";
-import { latestAssessmentDraftJobForQuestionnaire } from "../../csrm-assessment/services/assessment-workflow";
+import { appendAiRunDecisions, completeAiRun, createRunningAiRun, failAiRun, parseRunDecisionsFor, parseRunProposalFor } from "../../../csrm/ai/ai-run-record";
+import { assessmentDraftJobActive } from "../../csrm-assessment/services/assessment-workflow";
 import { isAnsweredValue, type PreservationRow } from "./questionnaire-answer-preservation";
 import { activeQuestionnaireDefinition, getVisibleQuestionKeys, parseQuestionnaireDefinition, QuestionnaireDefinitionError, type QuestionnaireValue } from "./questionnaire-definition";
-import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
 import { appendGovernanceEvent, GovernanceLogError, questionTextSnapshot } from "./questionnaire-governance-log";
 import { withQuestionnaireGovernanceLock, type GovernanceStrapi } from "./questionnaire-governance-workflow";
 import { toQuestionnaireProposal, toQuestionRewriteProposal, type QuestionnaireAdapterContext } from "./questionnaire-proposal-adapter";
-import type { QuestionnaireDecisionEvent, QuestionnaireProposalOperation, QuestionnaireProposalV1 } from "./questionnaire-proposal-envelope";
+import type { QuestionnaireDecisionEvent, QuestionnaireProposalOperation, QuestionnaireProposalV1 } from "../../../csrm/ai/questionnaire-proposal-envelope";
 import { activeQuestionnaireProposalProviders, providerQuestionViews } from "./questionnaire-proposal-provider";
 import { ASSESSMENT_STAGE_REQUEST_STATUSES } from "./questionnaire-workflow";
 
@@ -23,7 +22,7 @@ import { ASSESSMENT_STAGE_REQUEST_STATUSES } from "./questionnaire-workflow";
  * Phase 15 questionnaire proposals and question rewrites as jobs (D-10, D-11, D-16, D-19, D-24, D-26, D-29; 15-RESEARCH §K).
  *
  * A human Security Analyst starts a questionnaire-wide proposal (`questionnaire:{id}`) or a rewrite of one question
- * (`question:{id}`), optionally with an instruction, and gets a job from the generic registry. The job:
+ * (`question:{id}`), optionally with an instruction, and gets a job (../../../csrm/ai/ai-jobs.ts). The job:
  *  1. re-checks the questionnaire's state (D-06) and fails, with no run, when it no longer allows a start;
  *  2. reads the AI data policy and fails, with nothing sent and no run, when it refuses (Phase 12 D-28);
  *  3. builds the context (a context over its bounds fails with CONTEXT_TOO_LARGE and no run, keeping the files it
@@ -60,7 +59,9 @@ export class QuestionnaireProposalWorkflowError extends Error {
 
 /** What a job carries beyond its key: the request it reads, and the analyst's validated instruction (null for none). */
 export type ProposalJobInput = { requestId: string; instruction: string | null };
-export type QuestionnaireProposalJob = ProposalJob<ProposalJobInput>;
+/** A questionnaire's job: a questionnaire-wide proposal, or the rewrite of one question. */
+type QuestionnaireProposalJobData = { operation: string; questionnaireId: string; questionId: string | null; input: ProposalJobInput };
+export type QuestionnaireProposalJob = AiJob<QuestionnaireProposalJobData>;
 
 /**
  * Who starts, reads or retries a proposal job: the resolved IdamBox User's documentId and, from the policy (13-03),
@@ -124,12 +125,6 @@ const STATE_REFUSALS: Readonly<Partial<Record<ProposalQuestionnaireState, { reas
   "assessment-started": { reason: "ASSESSMENT_STARTED", message: "Work on the assessment has started, so the questionnaire can no longer change." },
 });
 
-/* The draft registry's job for the questionnaire, read only for whether it is queued or running (never authorised on). */
-function draftJobActive(strapi: ProposalWorkflowStrapi, questionnaireId: string): boolean {
-  const latest = latestAssessmentDraftJobForQuestionnaire(strapi as never, questionnaireId, { analystDocumentId: "proposal-state", humanAnalyst: true });
-  return latest !== null && (latest.job.status === "queued" || latest.job.status === "running");
-}
-
 type LoadedQuestionnaire = { questionnaire: Row; request: Row; requestId: string };
 
 async function loadProposalQuestionnaire(strapi: ProposalWorkflowStrapi, questionnaireId: string): Promise<LoadedQuestionnaire | null> {
@@ -143,29 +138,33 @@ async function loadProposalQuestionnaire(strapi: ProposalWorkflowStrapi, questio
   return request && requestId ? { questionnaire, request, requestId } : null;
 }
 
-function stateOf(strapi: ProposalWorkflowStrapi, loaded: LoadedQuestionnaire, questionnaireId: string): ProposalQuestionnaireState {
+function stateOf(strapi: ProposalWorkflowStrapi, loaded: LoadedQuestionnaire, questionnaireId: string): Promise<ProposalQuestionnaireState> {
   return proposalQuestionnaireState(strapi, questionnaireId, loaded.questionnaire, loaded.request);
 }
 
 /**
  * D-06 for a caller that has already read the questionnaire (with its questions) and its request (with its assessment)
- * inside its own lock, such as the decision operation (15-07): the one state helper, with this process's draft job read.
+ * inside its own lock, such as the decision operation (15-07): the one state helper, with the questionnaire's draft job read.
  */
-export function proposalQuestionnaireState(strapi: ProposalWorkflowStrapi, questionnaireId: string, questionnaire: Row, request: Row): ProposalQuestionnaireState {
-  return deriveProposalQuestionnaireState({ questionnaire, request, questions: questionnaire.questions, draftJobActive: draftJobActive(strapi, questionnaireId) });
+export async function proposalQuestionnaireState(strapi: ProposalWorkflowStrapi, questionnaireId: string, questionnaire: Row, request: Row): Promise<ProposalQuestionnaireState> {
+  return deriveProposalQuestionnaireState({ questionnaire, request, questions: questionnaire.questions, draftJobActive: await assessmentDraftJobActive(strapi as never, questionnaireId) });
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
- * The registry, one per Strapi
+ * The jobs, on the platform runner
  * ------------------------------------------------------------------------------------------------------------------- */
 
-const registryByStrapi = new WeakMap<object, ReturnType<typeof createProposalJobRegistry<ProposalJobInput>>>();
-function registry(strapi: ProposalWorkflowStrapi) {
-  const existing = registryByStrapi.get(strapi as object);
-  if (existing) return existing;
-  const created = createProposalJobRegistry<ProposalJobInput>({ execute: (job, report) => executeProposalJob(strapi, job, report) });
-  registryByStrapi.set(strapi as object, created);
-  return created;
+const proposalJobs = defineAiJobs<QuestionnaireProposalJobData>({
+  type: "csrm-questionnaire-proposals",
+  genericFailure: AI_PROPOSAL_GENERIC_FAILURE,
+  execute: (strapi, job, report) => executeProposalJob(strapi as unknown as ProposalWorkflowStrapi, job, report),
+  savedResult: ({ runId }) => ({ runId }),
+});
+export const createQuestionnaireProposalJobHandler = proposalJobs.handler;
+
+/* The questionnaire's jobs that wait, run or ended within the hour. */
+async function jobsOf(strapi: ProposalWorkflowStrapi, questionnaireId: string): Promise<QuestionnaireProposalJob[]> {
+  return (await proposalJobs.on(strapi).current()).filter((job) => job.questionnaireId === questionnaireId);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -282,11 +281,11 @@ function logHasFreeSlot(questionnaire: Row, analystId: string): boolean {
 const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /* Any failure as the job keeps it: the closed failures of the loader, the adapter and the hosted providers by their own code. */
-function toProposalJobFailure(error: unknown): ProposalJobFailure {
-  if (error instanceof ProposalJobFailure) return error;
-  if (error instanceof AssessmentContextTooLargeError) return new ProposalJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
-  if (error instanceof QuestionnaireGenerationJobFailure && SAFE_CODE.test(error.code)) return new ProposalJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
-  return new ProposalJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
+function toProposalJobFailure(error: unknown): AiJobFailure {
+  if (error instanceof AiJobFailure) return error;
+  if (error instanceof AssessmentContextTooLargeError) return new AiJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
+  if (error instanceof AiJobFailure && SAFE_CODE.test(error.code)) return new AiJobFailure(error.code, error.safeMessage, error.attachmentDocumentIds);
+  return new AiJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
 }
 
 /* The adapter checks the model's output against the questionnaire the context was built from (15-05). */
@@ -306,25 +305,25 @@ function adapterContext(allowed: QuestionnaireAdapterContext["allowed"], source:
   };
 }
 
-async function executeProposalJob(strapi: ProposalWorkflowStrapi, job: QuestionnaireProposalJob, report: ProposalJobReport): Promise<{ runId: string }> {
+async function executeProposalJob(strapi: ProposalWorkflowStrapi, job: QuestionnaireProposalJob, report: AiJobReport): Promise<{ runId: string }> {
   const operation = job.operation as QuestionnaireProposalOperation;
   const rewrite = operation === "question-rewrite";
   const core = strapi as unknown as Core.Strapi;
   const loaded = await loadProposalQuestionnaire(strapi, job.questionnaireId);
-  if (!loaded || loaded.requestId !== job.input.requestId) throw new ProposalJobFailure("QUESTIONNAIRE_NOT_FOUND", "The questionnaire was not found.");
+  if (!loaded || loaded.requestId !== job.input.requestId) throw new AiJobFailure("QUESTIONNAIRE_NOT_FOUND", "The questionnaire was not found.");
   // 1. The state, the target and the run cap may have moved since the start: no run is created when one refuses.
-  const stateRefusal = STATE_REFUSALS[stateOf(strapi, loaded, job.questionnaireId)];
-  if (stateRefusal) throw new ProposalJobFailure(stateRefusal.reason, stateRefusal.message);
+  const stateRefusal = STATE_REFUSALS[await stateOf(strapi, loaded, job.questionnaireId)];
+  if (stateRefusal) throw new AiJobFailure(stateRefusal.reason, stateRefusal.message);
   let target: RewriteTarget | null = null;
   if (rewrite) {
     const resolved = rewriteTarget(loaded.questionnaire, String(job.questionId));
-    if ("refusal" in resolved) throw new ProposalJobFailure(resolved.refusal.reason ?? "QUESTION_NOT_FOUND", resolved.refusal.message);
+    if ("refusal" in resolved) throw new AiJobFailure(resolved.refusal.reason ?? "QUESTION_NOT_FOUND", resolved.refusal.message);
     target = resolved;
   }
-  if (await runLimitReached(strapi, job.questionnaireId)) throw new ProposalJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
+  if (await runLimitReached(strapi, job.questionnaireId)) throw new AiJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
   // 2. The AI data policy again, before anything is built or sent (Phase 12 D-28).
   const refusedByPolicy = policyRefusal(strapi, loaded.request);
-  if (refusedByPolicy) throw new ProposalJobFailure(refusedByPolicy.reason, refusedByPolicy.message);
+  if (refusedByPolicy) throw new AiJobFailure(refusedByPolicy.reason, refusedByPolicy.message);
   // 3. The context; one over its bounds fails before any run, keeping the files it counted (S-3).
   let built: Awaited<ReturnType<typeof buildAssessmentContextFor>>;
   try {
@@ -335,10 +334,10 @@ async function executeProposalJob(strapi: ProposalWorkflowStrapi, job: Questionn
   } catch (error) {
     throw toProposalJobFailure(error);
   }
-  if (built.policy.status === "refused") throw new ProposalJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
+  if (built.policy.status === "refused") throw new AiJobFailure(built.policy.reason ?? "AI_POLICY_NOT_CONFIGURED", aiPolicyRefusalMessage(built.policy) ?? "The request cannot be sent to the provider.");
   const source = built.questionnaireSource;
   const allowed = built.context.questionnaire;
-  if (!source || !allowed) throw new ProposalJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
+  if (!source || !allowed) throw new AiJobFailure("AI_PROPOSAL_FAILED", "The AI proposal failed safely.");
   const instructionSource = built.steering.source as InstructionSource;
   const providers = activeQuestionnaireProposalProviders();
   const provider = rewrite ? providers.rewrite : providers.proposals;
@@ -349,7 +348,7 @@ async function executeProposalJob(strapi: ProposalWorkflowStrapi, job: Questionn
     jobId: job.jobId, attempt: job.attempt, ...(job.input.instruction ? { instruction: job.input.instruction } : {}),
   });
   const runId = String(run.documentId);
-  report.recordRun(runId);
+  await report.recordRun(runId);
   try {
     // 5. The provider, outside any lock, and the one adapter.
     const markedNotes = (built.records.notes ?? []).map(({ sequence, body }) => ({ ref: `note-${sequence}`, body }));
@@ -359,7 +358,7 @@ async function executeProposalJob(strapi: ProposalWorkflowStrapi, job: Questionn
     if (target) {
       const targetId = target.documentId;
       const view = views.find(({ ref }) => allowed.refs.get(ref) === targetId);
-      if (!view) throw new ProposalJobFailure("QUESTION_REMOVED", "This question has been removed.");
+      if (!view) throw new AiJobFailure("QUESTION_REMOVED", "This question has been removed.");
       proposal = toQuestionRewriteProposal(await providers.rewrite.rewrite({ context: built.context, target: view, markedNotes, instruction: built.steering.instruction, instructionSource }), adapter);
     } else {
       proposal = toQuestionnaireProposal(await providers.proposals.propose({ context: built.context, questions: views, markedNotes, instruction: built.steering.instruction, instructionSource }), adapter);
@@ -426,9 +425,9 @@ async function completeProposalRun(strapi: ProposalWorkflowStrapi, completion: C
   const core = strapi as unknown as Core.Strapi;
   await withQuestionnaireGovernanceLock(strapi as unknown as GovernanceStrapi, job.questionnaireId, async () => {
     const current = await loadProposalQuestionnaire(strapi, job.questionnaireId);
-    if (!current) throw new ProposalJobFailure("QUESTIONNAIRE_NOT_FOUND", "The questionnaire was not found.");
-    if (await runLimitReached(strapi, job.questionnaireId)) throw new ProposalJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
-    const state = stateOf(strapi, current, job.questionnaireId);
+    if (!current) throw new AiJobFailure("QUESTIONNAIRE_NOT_FOUND", "The questionnaire was not found.");
+    if (await runLimitReached(strapi, job.questionnaireId)) throw new AiJobFailure("AI_PROPOSAL_RUN_LIMIT", RUN_LIMIT_MESSAGE);
+    const state = await stateOf(strapi, current, job.questionnaireId);
     const frozen = state === "draft-in-progress" || state === "assessment-started";
     const at = new Date().toISOString();
     const event = {
@@ -441,7 +440,7 @@ async function completeProposalRun(strapi: ProposalWorkflowStrapi, completion: C
     try {
       governanceLog = appendGovernanceEvent(current.questionnaire.governanceLog, event);
     } catch (error) {
-      if (error instanceof GovernanceLogError) throw new ProposalJobFailure("HISTORY_UNAVAILABLE", HISTORY_UNAVAILABLE_MESSAGE);
+      if (error instanceof GovernanceLogError) throw new AiJobFailure("HISTORY_UNAVAILABLE", HISTORY_UNAVAILABLE_MESSAGE);
       throw error;
     }
     if (!frozen && proposal.items.length > 0) await supersedeOlderRewrites(strapi, completion, at);
@@ -499,14 +498,11 @@ async function startProposalJob(input: StartInput, operation: QuestionnairePropo
   const body = parseProposalBody(input.body);
   const analystId = humanAnalyst(input);
   if (typeof input.questionnaireId !== "string" || !input.questionnaireId) throw new QuestionnaireProposalWorkflowError(404, "CSRM questionnaire was not found.");
-  let ownsReservation = false;
-  let reserved: QuestionnaireProposalJob | undefined;
-  try {
-    await withQuestionnaireGovernanceLock(input.strapi as unknown as GovernanceStrapi, input.questionnaireId, async () => {
+  const job = await withQuestionnaireGovernanceLock(input.strapi as unknown as GovernanceStrapi, input.questionnaireId, async (): Promise<QuestionnaireProposalJob> => {
       const loaded = typeof input.questionnaireId === "string" && input.questionnaireId ? await loadProposalQuestionnaire(input.strapi, input.questionnaireId) : null;
       if (!loaded) throw new QuestionnaireProposalWorkflowError(404, "CSRM questionnaire was not found.");
       if (raisedTheRequest(loaded.request, analystId)) throw new QuestionnaireProposalWorkflowError(403, "CSRM questionnaire AI proposals are denied on a request you raised.", "OWN_REQUEST");
-      const stateRefusal = STATE_REFUSALS[stateOf(input.strapi, loaded, input.questionnaireId)];
+      const stateRefusal = STATE_REFUSALS[await stateOf(input.strapi, loaded, input.questionnaireId)];
       if (stateRefusal) throw new QuestionnaireProposalWorkflowError(409, stateRefusal.message, stateRefusal.reason);
       if (questionId !== null) {
         const target = rewriteTarget(loaded.questionnaire, questionId);
@@ -517,25 +513,19 @@ async function startProposalJob(input: StartInput, operation: QuestionnairePropo
         throw new QuestionnaireProposalWorkflowError(400, "The instruction repeats the Requestor’s text, which the AI already reads.", "INSTRUCTION_REPEATS_REQUESTOR_TEXT");
       }
       const key = questionId === null ? `questionnaire:${input.questionnaireId}` : `question:${questionId}`;
-      const active = registry(input.strapi).activeFor(input.questionnaireId);
-      const existing = active.find((job) => job.key === key);
-      if (!existing) await assertRunCapacity(input.strapi, input.questionnaireId, active.length);
+      const jobs = await jobsOf(input.strapi, input.questionnaireId);
+      const existing = activeOnKey(jobs, key);
+      if (!existing) await assertRunCapacity(input.strapi, input.questionnaireId, activeAiJobs(jobs).length);
       const refusedByPolicy = policyRefusal(input.strapi, loaded.request);
       if (refusedByPolicy) throw new QuestionnaireProposalWorkflowError(409, refusedByPolicy.message, refusedByPolicy.reason);
       if (!logHasFreeSlot(loaded.questionnaire, analystId)) throw new QuestionnaireProposalWorkflowError(409, HISTORY_UNAVAILABLE_MESSAGE, "HISTORY_UNAVAILABLE");
-      ownsReservation = !existing;
-      reserved = existing ?? registry(input.strapi).enqueue({
-        key,
-        questionnaireId: input.questionnaireId, operation, questionId,
-        input: { requestId: loaded.requestId, instruction }, initiatingAnalystDocumentId: analystId,
-      }, true);
-    });
-  } catch (error) {
-    if (ownsReservation && reserved) registry(input.strapi).discardReserved(reserved.jobId);
-    throw error;
-  }
-  const job = reserved as QuestionnaireProposalJob;
-  registry(input.strapi).launchReserved(job.jobId);
+      // The job commits with this transaction, so a refused or failed start leaves none.
+      return existing ?? proposalJobs.on(input.strapi).enqueue({
+        key, initiatingAnalystDocumentId: analystId,
+        data: { questionnaireId: input.questionnaireId, operation, questionId, input: { requestId: loaded.requestId, instruction } },
+      }, jobs);
+  });
+  proposalJobs.on(input.strapi).wake();
   return projectedJob(input.strapi, job, humanAnalyst(input));
 }
 
@@ -567,7 +557,7 @@ type JobRequest = { strapi: ProposalWorkflowStrapi; jobId: string } & ProposalVi
  */
 async function accessibleJob(input: JobRequest): Promise<{ job: QuestionnaireProposalJob; analystId: string; loaded: LoadedQuestionnaire }> {
   const analystId = humanAnalyst(input);
-  const job = typeof input.jobId === "string" && input.jobId ? registry(input.strapi).get(input.jobId) : null;
+  const job = await proposalJobs.on(input.strapi).get(input.jobId);
   if (!job) throw new QuestionnaireProposalWorkflowError(404, "CSRM questionnaire AI proposal job was not found.");
   const loaded = await loadProposalQuestionnaire(input.strapi, job.questionnaireId);
   if (!loaded) throw new QuestionnaireProposalWorkflowError(404, "CSRM questionnaire AI proposal job was not found.");
@@ -595,31 +585,26 @@ export async function getQuestionnaireProposalJob(input: JobRequest): Promise<Ro
  */
 export async function retryQuestionnaireProposalJob(input: JobRequest): Promise<Row> {
   const { job, analystId } = await accessibleJob(input);
-  let retried: QuestionnaireProposalJob | undefined;
-  try {
-    await withQuestionnaireGovernanceLock(input.strapi as unknown as GovernanceStrapi, job.questionnaireId, async () => {
+  const retried = await withQuestionnaireGovernanceLock(input.strapi as unknown as GovernanceStrapi, job.questionnaireId, async (): Promise<QuestionnaireProposalJob> => {
       const current = await loadProposalQuestionnaire(input.strapi, job.questionnaireId);
       if (!current) throw new QuestionnaireProposalWorkflowError(404, "CSRM questionnaire was not found.");
-      const stateRefusal = STATE_REFUSALS[stateOf(input.strapi, current, job.questionnaireId)];
+      const stateRefusal = STATE_REFUSALS[await stateOf(input.strapi, current, job.questionnaireId)];
       if (stateRefusal) throw new QuestionnaireProposalWorkflowError(409, stateRefusal.message, stateRefusal.reason);
-      await assertRunCapacity(input.strapi, job.questionnaireId, registry(input.strapi).activeFor(job.questionnaireId).length);
-      if (!registry(input.strapi).mayRetry(job)) throw new QuestionnaireProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
+      const jobs = await jobsOf(input.strapi, job.questionnaireId);
+      await assertRunCapacity(input.strapi, job.questionnaireId, activeAiJobs(jobs).length);
+      if (!mayRetryAiJob(jobs, job)) throw new QuestionnaireProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
       const refusedByPolicy = policyRefusal(input.strapi, current.request);
       if (refusedByPolicy) throw new QuestionnaireProposalWorkflowError(409, refusedByPolicy.message, refusedByPolicy.reason);
+      // 16-REVIEW BE2-16: when this transaction fails, the failed job stays as it was, so it may still be retried.
       try {
-        retried = registry(input.strapi).retry(job.jobId, analystId, true);
+        return await proposalJobs.on(input.strapi).retry(job, analystId, jobs);
       } catch (error) {
-        if (error instanceof ProposalJobRegistryError) throw new QuestionnaireProposalWorkflowError(error.status, error.message);
+        if (error instanceof AiJobError) throw new QuestionnaireProposalWorkflowError(409, "Only a failed AI proposal job can be retried.");
         throw error;
       }
-    });
-  } catch (error) {
-    // 16-REVIEW BE2-16: the failed job stays as it was, so its failure is still read and it may be retried.
-    if (retried) registry(input.strapi).restoreFailed(job);
-    throw error;
-  }
-  registry(input.strapi).launchReserved((retried as QuestionnaireProposalJob).jobId);
-  return projectedJob(input.strapi, retried as QuestionnaireProposalJob, analystId);
+  });
+  proposalJobs.on(input.strapi).wake();
+  return projectedJob(input.strapi, retried, analystId);
 }
 
 
@@ -629,11 +614,11 @@ export async function retryQuestionnaireProposalJob(input: JobRequest): Promise<
 
 async function jobViewerFacts(strapi: ProposalWorkflowStrapi, job: QuestionnaireProposalJob, viewerId: string): Promise<GenerationJobViewerFacts> {
   const initiators = await resolveGenerationJobInitiators(strapi, [job.initiatingAnalystDocumentId]);
-  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewerId, canRetry: registry(strapi).mayRetry(job), initiators });
+  return generationJobViewerFacts({ initiatorDocumentId: job.initiatingAnalystDocumentId, viewerDocumentId: viewerId, canRetry: mayRetryAiJob(await jobsOf(strapi, job.questionnaireId), job), initiators });
 }
 
 /**
- * The job as an analyst reads it: never the registry's input or initiator field as such. `initiatedBy` names who started
+ * The job as an analyst reads it: never the stored job's input or initiator field as such. `initiatedBy` names who started
  * the job or its latest retry, resolved at read time, and `initiatedByViewer` whether that is the viewer (Phase 13 D-18,
  * as the generation job reads); `canRetry` is whether this viewer may retry it now. A CONTEXT_TOO_LARGE failure that kept
  * files names them by their current names (`failureAttachments`, Phase 14 D-33; S-3); any other job carries no such key.
@@ -661,24 +646,23 @@ export function projectQuestionnaireProposalJob(job: QuestionnaireProposalJob, v
 
 /** The questionnaire's queued and running proposal jobs as `analystId` reads them (15-09's proposals read). */
 export async function projectedActiveProposalJobs(strapi: ProposalWorkflowStrapi, questionnaireId: string, analystId: string): Promise<Row[]> {
-  const jobs = registry(strapi).activeFor(questionnaireId);
+  const jobs = await activeQuestionnaireProposalJobs(strapi, questionnaireId);
   const projected: Row[] = [];
   for (const job of jobs) projected.push(await projectedJob(strapi, job, analystId));
   return projected;
 }
 
-/** The questionnaire's queued and running proposal jobs in this process, oldest first (D-16; R-08-36). */
-export function activeQuestionnaireProposalJobs(strapi: ProposalWorkflowStrapi, questionnaireId: string): readonly QuestionnaireProposalJob[] {
-  return registry(strapi).activeFor(questionnaireId);
+/** The questionnaire's queued and running proposal jobs, oldest first (D-16). */
+export async function activeQuestionnaireProposalJobs(strapi: ProposalWorkflowStrapi, questionnaireId: string): Promise<readonly QuestionnaireProposalJob[]> {
+  return activeAiJobs((await proposalJobs.on(strapi).active()).filter((job) => job.questionnaireId === questionnaireId));
 }
 
 /**
- * The job once its current attempt has ended, as the registry holds it, or null when no such job is retained. For the
+ * The job once its current attempt has ended, or null when no such job is retained. For the
  * harness and in-process callers that must wait for a job; it authorises nothing, so no route may serve it.
  */
-export async function settledQuestionnaireProposalJob(strapi: ProposalWorkflowStrapi, jobId: string): Promise<QuestionnaireProposalJob | null> {
-  await registry(strapi).settled(jobId);
-  return registry(strapi).get(jobId);
+export function settledQuestionnaireProposalJob(strapi: ProposalWorkflowStrapi, jobId: string): Promise<QuestionnaireProposalJob | null> {
+  return proposalJobs.on(strapi).settled(jobId);
 }
 
-export { ProposalJobFailure };
+export { AiJobFailure };

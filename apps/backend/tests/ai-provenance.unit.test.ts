@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, applyAiFieldEdit, emptyRiskAiProvenance, fieldRunId, markEditedFields, markFieldsConfirmedFromRun, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, restoreSuggestionsOfRemovedImplementation, sourceCatalogueFromContextSummary } from "../src/api/csrm-assessment/services/ai-provenance";
-import { currentQuestionLabels, parseContextSummary, parseRunDecisions, parseRunProposal, projectAiRun } from "../src/api/csrm-ai-run/services/ai-run-record";
+import { ASSESSMENT_AI_FIELDS, RISK_AI_FIELDS, applyAiFieldEdit, emptyRiskAiProvenance, fieldRunId, markEditedFields, markFieldsConfirmedFromRun, parseAssessmentAiProvenance, parseRiskAiProvenance, projectAssessmentAiProvenance, projectRiskAiProvenance, proposedFieldsOf, reconcileSuggestion, restoreSuggestionsOfRemovedImplementation, sourceCatalogueFromContextSummary } from "../src/csrm/ai/ai-provenance";
+import { currentQuestionLabels, parseContextSummary, parseRunDecisions, parseRunProposal, projectAiRun } from "../src/csrm/ai/ai-run-record";
 import { buildAssessmentContext, type ContextSummaryV1 } from "../src/csrm/ai/assessment-context";
 import { uatALikeRecords } from "./fixtures/uat-a-like-context";
 

@@ -20,7 +20,7 @@ import { contestRiskCounts, type ContestCountFacts } from '@/features/contest-po
 import { participantRiskCardHref, riskCardId } from '@/features/risk-curation/risk-curation-domain';
 import { RiskTable } from './risk-table';
 import { riskTableColumns, type RiskTableLookups, type RiskTableRow } from './risk-table-columns';
-import { parseViewDefinition, presentView, riskTableRowFromRisk, type ResolvedView, type RiskTableViewDefinition } from './risk-table-view';
+import { parseRiskTableViewDefinition, presentView, riskTableRowFromRisk, type ResolvedView, type RiskTableViewDefinition } from './risk-table-view';
 
 /**
  * The participant projection's columns (17 D-25, D-26; 17.1 D-47; Phase 18's amendment to the participant read): the
@@ -86,7 +86,7 @@ function keptDefinition(memoryKey: string | null, offeredKeys: readonly string[]
   if (!memoryKey) return null;
   try {
     const raw = window.localStorage.getItem(memoryKey);
-    return raw ? parseViewDefinition(JSON.parse(raw), offeredKeys) : null;
+    return raw ? parseRiskTableViewDefinition(JSON.parse(raw), offeredKeys) : null;
   } catch {
     return null;
   }

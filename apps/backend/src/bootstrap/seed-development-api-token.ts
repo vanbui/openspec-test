@@ -1,6 +1,6 @@
 import type { Core } from "@strapi/strapi";
 
-import { developmentIdentityEnabled } from "../utils/development-identity-enabled";
+import { developmentIdentityEnabled } from "../platform/development-identity-enabled";
 
 export const DEVELOPMENT_API_TOKEN_NAME = "CSRM isolated development test token";
 

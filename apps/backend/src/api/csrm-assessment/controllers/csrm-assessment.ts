@@ -4,7 +4,7 @@ import { factories } from "@strapi/strapi";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { ACTIVE_RISK_FILTER, isActiveRisk } from "../../../csrm/active-risk";
 
-import { AssessmentDraftRegistryError } from "../services/assessment-draft-registry";
+import { AiJobError } from "../../../csrm/ai/ai-jobs";
 import {
   AssessmentDraftWorkflowError,
   assessmentEditability,
@@ -72,7 +72,7 @@ import { releasedDecisionsByRisk } from "../../../csrm/acceptance/released-decis
 import { resolveExportActor, sendExportError, sendExportFile } from "../../../csrm/exports/send-export";
 import { loadAnalystRequestSummaryFacts } from "../../csrm-assessment-request/services/request-summary-facts";
 import type { NotesStrapi } from "../../csrm-request-note/services/request-notes";
-import { loadAiProvenanceLookups } from "../services/ai-provenance";
+import { loadAiProvenanceLookups } from "../../../csrm/ai/ai-provenance";
 import { CSRM_ASSESSMENT_OPERATIONS } from "../operations";
 import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
 import { decideAiProposals as decideAiProposalsWorkflow } from "../services/ai-proposal-decisions";
@@ -463,9 +463,9 @@ export function assessmentControllerExtension({ strapi }: { strapi: unknown }) {
       if (retry) ctx.status = 202;
       return { data };
     } catch (error) {
-      if (error instanceof AssessmentDraftWorkflowError || error instanceof AssessmentDraftRegistryError) {
+      if (error instanceof AssessmentDraftWorkflowError || error instanceof AiJobError) {
         // IN-104: a retry the AI data policy refuses names its closed reason, as the enqueue does (D-28); 22-14 (ruling
-        // 17): so does a retry the registry refuses (ASSESSMENT_DRAFT_IN_PROGRESS, ASSESSMENT_STARTED).
+        // 17): so does a retry the job refuses (ASSESSMENT_DRAFT_IN_PROGRESS, ASSESSMENT_STARTED).
         return safeError(ctx, error.status, error.message, error.reason);
       }
       throw error;

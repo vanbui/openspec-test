@@ -2,7 +2,7 @@ import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { ExportForbiddenError } from "../../../csrm/exports/export-errors";
 import type { SecurityEventLogger } from "../../../csrm/audit/security-event-log";
 import { EXPORT_MEDIA_TYPES, resolveExportActor, sendExportError, sendExportFile, type ExportErrorContext } from "../../../csrm/exports/send-export";
-import { sendStoredFile, type DownloadContext } from "../../../csrm/files/send-stored-file";
+import { sendStoredFile, type DownloadContext } from "../../../platform/files/send-stored-file";
 import { RiskChangesError, saveRiskChanges } from "../../../csrm/risk-table/risk-changes";
 import { RiskChangesBodyError } from "../../../csrm/risk-table/risk-changes-body";
 import { parseRiskImportTable, RiskImportError } from "../../../csrm/risk-table/risk-import";

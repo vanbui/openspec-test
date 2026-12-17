@@ -1,8 +1,9 @@
 import 'server-only';
 import { createStrapiClient } from '@idambox/strapi-client';
+import { usableAccessToken } from '@idambox/web-auth/session-token';
 import type { paths } from './generated/schema';
 import { resolveRuntimeMode } from '@/lib/auth/runtime';
-import { privateAccessToken, readPrivateToken } from '@/lib/auth/session-adapter';
+import { readPrivateToken } from '@/lib/auth/session-adapter';
 
 export type LmsCredentials = Readonly<Record<string, string>>;
 export type LmsServerClientOptions = {
@@ -52,7 +53,7 @@ async function currentDevelopmentIdentity(): Promise<string | undefined> {
 export async function currentRequestCredentials(): Promise<LmsCredentials | undefined> {
   const mode = resolveRuntimeMode(process.env);
   if (mode === 'oidc') {
-    const token = privateAccessToken(await readPrivateToken());
+    const token = usableAccessToken(await readPrivateToken());
     return token ? { authorization: `Bearer ${token}` } : undefined;
   }
   if (mode === 'development') {

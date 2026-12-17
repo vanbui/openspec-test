@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Core } from "@strapi/strapi";
 import catalogue from "../src/bootstrap/idambox-csrm-role-function-api-catalogue.json";
 import { FIXTURE_APPLICATION_SLUGS } from "./helpers/lms-application-role-fixtures";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 const USER = "api::idambox-user.idambox-user";
 const SOURCE = "api::identity-source.identity-source";
@@ -47,10 +48,10 @@ before(async () => {
     throw new Error("JOURNEY_UNEXPECTED_REMOTE_CALL");
   };
   const { compileStrapi, createStrapi } = require("@strapi/strapi") as typeof import("@strapi/strapi");
-  const compiled = await compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, compileStrapi);
   assert.ok(compiled.distDir);
   compiledDir = compiled.distDir;
-  backendModule<typeof import("../src/bootstrap/boot-mode")>("bootstrap/boot-mode").markAdministrationBoot();
+  backendModule<typeof import("../src/platform/boot-mode")>("platform/boot-mode").markAdministrationBoot();
   backend = createStrapi(compiled);
   await backend.load();
   backend.cron.destroy();

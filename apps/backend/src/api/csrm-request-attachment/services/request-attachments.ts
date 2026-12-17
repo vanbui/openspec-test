@@ -8,11 +8,11 @@ import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES
 import { ExtractionBusyError, extractAttachmentText, type TextBearingType } from "../../../csrm/files/extraction";
 import { createRescanScheduler, type RescanOutcome, type RescanScheduler } from "../../../csrm/files/rescan-scheduler";
 import { selectMalwareScanner, type MalwareScanner, type ScanVerdict } from "../../../csrm/files/scanner";
-import { readVerifiedStoredFile } from "../../../csrm/files/send-stored-file";
+import { readVerifiedStoredFile } from "../../../csrm/files/read-stored-file";
 import { screenAttachment, type ScreenResult } from "../../../csrm/files/screen-attachment";
 import { AttachmentStorageError, createAttachmentStorage, type AttachmentStorageStrapi } from "../../../csrm/files/storage-port";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
-import { PERSON_FIELDS } from "../../csrm-assessment-request/services/request-people";
+import { PERSON_FIELDS } from "../../../csrm/people/request-people";
 import { authorPartFor, canUseRequestNotes } from "../../csrm-request-note/services/request-notes-policy";
 import { loadNotesRequest, type NotesRequest } from "../../csrm-request-note/services/request-notes";
 import {

@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node --check index.mjs",
     "typecheck": "node --check index.mjs",
-    "lint": "node ../../scripts/lms/check-package-boundaries.mjs --package packages/eslint-config",
-    "test": "node --test ../../scripts/lms/check-package-boundaries.test.mjs semantic-styles.test.mjs"
+    "lint": "node ../../scripts/check-package-boundaries.mjs --package packages/eslint-config",
+    "test": "node --test ../../scripts/check-package-boundaries.test.mjs semantic-styles.test.mjs"
   }
 }

@@ -30,13 +30,13 @@ import { activeRiskProposalJobs } from "../../../csrm/ai/risk-proposals/risk-pro
 import { openRiskProposalSummary } from "../../../csrm/ai/risk-proposals/risk-proposals-read";
 import type { Knex } from "knex";
 
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import type { StageRecordingStrapi } from "../../../csrm/stage-history/stage-recorder";
 import { readNotificationsOnReversal } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotificationEvent, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { assertAssignedAnalyst, AssignedAnalystRefusal, type EligibilityUser } from "../../csrm-assessment-request/services/request-assignment-policy";
-import { mayRespondOn, participantsOf, participationFactsFrom, participationOf } from "./assessment-participation";
+import { mayRespondOn, participantsOf, participationFactsFrom, participationOf } from "../../../csrm/assessment-participation";
 import { carryForwardDraft, parseResponseDraft, responseDraftOwnerIds } from "./response-drafts";
 import type { AnalystResponseStageFacts } from "./assessment-scope";
 import { isReleasedAssessment } from "./released-assessment-read";
@@ -396,7 +396,7 @@ export async function readReleaseForResponseReadiness(strapi: DocumentReader, in
     assignedAnalystId: input.assignedAnalystId,
     eligibleOwnerIds: await eligibleOwnerIdsOf(strapi, owners),
     openAiProposals: (await openRiskProposalSummary(strapi as never, input.assessmentDocumentId)).openCount,
-    aiJobRunning: activeRiskProposalJobs(strapi as never, input.assessmentDocumentId).length > 0,
+    aiJobRunning: (await activeRiskProposalJobs(strapi as never, input.assessmentDocumentId)).length > 0,
     responseRoundOpen: input.responseRoundOpen,
     acceptanceRoundOpen: input.acceptanceRoundOpen,
     undecidedFromEarlierRounds: (await loadResponseDecisionFacts(strapi, input.assessmentDocumentId)).closedRoundsUndecidedCount,

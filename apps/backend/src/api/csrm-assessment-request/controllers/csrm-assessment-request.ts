@@ -21,7 +21,7 @@ import {
   projectPerson,
   projectRequestorAssignment,
   resolvePeople,
-} from "../services/request-people";
+} from "../../../csrm/people/request-people";
 import { createReviewQueueRepository } from "../services/review-queue-repository";
 import { utcToday } from "../../../csrm/insights/utc-date";
 import { activeQuestionnaireGenerationRequestIds } from "../../csrm-questionnaire/services/questionnaire-generation-workflow";
@@ -196,11 +196,11 @@ export default factories.createCoreController(
           /*
            * Each queue is a database predicate (review-queue-repository.ts), so
            * the page and its total are exact at any volume. Only the two queues
-           * that read active questionnaire generation take the registry's
+           * that read active questionnaire generation take the active jobs'
            * bounded snapshot; a snapshot beyond its bound fails closed.
            */
           const activeIds = reviewQuery.bucket === "generation-in-progress" || reviewQuery.bucket === "requires-attention"
-            ? activeQuestionnaireGenerationRequestIds(strapi as never)
+            ? await activeQuestionnaireGenerationRequestIds(strapi as never)
             : [];
           const repository = createReviewQueueRepository(strapi);
           /*

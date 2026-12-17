@@ -34,10 +34,10 @@ import type { Knex } from "knex";
 
 import { isActiveRisk } from "../../../csrm/active-risk";
 import { isEligiblePerson } from "../../../csrm/people/eligible-person";
-import { registeredSourceServiceUserDocumentIds } from "../../../iam/identity/source-principal";
+import { registeredSourceServiceUserDocumentIds } from "../../../platform/source-services";
 import { isHumanSecurityAnalyst } from "../../../policies/csrm-authorization";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
-import { resolvePeople, type Person, type RequestPeopleStrapi } from "../../csrm-assessment-request/services/request-people";
+import { resolvePeople, type Person, type RequestPeopleStrapi } from "../../../csrm/people/request-people";
 import { readNotificationsOnActing } from "../../csrm-notification/services/notification-repository";
 import { notify, type NotifyStrapi } from "../../csrm-notification/services/notification-service";
 import { CSRM_ASSESSMENT_OPERATIONS } from "../operations";
@@ -48,7 +48,7 @@ import {
   participationOf,
   type ParticipantPart,
   type ParticipationFacts,
-} from "./assessment-participation";
+} from "../../../csrm/assessment-participation";
 import { findReadableAssessment, isReleasedAssessment, type ReadableAssessment } from "./released-assessment-read";
 import { assertEligiblePersonOwner, assertEligibleRiskOwner } from "./risk-owner-nomination";
 import { projectResponseRound, type OpenResponseRound } from "./response-rounds";

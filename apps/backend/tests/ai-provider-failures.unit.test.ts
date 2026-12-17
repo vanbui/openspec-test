@@ -6,9 +6,8 @@ import { buildAssessmentContext } from "../src/csrm/ai/assessment-context";
 import { uatALikeRecords } from "./fixtures/uat-a-like-context";
 
 import { openaiCompatibleAssessmentDraftProvider } from "../src/api/csrm-assessment/services/openai-compatible-assessment-draft-provider";
-import { AssessmentDraftJobFailure } from "../src/api/csrm-assessment/services/assessment-draft-registry";
+import { AiJobFailure } from "../src/csrm/ai/ai-jobs";
 import { openaiCompatibleQuestionnaireGenerationProvider } from "../src/api/csrm-questionnaire/services/openai-compatible-questionnaire-generation-provider";
-import { QuestionnaireGenerationJobFailure } from "../src/api/csrm-questionnaire/services/questionnaire-generation-registry";
 import { startFakeOpenAiCompatibleServer } from "./helpers/fake-openai-compatible-server";
 import { questionnaireContextFixture } from "./helpers/questionnaire-context-fixture";
 
@@ -38,7 +37,7 @@ function setConfig(baseURL: string, timeout: number): void {
   } : undefined } } as never;
 }
 
-function assertSafeFailure(error: unknown, Failure: typeof QuestionnaireGenerationJobFailure | typeof AssessmentDraftJobFailure, code: string, baseURL: string, model: string, upstreamText: string): boolean {
+function assertSafeFailure(error: unknown, Failure: typeof AiJobFailure, code: string, baseURL: string, model: string, upstreamText: string): boolean {
   assert.ok(error instanceof Failure);
   assert.equal(error.code, code);
   assert.match(error.code, /^[A-Z][A-Z0-9_]{0,63}$/);
@@ -55,7 +54,7 @@ async function assertQuestionnaireFailure(failure: FailureCase): Promise<void> {
     try {
       setConfig(server.baseURL, failure.name === "timeout" ? 150 : 1_000);
       await assert.rejects(() => openaiCompatibleQuestionnaireGenerationProvider.generate(questionnaireContext), (error: unknown) =>
-        assertSafeFailure(error, QuestionnaireGenerationJobFailure, failure.code, server.baseURL, "questionnaire-model", failure.response.rawBody ?? failure.response.body ?? ""));
+        assertSafeFailure(error, AiJobFailure, failure.code, server.baseURL, "questionnaire-model", failure.response.rawBody ?? failure.response.body ?? ""));
       if (failure.singleRequest) assert.equal(server.requests.length, 1);
     } finally { await server.close(); }
   } finally { globalThis.strapi = originalStrapi; }
@@ -69,7 +68,7 @@ async function assertAssessmentFailure(failure: FailureCase): Promise<void> {
     try {
       setConfig(server.baseURL, failure.name === "timeout" ? 150 : 1_000);
       await assert.rejects(() => openaiCompatibleAssessmentDraftProvider.generate({ context: assessmentContext, records: assessmentRecords }), (error: unknown) =>
-        assertSafeFailure(error, AssessmentDraftJobFailure, failure.code, server.baseURL, "assessment-model", failure.response.rawBody ?? body ?? ""));
+        assertSafeFailure(error, AiJobFailure, failure.code, server.baseURL, "assessment-model", failure.response.rawBody ?? body ?? ""));
       if (failure.singleRequest) assert.equal(server.requests.length, 1);
     } finally { await server.close(); }
   } finally { globalThis.strapi = originalStrapi; }

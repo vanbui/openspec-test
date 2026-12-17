@@ -75,8 +75,8 @@ async function main() {
   const seamFile = path.join(dist, seamModule);
   await assertInside(dist, seamFile);
   seam = installLoaderSeam(Module, seamFile, seamExport);
-  // The existing administration boot mode: no automatic seeds and no background workers (src/bootstrap/boot-mode.ts).
-  require(path.join(dist, 'src/bootstrap/boot-mode.js')).markAdministrationBoot();
+  // The existing administration boot mode: no automatic seeds and no background workers (src/platform/boot-mode.ts).
+  require(path.join(dist, 'src/platform/boot-mode.js')).markAdministrationBoot();
 
   const memory = [];
   const sampleMemory = (phase) => memory.push({ elapsedMs: performance.now() - bootStart, phase: phase.value, rssMiB: process.memoryUsage.rss() / MiB });

@@ -1,10 +1,11 @@
 import { CSRM_AI_PROVIDER_MODE, type CsrmAiProviderMode } from "../../ai-provider-selection";
-import { CsrmAiProviderError, readCsrmAiOperationConfig, requestJsonCompletion } from "../../openai-compatible-client";
+import { CompletionProviderError, requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";
+import { readCsrmAiOperationConfig } from "../operation-config";
 import { withProviderCallSlot } from "../provider-call-limit";
 import { CONSEQUENCES, LIKELIHOODS, type Consequence, type Likelihood } from "../../risk-scale";
 import type { SlotInstruction } from "../analyst-instruction";
 import type { AssessmentContext } from "../assessment-context";
-import { ProposalJobFailure } from "../proposal-job-registry";
+import { AiJobFailure } from "../ai-jobs";
 import { residualReassessmentSystemInstructions, residualReassessmentWireSchema, type ResidualContextAllowed, type ResidualTargetControl, type ResidualTargetRisk } from "./residual-reassessment";
 
 /*
@@ -120,10 +121,10 @@ export const deterministicResidualReassessmentProvider: ResidualReassessmentProv
 
 export const RESIDUAL_REASSESSMENT_TASK = "Reassess the residual risk of the target risks below, as one JSON object.";
 
-function providerFailure(error: unknown): ProposalJobFailure {
-  if (error instanceof ProposalJobFailure) return error;
-  if (error instanceof CsrmAiProviderError) return new ProposalJobFailure(error.code, error.safeMessage);
-  return new ProposalJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+function providerFailure(error: unknown): AiJobFailure {
+  if (error instanceof AiJobFailure) return error;
+  if (error instanceof CompletionProviderError) return new AiJobFailure(error.code, error.safeMessage);
+  return new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
 }
 
 export const openAiCompatibleResidualReassessmentProvider: ResidualReassessmentProvider = {

@@ -36,7 +36,7 @@ import { requireAppetite } from "../../../csrm/acceptance/decision-sequence";
 import { criteriaAppetite, criteriaFor } from "../../../csrm/configuration/round-criteria";
 import { executiveApproverRequired, riskAppetite, scaleLabel, type RiskAppetite } from "../../../csrm/risk-scale";
 import { loadOpenAcceptanceRound } from "./acceptance-round-fact";
-import { isRegisteredSourceServiceUser } from "../../../iam/identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../../platform/source-services";
 import { updateRiskWithinMutation, type RiskWorkflowStrapi } from "../../csrm-risk/services/risk-workflow";
 import { withRequestLock, type RequestLockStrapi } from "../../csrm-assessment-request/services/request-lock";
 import { AssessmentWorkflowError, loadRiskEditDescriptor, withMutableAssessmentMutation, type AssessmentActor } from "./assessment-workflow";

@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
-import { registerKeycloakAuthStrategy } from './platform/keycloak-auth-strategy';
+import { registerKeycloakAuthStrategy } from './keycloak/auth-strategy';
 import { registerScimRoutes } from './iam/scim/routes';
-import { isAdministrationBoot } from './bootstrap/boot-mode';
+import { isAdministrationBoot } from './platform/boot-mode';
 import { seedCsrmData } from './bootstrap/seed-csrm-data';
 import { seedIamData } from './bootstrap/seed-iam-data';
 import { disableUsersPermissionsRegistration } from './bootstrap/disable-users-permissions-registration';
@@ -27,7 +27,7 @@ import { csrmEmailBootWarning } from './csrm/email/email-config';
 import { emailSender } from './csrm/email/email-sender';
 import { isApplicationEnabled } from './platform/application-config';
 import { APPLICATION_SLUGS } from './platform/application-slugs';
-import { developmentIdentityEnabled } from './utils/development-identity-enabled';
+import { developmentIdentityEnabled } from './platform/development-identity-enabled';
 
 /* Phase 20 (20-14; D-26; F-B13): the reminder settings register() reads, kept for bootstrap(). */
 const reminderSettings = new WeakMap<object, CsrmReminderSettings>();
@@ -35,7 +35,7 @@ import { assertCsrmAiConfiguration } from './csrm/ai-config-validation';
 import { assertAttachmentConfiguration } from './csrm/files/attachment-config';
 import { registerPrivateStorage } from './platform/files/register-storage';
 import { createPrivateLocalProvider } from './platform/files/private-local-provider';
-import { reconcileInterruptedAiRuns, scheduleDeferredAiRunReconciliation, type DeferredAiRunReconciliation } from './api/csrm-ai-run/services/ai-run-record';
+import { reconcileInterruptedAiRuns, scheduleDeferredAiRunReconciliation, type DeferredAiRunReconciliation } from './csrm/ai/ai-run-record';
 import { startAttachmentRescans, stopAttachmentRescans } from './api/csrm-request-attachment/services/request-attachments';
 import { startTreatmentEvidenceRescans, stopTreatmentEvidenceRescans } from './api/csrm-treatment-evidence/services/treatment-evidence';
 import { registerIdamboxUserProvisioning } from './keycloak/register-idambox-user-provisioning';
@@ -55,7 +55,13 @@ import { createIamJobHandler } from './iam/keycloak-sync/job-handler';
 import { createWritingFeedbackHandler } from './lms/writing/feedback-handler';
 import { createVideoDeleteHandler, createVideoUploadHandler, registerVideoUploadTrigger } from './lms/media/video-upload';
 import { composeProductionJobs } from './platform/jobs/production-registry';
-import { startJobWorker, stopJobWorker } from './platform/jobs/lifecycle';
+import { startJobLane, startJobWorker, stopJobWorker } from './platform/jobs/lifecycle';
+import { CSRM_AI_JOB_LANE } from './csrm/ai/ai-jobs';
+import { aiProviderCallLimit } from './csrm/ai/data-policy';
+import { createRiskProposalJobHandler } from './csrm/ai/risk-proposals/risk-proposal-workflow';
+import { createAssessmentDraftJobHandler } from './api/csrm-assessment/services/assessment-workflow';
+import { createQuestionnaireGenerationJobHandler } from './api/csrm-questionnaire/services/questionnaire-generation-workflow';
+import { createQuestionnaireProposalJobHandler } from './api/csrm-questionnaire/services/questionnaire-proposals-workflow';
 import { startPasswordSetupDispatcher, stopPasswordSetupDispatcher } from './iam/password-setup/dispatcher';
 import { loadConfigurationStore } from './api/csrm-configuration-setting/services/configuration-settings';
 import { registerRoleChangeRecording } from './csrm/configuration/register-role-change-recording';
@@ -212,8 +218,12 @@ export default {
     // work. With neither eligible there is no worker; with one, the runner defers the other's ineligible work without
     // charging an attempt.
     const jobs = composeProductionJobs(strapi, [createIamJobHandler(strapi), createWritingFeedbackHandler(strapi),
-      createVideoUploadHandler(strapi), createVideoDeleteHandler(strapi)]);
+      createVideoUploadHandler(strapi), createVideoDeleteHandler(strapi), createQuestionnaireGenerationJobHandler(strapi),
+      createQuestionnaireProposalJobHandler(strapi), createAssessmentDraftJobHandler(strapi), createRiskProposalJobHandler(strapi)]);
     if (jobs.eligible) startJobWorker(strapi, process.env, { registry: jobs.registry });
+    // CSRM's AI jobs run on their own workers, as many as the AI provider calls allowed at once, so a long call holds up
+    // neither identity work nor LMS feedback.
+    if (jobs.laneEligible(CSRM_AI_JOB_LANE)) startJobLane(strapi, CSRM_AI_JOB_LANE, aiProviderCallLimit(), process.env, { registry: jobs.registry });
     // D-13: every start re-scans every quarantined attachment once, then on the backoff. It runs after the boot rather
     // than holding it up, so a scanner that is down never delays a start; destroy() stops it. WR-102: nothing it does
     // can end the process, so a failure is one error line and the files wait for the next start.

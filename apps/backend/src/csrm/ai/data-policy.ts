@@ -1,3 +1,4 @@
+import { isDevelopmentRuntime } from "../../platform/development-runtime";
 import { storedSettingValue } from "../configuration/configuration-store";
 
 export const DATA_CLASSIFICATIONS = ["Public", "Internal", "Restricted", "Critical Infrastructure Sensitive"] as const;
@@ -21,10 +22,6 @@ export class AiDataPolicyConfigurationError extends Error {
 
 export function isDataClassification(value: unknown): value is DataClassification {
   return typeof value === "string" && DATA_CLASSIFICATIONS.includes(value as DataClassification);
-}
-
-export function isDevelopmentRuntime(env: { NODE_ENV?: string; CSRM_ENVIRONMENT?: string } = process.env): boolean {
-  return env.NODE_ENV === "development" && env.CSRM_ENVIRONMENT === "development";
 }
 
 /** The classification an unclassified request takes until the Admin records another (12 D-27; never Public). */

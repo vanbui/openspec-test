@@ -59,7 +59,7 @@ const before = new Map([...CLEARED, ...Object.keys(PINNED), "IDAMBOX_PRIVATE_LOC
 assert.equal(process.env[CANARY], undefined, "THE_CANARY_IS_ALREADY_SET");
 process.env.ENV_PATH = scratchEnvironmentFile;
 
-const harnessPromise = startAuthorizationHttpHarness();
+const harnessPromise = startAuthorizationHttpHarness({ freshDatabase: true });
 let closed = false;
 async function closeOnce(): Promise<void> {
   if (closed) return;

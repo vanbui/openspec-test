@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-30
 - **Supersedes:** the production refusal and the empty capability grant in [ADR 0003](0003-production-only-keycloak-oidc-sign-in.md)
-- **Code:** `apps/backend/src/keycloak/`, `apps/backend/src/middlewares/csrm-keycloak-identity.ts`, `apps/backend/src/api/csrm-current-user/`, `apps/csrm/src/lib/auth/`, `apps/csrm/src/lib/capabilities/strapi-capabilities.ts`, `apps/csrm/src/lib/api/transport/`, `apps/csrm/proxy.ts`, `docker/keycloak/import/idambox-realm.json`
+- **Code:** `apps/backend/src/keycloak/`, `apps/backend/src/api/csrm-current-user/`, `apps/csrm/src/lib/auth/`, `apps/csrm/src/lib/capabilities/strapi-capabilities.ts`, `apps/csrm/src/lib/api/transport/`, `apps/csrm/proxy.ts`, `docker/keycloak/import/idambox-realm.json`
 
 ## Context
 

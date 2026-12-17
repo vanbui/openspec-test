@@ -1,4 +1,5 @@
-import { isDevelopmentRuntime, parseClassificationCeiling, AiDataPolicyConfigurationError } from "./ai/data-policy";
+import { isDevelopmentRuntime } from "../platform/development-runtime";
+import { parseClassificationCeiling, AiDataPolicyConfigurationError } from "./ai/data-policy";
 
 export class CsrmAiConfigurationError extends Error {
   constructor(message: string) {

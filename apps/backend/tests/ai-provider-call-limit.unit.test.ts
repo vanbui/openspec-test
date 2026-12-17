@@ -103,6 +103,6 @@ test("each of CSRM's six provider calls runs inside the slot, and the client lms
     calls += all.length;
   }
   assert.equal(calls, 6, "CSRM_HAS_SIX_PROVIDER_CALLS");
-  const client = readFileSync(path.join(SOURCE_ROOT, "csrm/openai-compatible-client.ts"), "utf8");
+  const client = readFileSync(path.join(SOURCE_ROOT, "platform/ai/openai-compatible-client.ts"), "utf8");
   assert.doesNotMatch(client, /provider-call-limit|withProviderCallSlot/, "THE_SHARED_CLIENT_IS_BOUNDED");
 });

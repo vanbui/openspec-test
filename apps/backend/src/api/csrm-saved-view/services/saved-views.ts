@@ -9,7 +9,7 @@ import {
   serialiseRiskTableViewDefinition,
   type RiskTableViewDefinition,
   type RiskTableViewKey,
-} from "../../../csrm/risk-table/risk-table-view";
+} from "@idambox/risk-table-view";
 import type { ConflictReason } from "../../../csrm/conflict-reasons";
 import { writeConfigurationChanges } from "../../csrm-configuration-change/services/change-log";
 import {
@@ -207,7 +207,7 @@ const REGISTER_VIEW_FILTER_KEYS: ReadonlySet<string> = new Set(FILTER_AND_SORT_K
 
 function parseRegisterViewDefinition(raw: unknown): RiskTableViewDefinition | null {
   if (!isRecord(raw)) return null;
-  const envelope = parseRiskTableViewDefinition({ ...raw, sort: [], filters: [] }, { offeredKeys: offeredKeysFor("risk-register") });
+  const envelope = parseRiskTableViewDefinition({ ...raw, sort: [], filters: [] }, offeredKeysFor("risk-register"));
   if (envelope === null || !Array.isArray(raw.sort) || !Array.isArray(raw.filters)) return null;
   const sort = raw.sort.slice(0, 1).filter((entry): entry is { key: string; direction: "asc" | "desc" } => isRecord(entry)
     && Object.keys(entry).length === 2 && typeof entry.key === "string" && (RISK_REGISTER_SORT_FIELDS as readonly string[]).includes(entry.key)
@@ -233,7 +233,7 @@ function parseRegisterViewDefinition(raw: unknown): RiskTableViewDefinition | nu
 function parseDefinitionFor(viewKey: RiskTableViewKey, raw: unknown): RiskTableViewDefinition | null {
   return viewKey === "risk-register"
     ? parseRegisterViewDefinition(raw)
-    : parseRiskTableViewDefinition(raw, { offeredKeys: offeredKeysFor(viewKey) });
+    : parseRiskTableViewDefinition(raw, offeredKeysFor(viewKey));
 }
 
 /** The comparison form of a name: trimmed, NFC, lower case (the uniqueness rule's "ignoring case"). */

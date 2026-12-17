@@ -1,5 +1,5 @@
 import type { Core } from "@strapi/strapi";
-import { isRegisteredSourceServiceUser } from "../identity/source-principal";
+import { isRegisteredSourceServiceUser } from "../../platform/source-services";
 import { KeycloakAdminClient } from "../../keycloak/admin-client";
 import { readKeycloakProvisioningConfig } from "../../keycloak/config";
 

@@ -36,6 +36,16 @@ Plan: —
 Status: Awaiting next milestone
 Last activity: 2026-12-15 — Milestone v2.0 completed and archived
 
+**Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 4 is complete on the working branch. It moved shared code for design reasons only: no operation, grant, content type or response changed. The summaries and the decision list are in `.planning/workstreams/platform/phases/04-architecture/`.
+
+- **Import direction:** backend code imports in one direction: `utils/`, then `platform/`, then identity (`iam/`, `keycloak/`), then products, and `csrm/` and `lms/` never import each other (`docs/adr/0013-backend-import-direction.md`). `pnpm boundaries` fails on a new import against it and on a stale entry in `scripts/boundaries/known-violations.json`, which may only shrink. CI runs it.
+- **Backend tests:** a harness file copies a seeded database instead of seeding its own, and an unchanged backend compiles once. A test of a schema or the first start asks for `freshDatabase: true`. Two processes can't share one database file.
+- **Moved out of `api/` (A6, approved for Dylan on 2026-12-17):** request people to `csrm/people/request-people.ts`, the risk history to `csrm/risk-history.ts`, the questionnaire proposal envelope, the AI run record and the AI provenance to `csrm/ai/`, and assessment participation to `csrm/assessment-participation.ts`. Its repository stays in `api/`.
+- **To `platform/`:** the spreadsheets, the OpenAI-compatible client (`platform/ai/`) and the storage provider (`platform/files/`).
+- **AI jobs** are stored platform jobs. A job cut off by a restart runs once more; one that fails on its own waits for an analyst, as before.
+- **Web:** the risk table view's grid and export logic is the `@idambox/risk-table-view` package. The import, generation-job and person-batch screens share their state through `use-import-flow`, `use-generation-job` and `use-person-batch`; their markup is unchanged. `TREATMENT_REPORT_DUE_WINDOW_DAYS` is now `ALERT_DUE_SOON_WINDOW_DAYS`, and `pnpm unused` fails on a second name for an export.
+- **Known intermittent:** `e2e/exports-and-imports.spec.ts:470` on mobile sometimes fails an axe contrast check on the import's first step (Phase 3 saw it too).
+
 **Shared platform notice (2026-12-17, from the platform workstream):** platform Phase 3 fixed or accepted every Phase 2 finding. It changes the shared platform on the working branch. No content type, grant or JSON operation changed. The summaries are in `.planning/workstreams/platform/phases/03-hardening/`.
 
 - **Uploads:** `global::multipart-boundary` answers 415, 413 or 401 before a body is kept. A new route that takes a file must be added to `UPLOAD_ROUTES` (`apps/backend/README.md`, "Upload routes").

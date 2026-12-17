@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readApprovedTestDetailOperation, readApprovedPhase16Operations, readApprovedPhase17Operations, readApprovedPhase17Grants, readApprovedPhase19Operations, readApprovedPhase20Operations, readApprovedPhase21Operations, readServedPhase21Operations, approvedExamOperations, approvedExamMediaOperations } from "./helpers/lms-endpoint-runtime";
+import { lmsOperations as approvedLmsOperations, operationKey } from "./helpers/lms-endpoint-runtime";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -44,36 +44,11 @@ const webDir = path.join(repositoryDir, "apps", "csrm");
 const inventoryFilename = path.join(repositoryDir, "docs", "references", "served-operations.json");
 const catalogueFilename = "idambox-csrm-role-function-api-catalogue.json";
 const WRITE_COMMAND = "SERVED_OPERATIONS_WRITE=1 pnpm --filter @idambox/backend served-operations:write";
-const lmsLedger = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-endpoint-contract.md"), "utf8")
-  .match(/```json\n([\s\S]*?)\n```/)![1]) as { operations: JsonObject[] };
-const lmsOperations = new Map(lmsLedger.operations.filter(row => row.path.startsWith("/api/v1/lms/"))
-  .map(row => [`${row.method}:${row.path}`, row]));
-const membership = JSON.parse(readFileSync(path.join(repositoryDir, "docs/contract-gaps/lms-shell-membership.md"), "utf8")
-  .match(/```json\n([\s\S]*?)\n```/)![1]).operations[0] as JsonObject;
-assert.equal(membership.operationKey, "GET:/api/v1/lms/me/membership");
-lmsOperations.set(membership.operationKey, { row: "membership", method: membership.method,
-  path: membership.wirePath, specPath: membership.path, operationId: membership.operationId,
-  role: membership.functionAPI.roleIds, functionAPI: membership.functionAPI.id, ownerPlan: "05-04" });
-const testDetail = readApprovedTestDetailOperation();
-const testDetailKey = testDetail ? `${testDetail.method}:${testDetail.path}` : null;
-if (testDetail && testDetailKey) lmsOperations.set(testDetailKey, testDetail);
-for (const exam of [...approvedExamOperations, ...approvedExamMediaOperations]) lmsOperations.set(`${exam.method}:${exam.path}`, exam);
-// lms-phase-16-student-clarity item 2: the approved practice topic catalogue, read through the same checker.
-const phase16Keys = new Set<string>();
-for (const row of readApprovedPhase16Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
-// lms-phase-17 records: the approved Tutor reads and the amendment, read through the same checker.
-for (const row of readApprovedPhase17Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
-// lms-phase-19-timetable-attendance items 3 to 6, read through the same checker.
-for (const row of readApprovedPhase19Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
-// lms-phase-20-families-consent items 4 and 7 to 9, read through the same checker.
-for (const row of readApprovedPhase20Operations() as JsonObject[]) { const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase16Keys.add(key); }
-const examKeys = new Set([...approvedExamOperations, ...approvedExamMediaOperations].map(exam => `${exam.method}:${exam.path}`));
-const phase21Keys = new Set<string>();
-const phase21ServedKeys = new Set(readServedPhase21Operations().map(row => `${row.method}:${row.path}`));
-for (const row of readApprovedPhase21Operations() as JsonObject[]) {
-  const key = `${row.method}:${row.path}`; lmsOperations.set(key, row); phase21Keys.add(key);
-}
-const isPublicLms = (key: string): boolean => lmsOperations.get(key)?.role.includes("public") === true;
+/** The approved LMS operations by catalogue URL. The platform's access operation is not under /lms, so it is graded with the rest. */
+const lmsOperations = new Map(approvedLmsOperations.filter(row => row.access !== "platform").map(row => [operationKey(row), row]));
+const secondGrants = (JSON.parse(readFileSync(path.join(repositoryDir, "scripts/contract/lms-register.json"), "utf8")) as {
+  secondGrants: { id: string; url: string }[] }).secondGrants;
+const isPublicLms = (key: string): boolean => ["public", "exam"].includes(lmsOperations.get(key)?.access ?? "");
 const HTTP_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const IAM_SCIM_RESERVATIONS = [
   "GET:/scim/v2/Users", "POST:/scim/v2/Users",
@@ -417,11 +392,7 @@ async function observeResponder(harness: AuthorizationHttpHarness, mountedPath: 
 
 function specOnlyReason(key: string, operationId: string, pluginRoutes: readonly MountedPluginRoute[]): string | null {
   if (key.includes(":/api/v1/lms/")) {
-    const row = lmsOperations.get(key);
-    if (phase21Keys.has(key)) return !phase21ServedKeys.has(key) && row?.operationId === operationId
-      ? `approved Phase 21 LMS operation (ledger row ${row.row}), pending implementation by plan ${row.ownerPlan}` : null;
-    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) return null;
-    return row?.operationId === operationId ? `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}` : null;
+    return null; // Every approved LMS operation is served, so none has a reason to be missing.
   }
   const specPath = key.slice(key.indexOf(":") + "/api".length + 1);
   const [collection] = specPath.split("/").filter(Boolean);
@@ -555,14 +526,14 @@ async function buildInventory(harness: AuthorizationHttpHarness): Promise<BuiltI
       if (!ledger) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
       else {
         const expected = ledger.functionAPI === null ? [] : [ledger.functionAPI,
-          ...readApprovedPhase17Grants().filter(grant => grant.url === catalogueUrl).map(grant => grant.id)];
+          ...secondGrants.filter(grant => grant.url === catalogueUrl).map(grant => grant.id)];
         if (JSON.stringify(grants.functionApiIds) !== JSON.stringify(expected)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
         if (specOperation?.operationId !== ledger.operationId) problems.push(`LMS_NOT_IN_LEDGER_${catalogueUrl}`);
         const security = specification.paths[ledger.specPath]?.[route.method.toLowerCase()]?.security;
-        if (JSON.stringify(security) !== JSON.stringify(ledger.role.includes("public") ? [] : [{ idamboxKeycloakBearer: [] }])) {
+        if (JSON.stringify(security) !== JSON.stringify(isPublicLms(catalogueUrl) ? [] : [{ idamboxKeycloakBearer: [] }])) {
           problems.push(`LMS_SECURITY_${catalogueUrl}`);
         }
-        if (ledger.role.includes("public") && strategies !== false) problems.push(`LMS_PUBLIC_AUTH_${catalogueUrl}`);
+        if (isPublicLms(catalogueUrl) && strategies !== false) problems.push(`LMS_PUBLIC_AUTH_${catalogueUrl}`);
       }
     }
     if (grants.functionApiIds.length === 0 && !isPublicLms(catalogueUrl) && !(catalogueUrl in UNCATALOGUED_REASONS)) problems.push(`NOT_CATALOGUED_${route.method}_${route.path}`);
@@ -711,17 +682,8 @@ function firstDifference(checkedIn: JsonObject, mountedNow: JsonObject): string 
   return null;
 }
 
-test("only approved LMS ledger operations receive a pending reason", () => {
-  for (const [key, row] of lmsOperations) {
-    if (phase21Keys.has(key)) {
-      assert.equal(specOnlyReason(key, row.operationId, []), phase21ServedKeys.has(key) ? null
-        : `approved Phase 21 LMS operation (ledger row ${row.row}), pending implementation by plan ${row.ownerPlan}`);
-      assert.equal(specOnlyReason(key, "lms/unapproved", []), null); continue;
-    }
-    if (key === membership.operationKey || key === testDetailKey || examKeys.has(key) || phase16Keys.has(key)) { assert.equal(specOnlyReason(key, row.operationId, []), null); continue; }
-    assert.equal(specOnlyReason(key, row.operationId, []), `approved Phase 4 LMS operation (ledger row ${row.row}), served by plan ${row.ownerPlan}`);
-    assert.equal(specOnlyReason(key, "lms/unapproved", []), null);
-  }
+test("no LMS operation has a reason to be missing", () => {
+  for (const [key, row] of lmsOperations) assert.equal(specOnlyReason(key, row.operationId, []), null, key);
   assert.equal(specOnlyReason("GET:/api/v1/lms/unapproved", "lms/unapproved", []), null);
 });
 

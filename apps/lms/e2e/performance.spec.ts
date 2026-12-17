@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Browser, type Page, type Response } from '@playwright/test';
-import { findBudgetBreaches, summariseRouteSamples, type Budget, type RouteSample, type RouteSummary } from '../src/lib/testing/performance-metrics';
+import { findBudgetBreaches, summariseRouteSamples, type Budget, type RouteSample, type RouteSummary } from '@idambox/performance-metrics';
 import { realBackendEnabled, startRealBackend } from './real-backend';
 
 /*
@@ -15,7 +15,7 @@ import { realBackendEnabled, startRealBackend } from './real-backend';
  * - TTFB, DOMContentLoaded and load from the navigation entry, and the buffered LCP candidate at settle time.
  * Every referenced script and stylesheet must have a counted response with non-zero delivered bytes
  * (PERFORMANCE_ACCOUNTING_INCOMPLETE otherwise); a `nomodule` polyfill is never downloaded and is left out. Zero CSP
- * violations. Medians come from src/lib/testing/performance-metrics.ts and are held to each route's budget.
+ * violations. Medians come from packages/performance-metrics and are held to each route's budget.
  * Desktop project only; trace off. Run: LMS_E2E_PERFORMANCE=1 LMS_E2E_AUTH_MODE=oidc LMS_E2E_REAL_BACKEND=1.
  * Each run writes apps/lms/.tmp/performance/baseline-desktop.json (ignored).
  */

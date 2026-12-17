@@ -24,6 +24,7 @@ apps/backend/.strapi/
 apps/backend/dist/
 apps/backend/build/
 packages/online-test-grading/dist/
+packages/risk-table-view/dist/
 apps/backend/public/uploads/*
 !apps/backend/public/uploads/.gitkeep
 *.sqlite

@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/csrm/page-header';
 import { ErrorState, PermissionDeniedState } from '@/components/states/states';
 import { RequestForm } from '@/features/requests/request-form';
-import { getRequestFormMetadata, listInformationAssets, listInformationSystems } from '@/features/requests/request-service';
+import { getRequestFormMetadata, searchInformationAssets, searchInformationSystems } from '@/features/requests/request-service';
 import { pageHeadings, routeTitle } from '@/config/navigation/page-headings';
 import { getSessionAdapter } from '@/lib/auth/development-session-adapter';
 import { can, type Capability } from '@/lib/capabilities/capability-adapter';
@@ -18,7 +18,7 @@ export default async function NewRequestPage() {
   }
 
   /* 22-29 (D-19; 22-UI-SPEC §7.3): Division and Business unit choose from the Admin's lists. */
-  const [systems, assets, lists] = await Promise.all([listInformationSystems(), listInformationAssets(), getRequestFormMetadata()]);
+  const [systems, assets, lists] = await Promise.all([searchInformationSystems(), searchInformationAssets(), getRequestFormMetadata()]);
   const error = systems.error ?? assets.error ?? lists.error;
 
   return (

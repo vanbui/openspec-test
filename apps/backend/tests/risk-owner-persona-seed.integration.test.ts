@@ -7,6 +7,7 @@ import * as navigationLifecycle from "../src/bootstrap/seed-assessment-navigatio
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
 import { DEVELOPMENT_FIXTURE_SUBJECTS } from "../src/keycloak/development-fixture-subjects";
 import { startAuthorizationHttpHarness, type AuthorizationHttpHarness } from "./helpers/strapi-http-harness";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * Phase 17 (D-67): the journey needs a first-line risk owner who is not the Requestor. Riley Chen is seeded for
@@ -111,7 +112,7 @@ describe("the risk owner persona seed (D-67)", () => {
       compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
       createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
     };
-    const compiled = await strapiPackage.compileStrapi({ appDir });
+    const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
     compiledDir = compiled.distDir;
     strapi = await strapiPackage.createStrapi(compiled).load();
     (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();

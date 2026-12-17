@@ -28,8 +28,8 @@ import {
   type HistorySource,
   type OverrideCleared,
 } from "../../api/csrm-risk/services/risk-workflow";
-import { fieldChangeKey, latestFieldChangeAuthors } from "../../api/csrm-risk-history-event/services/risk-history";
-import { isRegisteredSourceServiceUser } from "../../iam/identity/source-principal";
+import { fieldChangeKey, latestFieldChangeAuthors } from "../risk-history";
+import { isRegisteredSourceServiceUser } from "../../platform/source-services";
 import type { ConflictReason } from "../conflict-reasons";
 import { CONTROL_IMPLEMENTATION_HISTORY_FIELDS, RISK_HISTORY_RELATIONS_POPULATE } from "../risk-history-changes";
 import { executiveApproverRequired, overlayStageWrite, RATING_STAGES, resolveRatingWrite, scaleLabel } from "../risk-scale";

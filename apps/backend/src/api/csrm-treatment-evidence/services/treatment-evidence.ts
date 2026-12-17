@@ -6,7 +6,7 @@ import { ATTACHMENT_DETECTION_PATTERN, ATTACHMENT_LIMITS, ATTACHMENT_MEDIA_TYPES
 import { ExtractionBusyError } from "../../../csrm/files/extraction";
 import { createRescanScheduler, type RescanOutcome, type RescanScheduler } from "../../../csrm/files/rescan-scheduler";
 import { selectMalwareScanner, type MalwareScanner, type ScanVerdict } from "../../../csrm/files/scanner";
-import { readVerifiedStoredFile } from "../../../csrm/files/send-stored-file";
+import { readVerifiedStoredFile } from "../../../csrm/files/read-stored-file";
 import { screenAttachment, type ScreenResult } from "../../../csrm/files/screen-attachment";
 import { AttachmentStorageError, createAttachmentStorage, type AttachmentStorageStrapi } from "../../../csrm/files/storage-port";
 import type { ActorPart } from "../../../csrm/risk-history-changes";
@@ -14,7 +14,7 @@ import { withReleasedRiskMutation } from "../../../csrm/treatment/release-baseli
 import { decideRiskAct, RISK_PARTS, riskPartsOf, type RiskPart } from "../../../csrm/treatment/risk-people";
 import { canReadRisk, loadRiskPeople, viewerFromState, type LoadedRiskPeople, type RiskViewer } from "../../../csrm/treatment/risk-people-repository";
 import { isTreatmentApplicable, isTreatmentTracked } from "../../../csrm/treatment/treatment-facts";
-import { recordRiskHistory } from "../../csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory } from "../../../csrm/risk-history";
 import { withRequestLock } from "../../csrm-assessment-request/services/request-lock";
 import { ATTACHMENT_EVENT_LOG_SCHEMA_VERSION, appendAttachmentEvent, recordAttachmentWithdrawal, type AttachmentEventLog } from "../../csrm-request-attachment/services/attachment-event-log";
 

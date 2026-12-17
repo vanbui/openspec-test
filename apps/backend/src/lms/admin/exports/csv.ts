@@ -1,6 +1,6 @@
-import { writeCsv } from "../../../csrm/spreadsheets/csv-writer";
-import { sanitizeSpreadsheetCell } from "../../../csrm/spreadsheets/neutralise";
-import { XLSX_CELL_MAX_LENGTH } from "../../../csrm/spreadsheets/xlsx-writer";
+import { writeCsv } from "../../../platform/spreadsheets/csv-writer";
+import { sanitizeSpreadsheetCell } from "../../../platform/spreadsheets/neutralise";
+import { XLSX_CELL_MAX_LENGTH } from "../../../platform/spreadsheets/xlsx-writer";
 import { refuse } from "../../enrolment/lifecycle";
 import { EXPORT_HEADERS, type ExportKind, type ExportRow } from "./projection";
 import { assertExportSize } from "./select";

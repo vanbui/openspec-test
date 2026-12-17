@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { compileBackendOnce } from "./backend-build";
 
 /*
  * A disposable database for an LMS Phase 1 boot test: SQLite under `.tmp/<label>/` by default, or, when the
@@ -137,12 +138,14 @@ export async function bootDisposableStrapi<T extends { destroy: () => Promise<vo
     ...database.environment, ...environment,
   });
   const strapiPackage = require("@strapi/strapi") as {
-    compileStrapi: (options: { appDir: string; ignoreDiagnostics: boolean }) => Promise<{ appDir: string; distDir: string }>;
+    compileStrapi: (options: { appDir: string; ignoreDiagnostics?: boolean }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => { load: () => Promise<T> };
   };
   // A migration runtime holds a past release's source, whose types need not match the libraries installed now.
   const ignoreDiagnostics = path.basename(path.dirname(appDir)) === "lms-platform-migration";
-  const compiled = await strapiPackage.compileStrapi({ appDir, ignoreDiagnostics });
+  const compiled = ignoreDiagnostics
+    ? await strapiPackage.compileStrapi({ appDir, ignoreDiagnostics })
+    : await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   const load = async () => {
     const created = strapiPackage.createStrapi(compiled) as unknown as {
       load: () => Promise<T>; destroy?: () => Promise<void>; cron?: { add: (tasks: Record<string, unknown>) => unknown; destroy: () => unknown };

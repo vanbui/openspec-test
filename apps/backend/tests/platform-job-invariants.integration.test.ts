@@ -234,7 +234,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
         const row = await create("bad-restart");
         await query().where(layout.columns.id, row.id).update(data({ scopedDedupeKey: "0".repeat(64) }));
         // Strapi compiles a separate CommonJS copy; mark the copy the actual boot imports.
-        const mode = require(path.join(PLATFORM_JOB_BACKEND_DIR, "dist/src/bootstrap/boot-mode.js")) as { isAdministrationBoot: () => boolean };
+        const mode = require(path.join(PLATFORM_JOB_BACKEND_DIR, "dist/src/platform/boot-mode.js")) as { isAdministrationBoot: () => boolean };
         const original = mode.isAdministrationBoot;
         mode.isAdministrationBoot = () => true;
         try { await assert.rejects(runtime.restart(), /JOB_SCOPED_DEDUPE_KEY_MISMATCH/); }

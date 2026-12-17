@@ -6,7 +6,8 @@ import { validatedReturnTo } from './return-to';
 import { lmsCookies } from './cookies';
 import { readOidcConfiguration, requestOrigin } from './configuration';
 import { oidcAuthOptions } from './oidc';
-import { actionReloadPath, privateAccessToken } from './session-adapter';
+import { usableAccessToken } from '@idambox/web-auth/session-token';
+import { actionReloadPath } from './session-adapter';
 import { encode, type JWT } from 'next-auth/jwt';
 import { createLmsServerClient } from '@/lib/api/server-client';
 
@@ -64,17 +65,17 @@ describe('LMS authentication boundary', () => {
     const jwt = options.callbacks!.jwt!;
     const invoke = (token: JWT, account?: Record<string, unknown>) => jwt({ token, account, user: { id: 'fixture' }, trigger: 'signIn' } as Parameters<typeof jwt>[0]);
     const signed = await invoke({ name: 'Student One' }, { provider: 'keycloak', type: 'oidc', providerAccountId: 'fixture', access_token: 'initial', refresh_token: 'refresh', id_token: 'id-private', expires_at: 150 });
-    expect(privateAccessToken(signed, 100)).toBe('initial');
+    expect(usableAccessToken(signed, 100)).toBe('initial');
     const refreshed = await invoke(signed!);
     expect(transport).toHaveBeenCalledOnce();
-    expect(privateAccessToken(refreshed, 100)).toBe('rotated');
+    expect(usableAccessToken(refreshed, 100)).toBe('rotated');
     const forwarded = vi.fn(async (request: Request) => {
       expect(request.headers.get('authorization')).toBe('Bearer rotated');
       expect(request.headers.has('x-lms-dev-identity')).toBe(false);
       expect(request.headers.has('x-csrm-dev-identity')).toBe(false);
       return Response.json({ data: {} });
     });
-    await createLmsServerClient({ baseUrl: 'http://localhost:1337/api', getCredentials: async () => ({ authorization: `Bearer ${privateAccessToken(refreshed, 100)}` }), fetch: forwarded }).GET('/v1/lms/me/profile');
+    await createLmsServerClient({ baseUrl: 'http://localhost:1337/api', getCredentials: async () => ({ authorization: `Bearer ${usableAccessToken(refreshed, 100)}` }), fetch: forwarded }).GET('/v1/lms/me/profile');
     expect(forwarded).toHaveBeenCalledOnce();
     const session = options.callbacks!.session!;
     const browser = await session({ session: { expires: 'later', user: { name: 'Student One', email: 'student@example.test' } }, token: refreshed! } as Parameters<typeof session>[0]);
@@ -86,7 +87,7 @@ describe('LMS authentication boundary', () => {
     const jwt = options.callbacks!.jwt!;
     const failed = await jwt({ token: { accessToken: 'old', refreshToken: 'bad', accessTokenExpiresAt: 101 }, user: { id: 'fixture' }, account: null } as Parameters<typeof jwt>[0]);
     expect(failed).toMatchObject({ error: 'RefreshTokenError' });
-    expect(privateAccessToken(failed, 100)).toBeNull();
+    expect(usableAccessToken(failed, 100)).toBeNull();
     expect(failed).not.toHaveProperty('accessToken');
   });
 });

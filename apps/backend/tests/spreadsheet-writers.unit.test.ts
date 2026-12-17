@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { findZipEntry, readZipDirectory, readZipEntry } from "../src/csrm/files/zip-archive";
-import { UTF8_BOM, writeCsv } from "../src/csrm/spreadsheets/csv-writer";
+import { UTF8_BOM, writeCsv } from "../src/platform/spreadsheets/csv-writer";
 import { readWorkbookSheets } from "../src/csrm/spreadsheets/xlsx-reader";
-import * as xlsxWriterModule from "../src/csrm/spreadsheets/xlsx-writer";
-import { safeSheetName, writeWorkbook, XLSX_SHEET_NAME_MAX } from "../src/csrm/spreadsheets/xlsx-writer";
+import * as xlsxWriterModule from "../src/platform/spreadsheets/xlsx-writer";
+import { safeSheetName, writeWorkbook, XLSX_SHEET_NAME_MAX } from "../src/platform/spreadsheets/xlsx-writer";
 
 /*
  * The two spreadsheet writers (19-03; D-08, D-11). A formula-like value leaves CSRM as text in both formats, marked

@@ -11,7 +11,7 @@ import {
   participationOf,
   type Participation,
   type ParticipationFacts,
-} from "../src/api/csrm-assessment/services/assessment-participation";
+} from "../src/csrm/assessment-participation";
 
 /*
  * Phase 17 (D-06, D-22, D-23, D-32; docs/contract-gaps/phase-17-participant-read.md, "Participants and the Gate"): the

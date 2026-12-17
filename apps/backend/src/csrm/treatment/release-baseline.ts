@@ -25,7 +25,7 @@
 import { withRequestLock } from "../../api/csrm-assessment-request/services/request-lock";
 import { AssessmentWorkflowError, withAssessmentLock, type AssessmentMutationStrapi } from "../../api/csrm-assessment/services/assessment-workflow";
 import { isReleasedAssessment } from "../../api/csrm-assessment/services/released-assessment-read";
-import { recordRiskHistory } from "../../api/csrm-risk-history-event/services/risk-history";
+import { recordRiskHistory } from "../risk-history";
 import { utcToday } from "../insights/utc-date";
 import { buildReleaseBaselineChanges, type RiskHistorySource } from "../risk-history-changes";
 import { RELEASE_TRACKED_RISK_FIELDS } from "./release-baseline-overlay";

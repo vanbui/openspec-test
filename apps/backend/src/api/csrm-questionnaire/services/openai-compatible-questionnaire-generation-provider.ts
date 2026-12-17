@@ -1,7 +1,8 @@
-import { CsrmAiProviderError, logCompletionDiagnostic, readCsrmAiOperationConfig, requestJsonCompletion } from "../../../csrm/openai-compatible-client";
+import { CompletionProviderError, logCompletionDiagnostic, requestJsonCompletion } from "../../../platform/ai/openai-compatible-client";
+import { readCsrmAiOperationConfig } from "../../../csrm/ai/operation-config";
 import { withProviderCallSlot } from "../../../csrm/ai/provider-call-limit";
 import { withCanonicalNotSure } from "../../../csrm/ai/not-sure-choice";
-import { QuestionnaireGenerationJobFailure } from "./questionnaire-generation-registry";
+import { AiJobFailure } from "../../../csrm/ai/ai-jobs";
 import { parseQuestionnaireGenerationProposal, QUESTION_HELP_TEXT_MAX, type QuestionnaireGenerationProposal, type QuestionnaireGenerationProvider } from "./questionnaire-generation-provider";
 
 // File upload is never generated: no upload contract exists, so a required upload question would block completion.
@@ -120,9 +121,9 @@ export const openaiCompatibleQuestionnaireGenerationProvider: QuestionnaireGener
         throw error;
       }
     } catch (error) {
-      if (error instanceof QuestionnaireGenerationJobFailure) throw error;
-      if (error instanceof CsrmAiProviderError) throw new QuestionnaireGenerationJobFailure(error.code, error.safeMessage);
-      throw new QuestionnaireGenerationJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
+      if (error instanceof AiJobFailure) throw error;
+      if (error instanceof CompletionProviderError) throw new AiJobFailure(error.code, error.safeMessage);
+      throw new AiJobFailure("PROVIDER_OUTPUT_INVALID", "Provider returned invalid output.");
     }
   },
 };

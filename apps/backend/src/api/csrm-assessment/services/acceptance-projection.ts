@@ -25,7 +25,7 @@ import {
 } from "../../../csrm/risk-scale";
 import type { RoundCriteriaV1 } from "../../../csrm/configuration/round-criteria";
 import { compareSnapshot, normaliseDecisionSnapshot, type DecisionSnapshotLabels, type SnapshotComparison } from "../../../csrm/snapshot-comparison";
-import { PARTICIPANT_PARTS, type ParticipantPart } from "./assessment-participation";
+import { PARTICIPANT_PARTS, type ParticipantPart } from "../../../csrm/assessment-participation";
 import { instant, personOf, relationId } from "./response-stage-helpers";
 
 /*

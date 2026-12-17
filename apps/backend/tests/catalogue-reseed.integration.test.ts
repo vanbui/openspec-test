@@ -5,6 +5,7 @@ import test, { after, before } from "node:test";
 
 import catalogue from "../src/bootstrap/idambox-csrm-role-function-api-catalogue.json";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * BE2-08 (Phase 19 code review): an existing database seeded before Phase 19 holds the two FunctionAPIs Phase 19 moved
@@ -135,7 +136,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
  * The saved views' schemas (18-10; docs/contract-gaps/phase-18-saved-views.md; the contract's SavedView, SavedViewListResponse,
  * SavedViewResponse, SavedViewCreateRequest and SavedViewUpdateRequest). They parse what Strapi serves and bound what the
  * Server Actions send. The definition is held as an object here and read fail safe by the risk table's own module
- * (risk-table-view.ts's parseViewDefinition), which the export reads too, so a view never grants data (T-18-40, T-18-41).
+ * (risk-table-view.ts's parseRiskTableViewDefinition), which the export reads too, so a view never grants data (T-18-40, T-18-41).
  * Server-side only: client modules stay zod-free.
  */
 

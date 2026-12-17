@@ -5,6 +5,7 @@ import test, { after, before } from "node:test";
 
 import { seedAssessmentNavigationLifecycle } from "../src/bootstrap/seed-assessment-navigation-lifecycle";
 import { seedCsrmData } from "../src/bootstrap/seed-csrm-data";
+import { compileBackendOnce } from "./helpers/backend-build";
 
 /*
  * D-31: a second human Security Analyst, Sam Analyst, exists for development and E2E only. It is seeded behind
@@ -90,7 +91,7 @@ before(async () => {
     compileStrapi: (options: { appDir: string }) => Promise<{ appDir: string; distDir: string }>;
     createStrapi: (options: { appDir: string; distDir: string }) => RunningStrapi & { load: () => Promise<RunningStrapi> };
   };
-  const compiled = await strapiPackage.compileStrapi({ appDir });
+  const compiled = await compileBackendOnce(appDir, strapiPackage.compileStrapi);
   strapi = await strapiPackage.createStrapi(compiled).load();
   (strapi as unknown as { cron?: { destroy?: () => void } }).cron?.destroy?.();
 
